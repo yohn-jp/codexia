@@ -42,7 +42,19 @@ const canonicalUuid = (message: string) => z.string({ error: message }).refine(i
 const documentUuid = (message: string) => canonicalUuid(message).describe('Canonical PostgreSQL document ID');
 const revisionId = (message: string) => canonicalUuid(message).describe('Canonical PostgreSQL revision ID');
 const proposalInput = declaredInput(z.object({ proposalId: boundedId('proposalId is required', 128) }));
-const sceneInput = declaredInput(z.object({ sceneId: boundedId('sceneId is required', 256) }));
+const historicalVersion = z.int().positive().optional().describe('Project version returned by the first read; repeat it for continuation');
+const manuscriptRange = {
+  fromUtf16: z.int().min(0).optional().describe('Absolute UTF-16 offset in saved Markdown, inclusive'),
+  toUtf16: z.int().min(0).optional().describe('Absolute UTF-16 offset in saved Markdown, exclusive; omitted means end of revision'),
+};
+const sceneInput = declaredInput(
+  z
+    .strictObject({ sceneId: boundedId('sceneId is required', 256), projectVersion: historicalVersion, ...manuscriptRange })
+    .refine(
+      input => !input.fromUtf16 || input.projectVersion !== undefined,
+      'Range continuation requires projectVersion from the first read',
+    ),
+);
 const manuscriptMessage = 'manuscriptId and an optional sceneId are required';
 // History resolves by sceneId when given: a manuscript ID from scene context is not a document ID.
 const manuscriptTarget = (message: string) => ({
@@ -51,9 +63,33 @@ const manuscriptTarget = (message: string) => ({
     .optional()
     .describe('Scene ID; required when manuscriptId is a scene context manuscript ID, as returned by the snapshot list'),
 });
-const manuscriptSnapshotsInput = declaredInput(z.object(manuscriptTarget(manuscriptMessage)));
+const manuscriptSnapshotsInput = declaredInput(
+  z
+    .strictObject({
+      ...manuscriptTarget(manuscriptMessage),
+      projectVersion: historicalVersion,
+      limit: z.int().min(1).max(100).optional(),
+      before: revisionId('History cursor must be a revision UUID').optional(),
+    })
+    .refine(
+      input => !input.before || input.projectVersion !== undefined,
+      'History continuation requires projectVersion from the first read',
+    ),
+);
 const snapshotMessage = 'manuscriptId and a canonical PostgreSQL revision ID are required';
-const manuscriptSnapshotInput = declaredInput(z.object({ ...manuscriptTarget(snapshotMessage), snapshotId: revisionId(snapshotMessage) }));
+const manuscriptSnapshotInput = declaredInput(
+  z.strictObject({
+    ...manuscriptTarget(snapshotMessage),
+    snapshotId: revisionId(snapshotMessage),
+    projectVersion: historicalVersion,
+    ...manuscriptRange,
+  }),
+);
+const readSnapshot = (current: SnapshotId, projectVersion: number | undefined, pinnedRead: boolean): SnapshotId => {
+  if (pinnedRead && projectVersion !== undefined && projectVersion !== current.projectVersion)
+    throw httpFailure(409, 'SNAPSHOT_SCOPE_MISMATCH', 'Action projectVersion does not match the selected snapshot');
+  return projectVersion === undefined ? current : { projectId: current.projectId, projectVersion };
+};
 const queryMessage = `query must contain 1 to ${LITERAL_SEARCH_QUERY_MAX_LENGTH} characters`;
 const limitMessage = 'limit must be an integer from 1 to 100';
 const proposalPage = declaredInput(z.strictObject({ offset: z.int().min(0).default(0), limit: z.int().min(1).max(1000).default(1000) }));
@@ -621,7 +657,15 @@ export function createCoreActionBuilder(deps: {
         action: make(
           'core.scene.context',
           sceneInput,
-          async (context, input) => store.readSceneSnapshot(projectId, (input as { sceneId: string }).sceneId, context.reader.snapshot),
+          async (context, input) => {
+            const parsed = input as { sceneId: string; projectVersion?: number; fromUtf16?: number; toUtf16?: number };
+            return store.readSceneSnapshot(
+              projectId,
+              parsed.sceneId,
+              readSnapshot(context.reader.snapshot, parsed.projectVersion, pinnedRead),
+              parsed,
+            );
+          },
           'snapshot',
         ),
       },
@@ -633,8 +677,14 @@ export function createCoreActionBuilder(deps: {
           async (context, input) => {
             if (!store.listManuscriptSnapshots)
               throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
-            const parsed = input as { manuscriptId: string; sceneId?: string };
-            return store.listManuscriptSnapshots(projectId, parsed.manuscriptId, parsed.sceneId, context.reader.snapshot);
+            const parsed = input as { manuscriptId: string; sceneId?: string; projectVersion?: number; limit?: number; before?: string };
+            return store.listManuscriptSnapshots(
+              projectId,
+              parsed.manuscriptId,
+              parsed.sceneId,
+              readSnapshot(context.reader.snapshot, parsed.projectVersion, pinnedRead),
+              parsed,
+            );
           },
           'snapshot',
         ),
@@ -647,13 +697,21 @@ export function createCoreActionBuilder(deps: {
           async (context, input) => {
             if (!store.readManuscriptSnapshot)
               throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
-            const parsed = input as { manuscriptId: string; sceneId?: string; snapshotId: string };
+            const parsed = input as {
+              manuscriptId: string;
+              sceneId?: string;
+              snapshotId: string;
+              projectVersion?: number;
+              fromUtf16?: number;
+              toUtf16?: number;
+            };
             const result = await store.readManuscriptSnapshot(
               projectId,
               parsed.snapshotId,
               parsed.manuscriptId,
               parsed.sceneId,
-              context.reader.snapshot,
+              readSnapshot(context.reader.snapshot, parsed.projectVersion, pinnedRead),
+              parsed,
             );
             if (!result)
               throw httpFailure(404, 'MANUSCRIPT_SNAPSHOT_NOT_FOUND', 'Manuscript snapshot is not reachable from the selected commit');
