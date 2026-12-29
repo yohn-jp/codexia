@@ -2,7 +2,6 @@ import type { McpEventHost } from '@codexia/contracts';
 import { EventsError, EventsExtension, WEBHOOK_SUBSCRIPTION_ID_HEADER, type WebhookSender } from '@modelcontextprotocol/server/ext/events';
 import { nodeWebhookSender } from '@modelcontextprotocol/server/ext/events/node';
 import { z } from 'zod/v4';
-import { nativeChangeSetSummary, proposalSummary } from './tools/change-sets.js';
 
 export const CHANGESET_STATUS_EVENT = 'changeset.status_changed';
 
@@ -12,6 +11,7 @@ const POLL_INTERVAL_MS = 5_000;
 const payloadSchema = z.strictObject({
   project_id: z.string(),
   change_set_id: z.string(),
+  reference_kind: z.enum(['core-proposal', 'native-change-set']),
   kind: z.string(),
   status: z.string(),
   /** Only where get_change_set reports one. */
@@ -26,6 +26,7 @@ export interface ChangeSetEvents {
 }
 
 type Change = z.infer<typeof payloadSchema>;
+const key = (change: Change) => JSON.stringify([change.reference_kind, change.change_set_id]);
 
 interface Subscriber {
   readonly projectId: string;
@@ -39,29 +40,16 @@ interface Subscriber {
 
 /** The rows list_change_sets returns, keyed by the ID get_change_set accepts. */
 async function readChanges(host: McpEventHost, projectId: string): Promise<Change[]> {
-  const { proposals, changeSets } = await host.readChangeSets(projectId);
-  const rows: (Record<string, unknown> | undefined)[] = [
-    ...proposals.map(status => {
-      try {
-        return proposalSummary(status);
-      } catch {
-        // list_change_sets reports this record as invalid; it must not hold back the others.
-        return undefined;
-      }
-    }),
-    ...changeSets.map(changeSet => {
-      const summary = nativeChangeSetSummary(changeSet);
-      return summary && { ...summary, version: (changeSet as { version?: unknown }).version };
-    }),
-  ];
+  const rows = await host.readChangeSets(projectId);
   return rows.flatMap(row => {
-    if (!row) return [];
-    const { change_set_id, kind, status, version } = row;
+    if (!row || typeof row !== 'object') return [];
+    const { change_set_id, kind, status, version, reference_kind } = row as Record<string, unknown>;
     const parsed = payloadSchema.safeParse({
       project_id: projectId,
       change_set_id,
       kind,
       status,
+      reference_kind,
       ...(typeof version === 'number' ? { version } : {}),
     });
     return parsed.success ? [parsed.data] : [];
@@ -82,7 +70,7 @@ export function createChangeSetEvents(
   const subscribers = new Map<string, Subscriber>();
 
   async function baseline(projectId: string): Promise<Subscriber> {
-    const known = new Map((await readChanges(host, projectId)).map(change => [change.change_set_id, change.status]));
+    const known = new Map((await readChanges(host, projectId)).map(change => [key(change), change.status]));
     return { projectId, known, due: new Set() };
   }
 
@@ -152,10 +140,10 @@ export function createChangeSetEvents(
     for (const [projectId, watching] of projects) {
       const events = new Map<string, Change>();
       for (const change of await readChanges(host, projectId)) {
-        const eventId = `${change.change_set_id}:${change.status}`;
+        const eventId = `${change.reference_kind}:${change.change_set_id}:${change.status}`;
         for (const subscriber of watching) {
-          if (subscriber.known.get(change.change_set_id) === change.status) continue;
-          subscriber.known.set(change.change_set_id, change.status);
+          if (subscriber.known.get(key(change)) === change.status) continue;
+          subscriber.known.set(key(change), change.status);
           subscriber.due.add(eventId);
           events.set(eventId, change);
         }

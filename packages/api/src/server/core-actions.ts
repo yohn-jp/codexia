@@ -25,6 +25,7 @@ import { httpFailure, isPostgresRevisionId, MAX_SNAPSHOT_BYTES } from './http-su
 import type { ProjectAccess } from './project-access.js';
 import { discloseProposalStatus, type ReceiptReader } from './receipt-read.js';
 import { isVisibleProposal } from './request-input.js';
+import { reviewCursorSchema, reviewReferenceDetail, reviewReferencePage } from './review-read.js';
 
 const emptyObject = declaredInput(z.strictObject({}, { error: 'This action accepts an empty object' }));
 // Core actions may be invoked without any input at all.
@@ -52,6 +53,12 @@ const queryMessage = `query must contain 1 to ${LITERAL_SEARCH_QUERY_MAX_LENGTH}
 const limitMessage = 'limit must be an integer from 1 to 100';
 const proposalPage = declaredInput(z.strictObject({ offset: z.int().min(0).default(0), limit: z.int().min(1).max(1000).default(1000) }));
 const proposalPageInput: ValueSchema = { parse: value => proposalPage.parse(value ?? {}), toJSONSchema: proposalPage.toJSONSchema };
+const reviewPageInput = declaredInput(
+  z.strictObject({ limit: z.int().min(1).max(100).default(50), cursor: reviewCursorSchema.optional() }),
+);
+const reviewDetailInput = declaredInput(
+  z.strictObject({ id: boundedId('Review ID is required', 256), authority: z.enum(['core-proposal', 'native-change-set']).optional() }),
+);
 const searchInput = declaredInput(
   z.object({
     query: z
@@ -631,6 +638,31 @@ export function createCoreActionBuilder(deps: {
             return result;
           },
           'snapshot',
+        ),
+      },
+      {
+        module: 'core',
+        action: make('core.reviews.list', reviewPageInput, async (_context, raw) =>
+          reviewReferencePage(
+            store,
+            projectId,
+            raw as Parameters<typeof reviewReferencePage>[2],
+            canReviewPrivateChangeSets,
+            receiptReader?.authorization?.oauthTokenId ?? actorId,
+          ),
+        ),
+      },
+      {
+        module: 'core',
+        action: make('core.reviews.get', reviewDetailInput, async (_context, raw) =>
+          reviewReferenceDetail(
+            store,
+            projectId,
+            raw as Parameters<typeof reviewReferenceDetail>[2],
+            canReviewPrivateChangeSets,
+            canReviewPrivateChangeSets && allowedProjectIds === undefined,
+            receiptReader,
+          ),
         ),
       },
       {

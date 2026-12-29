@@ -4956,6 +4956,34 @@ it('restricts Publishing review payloads and legacy files to authenticated autho
       const list = await invoke<{ proposals: ProposalStatus[] }>('core.proposals.list', {});
       assert.ok(list.ok, JSON.stringify(list));
       assert.deepEqual(list.data.proposals.map(({ proposal }) => proposal.id).sort(), expectedIds);
+      const summaries = await invoke<{
+        change_sets: Array<{ change_set_id: string; reference_kind: string }>;
+        next_cursor?: Record<string, unknown>;
+      }>('core.reviews.list', { limit: 100 });
+      assert.ok(summaries.ok, JSON.stringify(summaries));
+      assert.deepEqual(
+        summaries.data.change_sets.map(row => row.change_set_id).sort(),
+        (author ? [...expectedIds, native.changeSet.id] : expectedIds).sort(),
+      );
+      assert.equal(JSON.stringify(summaries.data).includes(grantBody), false, 'summary never contains private payload');
+      const reviewDetail = await invoke('core.reviews.get', { id: privateIds[0], authority: 'core-proposal' });
+      const nativeReviewDetail = await invoke('core.reviews.get', { id: native.changeSet.id, authority: 'native-change-set' });
+      if (author) {
+        assert.ok(reviewDetail.ok);
+        assert.ok(nativeReviewDetail.ok);
+      } else {
+        assert.ok(!reviewDetail.ok && reviewDetail.error.code === 'NOT_FOUND');
+        assert.ok(!nativeReviewDetail.ok && nativeReviewDetail.error.code === 'NOT_FOUND');
+      }
+      const firstReview = await invoke<{ next_cursor?: Record<string, unknown> }>('core.reviews.list', { limit: 1 });
+      assert.ok(firstReview.ok);
+      if (firstReview.data.next_cursor) {
+        const wrongProject = await invoke('core.reviews.list', {
+          limit: 1,
+          cursor: { ...firstReview.data.next_cursor, projectId: randomUUID() },
+        });
+        assert.ok(!wrongProject.ok && wrongProject.error.code === 'INVALID_CURSOR');
+      }
       const detail = await invoke<{ proposal: ProposalStatus }>('core.proposals.get', { proposalId: privateIds[0] });
       if (author) assert.ok(detail.ok && detail.data.proposal.proposal.id === privateIds[0], JSON.stringify(detail));
       else assert.ok(!detail.ok && detail.error.code === 'PROPOSAL_NOT_FOUND', JSON.stringify(detail));

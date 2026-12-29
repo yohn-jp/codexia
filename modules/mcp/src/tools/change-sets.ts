@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { narrativeChangeSetSchema } from '@codexia/contracts/narrative-change-set';
+import { coreProposalIdForChangeSet, narrativeReviewState } from '@codexia/contracts/narrative-reference';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
@@ -17,11 +17,6 @@ import {
   structuredRecord,
   ToolFailure,
 } from './shared.js';
-
-function coreProposalIdForChangeSet(sourceId: string): string {
-  if (/^[A-Za-z0-9_-]{1,128}$/u.test(sourceId)) return sourceId;
-  return `story-cs-${createHash('sha256').update(sourceId, 'utf8').digest('hex')}`;
-}
 
 interface NarrativeChangeSetDetails {
   sourceChangeSet: JsonRecord & { id: string; projectId: string; operations: JsonRecord[] };
@@ -161,7 +156,11 @@ function changeSetRecordFromProposalStatus(value: unknown): Record<string, unkno
     .map(operation => operation.id as string);
   const approvedOperationIds = selectedSourceIds;
   const appliedIds = new Set(Array.isArray(value.appliedOperationIds) ? value.appliedOperationIds : applied.keys());
-  let status = approvedOperationIds.length ? 'approved' : 'proposed';
+  const status = narrativeReviewState(
+    sourceOperations.length,
+    approvedOperationIds.length,
+    sourceOperations.filter(operation => appliedIds.has(requiredEntry(details.operationMap, operation.id as string))).length,
+  );
   let result: Record<string, unknown> | undefined;
   if (
     approvedOperationIds.length > 0 &&
@@ -180,7 +179,6 @@ function changeSetRecordFromProposalStatus(value: unknown): Record<string, unkno
         ...(Array.isArray(affectedEntities) && affectedEntities.length ? { affectedEntities } : {}),
       };
     });
-    status = approvedOperationIds.length === sourceOperations.length ? 'applied' : 'partially-applied';
     result = {
       changeSetId: details.sourceChangeSet.id,
       projectId: details.sourceChangeSet.projectId,
@@ -234,78 +232,6 @@ function unavailableChangeSetError(status: Record<string, unknown>) {
   );
 }
 
-/** Paths a proposal writes, without the proposed content. */
-function proposalPaths(operations: unknown): string[] {
-  if (!Array.isArray(operations)) return [];
-  return [
-    ...new Set(
-      operations.flatMap(operation =>
-        isRecord(operation) && Array.isArray(operation.writes)
-          ? operation.writes.flatMap(write => (isRecord(write) && typeof write.path === 'string' ? [write.path] : []))
-          : [],
-      ),
-    ),
-  ];
-}
-
-/** A NarrativeChangeSet keeps its own ID and operation results. */
-function narrativeSummary(record: Record<string, unknown>): JsonRecord {
-  const changeSet = record.changeSet as JsonRecord & { id: string; operations: JsonRecord[] };
-  const result = isRecord(record.result) ? record.result : undefined;
-  return {
-    change_set_id: changeSet.id,
-    project_id: changeSet.projectId,
-    kind: 'narrative',
-    status: record.status,
-    submitted_at: record.submittedAt,
-    operation_ids: changeSet.operations.map(operation => operation.id),
-    approved_operation_ids: record.approvedOperationIds,
-    ...(result
-      ? {
-          result: {
-            status: result.status,
-            operations: (Array.isArray(result.operations) ? result.operations.filter(isRecord) : []).map(operation => ({
-              operation_id: operation.operationId,
-              result_id: operation.resultId,
-              resulting_revision: operation.resultingRevision,
-            })),
-            failure: result.failure,
-          },
-        }
-      : {}),
-  };
-}
-
-/** One row per complete Core proposal: entity and scene proposals are listed by their Core ID. */
-export function proposalSummary(status: unknown): JsonRecord | undefined {
-  if (!isRecord(status) || status.payloadComplete === false || !isRecord(status.proposal)) return undefined;
-  const record = changeSetRecordFromProposalStatus(status);
-  if (record) return narrativeSummary(record);
-  return { change_set_id: status.proposal.id, kind: 'story', status: status.state, paths: proposalPaths(status.proposal.operations) };
-}
-
-export function nativeChangeSetSummary(changeSet: unknown): JsonRecord | undefined {
-  if (!isRecord(changeSet)) return undefined;
-  const source = isRecord(changeSet.provenance) ? changeSet.provenance.source : undefined;
-  const kind =
-    typeof source === 'string' && source.startsWith('native-hierarchy-')
-      ? 'hierarchy'
-      : source === 'native-note-change'
-        ? 'note'
-        : source === 'native-vocabulary-change'
-          ? 'vocabulary'
-          : typeof source === 'string' && source.startsWith('native-manuscript-')
-            ? 'manuscript'
-            : 'knowledge';
-  return {
-    change_set_id: changeSet.id,
-    kind,
-    status: changeSet.status,
-    submitted_at: changeSet.createdAt,
-    operation_count: Array.isArray(changeSet.operations) ? changeSet.operations.length : 0,
-  };
-}
-
 /** The shared API read authority already removed private application evidence when necessary. */
 function receiptFields(status: JsonRecord) {
   return {
@@ -330,8 +256,6 @@ function proposalDetail(status: unknown): JsonRecord | undefined {
     ...receiptFields(status),
   };
 }
-
-const NOT_FOUND_CODES = new Set(['PROPOSAL_NOT_FOUND', 'CHANGESET_NOT_FOUND', 'CHANGE_SET_NOT_FOUND', 'NOT_FOUND']);
 
 /** Register NarrativeChangeSet proposal and the unified review tools. */
 export function registerChangeSetTools(server: McpServer, baseClient: McpActionClient): void {
@@ -392,66 +316,50 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
     'list_change_sets',
     {
       description:
-        'List every proposal awaiting or past author review: entity and scene proposals, NarrativeChangeSets, then Knowledge ChangeSets',
+        'List current author review summaries in stable creation order across both authorities. Pass next_cursor to continue; review state is current on each page.',
       inputSchema: projectInput({
-        offset: z.number().int().min(0).default(0).describe('next_offset from the preceding page'),
-        limit: z.number().int().min(1).max(100).default(50).describe('Maximum proposals in this page'),
+        cursor: z
+          .object({
+            projectId: z.string(),
+            subject: z.string(),
+            privateVisible: z.boolean(),
+            after: z.object({ kind: z.enum(['core-proposal', 'native-change-set']), id: z.string(), createdAt: z.string() }),
+          })
+          .optional(),
+        limit: z.number().int().min(1).max(100).default(50).describe('Maximum review summaries in this page'),
       }),
     },
-    guarded(async ({ offset, limit }) => {
-      // One offset runs over both sources: the other proposals first, then the Knowledge ChangeSets.
-      const result = await baseClient.invoke('core.proposals.list', { offset, limit });
+    guarded(async ({ cursor, limit }) => {
+      const result = await baseClient.invoke('core.reviews.list', { cursor, limit });
       if (!result.ok) return actionResult(result);
-      const data = isRecord(result.data) ? result.data : {};
-      if (!Array.isArray(data.proposals) || typeof data.total !== 'number')
-        return errorResult('INVALID_RESPONSE', 'Core proposal list is invalid');
-      const room = limit - data.proposals.length;
-      // A full page of other proposals still asks for one row, to learn whether any Knowledge ChangeSet follows.
-      const native = await baseClient.invoke('core.changesets.list', {
-        limit: Math.max(1, room),
-        offset: Math.max(0, offset - data.total),
-      });
-      if (!native.ok) return actionResult(native);
-      const nativeData = isRecord(native.data) ? native.data : {};
-      if (!Array.isArray(nativeData.changeSets)) return errorResult('INVALID_RESPONSE', 'Knowledge ChangeSet list is invalid');
-      const knowledge = nativeData.changeSets.slice(0, room);
-      const changeSets = [...data.proposals.map(proposalSummary), ...knowledge.map(nativeChangeSetSummary)].filter(
-        summary => summary !== undefined,
-      );
-      const incomplete = data.proposals.flatMap(status => unavailableChangeSetPayload(status) ?? []);
-      const next = offset + data.proposals.length + knowledge.length;
-      const more = next < data.total || nativeData.hasMore === true || nativeData.changeSets.length > knowledge.length;
-      return structuredRecord({
-        change_sets: changeSets,
-        ...(more ? { next_offset: next } : {}),
-        ...(incomplete.length ? { incomplete_payloads: incomplete } : {}),
-      });
+      return isRecord(result.data) ? structuredRecord(result.data) : errorResult('INVALID_RESPONSE', 'Review list is invalid');
     }),
   );
-
   server.registerTool(
     'get_change_set',
     {
-      description: 'Get one proposal and its author review status by any ID from list_change_sets or a proposing tool',
+      description:
+        'Get a proposal or ChangeSet and actual author review state. Use reference_kind from list_change_sets to disambiguate identical IDs.',
       inputSchema: projectInput({
         change_set_id: z.string().min(1).max(256).describe('Proposal or ChangeSet ID'),
+        reference_kind: z.enum(['core-proposal', 'native-change-set']).optional(),
       }),
     },
-    guarded(async ({ change_set_id }) => {
-      const notFound = () => errorResult('NOT_FOUND', `ChangeSet not found: ${change_set_id}`);
-      const result = await baseClient.invoke('core.proposals.get', { proposalId: coreProposalIdForChangeSet(change_set_id) });
-      if (result.ok) {
-        const status = isRecord(result.data) ? result.data.proposal : undefined;
+    guarded(async ({ change_set_id, reference_kind }) => {
+      const result = await baseClient.invoke('core.reviews.get', { id: change_set_id, authority: reference_kind });
+      if (!result.ok) return actionResult(result);
+      if (!isRecord(result.data)) return errorResult('INVALID_RESPONSE', 'Review detail is invalid');
+      const { reference_kind: authority, ...data } = result.data;
+      if (authority === 'core-proposal') {
+        const status = data.proposal;
         const incomplete = unavailableChangeSetPayload(status, change_set_id);
         if (incomplete) return unavailableChangeSetError(incomplete);
         const record = changeSetRecordFromProposalStatus(status) ?? proposalDetail(status);
-        return record ? structuredRecord(record) : notFound();
+        return record ? structuredRecord(record) : errorResult('INVALID_RESPONSE', 'Proposal detail is invalid');
       }
-      if (!NOT_FOUND_CODES.has(result.error.code.toUpperCase())) return actionResult(result);
-      if (!z.string().uuid().safeParse(change_set_id).success) return notFound();
-      const native = await baseClient.invoke('core.changeset.get', { changeSetId: change_set_id });
-      if (!native.ok) return NOT_FOUND_CODES.has(native.error.code.toUpperCase()) ? notFound() : actionResult(native);
-      return native.data === null ? notFound() : outputResult(native.data, native.snapshot);
+      return authority === 'native-change-set'
+        ? outputResult(data, result.snapshot)
+        : errorResult('INVALID_RESPONSE', 'Review authority is invalid');
     }),
   );
 }

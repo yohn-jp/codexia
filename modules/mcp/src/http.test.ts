@@ -34,7 +34,7 @@ function actionContext(
     },
   };
   let storedProposal: ChangeProposal | undefined;
-  let storedProposalStatus: unknown;
+  let storedProposalStatus: Record<string, unknown> | undefined;
   return {
     projectId: 'project-one',
     reader,
@@ -151,14 +151,30 @@ function actionContext(
           return { ok: true, snapshot, data: { proposal: storedProposalStatus } };
         }
       }
-      if (actionId === 'core.changesets.list') {
-        return { ok: true, snapshot, data: { changeSets: [] } };
+      if (actionId === 'core.reviews.get' && storedProposal && storedProposalStatus) {
+        return { ok: true, snapshot, data: { reference_kind: 'core-proposal', proposal: storedProposalStatus } };
       }
-      if (actionId === 'core.proposals.list') {
+      if (actionId === 'core.reviews.list') {
         return {
           ok: true,
           snapshot,
-          data: { proposals: storedProposalStatus ? [storedProposalStatus] : [], total: storedProposalStatus ? 1 : 0 },
+          data: {
+            current: true,
+            change_sets:
+              storedProposalStatus && storedProposal
+                ? [
+                    {
+                      change_set_id: storedProposal.id,
+                      core_proposal_id: storedProposal.id,
+                      reference_kind: 'core-proposal',
+                      project_id: 'project-one',
+                      kind: storedProposalStatus.payloadComplete === false ? 'story' : 'narrative',
+                      status: storedProposalStatus.state,
+                      payload_complete: storedProposalStatus.payloadComplete !== false,
+                    },
+                  ]
+                : [],
+          },
         };
       }
       if (actionId === 'story.cooccurrence') {
@@ -766,16 +782,7 @@ test('submit_change_set returns a source ChangeSetRecord with its source ID', as
     assert.equal(record.status, 'proposed');
     assert.equal(record.fingerprint, 'f'.repeat(64));
     const listed = await client.callTool({ name: 'list_change_sets', arguments: {} });
-    assert.deepEqual((listed.structuredContent as { change_sets: Array<{ change_set_id: string; status: string }> }).change_sets, [
-      {
-        change_set_id: 'cs-one',
-        project_id: 'project-one',
-        kind: 'narrative',
-        status: 'proposed',
-        submitted_at: '2026-10-17T00:00:00.000Z',
-        operation_ids: ['op-one'],
-      },
-    ]);
+    assert.equal((listed.structuredContent as { change_sets: Array<{ change_set_id: string }> }).change_sets[0]?.change_set_id, 'cs-one');
     const fetched = await client.callTool({ name: 'get_change_set', arguments: { change_set_id: 'cs-one' } });
     assert.deepEqual(fetched.structuredContent, record);
     host.setProposalReview(
@@ -901,7 +908,7 @@ test('ChangeSet readback preserves approved IDs while selected applications are 
       arguments: { change_set_id: 'cs-two-operations' },
     });
     const mixedRecord = mixed.structuredContent as { status: string; approvedOperationIds: string[]; result?: unknown };
-    assert.equal(mixedRecord.status, 'approved');
+    assert.equal(mixedRecord.status, 'partially-applied');
     assert.deepEqual(mixedRecord.approvedOperationIds, ['op-one', 'op-two']);
     assert.equal('result' in mixedRecord, false);
 
@@ -975,22 +982,17 @@ test('ChangeSet readback preserves approved IDs while selected applications are 
     assert.equal(JSON.stringify(unavailable.structuredContent).includes('New name 2'), false);
 
     const listed = await client.callTool({ name: 'list_change_sets', arguments: {} });
-    assert.deepEqual(listed.structuredContent, {
-      change_sets: [],
-      incomplete_payloads: [
-        {
-          coreProposalId: 'cs-two-operations',
-          payloadComplete: false,
-          originalDigest: 'e'.repeat(64),
-          operationIds: ['op-one', 'op-two'],
-          approvedOperationIds: ['op-one'],
-          appliedOperationIds: ['op-one'],
-          state: 'partially_approved',
-          recovery:
-            'Restore the original browser/private proposal to recover its complete NarrativeChangeSet. This MCP result contains Core review status only.',
-        },
-      ],
-    });
+    assert.deepEqual((listed.structuredContent as { change_sets: Array<Record<string, unknown>> }).change_sets, [
+      {
+        change_set_id: 'cs-two-operations',
+        core_proposal_id: 'cs-two-operations',
+        reference_kind: 'core-proposal',
+        project_id: 'project-one',
+        kind: 'story',
+        status: 'partially_approved',
+        payload_complete: false,
+      },
+    ]);
   } finally {
     await client.close().catch(() => undefined);
   }

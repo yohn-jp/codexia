@@ -3,6 +3,7 @@ import type { ChangeOperation, ChangeProposal, ModuleActionContext, ProposalEvid
 import { exceedsChangeOperationFileLimits, orderKeyAt } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { NARRATIVE_SOURCE_EVIDENCE_BYTES, type NarrativeChangeSet } from '@codexia/contracts/narrative-change-set';
+import { coreProposalIdForChangeSet } from '@codexia/contracts/narrative-reference';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import {
   assertStateProposalFresh,
@@ -68,7 +69,6 @@ export interface NarrativeChangeSetSummary {
   replayed: boolean;
 }
 
-const CORE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 function fail(message: string, code = 'invalid_input'): never {
   throw Object.assign(new TypeError(message), { code });
 }
@@ -158,7 +158,7 @@ export function identifyNarrativeChangeSet(context: ModuleActionContext, changeS
   validateChangeSet(changeSet, context);
   return {
     changeSetId: changeSet.id,
-    coreProposalId: coreProposalId(changeSet.id),
+    coreProposalId: coreProposalIdForChangeSet(changeSet.id),
     sourceFingerprint: createHash('sha256').update(canonicalJson(changeSet), 'utf8').digest('hex'),
     operationIds: changeSet.operations.map(operation => operation.id),
   };
@@ -261,9 +261,6 @@ function assertPrecondition(entity: WorkEntity | undefined, condition: ObjectVal
 }
 function safeHash(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex').slice(0, 48);
-}
-function coreProposalId(sourceId: string): string {
-  return CORE_ID.test(sourceId) ? sourceId : `story-cs-${createHash('sha256').update(sourceId, 'utf8').digest('hex')}`;
 }
 
 function mapEvidence(changeSet: NarrativeChangeSet, story: LoadedStorySnapshot, context: ModuleActionContext): ProposalEvidence[] {
