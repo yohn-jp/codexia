@@ -785,6 +785,7 @@ model CoreProposalStatusBody {
   proposal: CoreChangeProposalBody;
   payloadComplete?: boolean;
   originalDigest?: string;
+  createdBy?: { subject: string; clientId?: string; };
   operationIds?: string[];
   state: "proposed" | "partially_approved" | "approved" | "applied";
   approvedOperationIds: string[];
@@ -2028,6 +2029,7 @@ model ProjectAuditEntryBody {
   actorKind: "owner" | "external-agent" | "unknown";
   /** The actor is an additional user, who is neither of the kinds above. */
   actorMember?: true;
+  proposer?: { actorId: string; clientId?: string; };
   actorId: string | null;
   clientId: string | null;
   occurredAt: string | null;

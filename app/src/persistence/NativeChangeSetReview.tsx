@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type AuthorReviewFeedItem, api } from '../api';
 import { ApiError, isVersionConflict } from '../api-error';
+import { useSessionMember } from '../session-access';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -463,6 +464,7 @@ export function NativeChangeSetReview({
   onOpenSource?: (anchor: SaveEvidenceAnchorCommand, quote: string) => Promise<void>;
   onOpenDocument?: (id: string) => Promise<void>;
 }) {
+  const member = useSessionMember();
   const uniqueElementId = useId();
   const [message, setMessage] = useState('');
   const [sourceQuote, setSourceQuote] = useState<{ key: string; quote: string } | null>(null);
@@ -641,7 +643,7 @@ export function NativeChangeSetReview({
           {feedback}
         </StatusMessage>
       )}
-      {Boolean(canWrite) && projectId.length > 0 && (
+      {Boolean(canWrite) && !member && projectId.length > 0 && (
         <ProjectAuditPanel
           projectId={projectId}
           documentNames={documentNames}
@@ -675,6 +677,8 @@ export function NativeChangeSetReview({
                     </header>
                     <p className={styles.coreNote}>
                       {item.status.proposal.source} · {operationCount}件の操作 · {item.receipts.length}件の適用receipt
+                      {item.status.createdBy !== undefined &&
+                        ` · 提案主体ID: ${item.status.createdBy.subject}${item.status.createdBy.clientId ? `（クライアント: ${item.status.createdBy.clientId}）` : ''}`}
                     </p>
                     {item.status.payloadComplete === false && (
                       <p className={styles.coreNote} role="status">

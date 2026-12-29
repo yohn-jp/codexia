@@ -166,6 +166,12 @@ function AuditHistory({
                   <details>
                     <summary className={styles.coreNote}>記録の詳細</summary>
                     <p className={styles.coreNote}>実行主体ID: {entry.actorId ?? '記録なし'}</p>
+                    {entry.proposer !== undefined && (
+                      <p className={styles.coreNote}>
+                        提案主体ID: {entry.proposer.actorId}
+                        {entry.proposer.clientId !== undefined && `（クライアント: ${entry.proposer.clientId}）`}
+                      </p>
+                    )}
                     {entry.clientId !== null && <p className={styles.rowTarget}>クライアント: {entry.clientId}</p>}
                     <p className={styles.coreNote}>
                       作品の版: {describeVersion(entry.beforeVersion)} → {describeVersion(entry.afterVersion)}
