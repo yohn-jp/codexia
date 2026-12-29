@@ -701,6 +701,13 @@ class TransactionTests(unittest.TestCase):
                 "stepsDigest": "sha256:" + "f" * 64,
                 "image": data["schemaChange"]["image"], "priorImage": prior,
                 "backupRunId": "00000000-0000-4000-8000-000000000001"})
+            # The successful deployment retains its schema change until the committed journal is cleared.
+            committed = {**data, "phase": "committed", "candidateImage": data["schemaChange"]["image"],
+                         "authSettingsSha256": "9" * 64}
+            (directory / "deploy-transaction.json").write_text(json.dumps(committed))
+            self.assertEqual(observer.observe_transaction(directory), {
+                "format": data["format"], "phase": "committed", "sha256": observer.digest(committed)})
+            self.assertEqual((directory / "deploy-transaction.json").read_text(), json.dumps(committed))
             omitted = {k: v for k, v in data.items() if k != "backupRunId"}
             omitted["backupOmitted"] = True
             (directory / "deploy-transaction.json").write_text(json.dumps(omitted))
