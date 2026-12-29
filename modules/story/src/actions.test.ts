@@ -384,7 +384,7 @@ test('native PostgreSQL manuscript projections are visible to scene context alon
   }>('story.scene.context', { sceneId: id }, context);
   assert.equal(result.data.manuscript?.id, `doc-ms-${id}`);
   assert.equal(result.data.manuscript?.filePath, manuscriptPath);
-  assert.equal(result.data.manuscriptBody, markdown.trim());
+  assert.equal(result.data.manuscriptBody, markdown);
   assert.equal(result.data.manuscriptPath, manuscriptPath);
   assert.equal(result.data.manuscriptFileRevision, revision(markdown));
   assert.deepEqual(result.snapshot, reader.snapshot);
@@ -395,7 +395,7 @@ test('native PostgreSQL manuscript projections are visible to scene context alon
     context,
   );
   assert.equal(legacy.data.manuscript?.id, 'ms-vol-main-ch-main-1-sc-1');
-  assert.equal(legacy.data.manuscriptBody, 'Uma enters the cafe.');
+  assert.equal(legacy.data.manuscriptBody, 'Uma enters the cafe.\n');
 
   const full = await readStorySnapshot(reader);
   assert.equal(full.files.get(manuscriptPath)?.content, markdown);
@@ -478,7 +478,7 @@ test('a Story proposal edits prose between Markdown rules at the original UTF-16
           assessment,
           evidenceIds: [],
           target: { manuscriptId: 'ms-vol-main-ch-main-1-sc-1', sceneId: 'sc-1' },
-          precondition: { kind: 'content-hash', value: '243b44ad' },
+          precondition: { kind: 'content-hash', value: '6e43755e' },
           range: { start, end: start + 2 },
           replacement: '記憶',
         },
@@ -643,7 +643,7 @@ test('entity updates validate source revisions and return a reviewable Core prop
   const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
   const context = makeActionContext(reader, { proposals });
   const entity = (await invoke<{ revision: string }>('story.entities.get', { id: 'char-uma' }, context)).data;
-  const updated = await invoke<{ raw: Record<string, unknown> }>(
+  const updated = await invoke<{ name?: string; raw: Record<string, unknown> }>(
     'story.entities.update',
     {
       id: 'char-uma',
@@ -654,6 +654,7 @@ test('entity updates validate source revisions and return a reviewable Core prop
     context,
   );
   assert.equal(updated.data.raw.name, 'Uma Kato');
+  assert.equal(updated.data.name, 'Uma Kato', 'the projected fields follow the updated metadata');
   assert.match(updated.proposals?.[0]?.id ?? '', /^story-proposal-[0-9a-f]{64}$/u);
   // The same operation ID and request returns the registered proposal; a different request is refused.
   const registered = { ...context, findProposal: async () => updated.proposals?.[0] };
@@ -685,6 +686,27 @@ test('entity updates validate source revisions and return a reviewable Core prop
   assert.equal(stale.ok, false);
   if (!stale.ok) assert.equal(stale.error.code, 'operation_precondition_conflict');
   assert.equal(proposals.length, 1);
+});
+
+test('manuscript text keeps its boundary whitespace and is never replaced by entity metadata', async () => {
+  const context = makeActionContext(
+    makeReader(fixtureFiles({ 'manuscript/vol-main/ch-main-1/sc-1.md': '---\ntitle: Door\n---\n\n\u3000Uma enters.\n\n' })),
+  );
+  const scene = await invoke<{ manuscriptBody?: string; manuscript: { id: string; revision: string } }>(
+    'story.scene.context',
+    { sceneId: 'sc-1' },
+    context,
+  );
+  assert.equal(scene.data.manuscriptBody, '\n\u3000Uma enters.\n\n');
+
+  const { id } = scene.data.manuscript;
+  const manuscript = (await invoke<{ revision: string }>('story.entities.get', { id }, context)).data;
+  const rejected = await actionById('story.entities.update').invoke(
+    { id, patch: { status: 'done' }, base_revision: manuscript.revision },
+    context,
+  );
+  assert.equal(rejected.ok, false);
+  if (!rejected.ok) assert.equal(rejected.error.code, 'invalid_input');
 });
 
 test('Story note writes reject untyped source shapes instead of converting them', async () => {
@@ -1477,7 +1499,7 @@ test('suggested tags do not allocate NLP at module load and report optional capa
 });
 
 // Compatibility hashes for the fixed Story fixtures.
-const cafeManuscriptHash = '8264ef5b';
+const cafeManuscriptHash = '95e4bc83';
 
 test('state-proposal lifecycle uses the source manuscript FNV hash', async () => {
   const reader = makeReader(fixtureFiles());

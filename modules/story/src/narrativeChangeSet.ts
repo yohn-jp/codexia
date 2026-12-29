@@ -346,6 +346,9 @@ function writeEntity(
   reads: Map<string, string | null>,
   writes: Map<string, StoryWrite>,
 ): void {
+  // A manuscript file holds the author's text, which entity YAML would replace.
+  if (entity.type === 'manuscript')
+    fail(`Entity ${entity.id} is a manuscript and has no entity metadata`, 'operation_precondition_conflict');
   setFileWrite(files, reads, writes, entity.filePath, content);
 }
 function validateEntityValues(
@@ -485,14 +488,13 @@ export async function buildNarrativeChangeProposal(
       const replacementRange = op.range as ObjectValue;
       const start = Number(replacementRange.start);
       const end = Number(replacementRange.end);
-      if (end > rawBody.trim().length) fail('Manuscript replacement range exceeds the selected body', 'operation_precondition_conflict');
-      const leftTrim = rawBody.length - rawBody.trimStart().length;
+      if (end > rawBody.length) fail('Manuscript replacement range exceeds the selected body', 'operation_precondition_conflict');
       const replacement = String(op.replacement);
-      const body = rawBody.slice(0, leftTrim + start) + replacement + rawBody.slice(leftTrim + end);
+      const body = rawBody.slice(0, start) + replacement + rawBody.slice(end);
       setFileWrite(files, reads, writes, manuscript.filePath, prefix + body, [
-        { fromUtf16: prefix.length + leftTrim + start, toUtf16: prefix.length + leftTrim + end, insert: replacement },
+        { fromUtf16: prefix.length + start, toUtf16: prefix.length + end, insert: replacement },
       ]);
-      manuscript.body = body.trim();
+      manuscript.body = body;
     } else if (op.kind === 'entity.create' || op.kind === 'scene.create') {
       const id = String(op.kind === 'scene.create' ? target.sceneId : target.entityId);
       const type = op.kind === 'scene.create' ? 'scene' : String(target.entityType);

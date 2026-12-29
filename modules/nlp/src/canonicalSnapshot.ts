@@ -79,7 +79,7 @@ function parseFileEntity(path: string, file: SnapshotFile, nativeSceneTitle: str
   if (isMarkdown && (isNativeSceneBody || path.startsWith('manuscript/'))) {
     const manuscript = splitManuscriptMarkdown(file.content);
     raw = manuscript.metadata;
-    body = manuscript.body.trim();
+    body = manuscript.body;
   } else if (isMarkdown) {
     const parsed = frontMatter(file.content);
     if (!parsed) return;

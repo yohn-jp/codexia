@@ -135,7 +135,7 @@ import {
   validateStateEventReferences,
   validateStateEventSemantics,
 } from './operations.js';
-import { findSceneManuscript, type LoadedStorySnapshot, readStorySnapshot, requireStoryEntity } from './snapshot.js';
+import { entityFromMetadata, findSceneManuscript, type LoadedStorySnapshot, readStorySnapshot, requireStoryEntity } from './snapshot.js';
 
 const REVIEW_PATH = `${STORY_STATE_ROOT}/v1/narrative-review.json`;
 const SCENARIO_PATH = `${STORY_STATE_ROOT}/v1/scenarios.json`;
@@ -419,6 +419,8 @@ async function prepareEntityUpdate(input: {
 }): Promise<{ entity: StoryEntity; raw: ObjectValue; content: string; path: string; revision: string; reads: FileRevision[] }> {
   const entity = input.story.entities.get(input.id);
   if (!entity) throw moduleActionInputError(`Entity not found: ${input.id}`);
+  // A manuscript file holds the author's text, which entity YAML would replace.
+  if (entity.type === 'manuscript') throw moduleActionInputError('A manuscript is edited through its text, not as an entity');
   if (typeof input.patch.type === 'string' && input.patch.type !== entity.type)
     throw moduleActionInputError("Cannot change an entity's `type`");
   const patch = { ...input.patch };
@@ -1120,6 +1122,13 @@ const createEntityAction: StoryActionHandler<ReturnType<typeof createEntityInput
   return { id, type, name: typeof data.name === 'string' ? data.name : undefined, tags: data.tags, filePath: path, raw: data };
 };
 
+/** Re-project an updated entity so its response matches the next read of the same metadata. */
+function requireStoryEntityProjection(current: StoryEntity, raw: ObjectValue): StoryEntity {
+  const next = entityFromMetadata(current.filePath, raw, current.id, current.type);
+  if (!next) throw new TypeError(`Story entity projection failed: ${current.id}`);
+  return next;
+}
+
 async function proposeEntityMetadataUpdate(
   input: ObjectValue,
   context: ModuleActionContext,
@@ -1156,7 +1165,8 @@ async function proposeEntityMetadataUpdate(
     effect: 'metadata',
   });
   await context.propose([operation]);
-  return { ...current, raw: update.raw, revision: sourceEntityRevision({ ...current, raw: update.raw }) };
+  const next = requireStoryEntityProjection(current, update.raw);
+  return { ...next, revision: sourceEntityRevision(next) };
 }
 
 function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {

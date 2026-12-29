@@ -639,7 +639,7 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
         '---\ntitle: 夜明け\nauthor_note: preserve-source-proposal-metadata\ncustom:\n  nested: true\n---\n',
       ),
     );
-    assert.ok(committedSourceFormatted.endsWith('星野は夜明けを待った……。\n\n「もう大丈夫だ。」\n'));
+    assert.ok(committedSourceFormatted.endsWith('星野は夜明けを待った……。\n\n「もう大丈夫だ。」'));
 
     const appliedVersion = committedReader.snapshot.projectVersion;
     await fixture.close();
