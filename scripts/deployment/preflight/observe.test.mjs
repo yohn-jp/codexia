@@ -461,6 +461,57 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
   assert.equal(planFromObservations(running).plan.candidateRoute, 'R1');
   assert.equal(planFromObservations({ ...f, intent: 'install' }).plan.candidateRoute, 'R0');
 });
+test('an API epoch step is an R8 update with its own approval and never omits the backup', () => {
+  const f = fixture();
+  const prior = {
+    ...f.priorBackend,
+    image: image('9'),
+    identity: { ...f.priorBackend.identity, version: '0.9.0', sourceSha: '9'.repeat(40), apiEpoch: 1 },
+  };
+  f.priorBackend = prior;
+  f.host.backend.writer = { image: prior.image, identity: prior.identity, authMode: 'better-auth' };
+  f.edge.backend = { ...f.edge.backend, apiEpoch: 1, version: '0.9.0' };
+  f.edge.frontend = { ...f.edge.frontend, apiEpoch: 1, version: '0.9.0', sourceSha: '9'.repeat(40) };
+  const { plan } = planFromObservations(f);
+  assert.equal(plan.candidateRoute, 'R8');
+  assert.deepEqual(plan.observation.changeAxes, ['backend', 'frontend', 'api-epoch']);
+  assert.deepEqual(plan.requiredApprovals, ['api-epoch-upgrade']);
+  assert.deepEqual(plan.blockers, ['approval-required']);
+  // A screen that already serves the candidate epoch beside the old Backend was not published by this flow.
+  const mismatched = structuredClone(f);
+  mismatched.edge.frontend.apiEpoch = 2;
+  assert.ok(planFromObservations(mismatched).plan.blockers.includes('unsupported-api-epoch-change'));
+
+  // Held after the candidate was proven: both the old and the already switched screen resume forward.
+  const held = structuredClone(f);
+  held.host.backend = { state: 'held', priorImage: prior.image };
+  held.host.releaseCertificate = { identity: prior.identity };
+  held.host.topology.systemUnits = { ...held.host.topology.systemUnits, gateState: 'closed' };
+  held.edge.backend = null;
+  held.host.transaction = {
+    format: 'codexia-deploy-transaction/v2',
+    phase: 'pending',
+    sha256: h('9'),
+    apiEpochUpgrade: {
+      from: 1,
+      to: 2,
+      image: f.candidateBackend.image,
+      frontendPending: true,
+      priorImage: prior.image,
+      backupRunId: '00000000-0000-4000-8000-000000000001',
+    },
+  };
+  for (const served of [1, 2]) {
+    held.edge.frontend.apiEpoch = served;
+    const resumed = planFromObservations(held).plan;
+    assert.deepEqual(
+      [resumed.observation.state.T, resumed.observation.state.B, resumed.observation.state.D],
+      ['held', 'held', 'compatible'],
+    );
+    assert.equal(resumed.candidateRoute, 'R8', String(served));
+    assert.deepEqual(resumed.requiredApprovals, ['api-epoch-upgrade']);
+  }
+});
 test('noncompatible epoch, persistence and auth changes are observed but never admitted', () => {
   const f = fixture();
   const prior = { ...f.priorBackend, image: image('9'), identity: { ...f.priorBackend.identity, version: '0.9.0', apiEpoch: 1 } };
@@ -468,10 +519,12 @@ test('noncompatible epoch, persistence and auth changes are observed but never a
   f.host.backend.writer = { image: prior.image, identity: prior.identity, authMode: 'better-auth' };
   f.edge.backend = { ...f.edge.backend, apiEpoch: 1, version: '0.9.0' };
   f.edge.frontend = { ...f.edge.frontend, apiEpoch: 1, version: '0.9.0' };
+  f.candidateBackend.identity = { ...f.candidateBackend.identity, apiEpoch: 3 };
+  f.candidateFrontend.identity = { ...f.candidateFrontend.identity, apiEpoch: 3 };
   const blocked = planFromObservations(f).plan;
   assert.equal(blocked.candidateRoute, 'R0');
   assert.equal(blocked.route, 'R0');
-  assert.ok(blocked.blockers.includes('state-or-intent-not-admitted'));
+  assert.ok(blocked.blockers.includes('unsupported-api-epoch-change'));
   assert.deepEqual(blocked.observation.changeAxes, ['backend', 'frontend', 'api-epoch']);
   f.preservationReceipt = { verified: true };
   assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');

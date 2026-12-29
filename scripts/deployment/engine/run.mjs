@@ -8,6 +8,7 @@ import { admitBootstrap, assertInitialFrontendReady, ownerSetupFrontendBindings 
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import {
   frontendMatches,
+  heldChange,
   initialPublicationBoundaryReady,
   initialPublicationBoundaryUnmet,
   planFromObservations,
@@ -43,6 +44,8 @@ export const PHASE_CHANGES = Object.freeze({
   // Owner activation preparation closes the setup-only writer and fixes the owner subject: A unprepared → ready, B setup → absent.
   'prepare-activation': { state: ['A', 'B'], binding: ['authSha256', 'backendSha256', 'databaseSha256', 'transactionSha256'] },
   backend: { state: ['B', 'A', 'T'], binding: ['backendSha256', 'authSha256', 'transactionSha256', 'databaseSha256'] },
+  // The same deployment transaction, stopped before publication.
+  'backend-hold': { state: ['B', 'A', 'T'], binding: ['backendSha256', 'authSha256', 'transactionSha256', 'databaseSha256'] },
 });
 
 export class UnexpectedChange extends Error {
@@ -158,9 +161,12 @@ export const ownerSetupVerdict = (state, host, edge, enrollment) => {
  * `wait` the pause between the bounded re-observations of a just published Frontend.
  */
 export async function runDeployment({ request, ports, clock = () => new Date(), wait = delay }) {
-  const admitted = await admitCertifiedDeployment(request.admission);
+  const granted = request.preflight.approved?.plan?.requiredApprovals ?? [];
+  // Granted only by the reviewed plan, which the preflight below binds to the operator's approval.
+  const epochUpgrade = granted.includes('api-epoch-upgrade');
+  const admitted = await admitCertifiedDeployment({ ...request.admission, apiEpochUpgradeApproved: epochUpgrade });
   const { mode } = admitted;
-  const phases = selectPhases({ changes: request.changes });
+  const phases = selectPhases({ changes: { ...request.changes, backendHold: epochUpgrade } });
   assert.ok(!phases.includes('host-config') || mode === 'bootstrap', 'Host configuration is only admitted for the bootstrap route');
   assert.ok(!phases.includes('backend') || mode !== 'bootstrap', 'The bootstrap route does not activate the ordinary Backend');
   const { preflight: input } = request;
@@ -356,6 +362,15 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
         return /^[a-f0-9]{64}$/u.test(fresh.host.database?.settingsSha256 ?? '') ? 'converged' : 'unknown';
       return 'pending';
     }
+    if (phase === 'backend-hold') {
+      if (axisUnknown(state, ['B', 'T', 'F'])) return 'unknown';
+      // The Frontend already serves the candidate epoch, or this candidate is already proven and held for the switch.
+      if (edge?.frontend?.apiEpoch === admitted.backend.identity.apiEpoch) return 'converged';
+      const held = fresh.host.transaction?.apiEpochUpgrade;
+      return fresh.host.backend?.state === 'held' && held?.frontendPending && held.image === admitted.certificate.image
+        ? 'converged'
+        : 'pending';
+    }
     if (phase === 'backend') {
       if (mode === 'activation' && state.A !== 'ready') return 'unknown';
       if (axisUnknown(state, ['B', 'T'])) return 'unknown';
@@ -460,6 +475,60 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
       await settle(phase, fresh);
     });
 
+  // The deployment transaction of the `backend-hold` and `backend` phases.
+  const deployBackend = phase => async () => {
+    // lifecycle.mjs owns the deploy lock. Everything it can re-verify under that lock is handed over (the approved
+    // prior release and the mode-specific activation evidence); the rest is re-checked just before and verified after.
+    const settled = await reconcileLifecycle({
+      journalPresent: await ports.lifecycle.journalPresent(),
+      // Recovery changes the VM: from here the phase counts as started, whatever the observation after it says.
+      recover: () => {
+        applied.add(phase);
+        return ports.lifecycle.recover();
+      },
+      observeRelease: ports.lifecycle.observeRelease,
+      previousRelease: request.previousRelease ?? null,
+      targetRelease: admitted.certificate.image,
+    });
+    const fresh = await preflight();
+    const verdict = phaseState(phase, fresh);
+    if (verdict === 'unknown') throw new StateUnknown(`${phase} state is unknown`);
+    if (verdict === 'converged' && settled === 'converged') throw new ExternalChange();
+    const held = fresh.host.backend?.state === 'held' ? heldChange(fresh.host.transaction) : null;
+    const priorImage = fresh.host.backend?.state === 'running' ? fresh.host.backend.writer.image : (fresh.host.backend?.priorImage ?? '');
+    const backupOmissionApproved = input.approved.plan.requiredApprovals.includes('backup-omission');
+    assert.equal(
+      fresh.plan.requiredApprovals.includes('backup-omission'),
+      backupOmissionApproved,
+      'Backup admission changed after approval',
+    );
+    await withPrivateDirectory('codexia-certificate-', async directory => {
+      const certificateFile = path.join(directory, 'certificate.json');
+      fs.writeFileSync(certificateFile, JSON.stringify(admitted.certificate), { mode: 0o600, flag: 'wx' });
+      applied.add(phase);
+      await runAnsible(
+        'deploy',
+        deployAnsibleVariables({
+          admitted,
+          certificateFile,
+          flags: input.flags,
+          evidence: fresh.evidence,
+          // An epoch step switches the Frontend between its two transactions, so the served one is observed again.
+          deployedUiEpoch: epochUpgrade ? fresh.edge.frontend?.apiEpoch : admitted.deployedUiEpoch,
+          priorImage,
+          schemaPlan: fresh.host.database?.schemaPlan ?? null,
+          heldSchemaChange: held,
+          schemaChangeApproved: fresh.plan.requiredApprovals.includes('database-schema-change'),
+          backupOmissionApproved,
+          approvedAuthSettings,
+          apiEpochUpgradeApproved: epochUpgrade,
+        }),
+        null,
+      );
+    });
+    await settle(phase, fresh);
+  };
+
   const errors = {};
   const failures = {};
   // settle() has already re-observed and verified convergence under the host lock; the
@@ -488,7 +557,9 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
       },
       frontend: {
         observe: kind => observedPhase('frontend', kind, () => look('frontend')),
-        apply: transaction('frontend', ({ lock }) => ports.publishFrontend({ admitted, lock })),
+        apply: transaction('frontend', ({ lock, fresh }) =>
+          ports.publishFrontend({ admitted, lock, unpublished: fresh.host.backend?.state === 'held' }),
+        ),
       },
       'owner-setup': {
         observe: kind => observedPhase('owner-setup', kind, () => look('owner-setup')),
@@ -565,58 +636,13 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
           }),
         ),
       },
+      'backend-hold': {
+        observe: kind => observedPhase('backend-hold', kind, () => look('backend-hold')),
+        apply: deployBackend('backend-hold'),
+      },
       backend: {
         observe: kind => observedPhase('backend', kind, () => look('backend')),
-        apply: async () => {
-          // lifecycle.mjs owns the deploy lock. Everything it can re-verify under that lock is handed over (the approved
-          // prior release and the mode-specific activation evidence); the rest is re-checked just before and verified after.
-          const settled = await reconcileLifecycle({
-            journalPresent: await ports.lifecycle.journalPresent(),
-            // Recovery changes the VM: from here the phase counts as started, whatever the observation after it says.
-            recover: () => {
-              applied.add('backend');
-              return ports.lifecycle.recover();
-            },
-            observeRelease: ports.lifecycle.observeRelease,
-            previousRelease: request.previousRelease ?? null,
-            targetRelease: admitted.certificate.image,
-          });
-          const fresh = await preflight();
-          const verdict = phaseState('backend', fresh);
-          if (verdict === 'unknown') throw new StateUnknown('backend state is unknown');
-          if (verdict === 'converged' && settled === 'converged') throw new ExternalChange();
-          const held = fresh.host.backend?.state === 'held' ? (fresh.host.transaction?.schemaChange ?? null) : null;
-          const priorImage = fresh.host.backend?.state === 'running' ? fresh.host.backend.writer.image : held ? held.priorImage : '';
-          const backupOmissionApproved = input.approved.plan.requiredApprovals.includes('backup-omission');
-          assert.equal(
-            fresh.plan.requiredApprovals.includes('backup-omission'),
-            backupOmissionApproved,
-            'Backup admission changed after approval',
-          );
-          await withPrivateDirectory('codexia-certificate-', async directory => {
-            const certificateFile = path.join(directory, 'certificate.json');
-            fs.writeFileSync(certificateFile, JSON.stringify(admitted.certificate), { mode: 0o600, flag: 'wx' });
-            applied.add('backend');
-            await runAnsible(
-              'deploy',
-              deployAnsibleVariables({
-                admitted,
-                certificateFile,
-                flags: input.flags,
-                evidence: fresh.evidence,
-                deployedUiEpoch: admitted.deployedUiEpoch,
-                priorImage,
-                schemaPlan: fresh.host.database?.schemaPlan ?? null,
-                heldSchemaChange: held,
-                schemaChangeApproved: fresh.plan.requiredApprovals.includes('database-schema-change'),
-                backupOmissionApproved,
-                approvedAuthSettings,
-              }),
-              null,
-            );
-          });
-          await settle('backend', fresh);
-        },
+        apply: deployBackend('backend'),
       },
     },
     (phase, error) => {

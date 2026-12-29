@@ -53,7 +53,7 @@ const identity = (sourceSha, extra = {}) => ({
 });
 
 /** A simulated world: the host and edge the observation ports read, and the executables that change it. */
-function build({ mode = 'update', sources, git, main, mutateCertificate }) {
+function build({ mode = 'update', sources, git, main, mutateCertificate, candidateEpoch = 1 }) {
   const archive = Buffer.from('certified frontend archive');
   const archiveSha256 = createHash('sha256').update(archive).digest('hex');
   const certificate = {
@@ -82,7 +82,7 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
       },
     },
     image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}`,
-    identity: identity(sources.backend),
+    identity: identity(sources.backend, { apiEpoch: candidateEpoch }),
   };
   mutateCertificate?.(certificate);
   const frontendIdentity = {
@@ -90,7 +90,7 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
     version: '0.1.2',
     sourceSha: sources.frontend,
     profile: 'full',
-    apiEpoch: 1,
+    apiEpoch: candidateEpoch,
   };
   const oldIdentity = identity('a'.repeat(40), { version: '0.1.1' });
   const clockState = { value: Date.parse('2026-11-24T00:00:00.000Z') };
@@ -115,11 +115,17 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
   const frontendRunning = version => ({
     deployment: { versionId: 'v1' },
     frontendState: 'running',
-    frontend: { ...frontendIdentity, version },
+    frontend: { ...frontendIdentity, version, apiEpoch: version === frontendIdentity.version ? candidateEpoch : 1 },
     frontendArtifactDigest: version === frontendIdentity.version ? archiveSha256 : h('9'),
   });
   const backendRunning = (image, ident) => ({ state: 'running', writer: { image, identity: ident, authMode: 'better-auth' } });
-  const publicBackend = ident => ({ name: 'codexia', version: ident.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true });
+  const publicBackend = ident => ({
+    name: 'codexia',
+    version: ident.version,
+    profile: 'full',
+    apiEpoch: ident.apiEpoch,
+    standaloneOAuth: true,
+  });
   let intent = 'update';
   let evidenceFlags = {};
   let bootstrap = {};
@@ -292,7 +298,32 @@ function ports(s, calls, hooks = {}) {
         calls.push(`ansible:${stage}:${lock ? 'locked' : 'unlocked'}`);
         hooks.vars?.(stage, vars, extraVarsFile);
         await hooks[stage]?.(lock, vars);
-        if (stage === 'deploy') {
+        const { certificate, installedIdentity, world } = s;
+        if (
+          stage === 'deploy' &&
+          vars.codexia_api_epoch_upgrade_approved &&
+          vars.codexia_deployed_ui_epoch !== certificate.identity.apiEpoch
+        ) {
+          // The lifecycle keeps the proven candidate closed until the Frontend of its epoch is served.
+          world.host.backend = { state: 'held', priorImage: installedImage };
+          world.host.releaseCertificate = { identity: installedIdentity };
+          world.host.topology.systemUnits = { ...world.host.topology.systemUnits, gateState: 'closed' };
+          world.host.transaction = {
+            format: 'codexia-deploy-transaction/v2',
+            phase: 'pending',
+            sha256: h('9'),
+            apiEpochUpgrade: {
+              from: installedIdentity.apiEpoch,
+              to: certificate.identity.apiEpoch,
+              image: certificate.image,
+              frontendPending: true,
+              priorImage: installedImage,
+              backupRunId: '00000000-0000-4000-8000-000000000001',
+            },
+          };
+          world.edge.backend = null;
+        } else if (stage === 'deploy') {
+          s.world.host.transaction = null;
           s.world.host.backend = {
             state: 'running',
             writer: {
@@ -309,7 +340,7 @@ function ports(s, calls, hooks = {}) {
             name: 'codexia',
             version: s.certificate.identity.version,
             profile: 'full',
-            apiEpoch: 1,
+            apiEpoch: s.certificate.identity.apiEpoch,
             standaloneOAuth: true,
           };
           if (s.mode === 'activation') s.world.host.database.authState = 'ready';
@@ -337,11 +368,13 @@ function ports(s, calls, hooks = {}) {
       },
     },
     lifecycle: {
-      journalPresent: async () => false,
+      journalPresent: async () => Boolean(s.world.host.transaction),
       recover: async () => {},
-      observeRelease: async () => s.world.host.backend?.writer?.image ?? null,
+      // The release record is only replaced on commit, so a held step still names the prior release.
+      observeRelease: async () => s.world.host.backend?.writer?.image ?? s.world.host.backend?.priorImage ?? null,
     },
-    publishFrontend: async ({ lock }) => {
+    publishFrontend: async ({ lock, unpublished }) => {
+      hooks.publication?.({ unpublished });
       calls.push(`frontend:${lock?.held() ? 'locked' : 'unlocked'}`);
       await hooks.frontend?.();
       s.world.edge = {
@@ -367,10 +400,10 @@ const withoutGitHubVariables = async body => {
   }
 };
 
-function setup(mode = 'update', choose = repo => ({ backend: repo.main, frontend: repo.main }), mutate) {
+function setup(mode = 'update', choose = repo => ({ backend: repo.main, frontend: repo.main }), mutate, options = {}) {
   const repo = repository();
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-state-'));
-  const s = build({ mode, sources: choose(repo), git: (...a) => repo.git(...a), main: repo.main, mutateCertificate: mutate });
+  const s = build({ mode, sources: choose(repo), git: (...a) => repo.git(...a), main: repo.main, mutateCertificate: mutate, ...options });
   return {
     repo,
     state,
@@ -394,6 +427,56 @@ test('an update admits, plans, locks, deploys and re-observes in order with real
     assert.deepEqual(effects(calls), ['frontend:locked', 'ansible:deploy:unlocked']);
     assert.equal(calls[0], 'observe', 'Preflight observation precedes every mutation');
     assert.ok(hostLockFree(state));
+  } finally {
+    cleanup();
+  }
+});
+
+const epochStep = () => setup('update', undefined, undefined, { candidateEpoch: 2 });
+
+test('an API epoch step proves the closed candidate, switches the Frontend, then opens publication', async () => {
+  const { s, state, cleanup } = epochStep();
+  try {
+    assert.deepEqual(s.plan.requiredApprovals, ['api-epoch-upgrade']);
+    const calls = [];
+    const served = [];
+    const result = await run(s, state, calls, {
+      vars: (_stage, vars) => served.push([vars.codexia_api_epoch_upgrade_approved, vars.codexia_deployed_ui_epoch]),
+      publication: ({ unpublished }) => served.push(unpublished),
+    });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked', 'frontend:locked', 'ansible:deploy:unlocked']);
+    assert.deepEqual(served, [[true, 1], true, [true, 2]]);
+  } finally {
+    cleanup();
+  }
+});
+
+test('an API epoch step without its approval has no effect', async () => {
+  const { s, state, cleanup } = epochStep();
+  try {
+    s.approved.approval = { ...s.approved.approval, grants: [] };
+    const calls = [];
+    await assert.rejects(() => run(s, state, calls));
+    assert.deepEqual(effects(calls), []);
+  } finally {
+    cleanup();
+  }
+});
+
+test('a failed Frontend switch leaves the epoch step held and unpublished', async () => {
+  const { s, state, cleanup } = epochStep();
+  try {
+    const calls = [];
+    const result = await run(s, state, calls, {
+      frontend: async () => {
+        throw new Error('publish failed');
+      },
+    });
+    assert.notEqual(result.verdict, 'VERIFIED');
+    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked', 'frontend:locked']);
+    assert.equal(s.world.host.backend.state, 'held');
+    assert.equal(s.world.host.topology.systemUnits.gateState, 'closed');
   } finally {
     cleanup();
   }

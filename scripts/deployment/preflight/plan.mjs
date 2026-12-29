@@ -202,6 +202,7 @@ export function createDeploymentPlan({
     'unverified-bootstrap-publication',
     'unconverged-tunnel-ingress',
     'missing-backup-destination',
+    'unsupported-api-epoch-change',
   ];
   requireCondition(
     Array.isArray(evidenceBlockers) &&
@@ -209,7 +210,9 @@ export function createDeploymentPlan({
       new Set(evidenceBlockers).size === evidenceBlockers.length,
     'Invalid external evidence blockers',
   );
-  const backupOmission = candidateRoute === 'R8' && evidenceBlockers.includes('missing-backup-destination');
+  // An API epoch step is never admitted without a verified pre-change backup.
+  const epochUpgrade = candidateRoute === 'R8' && observation.changeAxes.includes('api-epoch');
+  const backupOmission = candidateRoute === 'R8' && !epochUpgrade && evidenceBlockers.includes('missing-backup-destination');
   const blockers = evidenceBlockers.filter(reason => !backupOmission || reason !== 'missing-backup-destination').sort();
   if (candidateRoute === 'R0') blockers.push('state-or-intent-not-admitted');
   // All positive paths need a pinned host and edge observation; the adapter
@@ -226,7 +229,7 @@ export function createDeploymentPlan({
   )
     blockers.push('incomplete-state-evidence');
   const changeAxes = changes.filter(key => observation.changeAxes.includes(key));
-  const migrationAxes = ['api-epoch', 'oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
+  const migrationAxes = ['oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
   const schemaChange = candidateRoute === 'R8' && changeAxes.includes('sql-ledger');
   if (candidateRoute === 'R8' && changeAxes.some(key => migrationAxes.includes(key))) blockers.push('incompatible-ordinary-update');
   const requiresPreservation =
@@ -251,6 +254,8 @@ export function createDeploymentPlan({
   // itself after the writer stops and before the DDL; no earlier receipt can stand in for it.
   // A physical schema change is an explicit, separately approved change of an otherwise ordinary update.
   if (backupOmission) requiredApprovals.push('backup-omission');
+  // The Preflight blocks every epoch difference other than one step forward.
+  if (epochUpgrade) requiredApprovals.push('api-epoch-upgrade');
   if (schemaChange) requiredApprovals.push('database-schema-change');
   if (candidateRoute === 'R8' && changeAxes.includes('auth-settings')) requiredApprovals.push('auth-settings');
   if (candidateRoute === 'R4' && (observation.bootstrapResume || ['absent', 'pristine'].includes(state.D))) {

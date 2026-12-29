@@ -776,8 +776,11 @@ export async function buildDeps(
     const backend = observed.host?.backend;
     const held = backend?.state === 'held' ? (observed.host.transaction?.schemaChange ?? null) : null;
     const writer = backend?.state === 'running' ? backend.writer : null;
-    const priorImage = writer?.image ?? (held ? backend.priorImage : null);
-    const priorFingerprint = writer ? writer.identity?.migrationFingerprint : held?.from;
+    const priorImage = writer?.image ?? (backend?.state === 'held' ? backend.priorImage : null);
+    // A held API epoch step without SQL still carries the retained prior release's schema.
+    const priorFingerprint = writer
+      ? writer.identity?.migrationFingerprint
+      : (held?.from ?? observed.host?.releaseCertificate?.identity?.migrationFingerprint);
     const candidate = state.release?.admission?.certificate;
     if (
       !skipSchemaPlan &&
@@ -1201,14 +1204,15 @@ export async function buildDeps(
   };
 
   const baseEnvironment = { PATH: '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin', HOME: serviceHome, LANG: 'C.UTF-8' };
-  const publisherFor = async ({ admitted, lock }) => {
+  const publisherFor = async ({ admitted, lock, unpublished = false }) => {
     const options = state.edgeOptions;
     if (!options) throw new NeedsAction('EDGE_UNAVAILABLE', 'Frontend公開に必要なCloudflare経路が未構成', 'R4のCloudflare収束後に再実行');
     // The engine calls this port only for the admitted publication phase, under its host lock.
     const edge = seam.createDeploymentEdge({ ...options, workerToken: await cloudflare.token('publication') });
     const observeEdge = () => edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
-    // A protected restore publishes the certified Frontend while the Backend is stopped and the gate is closed.
-    const recovery = admitted.mode === 'recovery';
+    // A protected restore and a held API epoch step publish the certified Frontend while the Backend is stopped and the
+    // gate is closed.
+    const recovery = admitted.mode === 'recovery' || unpublished;
     const initial = admitted.mode === 'bootstrap';
     return (
       initial

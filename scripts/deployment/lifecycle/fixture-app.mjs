@@ -98,9 +98,11 @@ async function candidate(ctx, key, base, { baseKey, table, historyTable, failed 
   const image = `${ctx.imageRepository}@${digest}`;
   const record = table
     ? ['record-schema', key, baseKey, image]
-    : key === 'failed' || key === 'incompatible'
-      ? [`record-${key}`, image]
-      : ['record-auth', 'app-update', image];
+    : key === 'epoch-upgrade'
+      ? ['record-incompatible', image, key, baseKey]
+      : key === 'failed' || key === 'incompatible'
+        ? [`record-${key}`, image]
+        : ['record-auth', 'app-update', image];
   await ctx.run(process.execPath, [join(ctx.repoRoot, 'scripts/deployment/lifecycle/app.mjs'), ...record]);
   return image;
 }
@@ -167,6 +169,43 @@ async function assertHold(ctx) {
 async function assertHealthy(ctx, image) {
   assert.equal(await inspectApi(ctx, '{{.State.Health.Status}} {{.ImageName}}'), `healthy ${image}`);
   assert.equal(await gate(ctx), 'open');
+}
+
+/** The same application one API epoch ahead: held after its proof, published once the Frontend epoch matches. */
+async function runEpochUpgrade(ctx, baseKey, baseImage) {
+  await ctx.setState('api_epoch_upgrade', 'IN_PROGRESS');
+  const image = await candidate(ctx, 'epoch-upgrade', baseImage, { baseKey, nextEpoch: true });
+  const installed = (await jsonRootless(ctx, releaseFile(ctx))).identity.apiEpoch;
+  await expectDeployFailure(ctx, 'epoch-upgrade', {
+    stage: 'deploy-epoch-unapproved',
+    message: /API epoch or persistence format changed/u,
+  });
+  await fileMissing(ctx, journalFile(ctx));
+  await assertHealthy(ctx, baseImage);
+
+  const approved = 'codexia_api_epoch_upgrade_approved: true\n';
+  const oldScreen = join(ctx.tmp, 'epoch-vars-old-screen.yml');
+  await writeFile(oldScreen, `${approved}codexia_deployed_ui_epoch: ${installed}\n`);
+  await ctx.runDeploy('epoch-upgrade', { stage: 'deploy-epoch-held', varsFile: oldScreen });
+  await assertHold(ctx);
+  const intent = await jsonRootless(ctx, journalFile(ctx));
+  assert.equal(intent.apiEpochUpgrade.frontendPending, true);
+  assert.equal((await jsonRootless(ctx, releaseFile(ctx))).image, baseImage);
+  // Recovery alone never restarts either release while the Frontend switch is pending.
+  await expectDeployFailure(ctx, baseKey, { stage: 'deploy-epoch-old-release' });
+  await assertHold(ctx);
+
+  // The Frontend now serves the candidate epoch; the approved resumption opens publication.
+  const resume = join(ctx.tmp, 'epoch-vars-resume.yml');
+  const held = { prior: baseImage, backupRunId: intent.backupRunId };
+  await writeFile(resume, `${approved}codexia_expected_held_schema_change: ${JSON.stringify(held)}\n`);
+  await ctx.runDeploy('epoch-upgrade', { stage: 'deploy-epoch-resumed', varsFile: resume });
+  await fileMissing(ctx, journalFile(ctx));
+  await assertHealthy(ctx, image);
+  assert.equal((await jsonRootless(ctx, releaseFile(ctx))).identity.apiEpoch, installed + 1);
+  assert.equal(await db(ctx, sentinelQuery), 'preserved');
+  await ctx.setState('api_epoch_upgrade', 'PASS', 'approved step held closed until the Frontend epoch matched, then published forward');
+  return image;
 }
 
 async function runSchemaLifecycle(ctx, baseKey, baseImage) {
@@ -292,14 +331,16 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
     'explicit backup omission, interrupted certification and reapproved forward resume',
   );
 
+  const upgraded = await runEpochUpgrade(ctx, 'schema-resumed', replacement);
+
   await ctx.setState('schema_change_failure_hold', 'IN_PROGRESS');
-  const failedImage = await candidate(ctx, 'schema-failed', replacement, {
-    baseKey: 'schema-resumed',
+  const failedImage = await candidate(ctx, 'schema-failed', upgraded, {
+    baseKey: 'epoch-upgrade',
     table: 'lifecycle_schema_probe_b',
     historyTable: 'lifecycle_history_probe_b',
     failed: true,
   });
-  const failedPlan = await plan(ctx, failedImage, replacement);
+  const failedPlan = await plan(ctx, failedImage, upgraded);
   assert.ok(failedPlan.steps > 0);
   const failedFile = await schemaVars(ctx, 'failed', failedPlan);
   await expectDeployFailure(ctx, 'schema-failed', {

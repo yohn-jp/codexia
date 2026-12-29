@@ -250,14 +250,15 @@
 
 - name: Admit the published candidate against installed API and deployed UI identities
   ansible.builtin.command:
-    argv:
-      - node
-      - "{{ repo_root }}/scripts/deployment/admission/validate.mjs"
-      - --admit
-      - "{{ codexia_deployment_certificate_file }}"
-      - "{{ {'image': (codexia_current_api_repo_digests.stdout | from_json | select('match', codexia_image_pattern) | list | first), 'identity': (codexia_current_identity_result.stdout | from_json)} | to_json | b64encode }}"
-      - "{{ codexia_verified_main_sha }}"
-      - "{{ codexia_deployed_ui_epoch | string }}"
+    argv: >-
+      {{
+        ['node', repo_root + '/scripts/deployment/admission/validate.mjs', '--admit', codexia_deployment_certificate_file,
+         {'image': (codexia_current_api_repo_digests.stdout | from_json | select('match', codexia_image_pattern) | list | first),
+          'identity': (codexia_current_identity_result.stdout | from_json)} | to_json | b64encode,
+         codexia_verified_main_sha, codexia_deployed_ui_epoch | string]
+        + (['database-schema-change'] if codexia_expected_schema_change is defined else [])
+        + (['api-epoch-upgrade'] if (codexia_api_epoch_upgrade_approved | default(false) | bool) else [])
+      }}
   delegate_to: localhost
   become: false
   environment:
@@ -297,7 +298,10 @@
   ansible.builtin.assert:
     that:
       - codexia_expected_schema_change is defined or codexia_candidate_identity.migrationFingerprint == codexia_current_identity.migrationFingerprint
-      - codexia_candidate_identity.apiEpoch == codexia_current_identity.apiEpoch
+      - >-
+        codexia_candidate_identity.apiEpoch == codexia_current_identity.apiEpoch or
+        ((codexia_api_epoch_upgrade_approved | default(false) | bool) and
+        codexia_candidate_identity.apiEpoch == codexia_current_identity.apiEpoch + 1)
       - codexia_candidate_identity.persistenceFormat == codexia_current_identity.persistenceFormat
     fail_msg: API epoch or persistence format changed, or the database schema changed without an approved plan.
   vars:
@@ -473,6 +477,8 @@
           'authSettingsDigest': codexia_auth_settings_sha256,
           'schemaChange': codexia_expected_schema_change | default(none),
           'heldSchemaChange': codexia_expected_held_schema_change | default(none),
+          'apiEpochUpgradeApproved': codexia_api_epoch_upgrade_approved | default(false) | bool,
+          'deployedUiEpoch': codexia_deployed_ui_epoch,
           'backupOmissionApproved': codexia_backup_omission_approved | default(false) | bool,
           'firstActivation': codexia_expected_first_activation | default(none),
           'recoveryActivation': codexia_expected_recovery_activation | default(none),
@@ -485,6 +491,7 @@
   register: codexia_deploy_transaction
   changed_when: >-
     ('UPDATED ' + codexia_image) in (codexia_deploy_transaction.stdout_lines | default([])) or
+    ('HELD_FOR_FRONTEND ' + codexia_image) in (codexia_deploy_transaction.stdout_lines | default([])) or
     ('REPAIRED ' + codexia_image) in (codexia_deploy_transaction.stdout_lines | default([]))
   failed_when: false
   no_log: true
@@ -500,7 +507,7 @@
 
 - name: Report the admitted image deployment result
   ansible.builtin.debug:
-    msg: "{{ 'Updated' if ('UPDATED ' + codexia_image) in codexia_deploy_transaction.stdout_lines else 'Repaired host state for' if ('REPAIRED ' + codexia_image) in codexia_deploy_transaction.stdout_lines else 'Verified already active' }} image {{ codexia_image }}."
+    msg: "{{ 'Verified, publication still closed for' if ('HELD_FOR_FRONTEND ' + codexia_image) in codexia_deploy_transaction.stdout_lines else 'Updated' if ('UPDATED ' + codexia_image) in codexia_deploy_transaction.stdout_lines else 'Repaired host state for' if ('REPAIRED ' + codexia_image) in codexia_deploy_transaction.stdout_lines else 'Verified already active' }} image {{ codexia_image }}."
 
 # A retry after an already committed rollout can complete an interrupted worker switch.
 # An operator-disabled worker, including a restore target, remains fenced.
@@ -508,6 +515,8 @@
   when:
     - codexia_api_present | bool
     - codexia_expected_recovery_activation is not defined
+    # An epoch step that still waits for its Frontend has not committed a release yet.
+    - ('HELD_FOR_FRONTEND ' + codexia_image) not in codexia_deploy_transaction.stdout_lines
   block:
     - name: Observe the installed host release after the API transaction
       ansible.builtin.stat:

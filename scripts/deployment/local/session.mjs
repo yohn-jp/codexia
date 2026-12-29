@@ -7,7 +7,7 @@ import { nativeAccessAddress } from '../../release/frontend/initial-publication.
 import { ownerSetupVerdict, registeredOwnerCheckpointReady } from '../engine/run.mjs';
 import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { r4PublicationUnmet } from '../preflight/observe.mjs';
+import { heldChange, r4PublicationUnmet } from '../preflight/observe.mjs';
 import { approvalDigest } from './approvals.mjs';
 import { closingPublicResources, retiredImportVariables, retiredProtocolResources } from './cloudflare-observer.mjs';
 import { describeFailure, redactText } from './diagnostics.mjs';
@@ -95,7 +95,9 @@ function observedActivation(plan, host) {
   const { B, F } = plan.observation.state;
   const gate = host.topology?.systemUnits?.gateState;
   if (['absent', 'setup', 'held'].includes(B)) return 'NOT_ACTIVE';
-  if (routeOf(plan) === 'R8' && B === 'compatible' && F === 'compatible' && gate === 'open') return 'ACTIVE';
+  // Before an admitted API epoch step the certified candidate Frontend necessarily differs from the serving pair.
+  const pendingStep = plan.observation.changeAxes.includes('api-epoch');
+  if (routeOf(plan) === 'R8' && B === 'compatible' && (F === 'compatible' || pendingStep) && gate === 'open') return 'ACTIVE';
   return 'UNKNOWN';
 }
 
@@ -259,7 +261,7 @@ const intentOf = ({ host }) =>
   host?.backend?.state === 'running' ||
   (host?.backend?.state === 'held' &&
     host.transaction?.phase === 'pending' &&
-    host.transaction.schemaChange?.priorImage === host.backend.priorImage &&
+    heldChange(host.transaction)?.priorImage === host.backend.priorImage &&
     Boolean(host.backend.priorImage))
     ? 'update'
     : 'install';
@@ -381,6 +383,13 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
   };
 }
 
+/** What an API epoch step means for the operator and every connected client. */
+const API_EPOCH_NOTICE = Object.freeze([
+  'API epoch を 1 進めます。候補 Backend を確認してから認定 Frontend に切り替え、両方が一致するまで公開を停止します。',
+  '更新前の版は API が合わなくなります。ブラウザは再読込し、iOS アプリは対応版に更新し、MCP クライアントは再接続してツールを再取得してください。',
+  'Frontend の切替以降は旧版に自動で戻しません。中断した場合は公開を停止したまま、同じコマンドで再開します。',
+]);
+
 const activationFlags = route => (route === 'R6' ? { initialInstall: true, databaseUse: true } : {});
 
 const reasonOf = (error, fallback) => (/^[A-Z][A-Z0-9_]{2,63}$/u.test(error?.code ?? '') ? error.code : fallback);
@@ -393,6 +402,7 @@ const checkStatus = { OK: 'VERIFIED', PENDING: 'NOT_RUN', MISSING: 'FAILED', UNK
 
 const PHASE_NAME = {
   'host-config': 'ホスト設定',
+  'backend-hold': '候補 Backend の確認（公開停止のまま）',
   cloudflare: 'Cloudflare 収束',
   frontend: 'Frontend 公開',
   'owner-setup': 'Owner 登録の引渡し',
@@ -1450,14 +1460,23 @@ export async function runLocalBootstrap({ command, deps }) {
         } else {
           const authSettings = plan.requiredApprovals.includes('auth-settings');
           const omitBackup = plan.requiredApprovals.includes('backup-omission');
+          const epochUpgrade = plan.requiredApprovals.includes('api-epoch-upgrade');
           const gate = omitBackup
             ? 'r8-without-backup'
-            : resumePublication
-              ? 'r5-owner-publish'
+            : epochUpgrade
+              ? 'r8-api-epoch'
+              : resumePublication
+                ? 'r5-owner-publish'
+                : authSettings
+                  ? 'r8-auth-settings'
+                  : (shape.gate ?? planRoute.toLowerCase());
+          const label = resumePublication
+            ? 'R5 登録専用APIの公開再開'
+            : epochUpgrade
+              ? 'R8 API epoch 更新'
               : authSettings
-                ? 'r8-auth-settings'
-                : (shape.gate ?? planRoute.toLowerCase());
-          const label = resumePublication ? 'R5 登録専用APIの公開再開' : authSettings ? 'R8 認証設定を含む通常更新' : shape.label;
+                ? 'R8 認証設定を含む通常更新'
+                : shape.label;
           const binding = stablePlanDigest(plan);
           const approved = await ui.approve({
             id: gate,
@@ -1466,6 +1485,7 @@ export async function runLocalBootstrap({ command, deps }) {
             question: omitBackup ? '復元点を作成せずBackendを更新してよいですか？' : `${label}を実行してよいですか？`,
             details: [
               ...detail,
+              ...(epochUpgrade ? API_EPOCH_NOTICE : []),
               ...(omitBackup ? ['更新前バックアップなし。DB変更後の障害では旧データを復元できない場合があります。'] : []),
               ...(resumePublication && !interactiveRun
                 ? ['既存の grant のまま登録専用 API の公開だけを再開します。登録キーは再表示せず、再発行は別承認です']
