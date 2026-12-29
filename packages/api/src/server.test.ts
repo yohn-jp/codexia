@@ -5017,7 +5017,7 @@ it('restricts Publishing review payloads and legacy files to authenticated autho
       key: `proposal:${coreId}`,
       expectedVersion: null,
       value: {
-        proposal: { id: coreId, snapshot, operations: [], source: 'mcp' },
+        proposal: { id: coreId, snapshot: { ...snapshot }, operations: [], source: 'mcp' },
         state: 'proposed',
         payloadComplete: false,
         operationIds: ['op-one'],
