@@ -55,19 +55,18 @@ export function makeSnapshotReader(
   const subtitle = typeof settings.subtitle === 'string' ? settings.subtitle.trim() : '';
   async function readMany(paths: readonly string[], encoding: 'utf8' | 'base64' = 'utf8'): Promise<readonly (SnapshotFile | null)[]> {
     if (paths.length > SNAPSHOT_READ_MANY_LIMIT) fail(400, 'invalid_snapshot_batch', 'Too many paths in a snapshot body batch');
-    const files = await resolveSnapshotFiles(
-      manifest.snapshot.projectId,
-      paths.map(path => snapshotFile(manifest, path)),
-      loadRevisions,
-    );
-    return files.map(file => {
+    const requested = paths.map(path => snapshotFile(manifest, path));
+    const files = await resolveSnapshotFiles(manifest.snapshot.projectId, requested, loadRevisions);
+    return files.map((file, index) => {
       if (!file) return null;
+      const stored = requested[index];
       const bytes = Buffer.from(file.content, file.encoding);
       const documentKind = file.documentId ? documentKinds.get(file.documentId) : undefined;
       const order = file.documentId ? documentOrder.get(file.documentId) : undefined;
       return {
         content: bytes.toString(encoding),
         revision: file.revision,
+        ...(stored && 'revisionId' in stored ? { revisionId: stored.revisionId } : {}),
         ...(documentKind ? { documentKind } : {}),
         ...(order === undefined ? {} : { documentOrder: order }),
       };

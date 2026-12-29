@@ -361,7 +361,18 @@ const vocabularySaveInput = declaredInput(
 const vocabularyRemoveInput = declaredInput(
   z.strictObject({ entryId: canonicalUuid('A vocabulary entry ID is required'), idempotencyKey: idempotencyKey(vocabularyKey) }),
 );
-const vocabularyPage = declaredInput(z.strictObject({ offset: z.int().min(0).default(0), limit: z.int().min(1).max(100).default(100) }));
+const vocabularyPage = declaredInput(
+  z.strictObject({
+    offset: z.int().min(0).default(0),
+    limit: z.int().min(1).max(100).default(100),
+    ratedOnly: z.boolean().optional().describe('Include only author-rated expressions'),
+    preferredDocumentIds: z
+      .array(documentUuid('A canonical document identifier is required'))
+      .max(3)
+      .optional()
+      .describe('Prefer entries sourced from these documents in the work'),
+  }),
+);
 const vocabularyPageInput: ValueSchema = {
   parse: value => vocabularyPage.parse(value ?? {}),
   toJSONSchema: vocabularyPage.toJSONSchema,
@@ -650,7 +661,7 @@ export function createCoreActionBuilder(deps: {
       {
         module: 'core',
         action: make('core.vocabulary.list', vocabularyPageInput, async (_context, input) =>
-          store.listVocabulary(projectId, input as { offset: number; limit: number }),
+          store.listVocabulary(projectId, input as ReturnType<typeof vocabularyPage.parse>),
         ),
       },
       { module: 'core', action: make('core.status', emptyInput, async () => store.status(projectId)) },

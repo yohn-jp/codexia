@@ -4024,14 +4024,21 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
   const reader = makeReader(files);
   const context = makeActionContext(reader);
   const entry = (id: string, expression: string, rating?: string) => ({ id, version: 1, createdAt: 'now', expression, rating });
-  context.invoke = async actionId => {
+  const canonicalId = 'e2f5fda3-f976-4cf7-ac09-8338421899c1';
+  const read = async (actionId: string, input: unknown): Promise<ActionResult> => {
+    if (actionId === 'core.document.resolve') {
+      const { path } = input as { path: string };
+      return { ok: true, snapshot: reader.snapshot, data: { documentId: path.endsWith('/sc-2.yaml') ? canonicalId : null } };
+    }
     assert.equal(actionId, 'core.vocabulary.list');
+    assert.deepEqual(input, { offset: 0, limit: 100, ratedOnly: true, preferredDocumentIds: [canonicalId] });
     return {
       ok: true,
       snapshot: reader.snapshot,
       data: { entries: [entry('v-1', '言葉を失う', 'avoid'), entry('v-2', '扉が閉じた', 'like'), entry('v-3', '無評価')], total: 3 },
     };
   };
+  context.invoke = read;
   type Package = {
     purpose: string;
     parts: Array<{ kind: string; value: Record<string, unknown> }>;
@@ -4092,7 +4099,10 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
     }),
   );
   files.set('bible/locations/loc-inn.yaml', yaml({ id: 'loc-inn', type: 'location', name: '宿' }));
-  files.set('bible/characters/char-uma/voice.yaml', 'first_person: 私\n');
+  const profilePath = 'bible/characters/char-uma/profile.yaml';
+  files.set(profilePath, yaml({ id: 'char-uma', type: 'character', name: 'Uma', voice: { first_person: [{ name: '僕' }] } }));
+  const voicePath = 'bible/characters/char-uma/voice.yaml';
+  files.set(voicePath, 'first_person: [{name: 私}]\n');
   const usual = await build({ purpose: 'continuation', budget: undefined });
   assert.equal(usual.budget, 12_000);
   assert.deepEqual(
@@ -4100,8 +4110,29 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
     ['loc-inn', 'char-uma'],
     'long scenes still leave room for who and where at the default budget',
   );
-  assert.match(JSON.stringify(byKind(usual, 'entity')), /first_person/u);
+  assert.deepEqual(byKind(usual, 'declared-voice'), [
+    {
+      entityId: 'char-uma',
+      path: profilePath,
+      revision: revision(requiredValue(files.get(profilePath))),
+      patterns: { firstPerson: ['僕'] },
+    },
+    {
+      entityId: 'char-uma',
+      path: voicePath,
+      revision: revision(requiredValue(files.get(voicePath))),
+      patterns: { firstPerson: ['私'] },
+    },
+  ]);
+  assert.deepEqual((await invoke('story.entities.voice-patterns', { id: 'char-uma' }, context)).data, { firstPerson: ['私'] });
+  assert.doesNotMatch(JSON.stringify(byKind(usual, 'entity')), /first_person/u);
   assert.equal(byKind(usual, 'vocabulary').length, 2);
+  const tiny = await build({ purpose: 'revision', budget: 128 });
+  assert.equal(
+    tiny.used,
+    tiny.parts.reduce((bytes, part) => bytes + Buffer.byteLength(JSON.stringify(part)), 0),
+  );
+  assert.ok(tiny.used <= 128);
   for (const [purpose, kept] of [
     ['continuation', /末尾。$/u],
     ['revision', /^冒頭。/u],
@@ -4137,12 +4168,37 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
     assert.equal(byKind(await build({}), 'manuscript')[0]?.text, files.get(targetPath), 'without a purpose the file stays as stored');
   }
 
-  context.invoke = async () => ({
-    ok: false,
-    snapshot: reader.snapshot,
-    error: { code: 'snapshot_changed', message: 'moved', retryable: true },
-  });
-  const moved = await build({ purpose: 'revision' });
-  assert.ok(moved.gaps.some(gap => gap.code === 'vocabulary-unavailable'));
-  assert.equal(byKind(moved, 'vocabulary').length, 0);
+  files.set(voicePath, 'first_person: [');
+  const unreadableVoice = await build({ purpose: 'continuation' });
+  assert.ok(unreadableVoice.gaps.some(gap => gap.code === 'declared-voice-unreadable'));
+  assert.equal(
+    byKind(unreadableVoice, 'entity').some(part => part.entityId === 'char-uma'),
+    true,
+  );
+
+  context.invoke = async (id, input) =>
+    id === 'core.document.resolve'
+      ? read(id, input)
+      : {
+          ok: false,
+          snapshot: reader.snapshot,
+          error: { code: 'action_not_found', message: 'disabled', retryable: false },
+        };
+  const unavailable = await build({ purpose: 'revision' });
+  assert.ok(unavailable.gaps.some(gap => gap.code === 'vocabulary-unavailable'));
+  assert.equal(byKind(unavailable, 'vocabulary').length, 0);
+
+  for (const code of ['snapshot_changed', 'action_effect_denied', 'action_cancelled']) {
+    context.invoke = async (id, input) =>
+      id === 'core.document.resolve'
+        ? read(id, input)
+        : {
+            ok: false,
+            snapshot: reader.snapshot,
+            error: { code, message: 'read refused', retryable: false },
+          };
+    const failure = await actionById('story.context.package').invoke({ sceneId: 'sc-2', scope: 'author', purpose: 'revision' }, context);
+    assert.equal(failure.ok, false);
+    if (!failure.ok) assert.equal(failure.error.code, code);
+  }
 });

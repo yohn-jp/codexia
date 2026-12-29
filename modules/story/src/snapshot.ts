@@ -28,6 +28,7 @@ export interface StoryFile {
   path: string;
   content: string;
   revision: string;
+  revisionId?: string;
   documentKind?: string;
   documentOrder?: number;
 }
@@ -35,6 +36,7 @@ export interface StoryFile {
 export interface LoadedStorySnapshot extends StoryGraphInput {
   files: ReadonlyMap<string, StoryFile>;
   revisions: ReadonlyMap<string, string>;
+  externalVoiceSources: ReadonlyMap<string, { file: StoryFile; profile: StoryEntity['raw'] }>;
   duplicateIds: ReadonlyMap<string, readonly string[]>;
 }
 
@@ -157,6 +159,7 @@ function parseStoryEntity(file: StoryFile): StoryEntity | null {
 interface StorySnapshotOptions {
   includeManuscripts?: boolean;
   includeNativeDocuments?: boolean;
+  manuscriptSceneId?: string;
 }
 
 async function readFiles(
@@ -212,6 +215,7 @@ async function readFiles(
           path: filePath,
           content: value.content,
           revision: value.revision,
+          ...('revisionId' in value ? { revisionId: value.revisionId } : {}),
           ...(value.documentKind ? { documentKind: value.documentKind } : {}),
           ...(value.documentOrder === undefined ? {} : { documentOrder: value.documentOrder }),
         });
@@ -244,10 +248,10 @@ export async function readStorySnapshot(reader: SnapshotReader, options: StorySn
   const links: StoryLink[] = [];
   const documentOrderByEntityId = new Map<string, number>();
 
-  for (const file of files.values()) {
+  const registerEntity = (file: StoryFile) => {
     const native = nativeByPath.get(file.path);
     const entity = native ? parseNativeStoryEntity(native) : parseStoryEntity(file);
-    if (!entity) continue;
+    if (!entity) return;
     entities.set(entity.id, entity);
     const order = native?.documentOrder ?? file.documentOrder;
     if (order !== undefined) documentOrderByEntityId.set(entity.id, order);
@@ -255,8 +259,32 @@ export async function readStorySnapshot(reader: SnapshotReader, options: StorySn
     paths.push(entity.filePath);
     filePathsById.set(entity.id, paths);
     extractLinks(entity.id, entity.raw, links);
+  };
+  for (const file of files.values()) {
+    if (
+      file.path.startsWith('bible/characters/') &&
+      file.path.endsWith('/voice.yaml') &&
+      files.has(file.path.replace(/voice\.yaml$/, 'profile.yaml'))
+    )
+      continue;
+    registerEntity(file);
   }
 
+  if (options.manuscriptSceneId !== undefined) {
+    const scene = entities.get(options.manuscriptSceneId);
+    const path = scene?.type === 'scene' ? scene.raw.manuscript : undefined;
+    if (typeof path === 'string' && manuscriptIdForPath(path) !== null && !files.has(path)) {
+      assertProjectPath(path);
+      const saved = await reader.read(path);
+      if (saved) {
+        const file = { ...saved, path };
+        files.set(path, file);
+        registerEntity(file);
+      }
+    }
+  }
+
+  const externalVoiceSources = new Map<string, { file: StoryFile; profile: StoryEntity['raw'] }>();
   for (const entity of entities.values()) {
     if (entity.type === 'character' && entity.filePath.endsWith('/profile.yaml')) {
       const voicePath = entity.filePath.replace(/profile\.yaml$/, 'voice.yaml');
@@ -264,7 +292,10 @@ export async function readStorySnapshot(reader: SnapshotReader, options: StorySn
       if (voiceFile) {
         try {
           const voice = asRecord(YAML.parse(voiceFile.content));
-          if (voice) entity.raw = { ...entity.raw, voice };
+          if (voice) {
+            externalVoiceSources.set(entity.id, { file: voiceFile, profile: entity.raw });
+            entity.raw = { ...entity.raw, voice };
+          }
         } catch {
           // The source loader keeps the profile usable when an optional voice.yaml is malformed.
         }
@@ -282,6 +313,7 @@ export async function readStorySnapshot(reader: SnapshotReader, options: StorySn
     documentOrderByEntityId,
     files,
     revisions: new Map([...files].map(([filePath, file]) => [filePath, file.revision])),
+    externalVoiceSources,
     duplicateIds: new Map([...filePathsById].filter(([, paths]) => paths.length > 1)),
   };
 }

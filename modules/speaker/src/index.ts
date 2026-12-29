@@ -85,6 +85,7 @@ const ADOPTED_MODEL_PATH = 'meta/scriptorium/modules/speaker/adopted-model.json'
 const MAX_SCENE_CHARACTERS = 500_000;
 const MAX_SCENES = 500;
 const MAX_DIALOGUES = 500;
+const DIALOGUE_EXAMPLE_LIMIT = 20;
 const MAX_CORPUS_CHARACTERS = 20_000;
 const WORKER_DEADLINE_MS = 120_000;
 const CONFIDENCE_RANK: Record<SpeakerAttribution['confidence'], number> = { none: 0, low: 1, high: 2 };
@@ -118,6 +119,7 @@ type SceneContextDto = {
   manuscript?: StoryEntity;
   manuscriptPath?: string | null;
   manuscriptFileRevision?: string | null;
+  manuscriptRevisionId?: string;
 };
 type PreparedScene = {
   scene: StoryEntity;
@@ -177,12 +179,28 @@ const sceneTextInput = declaredInput(
   z.object({ sceneId, text: z.string({ error: sceneTextMessage }).max(MAX_SCENE_CHARACTERS, sceneTextMessage).optional() }),
 );
 
+function uniqueIds(ids: string[]) {
+  return new Set(ids).size === ids.length;
+}
+
+const voiceProfilesInput = declaredInput(
+  z.looseObject({
+    sceneIds: z.array(sceneId).min(1).max(3).refine(uniqueIds, 'Scene IDs must be unique').optional(),
+    characterIds: z
+      .array(idText('A character ID is required'))
+      .min(1)
+      .max(MAX_DIALOGUES)
+      .refine(uniqueIds, 'Character IDs must be unique')
+      .optional(),
+  }),
+);
+
 const limitMessage = 'limit must be an integer between 1 and 2000';
 const dialogueInput = declaredInput(
   z.object({
     characterId: idText('characterId must be a non-empty string of at most 256 characters'),
     sceneId: sceneId.optional(),
-    limit: z.int({ error: limitMessage }).min(1, limitMessage).max(2_000, limitMessage).default(20),
+    limit: z.int({ error: limitMessage }).min(1, limitMessage).max(2_000, limitMessage).default(DIALOGUE_EXAMPLE_LIMIT),
     minConfidence: z.enum(['high', 'low'], { error: 'minConfidence must be high or low' }).default('low'),
   }),
 );
@@ -263,8 +281,8 @@ async function listEntities(context: ModuleActionContext, filter: { type?: strin
   return result.data;
 }
 
-async function loadEntities(context: ModuleActionContext): Promise<StoryEntity[]> {
-  const raw = await listEntities(context, {});
+async function loadEntities(context: ModuleActionContext, filter: { type?: string } = {}): Promise<StoryEntity[]> {
+  const raw = await listEntities(context, filter);
   for (const entity of raw) assertStoryEntity(entity);
   return raw as StoryEntity[];
 }
@@ -292,22 +310,30 @@ function resolveCandidates(_scene: StoryEntity, appears: StoryEntity[] | undefin
 
 import * as mentionApi from './algorithms/mentionIndex.js';
 
-async function loadScene(
-  context: ModuleActionContext,
-  sceneId: string,
-  textOverride?: string,
-): Promise<{ prepared: PreparedScene; entities: StoryEntity[]; sceneContext: SceneContextDto }> {
-  const [entities, rawContext] = await Promise.all([loadEntities(context), invokeData(context, 'story.scene.context', { sceneId })]);
+async function loadSceneContext(context: ModuleActionContext, sceneId: string, selectedManuscript?: true): Promise<SceneContextDto> {
+  const rawContext = await invokeData(context, 'story.scene.context', { sceneId, ...(selectedManuscript ? { selectedManuscript } : {}) });
   if (!rawContext) throw Object.assign(new Error(`Scene not found: ${sceneId}`), { code: 'not_found' });
   const sceneContext = rawContext as SceneContextDto;
   assertStoryEntity(sceneContext.scene);
   if (sceneContext.scene.type !== 'scene' || sceneContext.scene.id !== sceneId)
     throw new TypeError('Story returned an invalid scene context');
+  return sceneContext;
+}
+
+function prepareScene(sceneContext: SceneContextDto, entities: StoryEntity[], textOverride?: string): PreparedScene {
   const text = textOverride ?? sceneContext.manuscript?.body ?? '';
   if (codePointLength(text) > MAX_SCENE_CHARACTERS)
     throw Object.assign(new Error(`Scene exceeds ${MAX_SCENE_CHARACTERS} characters`), { code: 'scene_too_large' });
-  const candidates = resolveCandidates(sceneContext.scene, sceneContext.appears, entities, text);
-  return { prepared: { scene: sceneContext.scene, text, candidates }, entities, sceneContext };
+  return { scene: sceneContext.scene, text, candidates: resolveCandidates(sceneContext.scene, sceneContext.appears, entities, text) };
+}
+
+async function loadScene(
+  context: ModuleActionContext,
+  sceneId: string,
+  textOverride?: string,
+): Promise<{ prepared: PreparedScene; entities: StoryEntity[]; sceneContext: SceneContextDto }> {
+  const [entities, sceneContext] = await Promise.all([loadEntities(context), loadSceneContext(context, sceneId)]);
+  return { prepared: prepareScene(sceneContext, entities, textOverride), entities, sceneContext };
 }
 
 async function prepareTokenCache(
@@ -995,6 +1021,7 @@ async function analyzeVoiceProfiles(
   context: ModuleActionContext,
   moduleContext: ModuleContext,
   target?: PreparedScene,
+  includeAttribution?: (sceneId: string, attribution: SpeakerAttribution) => boolean,
 ): Promise<VoiceProfileAnalysis> {
   return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) =>
     withSpeakerWorker(moduleContext, async worker => {
@@ -1009,6 +1036,7 @@ async function analyzeVoiceProfiles(
         });
         for (const attribution of result.attributions) {
           if (attribution.confidence !== 'high' || !attribution.speakerEntityId) continue;
+          if (includeAttribution && !includeAttribution(scene.scene.id, attribution)) continue;
           const speakerEntityId = attribution.speakerEntityId;
           corpusDialogues[speakerEntityId] ??= [];
           corpusDialogues[speakerEntityId].push(attribution.text);
@@ -1056,10 +1084,93 @@ async function analyzeVoiceProfiles(
   );
 }
 
-async function speakerVoiceProfiles(_input: RecordValue, context: ModuleActionContext, moduleContext: ModuleContext): Promise<unknown> {
+type VoiceProfileSelection = { sceneIds: string[]; characterIds?: string[] };
+type VoiceProfileSource = { path: string; revision: string };
+type SelectedVoiceScene = {
+  sceneId: string;
+  prepared: PreparedScene;
+  source: VoiceProfileSource | null;
+  status: 'analyzed' | 'empty' | 'source-unavailable';
+};
+type VoiceProfileExample = Pick<SpeakerAttribution, 'text' | 'sentenceIndex' | 'confidence' | 'reason'> & {
+  sceneId: string;
+  source: VoiceProfileSource;
+};
+
+async function selectedVoiceProfiles(input: VoiceProfileSelection, context: ModuleActionContext, moduleContext: ModuleContext) {
+  const entities = await loadEntities(context, { type: 'character' });
+  const validCharacters = new Set(entities.map(entity => entity.id));
+  for (const id of input.characterIds ?? []) {
+    if (!validCharacters.has(id)) throw Object.assign(new Error(`Character not found: ${id}`), { code: 'not_found' });
+  }
+
+  const selected: SelectedVoiceScene[] = [];
+  for (const sceneId of input.sceneIds) {
+    const sceneContext = await loadSceneContext(context, sceneId, true);
+    const prepared = prepareScene(sceneContext, entities);
+    const { manuscriptPath, manuscriptRevisionId } = sceneContext;
+    const source = manuscriptPath && manuscriptRevisionId ? { path: manuscriptPath, revision: manuscriptRevisionId } : null;
+    const status = !prepared.text.trim() ? 'empty' : source ? 'analyzed' : 'source-unavailable';
+    selected.push({ sceneId, prepared, source, status });
+  }
+
+  const people = new Set(input.characterIds ?? selected.flatMap(({ prepared }) => prepared.candidates.map(entity => entity.id)));
+  const evidenceByScene = new Map(selected.map(scene => [scene.sceneId, scene.source]));
+  const samples = new Map<string, { count: number; examples: VoiceProfileExample[] }>();
+  const profiles = await analyzeVoiceProfiles(
+    entities,
+    selected.filter(scene => scene.status === 'analyzed').map(scene => scene.prepared),
+    context,
+    moduleContext,
+    undefined,
+    (sceneId, { speakerEntityId, text, sentenceIndex, confidence, reason }) => {
+      const source = evidenceByScene.get(sceneId);
+      if (!source || !speakerEntityId || !(input.characterIds ? people : validCharacters).has(speakerEntityId)) return false;
+      people.add(speakerEntityId);
+      const sample = samples.get(speakerEntityId) ?? { count: 0, examples: [] };
+      sample.count++;
+      if (sample.examples.length < DIALOGUE_EXAMPLE_LIMIT) {
+        sample.examples.push({ sceneId, source, text, sentenceIndex, confidence, reason });
+      }
+      samples.set(speakerEntityId, sample);
+      return true;
+    },
+  );
+
+  return {
+    profiles,
+    selection: {
+      scope: 'selected-scenes',
+      snapshot: context.reader.snapshot,
+      scenes: selected.map(({ sceneId, source, status }) => ({ sceneId, source, status })),
+      characters: [...people].map(characterId => {
+        const sample = samples.get(characterId);
+        return {
+          characterId,
+          sampleCount: sample?.count ?? 0,
+          examples: sample?.examples ?? [],
+          status: sample ? 'sampled' : 'no-high-confidence-samples',
+        };
+      }),
+    },
+  };
+}
+
+async function speakerVoiceProfiles(
+  input: ReturnType<typeof voiceProfilesInput.parse>,
+  context: ModuleActionContext,
+  moduleContext: ModuleContext,
+): Promise<unknown> {
   const identity = await cacheIdentityFor(context);
-  const { entities, scenes } = await loadCorpusScenes(context);
-  const profiles = await analyzeVoiceProfiles(entities, scenes, context, moduleContext);
+  if (input.characterIds && !input.sceneIds) throw moduleActionInputError('characterIds requires sceneIds');
+  const selected = input.sceneIds
+    ? await selectedVoiceProfiles({ sceneIds: input.sceneIds, characterIds: input.characterIds }, context, moduleContext)
+    : undefined;
+  let profiles = selected?.profiles;
+  if (!profiles) {
+    const { entities, scenes } = await loadCorpusScenes(context);
+    profiles = await analyzeVoiceProfiles(entities, scenes, context, moduleContext);
+  }
   return {
     ...generatedResultIdentity(identity),
     fingerprints: profiles.fingerprints,
@@ -1069,6 +1180,7 @@ async function speakerVoiceProfiles(_input: RecordValue, context: ModuleActionCo
     tokenizerModelVersion: NLP_MODEL_VERSION,
     diagnosticsEngine: profiles.diagnosticsEngine,
     diagnosticsEngineVersion: profiles.diagnosticsEngineVersion,
+    ...(selected ? { selection: selected.selection } : {}),
   };
 }
 
@@ -1195,8 +1307,8 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
     defineSpeakerAction('speaker.dialogue.list', 'compute', dialogueInput, async (input, context) =>
       speakerDialogueList(input as ReturnType<typeof dialogueInput.parse>, context, moduleContext),
     ),
-    defineSpeakerAction('speaker.voice.profiles', 'compute', emptyInput, async (input, context) =>
-      speakerVoiceProfiles(input, context, moduleContext),
+    defineSpeakerAction('speaker.voice.profiles', 'compute', voiceProfilesInput, async (input, context) =>
+      speakerVoiceProfiles(input as ReturnType<typeof voiceProfilesInput.parse>, context, moduleContext),
     ),
     defineSpeakerAction('speaker.attribute', 'compute', sceneTextInput, async (input, context) => {
       const run = await runPipelineAction(input as ReturnType<typeof sceneTextInput.parse>, context, moduleContext);

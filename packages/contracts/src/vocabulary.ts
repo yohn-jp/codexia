@@ -53,6 +53,8 @@ export interface VocabularyEntry {
     toUtf16: number;
     /** `previous`: an older Revision or a removed document. `unavailable`: the Revision is not part of this work. */
     state: 'current' | 'previous' | 'unavailable';
+    /** The source was excluded from the imported work. */
+    excluded?: true;
     title?: string;
     quote?: string;
     before?: string;
