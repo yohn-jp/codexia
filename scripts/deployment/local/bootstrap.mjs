@@ -16,6 +16,7 @@ import {
   publishedOverrides,
   validPublicOverrides,
 } from '../../release/frontend/initial-publication.mjs';
+import { validatePushDeploymentCertificate } from '../admission/validate.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
@@ -36,6 +37,9 @@ import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import {
   authResumeCheckpoint,
   backendExpectedByHost,
+  heldChange,
+  installedBackendCertificate,
+  installedBackendMatchesCertificate,
   interruptedEpochStep,
   planFromObservations,
   r4PublicationUnmet,
@@ -196,9 +200,12 @@ export function parseCli(argv, env = {}) {
 
 /** Fixed catalog identities of the certified source (the checkout equals the signed main, verified clean). */
 const certifiedAuthSchemas = () => {
-  const text = fs.readFileSync(path.join(repositoryRoot, 'packages/api/src/auth-schema.ts'), 'utf8');
-  const values = [...text.matchAll(/^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = (['"])(sha256:[a-f0-9]{64})\1;$/gmu)].map(match => match[2]);
-  assert.ok(values.length > 0 && new Set(values).size === values.length, 'Certified auth schema identity not found');
+  const catalog = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'packages/persistence-postgres/schema/auth-catalog.json'), 'utf8'));
+  const values = [catalog.setup, catalog.normal];
+  assert.ok(
+    values.every(value => /^sha256:[a-f0-9]{64}$/u.test(value ?? '')) && new Set(values).size === values.length,
+    'Certified auth schema identity not found',
+  );
   return values;
 };
 
@@ -816,31 +823,41 @@ export async function buildDeps(
     // approves what remains.
     const backend = observed.host?.backend;
     const held = backend?.state === 'held' ? (observed.host.transaction?.schemaChange ?? null) : null;
-    const writer = backend?.state === 'running' ? backend.writer : null;
-    const priorImage = writer?.image ?? (backend?.state === 'held' ? backend.priorImage : null);
-    // A held API epoch step without SQL still carries the retained prior release's schema.
-    const priorFingerprint = writer
-      ? writer.identity?.migrationFingerprint
-      : (held?.from ?? observed.host?.releaseCertificate?.identity?.migrationFingerprint);
+    const priorImage = backend?.state === 'running' ? backend.writer.image : backend?.state === 'held' ? backend.priorImage : null;
     const candidate = state.release?.admission?.certificate;
-    if (
-      !skipSchemaPlan &&
-      priorImage &&
-      candidate &&
-      observed.host.database?.state === 'initialized' &&
-      priorFingerprint !== candidate.identity?.migrationFingerprint
-    ) {
-      const schemaPlan = await seam.planSchema({
-        context: target,
-        inventory,
-        scratchRoot: scratch,
-        environment: process.env,
-        candidateImage: candidate.image,
-        priorImage,
-        held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest, image: held.image },
-        lockHolderPid: hostLockHeldHere() ? process.pid : null,
-        onProgress,
-      });
+    if (!skipSchemaPlan && priorImage && candidate && observed.host.database?.state === 'initialized') {
+      let schemaPlan;
+      try {
+        const certificate = installedBackendCertificate(observed.host, candidate);
+        if (!installedBackendMatchesCertificate(observed.host, certificate))
+          throw new Error('The installed Backend does not match its certification');
+        // The current candidate is already authenticated by acquireRelease. A protected prior certificate
+        // must bind the observed writer before its image may run with the database administrator credential.
+        if (certificate !== candidate) validatePushDeploymentCertificate(certificate, certificate.verifiedMainSha, target);
+        if (
+          backend.state === 'held' &&
+          (observed.host.transaction?.phase !== 'pending' || heldChange(observed.host.transaction)?.priorImage !== priorImage)
+        )
+          throw new Error('The interrupted Backend does not match its retained operation');
+        schemaPlan = await seam.planSchema({
+          context: target,
+          inventory,
+          scratchRoot: scratch,
+          environment: process.env,
+          candidateImage: candidate.image,
+          priorImage,
+          held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest, image: held.image },
+          lockHolderPid: hostLockHeldHere() ? process.pid : null,
+          onProgress,
+        });
+        // No physical or receipt change: the ordinary no-op path.
+        if (schemaPlan.steps === 0 && certificate.identity.migrationFingerprint === candidate.identity.migrationFingerprint)
+          return observed;
+      } catch (error) {
+        if (lifecycle.signal.aborted || error?.code === 'INTERRUPTED') throw error;
+        // A failed DB Plan is not absence, nor a reason to discard the independent Cloudflare observation.
+        schemaPlan = null;
+      }
       return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };
     }
     return observed;
@@ -996,9 +1013,14 @@ export async function buildDeps(
   } = {}) => {
     state.edgeOptions = null;
     // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
-    const observer = observerFor(await cloudflare.token('observation'));
     const reused = takePreflight({ skipSchemaPlan });
-    const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
+    const [host, { observer, observation }] = await Promise.all([
+      reused ?? hostObserver({ skipSchemaPlan }),
+      (async () => {
+        const observer = observerFor(await cloudflare.token('observation'));
+        return { observer, observation: await observer.observe(state.selection) };
+      })(),
+    ]);
     // A newly observed older installation must not be hidden by an unreadable edge or missing probe.
     if (!probeRepairRequested) assertResumable?.(host.host);
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;

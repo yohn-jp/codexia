@@ -151,9 +151,11 @@ const runtimeAssets = [
   'packages/persistence-postgres/schema/codexia_job_history.sql',
   'packages/persistence-postgres/schema/codexia_speaker_state.sql',
   'packages/persistence-postgres/schema/public.sql',
+  'packages/persistence-postgres/schema/auth-catalog.json',
   // base-runtime.yml derives the release identity from the declarations and the migration steps.
   'packages/persistence-postgres/schema/migrations/steps.json',
   ...JSON.parse(readFileSync(path.join(root, 'packages/persistence-postgres/schema/migrations/steps.json'), 'utf8'))
+    .map(step => (typeof step === 'string' ? step : step.id))
     .flatMap(step => [`${step}.sql`, `${step}.auth.sql`])
     .map(name => `packages/persistence-postgres/schema/migrations/${name}`)
     .filter(file => existsSync(path.join(root, file))),

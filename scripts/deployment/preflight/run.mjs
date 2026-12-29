@@ -141,13 +141,25 @@ async function mainSource() {
 
 async function certifiedAuthSchemas(sourceSha) {
   assert.ok(sha.test(sourceSha));
-  const { stdout: contract } = await run('git', ['show', `${sourceSha}:packages/api/src/auth-schema.ts`], { timeout: 60_000 });
-  // Extract fixed catalog identities from certified source. Never execute older
-  // source code on the credentialed runner.
-  const values = [...contract.matchAll(/^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = (['"])(sha256:[a-f0-9]{64})\1;$/gmu)].map(
-    match => match[2],
+  const filename = `${sourceSha}:packages/persistence-postgres/schema/auth-catalog.json`;
+  const catalog = await run('git', ['cat-file', '-e', filename], { timeout: 60_000 }).then(
+    () => true,
+    () => false,
   );
-  assert.ok(values.length > 0 && new Set(values).size === values.length, 'Certified auth schema identity not found');
+  // Historical certified source is read, never executed on the credentialed runner.
+  const values = catalog
+    ? Object.values(JSON.parse((await run('git', ['show', filename], { timeout: 60_000 })).stdout))
+    : [
+        ...(await run('git', ['show', `${sourceSha}:packages/api/src/auth-schema.ts`], { timeout: 60_000 })).stdout.matchAll(
+          /^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = (['"])(sha256:[a-f0-9]{64})\1;$/gmu,
+        ),
+      ].map(match => match[2]);
+  assert.ok(
+    values.length > 0 &&
+      values.every(value => typeof value === 'string' && /^sha256:[a-f0-9]{64}$/u.test(value)) &&
+      new Set(values).size === values.length,
+    'Certified auth schema identity not found',
+  );
   return values;
 }
 

@@ -162,6 +162,7 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
     await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);
     await firstContext.runMigrations();
     await verifyAuthSchema(firstRuntime.pool);
+    await assert.rejects(verifyAuthSchema(firstRuntime.pool, true), /requires explicit maintenance/u);
 
     await firstRuntime.pool.query('ALTER TABLE codexia_auth.passkey ALTER COLUMN counter TYPE text');
     await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);

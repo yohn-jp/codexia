@@ -534,9 +534,10 @@ schema_fingerprint="$(python3 - "$schema_directory" <<'PY'
 import hashlib, json, pathlib, sys
 directory = pathlib.Path(sys.argv[1])
 names = ['codexia_activity.sql', 'codexia_job_history.sql', 'codexia_speaker_state.sql', 'public.sql']
+if (directory / 'auth-catalog.json').exists(): names.append('auth-catalog.json')
 contents = {name: (directory / name).read_bytes() for name in names}
 steps = json.loads((directory / 'migrations/steps.json').read_text())
-for step in steps:
+for step in [item if isinstance(item, str) else item['id'] for item in steps]:
     for suffix in ('.sql', '.auth.sql'):
         source = directory / f'migrations/{step}{suffix}'
         if source.exists():

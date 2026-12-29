@@ -455,8 +455,8 @@ async function stopLoadedAPI() {
   return true;
 }
 /** What the database says about its release now, read-only. `null` when it cannot be read. */
-async function schemaReceipt(image, [program, ...prefix] = [installedHelper(authHelper)]) {
-  const result = await command(program, [...prefix, 'schema-receipt', lock, image], {
+async function schemaReceipt(image, [program, ...prefix] = [installedHelper(authHelper)], physical = true) {
+  const result = await command(program, [...prefix, 'schema-receipt', lock, image, ...(physical ? [] : ['identity-only'])], {
     inheritLock: true,
     env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo },
   });
@@ -472,10 +472,30 @@ async function schemaReceipt(image, [program, ...prefix] = [installedHelper(auth
  * prior image's own declarations. The receipt is written last, so the receipt alone never proves that no DDL was applied.
  */
 async function schemaUntouched(change, priorImage) {
-  // The prior release's retained helper answers first: a defective candidate must not turn a restorable update into a hold.
+  // Prefer the reviewed prior helper: a defective candidate must not turn an otherwise restorable update into a hold.
   const prior = priorHelper(authHelper);
   const receipt = (exists(prior) ? await schemaReceipt(priorImage, [prior]) : null) ?? (await schemaReceipt(priorImage));
-  return receipt?.state === 'converged' && receipt.fingerprint === change.from && receipt.physical === true;
+  if (receipt?.state !== 'converged' || receipt.fingerprint !== change.from || receipt.physical !== true) return false;
+  if (receipt.authPhysical === true) return true;
+  // Historical helpers certify only the application catalog. Reuse the prior image's canonical read-only Auth verifier
+  // and its protected settings snapshot, not candidate code. The existing installation record is additional setup proof.
+  try {
+    const marker = path.join(state, 'owner-setup.installation');
+    if (
+      exists(marker) &&
+      (!regular(marker) ||
+        (await readAdminSql(
+          "SELECT system_identifier FROM pg_control_system() WHERE to_regclass('codexia_auth.owner_setup') IS NOT NULL",
+        )) !== read(marker).trimEnd())
+    )
+      return false;
+    const reviewed = reviewedRelease(path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json'), 'pending');
+    if (reviewed.image !== priorImage) return false;
+    const authSettingsFile = path.join(HOME, '.config/codexia-auth', `runtime-${reviewed.digest}.env`);
+    return (await runAuth({ image: reviewed.image, authSettingsFile }, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok;
+  } catch {
+    return false;
+  }
 }
 // Durable before it matters: neither a reboot nor a manual start runs the installed unit while the drop-in exists.
 async function holdAPI() {
@@ -1245,9 +1265,11 @@ async function heldJournal(cfg, staged) {
   );
   // Admission reads with the staged helpers of this (possibly fixing) source and replaces none of the installed ones.
   const auth = uninstalled(staged, authHelper);
-  const [atPrior, atInterrupted, atCandidate] = await Promise.all(
-    [v.prior, v.schemaChange?.image ?? v.apiEpochUpgrade.image, cfg.image].map(image => schemaReceipt(image, auth)),
-  );
+  // Admission only identifies the recorded receipt. The approved migration revalidates the physical catalog in its own
+  // locked plan before applying; running the same physical proof for each candidate here would not add evidence.
+  const images = [v.prior, v.schemaChange?.image ?? v.apiEpochUpgrade.image, cfg.image];
+  const receipts = new Map(await Promise.all([...new Set(images)].map(async image => [image, await schemaReceipt(image, auth, false)])));
+  const [atPrior, atInterrupted, atCandidate] = images.map(image => receipts.get(image));
   // A held epoch step without SQL never left the prior release's schema.
   const from = held.from ?? json(path.join(state, 'rollback-release.json')).identity?.migrationFingerprint;
   // The steps and the receipt removal commit together, so an uncertified database carries no release binding at all; the

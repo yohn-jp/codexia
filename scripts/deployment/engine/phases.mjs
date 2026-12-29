@@ -92,25 +92,19 @@ export async function runPhases(phases, handlers, onError = () => {}) {
         return 'unknown';
       }
     };
-    let observed = await observe();
-    if (observed === 'converged') {
-      results[phase] = 'VERIFIED';
-      continue;
+    const observed = await observe();
+    let result = observed === 'converged' ? 'VERIFIED' : observed === 'pending' ? undefined : 'UNKNOWN';
+    if (result === undefined) {
+      try {
+        await handler.apply();
+      } catch (error) {
+        onError(phase, error);
+        result = error instanceof StateUnknown ? 'UNKNOWN' : 'FAILED';
+      }
+      result ??= (await observe('after')) === 'converged' ? 'VERIFIED' : 'UNKNOWN';
     }
-    if (observed !== 'pending') {
-      results[phase] = 'UNKNOWN';
-      break;
-    }
-    try {
-      await handler.apply();
-    } catch (error) {
-      onError(phase, error);
-      results[phase] = error instanceof StateUnknown ? 'UNKNOWN' : 'FAILED';
-      break;
-    }
-    observed = await observe('after');
-    results[phase] = observed === 'converged' ? 'VERIFIED' : 'UNKNOWN';
-    if (results[phase] !== 'VERIFIED') break;
+    results[phase] = result;
+    if (results[phase] !== 'VERIFIED' && !(await handler.continueAfterFailure?.())) break;
   }
   return results;
 }
