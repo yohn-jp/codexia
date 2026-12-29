@@ -5,7 +5,8 @@ import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import type { Library } from './useProjectLibrary';
 
 /**
- * Work transfer: the ZIP of the open work, the JSON snapshot of the selected work, and the import of a portable work.
+ * Work transfer: the ZIP of the open work, the JSON snapshot of the selected work, and the import of a portable work
+ * (exchange JSON, or the manuscript and outline of a departure ZIP).
  * It owns the transfer's busy flag, its status line and the abort of the ZIP download. It reads the editor and the save
  * projection through the Coordinator and never decides a save or a transition itself: the import asks the workspace to
  * protect the manuscript (`protectTransition`) and applies the selection through the callbacks it is given.
@@ -155,7 +156,10 @@ export function useWorkTransfer(
           markdown: importEditor.markdown,
         }
       : null;
-    if (file.size > 12 * 1024 * 1024) {
+    const isZip = /\.zip$/iu.test(file.name);
+    const source = isZip ? '離脱用ZIP' : 'JSON';
+    const sourceFile = isZip ? source : '作品JSON';
+    if (!isZip && file.size > 12 * 1024 * 1024) {
       setPageError('JSONファイルが12 MiBの受信上限を超えています。');
       return;
     }
@@ -163,14 +167,16 @@ export function useWorkTransfer(
     setWorkTransferStatus('');
     setPageError('');
     try {
-      const raw: unknown = JSON.parse(await file.text());
+      const raw: unknown = isZip ? await (await import('./open-work-import')).readOpenWorkZip(file) : JSON.parse(await file.text());
       const imported = await api.importWorkArchive(raw);
       upsertProject(imported.project);
       // Every outcome below follows a committed import, so each one reports what the import could not carry over.
       const carriedNotice =
+        (isZip ? ' 取り込んだのは作品名・目次・現在の原稿だけです。履歴、削除済み文書、作品設定、知識、根拠などは含まれません。' : '') +
         (imported.unresolvedAnchors
           ? ` 旧Revisionの根拠 ${imported.unresolvedAnchors} 件は記録を保持し、現在の文書には自動リンクしていません。`
-          : '') + (imported.omittedRecords ? ` 元データで機密設定など ${imported.omittedRecords} 項目は除外済みです。` : '');
+          : '') +
+        (imported.omittedRecords ? ` 元データで機密設定など ${imported.omittedRecords} 項目は除外済みです。` : '');
       // The import is already committed. Only protect a transition that still owns the user's selection intent.
       const protectedSelection = isSelectionCurrent() && (await protectTransition(isSelectionCurrent, selectionIntent));
       const latestSelection = coordinator.selection() ?? { projectId, documentId };
@@ -184,12 +190,14 @@ export function useWorkTransfer(
             latestEditor.document.id === importEditorIdentity.documentId;
       if (!isSelectionCurrent() || !sameSelection || !sameEditor) {
         setWorkTransferStatus(
-          `作品JSONは取り込み済みです。現在の選択を保持しました。取り込み済みの作品は一覧から開けます。${carriedNotice}`,
+          `${sourceFile}は取り込み済みです。現在の選択を保持しました。取り込み済みの作品は一覧から開けます。${carriedNotice}`,
         );
         return;
       }
       if (!protectedSelection || !coordinator.confirmTransition()) {
-        setWorkTransferStatus(`作品JSONは取り込み済みです。元の原稿を保持しました。取り込み済みの作品は一覧から開けます。${carriedNotice}`);
+        setWorkTransferStatus(
+          `${sourceFile}は取り込み済みです。元の原稿を保持しました。取り込み済みの作品は一覧から開けます。${carriedNotice}`,
+        );
         return;
       }
       const protectedInterveningInput = Boolean(
@@ -202,12 +210,12 @@ export function useWorkTransfer(
       setDocumentId('');
       setProjectId(imported.project.id);
       setWorkTransferStatus(
-        (imported.replayed ? 'このJSONは既に取り込み済みです。' : '新しい作品としてJSONを取り込みました。') +
+        (imported.replayed ? `この${source}は既に取り込み済みです。` : `新しい作品として${source}を取り込みました。`) +
           (protectedInterveningInput ? ' 待機中の原稿は回復下書きに保護しました。' : '') +
           carriedNotice,
       );
     } catch (error) {
-      setPageError(error instanceof Error ? error.message : '作品JSONを取り込めませんでした。');
+      setPageError(error instanceof Error ? error.message : `${sourceFile}を取り込めませんでした。`);
     } finally {
       setWorkTransferBusy(false);
     }

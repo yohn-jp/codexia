@@ -1194,6 +1194,23 @@ preparedAuthorTest('a delayed import protects intervening input before the norma
   }
 });
 
+preparedAuthorTest('a departure ZIP is imported as a new work with its current manuscript', async ({ page, authorizeAuthor }) => {
+  expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
+  const markdown = '｜東京《とうきょう》\n\n　朝。';
+  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Import ZIP ${crypto.randomUUID()}`, markdown);
+  const zipResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/open-export`);
+  expect(zipResponse.ok()).toBe(true);
+  const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
+  await transfer.locator('summary').click();
+  await transfer
+    .locator('input[type="file"]')
+    .setInputFiles({ name: 'work.zip', mimeType: 'application/zip', buffer: await zipResponse.body() });
+  await expect(transfer.getByRole('status').filter({ hasText: '新しい作品として離脱用ZIPを取り込みました。' })).toContainText(
+    '現在の原稿だけです',
+  );
+  expect(new URL(page.url()).pathname).not.toContain(`/projects/${fixture.project.id}/`);
+});
+
 preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection', async ({ page, authorizeAuthor }) => {
   const setup = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
   const other = await seedWritingProject(setup.fetch, setup.origin, 'Import selection B', 'B manuscript.');

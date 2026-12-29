@@ -95,6 +95,25 @@ Knowledgeの各要素は、nodesにid/type/name/attributes/status、aliasesにid
 [[/SECTION]]
 
 [[SECTION]]
+MID: 1d90b97f952a44329b73346d11f7ef2c
+UID: DOC-AUTHORING-PORTABLE-離脱用-zip-の取り込み
+TITLE: 離脱用 ZIP の取り込み
+
+[TEXT]
+MID: a409d20d00ee44359250ac0e63f82829
+STATEMENT: >>>
+離脱用ZIP（`codexia-open-work/v1`）は `codexia-work/v1` JSONを同梱せず、両者は別の契約である。Desktopの作品パネルは、JSONの取り込みと同じファイル選択でこのZIPを受け付け、**作品名、目次（文書ID・親・種別・順序）、現在の原稿**を新しい作品にする。これは作品の完全な復元ではなく、画面もそう表示しない。
+
+- **対象外:** 旧Revision、削除済み文書、作品設定、Knowledge、Evidence、Assertion、モジュール記録（シーンのメモ等を含む）。全情報の受け渡しには上記のJSON交換を使う。任意のMarkdown、EPUBその他の形式の変換は対象外。
+- **変換:** ブラウザーがZIPを解釈し、`manifest.json`、`metadata/project.json`、`history/revisions.json` と現行文書のMarkdownから `codexia-work/v1` を組み立てて、既存の取り込みAPIへ一度だけ送る。専用API、DB、認可は追加しない。本文は青空文庫形式のルビ、改行、BOMを含めて変更しない。512文字を超える並び順キーは、JSONエクスポートと同じく順序を保った固定幅キーにする。
+- **検査:** 重複・絶対パス・親ディレクトリ参照を含むエントリ、manifestに記載されたファイルの欠損とサイズ不一致、読み取るファイルのSHA-256とCRCの不一致、manifest・文書メタデータ・Revisionの食い違い、重複ID、現行文書にない親を拒否する。
+- **容量:** ZIPと展開量の上限は [LINK: DOC-ARCHITECTURE-OPEN-WORK-EXPORT-CONTRACT-スナップショットと資源上限, 離脱用ZIPの資源上限] に合わせる。変換後のJSONには取り込みの8 MiB上限を別に適用し、超える作品は一部だけを取り込まずに拒否する。
+- **原子性と再送:** 検査に失敗した場合は何も送らない。作成は取り込みAPIの1トランザクションで行い、同じZIPの再送は既存の取込結果を返す。同じ作品でもJSONとZIPは別の入力であり、それぞれ別の作品になる。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: 008bb75dbe1eed9be6eaa6807cb79dec
 UID: DOC-AUTHORING-PORTABLE-http-api
 TITLE: HTTP API
@@ -133,7 +152,7 @@ TITLE: 離脱用オープンエクスポート契約（REQ-DATA-006）
 [TEXT]
 MID: 2e654681d1a633327fc831f6f1ef37e2
 STATEMENT: >>>
-**種別: 採用済みの規範的設計。Windows と非本番 Cloudflare Tunnel での受入計測を要する。** 本節は作者がCodexiaから離脱する場合の作品データ取得を所有する。対象読者は作者・開発者。上記 `codexia-work/v1` は現行のバージョン付きJSON交換（新規作品への取り込みを含む）として区別する。運用DR、SQL/DBダンプ、ZIP取り込み、専用ビューアー、EPUB/DOCX出版形式の拡張はこの決定の対象外。運用DRは [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ契約]、永続データ境界は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル] が所有する。
+**種別: 採用済みの規範的設計。Windows と非本番 Cloudflare Tunnel での受入計測を要する。** 本節は作者がCodexiaから離脱する場合の作品データ取得を所有する。対象読者は作者・開発者。上記 `codexia-work/v1` は現行のバージョン付きJSON交換（新規作品への取り込みを含む）として区別する。運用DR、SQL/DBダンプ、専用ビューアー、EPUB/DOCX出版形式の拡張はこの決定の対象外。ZIPの取り込みは [LINK: DOC-AUTHORING-PORTABLE-離脱用-zip-の取り込み, 離脱用 ZIP の取り込み] が所有する。運用DRは [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ契約]、永続データ境界は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル] が所有する。
 
 [LINK: DOC-ARCHITECTURE-OPEN-WORK-EXPORT-CONTRACT, 離脱用 ZIP の実装契約] に HTTP、認可、画面および資源管理の詳細を定める。
 <<<

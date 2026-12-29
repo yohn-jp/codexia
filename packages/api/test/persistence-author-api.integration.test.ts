@@ -11,6 +11,7 @@ function sha256(value: string): string {
 }
 
 interface PublicApiAdapter {
+  importWorkArchive(archive: unknown): Promise<{ project: { id: string; title: string }; replayed: boolean }>;
   persistenceProjectPage(limit?: number): Promise<unknown>;
   createPersistenceProject(command: { title: string; settings: Record<string, unknown> }): Promise<{ project: { id: string } }>;
   createPersistenceDocument(
@@ -136,6 +137,19 @@ async function exercisePublicApiAdapter(base: string, ownerCookie: string) {
     } finally {
       await zip.close();
     }
+    // The downloaded ZIP comes back as a new work holding the current manuscript only, once however often it is sent.
+    const { readOpenWorkZip } = (await import(new URL('../../../app/src/persistence/open-work-import.ts', import.meta.url).href)) as {
+      readOpenWorkZip(file: Blob): Promise<unknown>;
+    };
+    const imported = await api.importWorkArchive(await readOpenWorkZip(archive));
+    assert.notEqual(imported.project.id, project.id);
+    assert.equal(imported.project.title, title);
+    assert.equal(imported.replayed, false);
+    const restored = await api.persistenceDocument(imported.project.id, created.document.id);
+    assert.equal(restored.revision?.markdown, updatedMarkdown);
+    const repeated = await api.importWorkArchive(await readOpenWorkZip(archive));
+    assert.equal(repeated.replayed, true);
+    assert.equal(repeated.project.id, imported.project.id);
     await assert.rejects(api.downloadOpenWorkExport(randomUUID()), { status: 404 });
   } finally {
     cookie = null;
