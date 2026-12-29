@@ -5,7 +5,7 @@ import type { LoadedStorySnapshot } from '../snapshot.js';
 import { readStorySnapshot, requireStoryEntity } from '../snapshot.js';
 import { nativeKnowledge } from './nativeKnowledge.js';
 import { temporalScene } from './temporal.js';
-import { type WritingPurpose, writingContextParts } from './writingContext.js';
+import { sceneManuscript, type WritingPurpose, writingContextParts } from './writingContext.js';
 
 export type ContextScope = 'author' | 'character' | 'reader';
 const budgetMessage = 'Invalid context budget';
@@ -158,9 +158,12 @@ function sceneContextPackage(
   );
   // Restricted scopes expose only author-confirmed knowledge, not whole entity notes or scene text.
   if (scope === 'author') {
-    const manuscript = typeof scene.raw.manuscript === 'string' ? story.files.get(scene.raw.manuscript) : undefined;
-    if (manuscript)
-      parts.push({ kind: 'manuscript', value: { path: manuscript.path, revision: manuscript.revision, text: manuscript.content } });
+    // A writing request reads the target like its neighbors; without a purpose the stored file is returned as is.
+    const stored = typeof scene.raw.manuscript === 'string' ? story.files.get(scene.raw.manuscript) : undefined;
+    const manuscript = purpose
+      ? sceneManuscript(story, scene)
+      : stored && { path: stored.path, revision: stored.revision, text: stored.content };
+    if (manuscript) parts.push({ kind: 'manuscript', value: manuscript });
     parts.push(...writingParts, ...nativeParts);
     for (const cell of temporal.state) parts.push({ kind: 'objective', value: cell });
     for (const fact of temporal.beliefs) parts.push({ kind: 'character-belief', value: fact });
@@ -195,7 +198,7 @@ function sceneContextPackage(
   let used = 0;
   let omitted = 0;
   const omissions: Array<{ kind: string; reason: string; ref?: Record<string, string> }> = [];
-  const truncations: Array<{ kind: string; reason: string }> = [];
+  const truncations: Array<{ kind: string; reason: string; ref?: Record<string, string> }> = [];
   const prioritizedParts = parts
     .map((part, index) => ({ part, index }))
     .sort((a, b) => Number(a.part.kind === 'manuscript') - Number(b.part.kind === 'manuscript') || a.index - b.index);
@@ -241,6 +244,9 @@ function sceneContextPackage(
       });
       continue;
     }
+    const isExcerpt = part.kind === 'previous-scene-tail' || part.kind === 'next-scene-head';
+    if (isExcerpt && (part.value as { truncated: boolean }).truncated)
+      truncations.push({ kind: part.kind, reason: 'excerpt-limit', ref: partReference(part.value, sceneId) });
     included.push({ index, part: selected });
     used += size;
   }

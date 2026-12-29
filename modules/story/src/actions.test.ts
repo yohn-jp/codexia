@@ -3599,7 +3599,7 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
     parts: Array<{ kind: string; value: Record<string, unknown> }>;
     gaps: Array<{ code: string; entityId?: string }>;
     omissions: Array<{ kind: string; ref?: Record<string, string> }>;
-    truncations: Array<{ kind: string }>;
+    truncations: Array<{ kind: string; reason: string; ref?: Record<string, string> }>;
     used: number;
     budget: number;
   };
@@ -3673,6 +3673,30 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
     assert.ok(small.truncations.some(item => item.kind === 'manuscript'));
     assert.ok(small.omissions.length > 0 && small.omissions.every(item => item.ref));
     assert.ok(small.used <= small.budget);
+  }
+
+  assert.deepEqual(
+    usual.truncations.filter(item => item.kind !== 'manuscript').map(item => [item.kind, item.reason, item.ref?.sceneId]),
+    [
+      ['previous-scene-tail', 'excerpt-limit', 'sc-1'],
+      ['next-scene-head', 'excerpt-limit', 'sc-3'],
+    ],
+  );
+
+  const targetPath = 'manuscript/vol-main/ch-main-1/sc-2.md';
+  for (const [body, empty] of [
+    ['本文だけ。', false],
+    ['', true],
+  ] as const) {
+    files.set(targetPath, `---\ntitle: 前付け\n---\n${body}`);
+    const projected = await build({ purpose: 'revision' });
+    assert.equal(byKind(projected, 'manuscript')[0]?.text, body);
+    assert.equal(byKind(projected, 'manuscript')[0]?.revision, revision(requiredValue(files.get(targetPath))));
+    assert.equal(
+      projected.gaps.some(gap => gap.code === 'target-manuscript-empty'),
+      empty,
+    );
+    assert.equal(byKind(await build({}), 'manuscript')[0]?.text, files.get(targetPath), 'without a purpose the file stays as stored');
   }
 
   context.invoke = async () => ({

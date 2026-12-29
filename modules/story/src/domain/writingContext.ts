@@ -1,8 +1,7 @@
 import type { ActionResult } from '@codexia/contracts';
-import { manuscriptIdForPath, splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import type { VocabularyEntry } from '@codexia/contracts/vocabulary';
-import { type LoadedStorySnapshot, requireStoryEntity } from '../snapshot.js';
-import { buildSceneLocationInfos } from './graph.js';
+import { findSceneManuscript, type LoadedStorySnapshot, requireStoryEntity } from '../snapshot.js';
+import { orderedStoryScenes } from './graph.js';
 import type { StoryEntity } from './types.js';
 
 export type WritingPurpose = 'continuation' | 'revision';
@@ -26,12 +25,11 @@ export interface WritingPart {
   value: unknown;
 }
 
-function manuscriptText(story: LoadedStorySnapshot, scene: StoryEntity) {
-  const path = scene.raw.manuscript;
-  const file = typeof path === 'string' ? story.files.get(path) : undefined;
-  if (!file) return undefined;
-  const text = manuscriptIdForPath(file.path) === null ? file.content : splitManuscriptMarkdown(file.content).body;
-  return { path: file.path, revision: file.revision, text };
+/** The manuscript body as scene context projects it, with the revision of the file it comes from. */
+export function sceneManuscript(story: LoadedStorySnapshot, scene: StoryEntity) {
+  const manuscript = findSceneManuscript(story.entities.values(), scene);
+  const revision = manuscript && story.revisions.get(manuscript.filePath);
+  return manuscript && revision ? { path: manuscript.filePath, revision, text: manuscript.body ?? '' } : undefined;
 }
 
 function neighbor(story: LoadedStorySnapshot, sceneId: string | undefined, side: 'previous' | 'next', budget: number, gaps: WritingGap[]) {
@@ -40,7 +38,7 @@ function neighbor(story: LoadedStorySnapshot, sceneId: string | undefined, side:
     return undefined;
   }
   const scene = requireStoryEntity(story, sceneId);
-  const manuscript = manuscriptText(story, scene);
+  const manuscript = sceneManuscript(story, scene);
   if (!manuscript?.text.trim()) {
     gaps.push({ code: `${side}-scene-manuscript-${manuscript ? 'empty' : 'missing'}`, sceneId });
     return undefined;
@@ -139,14 +137,11 @@ export async function writingContextParts(
 ): Promise<{ parts: WritingPart[]; gaps: WritingGap[] }> {
   const scene = requireStoryEntity(story, sceneId);
   const gaps: WritingGap[] = [];
-  const order = buildSceneLocationInfos(story)
-    .data.slice()
-    .sort((left, right) => left.order - right.order)
-    .map(info => info.sceneId);
+  const order = orderedStoryScenes(story).map(entry => entry.scene.id);
   const index = order.indexOf(sceneId);
   const previousId = index > 0 ? order[index - 1] : undefined;
   const nextId = index >= 0 ? order[index + 1] : undefined;
-  const target = manuscriptText(story, scene);
+  const target = sceneManuscript(story, scene);
   if (!target) gaps.push({ code: 'target-manuscript-missing', sceneId });
   else if (!target.text.trim()) gaps.push({ code: 'target-manuscript-empty', sceneId });
   if (scene.raw.world_time === undefined || scene.raw.world_time === null) gaps.push({ code: 'world-time-unknown', sceneId });
@@ -170,7 +165,7 @@ export async function writingContextParts(
     if (part) parts.push(part);
   }
   const surrounding = [sceneId, previousId, nextId].flatMap(id =>
-    id === undefined ? [] : [{ sceneId: id, text: manuscriptText(story, requireStoryEntity(story, id))?.text ?? '' }],
+    id === undefined ? [] : [{ sceneId: id, text: sceneManuscript(story, requireStoryEntity(story, id))?.text ?? '' }],
   );
   // A continuation also carries who and what the preceding scene left on stage.
   const linkSources = purpose === 'continuation' && previousId !== undefined ? [sceneId, previousId] : [sceneId];
