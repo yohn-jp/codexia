@@ -499,7 +499,7 @@ model PersistenceChangeSetDesktopDocumentCreate {
     orderKey: string;
     appendToEnd?: boolean;
     markdown: string;
-    authorId: string;
+    authorId?: string;
     idempotencyKey: string;
   };
   hierarchy?: PersistenceChangeSetDesktopHierarchy;
@@ -530,8 +530,8 @@ model PersistenceChangeSetDesktopDocumentSave {
     baseRevisionId: string;
     changes: DocumentChange[];
     @pattern("^[0-9a-f]{64}$") resultingSha256: string;
-    authorId: string;
-    clientId: string;
+    authorId?: string;
+    clientId?: string;
     idempotencyKey: string;
   };
 }
@@ -543,7 +543,7 @@ model PersistenceChangeSetDesktopDocumentRestore {
     documentId: string;
     baseRevisionId: string;
     sourceRevisionId: string;
-    authorId: string;
+    authorId?: string;
     idempotencyKey: string;
   };
 }
@@ -624,7 +624,7 @@ model PersistenceChangeSetDesktopKnowledgeMerge {
   type: "knowledge.merge";
   command: {
     projectId: string; sourceId: string; targetId: string; @minValue(1) projectVersion: int32;
-    @pattern("^[0-9a-f]{64}$") previewDigest: string; actorId: string;
+    @pattern("^[0-9a-f]{64}$") previewDigest: string; actorId?: string;
     origin: "author" | "external-agent"; auditId: string; generatedAliasId: string; plan: JsonObject;
   };
 }
@@ -650,7 +650,7 @@ union PersistenceChangeSetDesktopOperation {
 model PersistenceChangeSetDesktopBody {
   id: string;
   projectId: string;
-  authorId: string;
+  authorId?: string;
   status: "proposed" | "approved" | "applied" | "rejected";
   operations: PersistenceChangeSetDesktopOperation[];
   readSet: PersistenceChangeSetDesktopReadEntry[];
@@ -660,10 +660,10 @@ model PersistenceChangeSetDesktopBody {
   idempotencyKey: string;
   createdAt: utcDateTime;
   approvedAt: utcDateTime | null;
-  approvedBy: string | null;
+  approvedBy?: string | null;
   appliedAt: utcDateTime | null;
   rejectedAt: utcDateTime | null;
-  rejectedBy: string | null;
+  rejectedBy?: string | null;
 }
 
 model PersistenceChangeSetDesktopListBody {
