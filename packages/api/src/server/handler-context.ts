@@ -5,6 +5,7 @@ import type { ActionHostContext, ModuleRuntime } from '@codexia/module-runtime';
 import type { FastifyReply } from 'fastify';
 import type { EventStreamAuthorization } from '../auth-credentials.js';
 import type { ContractAdmission } from '../http-contract.js';
+import type { MemberAccess } from '../member-access.js';
 import type { OAuthMcpPrincipal } from '../oauth-mcp.js';
 
 // Contracts between request admission and the handlers it dispatches to.
@@ -27,6 +28,11 @@ export type RuntimeHttpHost = ModuleRuntime & {
 export type WithCoauthorGrant = <T>(action: (grant: CoauthorGrant | undefined) => Promise<T>) => Promise<T>;
 
 export interface AdmittedRequest {
+  /** Set for an additional user; the owner is unrestricted and has none. */
+  member: MemberAccess | undefined;
+  /** Projects this principal may read; undefined for the owner. */
+  allowedProjectIds: readonly string[] | undefined;
+  recheckMember: () => Promise<void>;
   projectId: string;
   isAuthor: boolean;
   ownerId: string | undefined;
@@ -54,6 +60,8 @@ export type AdmitRequest = (
   policy: AdmissionPolicy,
   deadline?: AbortSignal,
   declared?: ContractAdmission,
+  /** Contract operation; members are admitted to classified operations only. */
+  operationId?: string,
 ) => Promise<AdmittedRequest>;
 
 export type Admission = AdmittedRequest & {

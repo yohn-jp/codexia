@@ -7,6 +7,7 @@ import { getAuthStateVerificationIdentifier } from '@better-auth/core/utils/stat
 import { sso } from '@better-auth/sso';
 import { createAuthEndpoint, createAuthMiddleware, getAuthoritativeSessionFromCtx } from 'better-auth/api';
 import { z } from 'zod';
+import { resolveMemberUser } from './members.js';
 import { reject, requireOwner } from './owner-security.js';
 
 // Owner-managed upstream OIDC (docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc).
@@ -462,7 +463,7 @@ export function ownerOidcManagement(options: OwnerOidcOptions) {
   };
 }
 
-/** Better Auth SSO restricted to the single owner and to the Codexia-selected records. */
+/** Better Auth SSO restricted to the owner, invited members and the Codexia-selected records. */
 export function createOwnerSsoPlugin(options: OwnerOidcOptions) {
   return sso({
     redirectURI: options.redirectURI,
@@ -481,6 +482,26 @@ export function createOwnerSsoPlugin(options: OwnerOidcOptions) {
       const record = await findRecord(database, input.providerId);
       if (!record || input.accountKey.issuer !== record.issuer) return denied;
       const accept = { action: 'link', userId: ownerId, profile: 'preserve' } as const;
+      const callbackContext = (await getCurrentAuthContext()) as unknown as Parameters<typeof getAuthoritativeSessionFromCtx>[0];
+      const callbackState: unknown = callbackContext.query?.state;
+      // Ordinary sign-in through the active record: the bound owner, an existing member, or an invited identity.
+      if (input.providerId === state.activeRef && !state.disabled) {
+        const linked = await database.findOne<{ userId: string }>({
+          model: 'account',
+          where: [
+            { field: 'providerId', value: input.providerId },
+            { field: 'accountId', value: input.accountKey.accountId },
+          ],
+        });
+        if (linked?.userId === ownerId) return accept;
+        const userId = await resolveMemberUser(database, input, {
+          digestKey: options.digestKey,
+          ownerId,
+          callbackState: typeof callbackState === 'string' ? callbackState : undefined,
+          linkedUserId: linked?.userId,
+        });
+        return userId ? { action: 'link', userId, profile: 'preserve' } : denied;
+      }
       // Re-verifying a record must yield the identity already bound to it; a second subject is never added.
       const bound = await database.findOne<{ accountId: string }>({
         model: 'account',
@@ -490,21 +511,9 @@ export function createOwnerSsoPlugin(options: OwnerOidcOptions) {
         ],
       });
       if (bound && bound.accountId !== input.accountKey.accountId) return denied;
-      if (input.providerId === state.activeRef && !state.disabled) {
-        const linked = await database.findOne<{ userId: string; accountId: string }>({
-          model: 'account',
-          where: [
-            { field: 'providerId', value: input.providerId },
-            { field: 'accountId', value: input.accountKey.accountId },
-          ],
-        });
-        return linked?.userId === ownerId ? accept : denied;
-      }
       // Owner enrollment: the same owner session, candidate revision and Better Auth OIDC state, consumed once
       // in the transaction that links the account.
-      const ctx = (await getCurrentAuthContext()) as unknown as Parameters<typeof getAuthoritativeSessionFromCtx>[0];
-      const callbackState: unknown = ctx.query?.state;
-      const session = await getAuthoritativeSessionFromCtx(ctx);
+      const session = await getAuthoritativeSessionFromCtx(callbackContext);
       if (
         verificationTarget(state) !== input.providerId ||
         state.linkRef !== input.providerId ||

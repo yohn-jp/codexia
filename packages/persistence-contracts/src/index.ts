@@ -39,6 +39,8 @@ export interface CreateProjectCommand {
   id?: ProjectId;
   title: string;
   settings?: JsonObject;
+  /** Additional user who creates the project; receives every permission on it in the same transaction. */
+  memberUserId?: string;
 }
 
 export interface UpdateProjectCommand {

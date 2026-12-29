@@ -31,6 +31,8 @@ export function createPersistenceHandlers(deps: PersistenceHandlerDependencies) 
         body: context.parsedBody,
         requestHeaders: context.request.headers,
         canReviewPrivateChangeSets: context.canReviewPrivateChangeSets,
+        allowedProjectIds: context.allowedProjectIds,
+        memberUserId: context.member?.userId,
         requireAuthor: context.requireAuthorSession,
       });
       context.json(result.status, result.body);
@@ -51,7 +53,16 @@ export function createPersistenceHandlers(deps: PersistenceHandlerDependencies) 
       const completed = new AbortController();
       try {
         const reauthorize = (async () => {
-          const fresh = await admit(context.request, context.response, context.params, context.query, 'persistence', generateSignal);
+          const fresh = await admit(
+            context.request,
+            context.response,
+            context.params,
+            context.query,
+            'persistence',
+            generateSignal,
+            undefined,
+            'persistence_project_open_export_get',
+          );
           await fresh.requireAuthorSession();
           return findAuthorizedProject(projectId, undefined, generateSignal);
         })();

@@ -25,7 +25,9 @@ import { type EventStreamClock, EventStreams } from './event-streams.js';
 import { httpContract, httpContractSchemaController } from './http-contract.js';
 import { deriveModuleHttpRoutes } from './http-contributions.js';
 import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
+import { withMemberMutationLock } from './better-auth/mutation-lock.js';
 import { LocalInferenceBridges, MAX_LOCAL_INFERENCE_FRAME_BYTES } from './local-inference-bridge.js';
+import { type MemberAccessStore, PostgresMemberAccessStore } from './member-access.js';
 import { readMcpChangeSets } from './mcp-events.js';
 import type { OAuthMcpOptions } from './oauth-mcp.js';
 import type { OAuthOwnerOptions } from './oauth-owner.js';
@@ -120,6 +122,8 @@ export interface ApiServerOptions {
   oauthMcp?: OAuthMcpOptions;
   /** Better Auth is the standalone OIDC and OAuth provider when configured. */
   betterAuth?: ReturnType<typeof createBetterAuthRuntime>;
+  /** Additional users' assignments; without it only the owner is admitted. */
+  memberAccess?: MemberAccessStore;
   /** Injectable event-stream time source for deterministic lifetime verification. */
   eventStreamClock?: EventStreamClock;
   /** Exact HTTPS browser origins allowed to call the API cross-origin with bearer tokens. */
@@ -204,6 +208,7 @@ function createApiServer(
     access,
     requestScopes,
     lifecycle,
+    ...(options.memberAccess ? { memberAccess: options.memberAccess } : {}),
   });
   const staticDir = options.staticDir ?? resolve(process.cwd(), 'app/dist');
   if (!options.hostDatabase) throw new Error('PostgreSQL host database is required for job history');
@@ -267,7 +272,7 @@ function createApiServer(
       }
     });
   const publishJobEvent = (event: JobEvent): void => {
-    jobEventStreams.publish(`data: ${JSON.stringify(event)}\n\n`);
+    jobEventStreams.publish(`data: ${JSON.stringify(event)}\n\n`, event.jobId);
   };
   const unsubscribeJobLifecycle = runtime.subscribeJobLifecycle(async (workerLifecycle: WorkerJobLifecycleSnapshot) => {
     try {
@@ -363,6 +368,7 @@ function createApiServer(
 
   const handlers: Record<string, Handler> = {
     ...createPlatformHandlers({
+      ...(options.memberAccess ? { memberAccess: options.memberAccess } : {}),
       persistence: options.persistence,
       lifecycle,
       profileStartup,
@@ -405,7 +411,16 @@ function createApiServer(
           policy === 'mcp' || policy === 'mcp-module',
         );
         requestAdmission.checkPathParams(params);
-        const admitted = await requestAdmission.admit(input, response, params, query, policy, undefined, contract?.admission);
+        const admitted = await requestAdmission.admit(
+          input,
+          response,
+          params,
+          query,
+          policy,
+          undefined,
+          contract?.admission,
+          contract?.operationId,
+        );
         const requestContentTypes = contract?.requestContentTypes ?? [];
         if (requestContentTypes.length > 0) {
           const contentType = input.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
@@ -428,8 +443,8 @@ function createApiServer(
         const json: SendJson = (status, value) => {
           void reply.code(status).type('application/json; charset=utf-8').send(value);
         };
-        try {
-          await handler({
+        const run = () =>
+          handler({
             ...admitted,
             request: request.raw,
             response: reply.raw,
@@ -438,6 +453,16 @@ function createApiServer(
             json,
             reject: (status, code, message) => json(status, { error: message, code }),
           });
+        // A member's change is ordered against changes of that member's assignment and re-authorized inside that
+        // order. MCP entrances keep their own coauthor lock and apply nothing else directly.
+        const mutation = policy !== 'mcp' && policy !== 'mcp-module' && request.method !== 'GET' && request.method !== 'HEAD';
+        try {
+          if (admitted.member && mutation) {
+            await withMemberMutationLock(admitted.member.userId, async () => {
+              await admitted.recheckMember();
+              await run();
+            });
+          } else await run();
         } catch (error) {
           if (reply.raw.headersSent || reply.sent) {
             reply.raw.destroy(error instanceof Error ? error : undefined);
@@ -464,6 +489,16 @@ function createApiServer(
     'mcp_clients_get',
     'mcp_clients_set_post',
     'mcp_clients_remove_post',
+    'members_get',
+    'members_invite_post',
+    'members_invitation_revoke_post',
+    'members_access_post',
+    'members_status_post',
+    'members_sessions_revoke_post',
+    'member_mcp_clients_get',
+    'member_mcp_clients_set_post',
+    'member_mcp_clients_remove_post',
+    'member_invitation_start_post',
   ]);
   const requiredHandler = (operationId: string) => {
     const found = handlers[operationId];
@@ -721,7 +756,12 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
   const { CODEXIA_IOS_REDIRECT_URI, createBetterAuthRuntime } = await import('./better-auth.js');
   const [iosClientId] = ownerClientIds;
   if (ownerClientIds.length !== 1 || !iosClientId) throw new Error('Exactly one iOS OAuth owner client is required');
+  const memberAccess = new PostgresMemberAccessStore(() => {
+    if (!persistenceOptions) throw new Error('PostgreSQL persistence is not ready');
+    return persistenceOptions.hostDatabase;
+  });
   const betterAuth = createBetterAuthRuntime({
+    memberAccess,
     databaseUrl: databaseUrl,
     publicOrigin: publicOrigin,
     ...betterAuthOidcSettings,
@@ -774,6 +814,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
       audience: betterAuth.mcpResource,
       introspectAccessToken: betterAuth.introspectAccessToken,
       projectIdsFor: betterAuth.mcpClientProjectIds,
+      isActiveMember: betterAuth.isActiveMember,
       ownerClientIds,
       ownerSubject: ownerSubject,
     };
@@ -803,6 +844,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
         oauthOwner,
         oauthMcp,
         betterAuth,
+        memberAccess,
         closeBetterAuthOnShutdown: true,
         ...(corsAllowedOrigins ? { corsAllowedOrigins } : {}),
         trustProxy: readCodexiaEnvironment('API_SOCKET') === undefined && readCodexiaEnvironment('TRUST_PROXY') === '1',

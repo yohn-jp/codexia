@@ -12,17 +12,20 @@ export const OAUTH_MCP_SCOPES = MCP_OAUTH_SCOPES;
 
 export interface OAuthMcpOptions extends OAuthAccessTokenVerifierOptions {
   /** The owner's stored permission for a client, read per request. Undefined denies the client. */
-  readonly projectIdsFor: (clientId: string) => Promise<readonly string[] | undefined>;
+  readonly projectIdsFor: (clientId: string, subject: string) => Promise<readonly string[] | undefined>;
   /** Owner clients are never MCP clients. */
   readonly ownerClientIds?: readonly string[];
-  /** Only the configured internal identity may access the singleton owner's resources through MCP. */
+  /** The configured owner; any other subject must currently be an active member. */
   readonly ownerSubject: string;
+  readonly isActiveMember?: (subject: string) => Promise<boolean>;
 }
 
 export interface OAuthMcpPrincipal {
   readonly kind: 'external-mcp';
   readonly issuer: string;
   readonly userId: string;
+  /** The delegating user is not the owner; its own assignment bounds every operation. */
+  readonly member: boolean;
   readonly clientId: string;
   /** Project IDs assigned to this registered client; never inferred from subject or token claims. */
   readonly projectIds: readonly string[];
@@ -37,11 +40,11 @@ export function createOAuthMcpAuthenticator(options: OAuthMcpOptions) {
   if (!options.ownerSubject.trim()) throw new Error('OAuth MCP owner subject must be configured');
   const notAllowed = () =>
     new OAuthAuthenticationError(403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED', 'OAuth client is not registered for MCP access');
-  async function assignedProjects(clientId: string): Promise<readonly string[]> {
+  async function assignedProjects(clientId: string, subject: string): Promise<readonly string[]> {
     if (ownerClientIds.has(clientId)) throw notAllowed();
     let projectIds: readonly string[] | undefined;
     try {
-      projectIds = await options.projectIdsFor(clientId);
+      projectIds = await options.projectIdsFor(clientId, subject);
     } catch {
       throw new OAuthAuthenticationError(503, 'OAUTH_MCP_PERMISSIONS_UNAVAILABLE', 'MCP client permissions could not be read');
     }
@@ -52,8 +55,9 @@ export function createOAuthMcpAuthenticator(options: OAuthMcpOptions) {
     verify: createOAuthAccessTokenVerifier(options),
     assignedProjects,
     async authorize(claims: OAuthAccessTokenClaims): Promise<OAuthMcpPrincipal> {
-      const projectIds = await assignedProjects(claims.clientId);
-      if (claims.subject !== options.ownerSubject) {
+      const projectIds = await assignedProjects(claims.clientId, claims.subject);
+      const member = claims.subject !== options.ownerSubject;
+      if (member && !(await options.isActiveMember?.(claims.subject))) {
         throw new OAuthAuthenticationError(
           403,
           'OAUTH_MCP_SUBJECT_NOT_ALLOWED',
@@ -67,6 +71,7 @@ export function createOAuthMcpAuthenticator(options: OAuthMcpOptions) {
         kind: 'external-mcp',
         issuer: claims.issuer,
         userId: claims.subject,
+        member,
         clientId: claims.clientId,
         projectIds,
         scopes: OAUTH_MCP_SCOPES.filter(scope => claims.scopes.includes(scope)),

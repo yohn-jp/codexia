@@ -27,6 +27,8 @@ export class EventStreams {
       heartbeat: ReturnType<typeof setInterval> | undefined;
       expiry: ReturnType<typeof setTimeout> | undefined;
       revalidating?: boolean;
+      accepts?: (jobId: string) => Promise<boolean>;
+      delivery?: Promise<void>;
     }
   >();
 
@@ -86,7 +88,13 @@ export class EventStreams {
     }
   }
 
-  open(response: ServerResponse, cacheControl: string, initialFrame?: string, authorization?: EventStreamAuthorization): void {
+  open(
+    response: ServerResponse,
+    cacheControl: string,
+    initialFrame?: string,
+    authorization?: EventStreamAuthorization,
+    accepts?: (jobId: string) => Promise<boolean>,
+  ): void {
     if (this.full) throw new Error('Event stream capacity exhausted');
     let stream: {
       readonly authorization: EventStreamAuthorization | undefined;
@@ -95,6 +103,8 @@ export class EventStreams {
       heartbeat: ReturnType<typeof setInterval> | undefined;
       expiry: ReturnType<typeof setTimeout> | undefined;
       revalidating?: boolean;
+      accepts?: (jobId: string) => Promise<boolean>;
+      delivery?: Promise<void>;
     };
     const cleanup = () => {
       this.streams.delete(response);
@@ -109,7 +119,7 @@ export class EventStreams {
         response.destroy();
       }
     };
-    stream = { authorization, cleanup, end, heartbeat: undefined, expiry: undefined };
+    stream = { authorization, cleanup, end, heartbeat: undefined, expiry: undefined, ...(accepts ? { accepts } : {}) };
     this.streams.set(response, stream);
     response.once('close', cleanup);
     response.once('finish', cleanup);
@@ -156,13 +166,26 @@ export class EventStreams {
       const matches =
         (revocation.kind === 'session' && authorization.sessionId === revocation.sessionId) ||
         (revocation.kind === 'oauth-token' && authorization.oauthTokenId === revocation.oauthTokenId) ||
-        (revocation.kind === 'oauth-grant' && authorization.oauthGrantId === revocation.oauthGrantId);
+        (revocation.kind === 'oauth-grant' && authorization.oauthGrantId === revocation.oauthGrantId) ||
+        (revocation.kind === 'member' && authorization.memberUserId === revocation.memberUserId);
       if (matches) stream.end();
     }
   }
 
-  publish(frame: string): void {
-    for (const response of this.streams.keys()) this.write(response, frame);
+  /** `jobId` names what the frame is about, for streams that may only see some jobs. */
+  publish(frame: string, jobId?: string): void {
+    for (const [response, stream] of this.streams) {
+      const accepts = stream.accepts;
+      if (!accepts) {
+        this.write(response, frame);
+        continue;
+      }
+      // Chained so a restricted stream keeps the order of publication; an unreadable decision delivers nothing.
+      stream.delivery = (stream.delivery ?? Promise.resolve()).then(async () => {
+        if (jobId !== undefined && (await accepts(jobId).catch(() => false)) && this.streams.has(response))
+          this.write(response, frame);
+      });
+    }
   }
 
   close(): void {

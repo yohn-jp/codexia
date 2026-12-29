@@ -4,6 +4,7 @@ import { APIError, createAuthEndpoint, createAuthMiddleware, getAuthoritativeSes
 import { z } from 'zod';
 import { revokeClientCredentials } from './better-auth/grants.js';
 import { httpContract } from './http-contract.js';
+import { isActiveMember } from './members.js';
 import type { OwnerOidcStatus } from './owner-oidc.js';
 
 const OWNER_FRESH_AGE_MS = 5 * 60 * 1000;
@@ -118,12 +119,13 @@ export function ownerSecurityPolicy(options: OwnerSecurityPolicyOptions) {
     hooks: {
       before: [
         {
-          // Consent is owner-only: a session of any other user never reaches the provider's consent grant.
+          // Consent is limited to the owner and active members; any other session never reaches the provider's grant.
           matcher: (ctx: { path?: string }) => ctx.path === '/oauth2/consent',
           handler: createAuthMiddleware(async ctx => {
             const result = await getAuthoritativeSessionFromCtx(ctx);
             if (!result) reject('UNAUTHORIZED', 'OWNER_SECURITY_SESSION_REQUIRED');
-            if (result.user.id !== options.ownerId) reject('FORBIDDEN', 'OWNER_SECURITY_OWNER_REQUIRED');
+            if (result.user.id !== options.ownerId && !(await isActiveMember(ctx.context.adapter, result.user.id)))
+              reject('FORBIDDEN', 'OWNER_SECURITY_OWNER_REQUIRED');
           }),
         },
         {

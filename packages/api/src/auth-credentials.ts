@@ -6,6 +6,8 @@ export interface EventStreamAuthorization {
   readonly sessionId?: string;
   readonly oauthTokenId?: string;
   readonly oauthGrantId?: string;
+  /** Set for additional users only; their assignment changes end every stream of theirs. */
+  readonly memberUserId?: string;
   /** Rejects once the credential is no longer accepted. Covers revocations made by another process. */
   readonly revalidate?: () => Promise<void>;
 }
@@ -13,7 +15,8 @@ export interface EventStreamAuthorization {
 export type CredentialRevocation =
   | { readonly kind: 'session'; readonly sessionId: string }
   | { readonly kind: 'oauth-token'; readonly oauthTokenId: string }
-  | { readonly kind: 'oauth-grant'; readonly oauthGrantId: string };
+  | { readonly kind: 'oauth-grant'; readonly oauthGrantId: string }
+  | { readonly kind: 'member'; readonly memberUserId: string };
 
 export function oauthTokenId(token: string): string {
   return createHash('sha256').update(token).digest('base64url');

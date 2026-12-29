@@ -356,39 +356,63 @@ export class JobHistoryStore {
     });
   }
 
-  async listJobs(): Promise<PublicJob[]> {
+  /** `projectIds` restricts every job and inbox read or update to those works; undefined is the owner's full view. */
+  async listJobs(projectIds?: readonly string[]): Promise<PublicJob[]> {
+    const keys = projectIds?.map(projectKeyFor) ?? null;
     return this.read(async database => {
-      const rows = await database.query<JobRow>(`${JOB_LIST_SQL} ORDER BY created_at DESC, id COLLATE "C" DESC`);
+      const rows = await database.query<JobRow>(
+        `${JOB_LIST_SQL} WHERE ($1::text[] IS NULL OR project_key = ANY($1::text[])) ORDER BY created_at DESC, id COLLATE "C" DESC`,
+        [keys],
+      );
       return rows.rows.map(row => decodeJobRow(row).job);
     });
   }
 
-  async getJob(id: string): Promise<PublicJob | undefined> {
-    return this.read(async database => (await findJob(database, id, JOB_ROW_SQL))?.job);
+  async getJob(id: string, projectIds?: readonly string[]): Promise<PublicJob | undefined> {
+    return this.read(async database => {
+      const found = await findJob(database, id, JOB_ROW_SQL);
+      return found && (!projectIds || projectIds.map(projectKeyFor).includes(found.projectKey)) ? found.job : undefined;
+    });
   }
 
-  async listInbox(options: { unreadOnly?: boolean } = {}): Promise<{ items: InboxItem[]; unreadCount: number }> {
+  async listInbox(
+    options: { unreadOnly?: boolean; projectIds?: readonly string[] } = {},
+  ): Promise<{ items: InboxItem[]; unreadCount: number }> {
+    const keys = options.projectIds?.map(projectKeyFor) ?? null;
     return this.read(async database => {
       const rows = await database.query<InboxRow & { unread: number }>(
         `SELECT ${INBOX_COLUMNS}, (count(*) FILTER (WHERE NOT read) OVER ())::int AS unread
-         FROM codexia_job_history.inbox ${options.unreadOnly ? 'WHERE NOT read' : ''} ORDER BY created_at DESC, id COLLATE "C" DESC`,
+         FROM codexia_job_history.inbox
+         WHERE ($1::text[] IS NULL OR project_key = ANY($1::text[])) ${options.unreadOnly ? 'AND NOT read' : ''}
+         ORDER BY created_at DESC, id COLLATE "C" DESC`,
+        [keys],
       );
       return { items: rows.rows.map(decodeInboxRow), unreadCount: rows.rows[0]?.unread ?? 0 };
     });
   }
 
-  async markInboxRead(id: string): Promise<InboxItem | undefined> {
+  async markInboxRead(id: string, projectIds?: readonly string[]): Promise<InboxItem | undefined> {
+    const keys = projectIds?.map(projectKeyFor) ?? null;
     return this.write(async database => {
-      const row = await database.query<InboxRow>(`UPDATE codexia_job_history.inbox SET read=true WHERE id=$1 RETURNING ${INBOX_COLUMNS}`, [
-        id,
-      ]);
+      const row = await database.query<InboxRow>(
+        `UPDATE codexia_job_history.inbox SET read=true
+         WHERE id=$1 AND ($2::text[] IS NULL OR project_key = ANY($2::text[])) RETURNING ${INBOX_COLUMNS}`,
+        [id, keys],
+      );
       return row.rows[0] ? decodeInboxRow(row.rows[0]) : undefined;
     });
   }
 
-  async markAllInboxRead(): Promise<number> {
+  async markAllInboxRead(projectIds?: readonly string[]): Promise<number> {
+    const keys = projectIds?.map(projectKeyFor) ?? null;
     return this.write(
-      async database => (await database.query(`UPDATE codexia_job_history.inbox SET read=true WHERE NOT read`)).rowCount ?? 0,
+      async database =>
+        (
+          await database.query(
+            `UPDATE codexia_job_history.inbox SET read=true WHERE NOT read AND ($1::text[] IS NULL OR project_key = ANY($1::text[]))`,
+            [keys],
+          )
+        ).rowCount ?? 0,
     );
   }
 

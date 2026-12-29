@@ -17,6 +17,12 @@ const OAUTH_GRANT_MUTATION_PATHS = new Set([
   '/codexia/owner-security/revoke-consent',
   '/codexia/owner-security/mcp-clients/set',
   '/codexia/owner-security/mcp-clients/remove',
+  '/codexia/owner-security/members/access',
+  '/codexia/owner-security/members/status',
+  '/codexia/owner-security/members/revoke-sessions',
+  '/codexia/member/mcp-clients/set',
+  '/codexia/member/mcp-clients/remove',
+  '/codexia/invitation/start',
   '/sign-out',
   '/revoke-session',
   '/revoke-sessions',
@@ -43,6 +49,13 @@ async function withAuthMutationLock<T>(queues: Map<string, Promise<void>>, key: 
     release();
     if (queues.get(key) === current) queues.delete(key);
   }
+}
+
+const memberQueues = new Map<string, Promise<void>>();
+
+/** Orders one additional user's business mutations against changes of that user's assignment or activation. */
+export function withMemberMutationLock<T>(userId: string, action: () => Promise<T>): Promise<T> {
+  return withAuthMutationLock(memberQueues, userId, action);
 }
 
 /** The sole normal writer orders direct MCP commits with every HTTP credential/permission mutation. */
