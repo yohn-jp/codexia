@@ -308,7 +308,7 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
       }),
     );
     await core.apply(project.id, legacyOperation);
-    assert.equal((await core.readScene(project.id, 's1')).text, 'Legacy full-document proposal');
+    assert.equal((await core.readSceneSnapshot(project.id, 's1')).document.content, 'Legacy full-document proposal');
   } finally {
     await persistence.close();
   }

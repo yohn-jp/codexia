@@ -315,7 +315,6 @@ model ProjectTreeResponse {
 model ProjectSceneBody {
   id?: string;
   title?: string;
-  text?: string;
   revision?: string;
   ...Record<unknown>;
 }
@@ -836,7 +835,7 @@ model ManuscriptSnapshotReadBody {
   manuscriptSnapshot?: {
     id?: string; sceneId?: string; manuscriptId?: string; createdAt?: int64; charCount?: int32;
     source?: "postgres"; label?: string; trigger?: "manual" | "submit" | "idle";
-    body?: string; document?: { path?: string; content?: string; revision?: string; ...Record<unknown>; };
+    document?: { path?: string; content?: string; revision?: string; ...Record<unknown>; };
     ...Record<unknown>;
   };
   ...Record<unknown>;

@@ -42,7 +42,6 @@ import {
   type LiteralSearchResult,
   type ManuscriptSnapshot,
   type ManuscriptSnapshotMeta,
-  type Scene,
   type Tree,
   type WritingStats,
 } from './read-model.js';
@@ -127,10 +126,6 @@ export class CoreStore implements MutationCoordinator {
 
   async readSceneSnapshot(projectId: string, sceneId: string, pinned?: SnapshotId) {
     return this.reads.readSceneSnapshot(projectId, sceneId, pinned);
-  }
-
-  async readScene(projectId: string, sceneId: string): Promise<Scene> {
-    return (await this.readSceneSnapshot(projectId, sceneId)).scene;
   }
 
   async resolveSnapshotDocument(projectId: string, path: string, pinned?: SnapshotId) {
