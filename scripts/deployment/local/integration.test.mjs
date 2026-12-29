@@ -2222,6 +2222,7 @@ test('public protocol: only a converged runtime may take the approved transition
         assert.ok(await confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } }));
         assert.deepEqual(allow.update, [
           'cloudflare_zero_trust_access_application.product',
+          'cloudflare_zero_trust_access_application.native[0]',
           'cloudflare_zero_trust_tunnel_cloudflared_config.codexia',
         ]);
         return { status: 'APPLIED' };
