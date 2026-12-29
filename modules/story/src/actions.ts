@@ -86,6 +86,7 @@ import {
   collectSceneTextInputs,
   findMentions,
   findStateEventIdentityConflict,
+  findThreadPayoffImpact,
   getBacklinks,
   getEntityAppearances,
   getEntityStateHistory,
@@ -1367,8 +1368,24 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.threads.lifecycle',
       read,
-      declaredInput(z.looseObject({ threadId: z.string().optional().describe('Limit the result to this thread ID') })),
+      declaredInput(
+        z.looseObject({
+          threadId: z.string().optional().describe('Limit the result to this thread ID'),
+          plantSceneId: z
+            .string()
+            .optional()
+            .describe(
+              'With threadId: a scene that plants the thread and is about to stop doing so. Returns only the explicitly registered payoff scenes to revisit, without reading manuscripts',
+            ),
+        }),
+      ),
       async (input, context) => {
+        if (input.plantSceneId !== undefined) {
+          const { threadId, plantSceneId } = input;
+          if (threadId === undefined) throw new TypeError('threadId is required with plantSceneId');
+          const story = await readStorySnapshot(context.reader, { includeManuscripts: false });
+          return { impact: findThreadPayoffImpact({ ...story, threadId, plantSceneId }).data };
+        }
         const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
         const scenes = collectSceneTextInputs(story).data;
         const lifecycle = await analyzeThreadLifecycles({ ...story, scenes });
