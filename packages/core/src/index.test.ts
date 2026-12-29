@@ -2492,6 +2492,7 @@ test('re-approving an already applied proposal does not regress its durable stat
   const after = await core.getProposal(p.id, proposal.id);
   assert.equal(after?.state, 'applied');
   assert.deepEqual(after?.applications, [receipt]);
+  assert.equal(after?.stale, false);
   assert.equal(after?.approvedByOperationId?.[op.id], 'owner');
 });
 

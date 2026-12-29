@@ -40,10 +40,17 @@ globalStyle('.brand', {
   letterSpacing: '0.1em',
 });
 globalStyle('.brand-mark', { inlineSize: '1.75rem', blockSize: '1.75rem', borderRadius: '0.4rem' });
-globalStyle('.pg-entry', { minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 'clamp(1rem, 4vw, 4rem)' });
+globalStyle('.pg-entry', {
+  minHeight: '100vh',
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  placeItems: 'center',
+  padding: 'clamp(1rem, 4vw, 4rem)',
+});
 globalStyle('.pg-login', {
   width: 'min(100%, 30rem)',
   display: 'grid',
+  overflowWrap: 'anywhere',
   gap: '0.8rem',
   padding: 'clamp(1.2rem, 4vw, 2rem)',
   border: `1px solid ${oauthThemeVars.line}`,
