@@ -1026,12 +1026,6 @@ async function runAuth(cfg, script, args = []) {
     '--secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL',
     '--secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET',
   ];
-  if (
-    read(cfg.authSettingsFile)
-      .split(/\r?\n/u)
-      .some(line => line.startsWith('CODEXIA_OIDC_ISSUER='))
-  )
-    secrets.push('--secret=codexia-oidc-client-secret,type=env,target=CODEXIA_OIDC_CLIENT_SECRET');
   secrets.push('--secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET');
   return command(
     'podman',

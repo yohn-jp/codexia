@@ -879,10 +879,6 @@ class LockedCredentialTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     observer.verify_secret_identities(expected, lock.fileno())
                 ids[observer.AUTH_SECRETS[1]] = "initial-" + observer.AUTH_SECRETS[1]
-                ids[observer.OPTIONAL_SECRET] = "new"
-                with self.assertRaises(ValueError):
-                    observer.verify_secret_identities(expected, lock.fileno())
-                del ids[observer.OPTIONAL_SECRET]
                 for name in observer.AUTH_SECRETS:
                     del ids[name]
                 with self.assertRaises(ValueError):

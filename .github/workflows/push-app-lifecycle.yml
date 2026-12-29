@@ -82,7 +82,7 @@ on:
       - 'scripts/deployment/lifecycle/verify-uninstall.py'
       - 'scripts/performance/api-startup.mjs'
       - 'scripts/performance/oci-startup.mjs'
-      - 'scripts/deployment/lifecycle/auth-oidc.mjs'
+      - 'scripts/deployment/lifecycle/auth-flow.mjs'
       - 'scripts/ci/evidence/artifact-selection.mjs'
       - 'scripts/ci/evidence/download-artifacts.mjs'
       - 'scripts/ci/evidence/package.json'
@@ -247,7 +247,7 @@ jobs:
           "$RUNNER_TEMP/codexia-ansible/bin/python" scripts/ci/ansible/strategy_env.py --profile
           echo "ANSIBLE_PLAYBOOK=$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" >> "$GITHUB_ENV"
           echo "LIFECYCLE_ANSIBLE_PROFILE strategy=mitogen_linear callback=codexia_profile"
-          node --check scripts/deployment/lifecycle/auth-oidc.mjs
+          node --check scripts/deployment/lifecycle/auth-flow.mjs
       - name: Select backup extraction comparison
         if: matrix.scenario == 'app'
         env:

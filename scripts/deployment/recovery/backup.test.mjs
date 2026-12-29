@@ -903,8 +903,6 @@ save();
       runtimeSettings,
       [
         'CODEXIA_PUBLIC_ORIGIN=https://fixture.example.test',
-        'CODEXIA_OIDC_ISSUER=https://identity.example.test',
-        'CODEXIA_OIDC_CLIENT_ID=fixture-web',
         'CODEXIA_OIDC_ALLOWED_ORIGINS=https://identity.example.test,https://keys.example.test',
         'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=fixture-introspection',
         'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-owner',
@@ -956,33 +954,6 @@ save();
     assert.deepEqual(exposedAuthSecret.calls, []);
     await chmod(authSecret, 0o600);
     assert.ok(apiReady.calls.filter(call => call[0] === 'exec').length >= 2);
-    await writeFile(
-      runtimeSettings,
-      [
-        'CODEXIA_PUBLIC_ORIGIN=https://fixture.example.test',
-        'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=fixture-introspection',
-        'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-owner',
-        'CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios',
-        '',
-      ].join('\n'),
-      { mode: 0o600 },
-    );
-    const passkeyOnly = await run(apiReadyArgs);
-    assert.equal(passkeyOnly.status, 0, passkeyOnly.stderr);
-    assert.ok(passkeyOnly.stdout.includes('Isolated candidate API readiness verified'));
-    await writeFile(
-      runtimeSettings,
-      [
-        'CODEXIA_PUBLIC_ORIGIN=https://fixture.example.test',
-        'CODEXIA_OIDC_ISSUER=https://identity.example.test',
-        'CODEXIA_OIDC_CLIENT_ID=fixture-web',
-        'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=fixture-introspection',
-        'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-owner',
-        'CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios',
-        '',
-      ].join('\n'),
-      { mode: 0o600 },
-    );
     const unhealthyApi = await run(apiReadyArgs, { failApiReadiness: true });
     assert.equal(unhealthyApi.status, 1);
     assert.match(unhealthyApi.stderr, /candidate API readiness/u);

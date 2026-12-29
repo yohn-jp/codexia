@@ -1,23 +1,14 @@
-// Disposable OIDC peer and browser-flow driver for the push deployment lifecycle.
-import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+// Disposable HTTPS peer and owner OAuth flow driver for the push deployment lifecycle.
+// The owner session is issued by seed-owner.mjs; there is no upstream identity provider here.
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { request as requestHttp } from 'node:http';
 import { createServer, request as requestHttps } from 'node:https';
 import { fileURLToPath } from 'node:url';
 
 const apiOrigin = 'https://codexia-lifecycle-proxy:4443';
-const registrationOrigin = 'https://codexia-auth-registration:8443';
 const apiIssuer = `${apiOrigin}/api/auth`;
 const apiAudience = `${apiOrigin}/api`;
-const callbackPath = '/api/auth/callback/workspace-oidc';
-export const clientId = 'codexia-fixture-client';
-export const clientSecret = 'codexia-fixture-oidc-secret-32-characters';
-export const identity = {
-  sub: 'codexia-fixture-owner',
-  email: 'codexia-fixture-owner@example.test',
-  email_verified: true,
-  name: 'Codexia Fixture Owner',
-};
 const readFixtureCert = () => readFileSync('/fixture/tls.crt');
 
 function requireCondition(condition, message) {
@@ -41,109 +32,6 @@ async function readBody(stream) {
 function sendJson(response, body, status = 200) {
   response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
   response.end(JSON.stringify(body));
-}
-
-function encodeJwtPart(value) {
-  return Buffer.from(JSON.stringify(value)).toString('base64url');
-}
-
-export function createIdp({ appOrigin = apiOrigin, setupOrigin = registrationOrigin } = {}) {
-  const issuer = `${appOrigin}/idp`;
-  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const key = { ...publicKey.export({ format: 'jwk' }), kid: 'codexia-fixture-idp-key', use: 'sig', alg: 'RS256' };
-  const codes = new Map();
-  const accessTokens = new Map();
-  const callbacks = new Set([appOrigin + callbackPath, setupOrigin + callbackPath]);
-
-  return async (request, response, url) => {
-    const now = Math.floor(Date.now() / 1000);
-    for (const [code, value] of codes) if (value.exp <= now) codes.delete(code);
-    for (const [token, exp] of accessTokens) if (exp <= now) accessTokens.delete(token);
-
-    if (request.method === 'GET' && url.pathname === '/idp/.well-known/openid-configuration') {
-      return sendJson(response, {
-        issuer,
-        authorization_endpoint: `${issuer}/authorize`,
-        token_endpoint: `${issuer}/token`,
-        userinfo_endpoint: `${issuer}/userinfo`,
-        jwks_uri: `${issuer}/jwks`,
-        response_types_supported: ['code'],
-        subject_types_supported: ['public'],
-        id_token_signing_alg_values_supported: ['RS256'],
-        token_endpoint_auth_methods_supported: ['client_secret_post'],
-        code_challenge_methods_supported: ['S256'],
-      });
-    }
-    if (request.method === 'GET' && url.pathname === '/idp/jwks') {
-      return sendJson(response, { keys: [key] });
-    }
-    if (request.method === 'GET' && url.pathname === '/idp/authorize') {
-      const state = url.searchParams.get('state');
-      const nonce = url.searchParams.get('nonce');
-      const challenge = url.searchParams.get('code_challenge');
-      const redirectUri = url.searchParams.get('redirect_uri');
-      if (
-        !state ||
-        !nonce ||
-        !challenge ||
-        !callbacks.has(redirectUri) ||
-        url.searchParams.get('code_challenge_method') !== 'S256' ||
-        url.searchParams.get('response_type') !== 'code' ||
-        url.searchParams.get('client_id') !== clientId
-      ) {
-        return sendJson(response, { error: 'invalid_request' }, 400);
-      }
-
-      const code = randomValue();
-      codes.set(code, { nonce, challenge, redirectUri, exp: now + 60 });
-      const callback = new URL(redirectUri);
-      callback.searchParams.set('code', code);
-      callback.searchParams.set('state', state);
-      response.writeHead(302, { location: callback.href, 'cache-control': 'no-store' });
-      return response.end();
-    }
-    if (request.method === 'POST' && url.pathname === '/idp/token') {
-      const form = new URLSearchParams((await readBody(request)).toString('utf8'));
-      if (form.get('client_id') !== clientId || form.get('client_secret') !== clientSecret) {
-        return sendJson(response, { error: 'invalid_client' }, 401);
-      }
-      const code = form.get('code');
-      const pending = codes.get(code);
-      const verifier = form.get('code_verifier');
-      if (
-        form.get('grant_type') !== 'authorization_code' ||
-        !pending ||
-        !verifier ||
-        form.get('redirect_uri') !== pending.redirectUri ||
-        pkceChallenge(verifier) !== pending.challenge
-      ) {
-        return sendJson(response, { error: 'invalid_grant' }, 400);
-      }
-      codes.delete(code);
-
-      const exp = now + 300;
-      const header = encodeJwtPart({ alg: key.alg, kid: key.kid });
-      const claims = encodeJwtPart({ ...identity, nonce: pending.nonce, iss: issuer, aud: clientId, iat: now, exp });
-      const payload = `${header}.${claims}`;
-      const signature = sign('RSA-SHA256', Buffer.from(payload), privateKey).toString('base64url');
-      const accessToken = randomValue();
-      accessTokens.set(accessToken, exp);
-      return sendJson(response, {
-        access_token: accessToken,
-        token_type: 'Bearer',
-        expires_in: 300,
-        id_token: `${payload}.${signature}`,
-      });
-    }
-    if (request.method === 'GET' && url.pathname === '/idp/userinfo') {
-      const authorization = /^Bearer (\S+)$/iu.exec(request.headers.authorization ?? '');
-      if (!authorization || !accessTokens.has(authorization[1])) {
-        return sendJson(response, { error: 'invalid_token' }, 401);
-      }
-      return sendJson(response, identity);
-    }
-    sendJson(response, { error: 'not_found' }, 404);
-  };
 }
 
 function proxyToApi(request, response) {
@@ -179,31 +67,23 @@ function proxyToApi(request, response) {
 }
 
 function serve() {
-  const idp = createIdp();
   const apiHost = new URL(apiOrigin).host;
   const server = createServer({ cert: readFixtureCert(), key: readFileSync('/fixture/tls.key') }, (request, response) => {
     const url = new URL(request.url ?? '/', apiOrigin);
     if (request.headers.host !== apiHost || url.origin !== apiOrigin) {
       return sendJson(response, { error: 'invalid_host' }, 403);
     }
-    if (url.pathname === '/idp' || url.pathname.startsWith('/idp/')) {
-      void idp(request, response, url).catch(() => {
-        if (response.headersSent) response.destroy();
-        else sendJson(response, { error: 'fixture_idp_failure' }, 500);
-      });
-      return;
-    }
     proxyToApi(request, response);
   });
   server.listen(4443, '0.0.0.0');
 }
 
-function httpsRequest(url, { method = 'GET', headers = {}, body, ca = readFixtureCert() } = {}) {
+function httpsRequest(url, { method = 'GET', headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
     const request = requestHttps(
       url,
       {
-        ca,
+        ca: readFixtureCert(),
         method,
         headers: { ...headers, ...(body === undefined ? {} : { 'content-length': Buffer.byteLength(body) }) },
         signal: AbortSignal.timeout(10_000),
@@ -246,13 +126,13 @@ function assertUrl(value, origin, path, step) {
   return url;
 }
 
-function sessionClient(origin, send = httpsRequest) {
-  const cookies = new Map();
+function sessionClient(origin, sessionCookie) {
+  const cookies = new Map(sessionCookie.split('; ').map(pair => [pair.slice(0, pair.indexOf('=')), pair]));
   return async (path, options = {}) => {
     const url = new URL(path, origin);
     requireCondition(url.origin === origin, 'Session request left its origin');
     const cookie = [...cookies.values()].join('; ');
-    const result = await send(url, {
+    const result = await httpsRequest(url, {
       ...options,
       headers: { ...(cookie ? { cookie } : {}), ...options.headers },
     });
@@ -266,42 +146,6 @@ function sessionClient(origin, send = httpsRequest) {
     }
     return result;
   };
-}
-
-async function idpCallback(link, origin, appOrigin = apiOrigin, send = httpsRequest) {
-  const authorizeUrl = assertUrl(link, appOrigin, '/idp/authorize', 'OIDC sign-in');
-  requireCondition(
-    authorizeUrl.searchParams.get('redirect_uri') === origin + callbackPath,
-    'OIDC sign-in did not bind the expected callback',
-  );
-  const authorized = expectStatus(await send(authorizeUrl), 302, 'Fixture IdP authorization');
-  const callback = assertUrl(authorized.headers.location, origin, callbackPath, 'Fixture IdP authorization');
-  requireCondition(
-    callback.searchParams.has('code') && callback.searchParams.get('state') === authorizeUrl.searchParams.get('state'),
-    'Fixture IdP authorization lost its code or state',
-  );
-  return callback;
-}
-
-export async function register({ appOrigin = apiOrigin, setupOrigin = registrationOrigin, ca } = {}) {
-  const send = (url, options) => httpsRequest(url, { ...options, ca });
-  const request = sessionClient(setupOrigin, send);
-  const post = path => request(path, { method: 'POST', headers: { origin: setupOrigin } });
-  expectStatus(await post('/register'), 401, 'Registration before OIDC sign-in');
-  const login = expectStatus(await post('/login'), 200, 'Protected registration login');
-  const link = login.body.match(/href="([^"]+)"/u)?.[1];
-  requireCondition(link, 'Protected registration login did not return its IdP link');
-  const callback = await idpCallback(link.replaceAll('&amp;', '&'), setupOrigin, appOrigin, send);
-  const finished = expectStatus(await request(callback), 302, 'Registration OIDC callback');
-  assertUrl(finished.headers.location, setupOrigin, '/', 'Registration OIDC callback');
-
-  const { ownerSubject, iosClientId, introspectionClientId } = jsonResponse(await post('/register'), 'Protected OAuth registration');
-  const registration = { ownerSubject, iosClientId, introspectionClientId };
-  requireCondition(
-    Object.values(registration).every(value => typeof value === 'string' && value.length > 0),
-    'Protected OAuth registration did not return all four identifiers',
-  );
-  return registration;
 }
 
 async function discover() {
@@ -339,10 +183,17 @@ function signedOAuthQuery(url) {
   return new URLSearchParams([...url.searchParams].filter(([name]) => signedNames.has(name))).toString();
 }
 
+async function readSessionCookie() {
+  const { sessionCookie } = JSON.parse((await readBody(process.stdin)).toString('utf8'));
+  requireCondition(typeof sessionCookie === 'string' && sessionCookie.includes('='), 'The seeded owner session cookie is required');
+  return sessionCookie;
+}
+
 async function authorize(iosClientId, ownerSubject) {
   requireCondition(typeof iosClientId === 'string' && iosClientId.length > 0, 'The registered iOS client ID is required');
+  const sessionCookie = await readSessionCookie();
   const discovery = await discover();
-  const request = sessionClient(apiOrigin);
+  const request = sessionClient(apiOrigin, sessionCookie);
   const redirectUri = 'jp.yohn.codexia:/oauth2redirect';
   const scopes = 'codexia:api offline_access';
   const verifier = randomValue();
@@ -359,8 +210,8 @@ async function authorize(iosClientId, ownerSubject) {
     resource: apiAudience,
   });
   const pending = jsonResponse(await request(authorizeUrl, { headers: { accept: 'application/json' } }), 'Owner client authorization');
-  const login = assertUrl(pending.url, apiOrigin, '/oauth/login', 'Owner client authorization');
-  const oauthQuery = signedOAuthQuery(login);
+  const consentPage = assertUrl(pending.url, apiOrigin, '/oauth/consent', 'Owner client authorization');
+  const oauthQuery = signedOAuthQuery(consentPage);
   const postJson = async (path, body, step) =>
     jsonResponse(
       await request(path, {
@@ -370,21 +221,6 @@ async function authorize(iosClientId, ownerSubject) {
       }),
       step,
     );
-
-  const upstream = await postJson(
-    '/api/auth/sign-in/social',
-    {
-      provider: 'workspace-oidc',
-      callbackURL: login.pathname + login.search,
-      requestSignUp: true,
-      disableRedirect: true,
-    },
-    'API OIDC sign-in',
-  );
-  const callback = await idpCallback(upstream.url, apiOrigin);
-  const finished = expectStatus(await request(callback), 302, 'API OIDC callback');
-  const resumed = assertUrl(finished.headers.location, apiOrigin, '/oauth/login', 'API OIDC callback');
-  requireCondition(resumed.search === login.search, 'API OIDC callback changed the signed authorization query');
 
   const context = await postJson('/api/auth/oauth2/consent-context', {}, 'Owner consent context');
   requireCondition(
@@ -480,8 +316,7 @@ async function main() {
   const [command, argument, ownerSubject] = process.argv.slice(2);
   if (command === 'serve') return serve();
   let result;
-  if (command === 'register') result = await register();
-  else if (command === 'authorize') {
+  if (command === 'authorize') {
     const { accessToken, refreshToken, expiresIn } = await authorize(argument, ownerSubject);
     result = { accessToken, refreshToken, expiresIn };
   } else if (command === 'refresh') {
@@ -498,7 +333,7 @@ async function main() {
     const accessToken = argument === '-' ? (await readBody(process.stdin)).toString('utf8').trim() : argument;
     result = await probe(accessToken);
   } else {
-    throw new Error('Expected serve, register, authorize, refresh, backend-smoke, or probe');
+    throw new Error('Expected serve, authorize, refresh, backend-smoke, or probe');
   }
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }

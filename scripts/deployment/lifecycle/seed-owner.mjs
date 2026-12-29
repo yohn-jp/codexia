@@ -1,5 +1,5 @@
 // Disposable lifecycle fixture: seeds the already enrolled owner and its reviewed OAuth clients.
-// It replaces the retired OIDC registration launcher; production owners are enrolled only through browser setup.
+// Production owners are enrolled only through browser setup. The issued session stands in for their sign-in.
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 const dist = '/app/node_modules/@codexia/api/dist/';
@@ -7,7 +7,7 @@ const { migrateBetterAuth, readBetterAuthMigrationConfig } = await import(`${dis
 const { createBetterAuthRuntime } = await import(`${dist}better-auth.js`);
 const { provisionSetupOAuthClients } = await import(`${dist}setup-oauth-clients.js`);
 
-const identity = { sub: 'codexia-fixture-owner', email: 'codexia-fixture-owner@example.test', name: 'Codexia Fixture Owner' };
+const identity = { email: 'codexia-fixture-owner@example.test', name: 'Codexia Fixture Owner' };
 const config = readBetterAuthMigrationConfig(true);
 const ownerId = config.ownerSubject;
 const [iosClientId] = config.ownerClientIds;
@@ -31,9 +31,6 @@ try {
       { id: ownerId, name: identity.name, email: identity.email, emailVerified: true },
       { method: 'fixture' },
     );
-  }
-  if (!(await context.internalAdapter.findAccountByKey({ providerId: 'workspace-oidc', accountId: identity.sub }))) {
-    await context.internalAdapter.linkAccount({ userId: ownerId, providerId: 'workspace-oidc', accountId: identity.sub });
   }
   if (recoveryFixture) {
     // The app restore fixture needs a real enrolled-owner schema and persisted Passkey.
@@ -59,24 +56,30 @@ try {
     );
   }
   const session = await provisioningOwner.run(ownerId, () => runtime.auth.api.setupProvisioningSession({ returnHeaders: true }));
+  const sessionCookie = session.headers
+    .getSetCookie()
+    .map(value => value.split(';')[0])
+    .join('; ');
   try {
-    const cookie = session.headers
-      .getSetCookie()
-      .map(value => value.split(';')[0])
-      .join('; ');
     await provisionSetupOAuthClients(
       runtime,
       registrationId,
-      new Headers({ cookie, origin: config.publicOrigin }),
+      new Headers({ cookie: sessionCookie, origin: config.publicOrigin }),
       ownerId,
       { ios: iosClientId, introspection: config.oauthIntrospectionClientId },
       false,
     );
   } finally {
-    await context.internalAdapter.deleteSession(session.response.token);
+    // The enrolled-owner restore fixture keeps no session; the auth fixtures sign in with this one.
+    if (recoveryFixture) await context.internalAdapter.deleteSession(session.response.token);
   }
   process.stdout.write(
-    `${JSON.stringify({ ownerSubject: ownerId, iosClientId, introspectionClientId: config.oauthIntrospectionClientId })}\n`,
+    `${JSON.stringify({
+      ownerSubject: ownerId,
+      iosClientId,
+      introspectionClientId: config.oauthIntrospectionClientId,
+      ...(recoveryFixture ? {} : { sessionCookie }),
+    })}\n`,
   );
 } finally {
   await runtime.pool.end();

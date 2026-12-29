@@ -62,10 +62,6 @@ if [[ -e "$state_dir/backup-transaction" || -L "$state_dir/backup-transaction" |
   exit 1
 fi
 
-oidc_secret=()
-if grep -q '^CODEXIA_OIDC_ISSUER=' "$auth_dir/runtime.env"; then
-  oidc_secret=(--secret=codexia-oidc-client-secret,type=env,target=CODEXIA_OIDC_CLIENT_SECRET)
-fi
 # The normal API must not admit a sign-in between the grant and the replacement, so the grant is issued and used only
 # while it is stopped. It returns only after the listener is gone, so no registration can commit beside it. A
 # registration that did not complete has left the owner's Passkeys unchanged.
@@ -116,7 +112,6 @@ esac
 result="$(podman run --rm --pull=never --network codexia-data \
   --secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL \
   --secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET \
-  "${oidc_secret[@]}" \
   --secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET \
   --env-file "$auth_dir/runtime.env" --entrypoint=node "$2" \
   /app/node_modules/@codexia/api/dist/grant-passkey-owner-recovery.js --apply)"
@@ -139,6 +134,5 @@ podman run --rm --pull=never --timeout=900 \
   --env-file "$auth_dir/runtime.env" --env-file "$auth_dir/bootstrap.env" \
   --secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL \
   --secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET \
-  "${oidc_secret[@]}" \
   --secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET \
   --entrypoint=node "$2" /app/node_modules/@codexia/api/dist/bootstrap-auth.js --recover --apply

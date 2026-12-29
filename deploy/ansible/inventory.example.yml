@@ -29,15 +29,12 @@ all:
         codexia_auth_runtime_approved: false
         codexia_auth_database_url_file: /private/codexia-auth-database-url
         codexia_auth_secret_file: /private/codexia-auth-secret
-        codexia_oidc_client_secret_file: /private/codexia-oidc-client-secret
         codexia_oauth_introspection_client_secret_file: /private/codexia-oauth-introspection-client-secret
         codexia_public_origin: https://codexia.example.invalid
-        codexia_oidc_issuer: https://idp.example.invalid/oidc
-        codexia_oidc_client_id: codexia-web
         # Optional: exact HTTPS origins of providers the owner may register from /console/identity.
         codexia_oidc_allowed_origins: ['https://idp.example.invalid']
         codexia_oauth_introspection_client_id: codexia-resource-server
-        # For setup-only browser enrollment, omit all OIDC settings and the owner
+        # For setup-only browser enrollment, omit the owner
         # subject. Issue the grant only through interactive Bootstrap.
         # The internal ID of the owner already enrolled through the browser setup.
         codexia_oauth_owner_subject: enrolled-owner-id

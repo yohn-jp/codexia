@@ -76,7 +76,7 @@ export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'scripts/verification/runtime/oci.sh',
   'scripts/verification/runtime/oci-http.mjs',
   'scripts/verification/runtime/better-auth-fixture.sh',
-  'scripts/deployment/lifecycle/auth-oidc.mjs',
+  'scripts/deployment/lifecycle/auth-flow.mjs',
   'tests/integration/model-oci-lifecycle.acceptance.mjs',
   'tests/integration/model-oci-lifecycle-arguments.mjs',
   'tests/integration/model-oci-lifecycle-arguments.test.mjs',
