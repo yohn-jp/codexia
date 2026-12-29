@@ -148,6 +148,8 @@ Storyのsnapshot projection、既存のwriting contextとmanifest、Knowledge/Ev
 
 用途（purpose）は続きの執筆（continuation）と改稿（revision）とする。作者視点では、対象シーンに加えて、直前シーンの末尾、直後シーンの冒頭、作者が登録した関連の先にある人物・設定、作者が「好き」「避けたい」と評価した語彙を同じpackageで返す。続きの執筆では直前シーンの関連も含め、予算超過時は対象本文の末尾側を残す。欠損、省略、切り詰めは理由を付けて返す。語彙が固定snapshotと一致して読めない場合は含めない。登場人物・読者視点には、これらを追加しない。
 
+編集座標は表示用Contextではなく `core.scene.context` の `document` にある正規保存Markdownを基準とする。`documentId` と `baseRevisionId`、応答の `data.snapshot` を一緒に取得し、絶対UTF-16半開区間 `fromUtf16` / `toUtf16` と `totalUtf16`、`nextFromUtf16` を使って必要な範囲を読み取る。継続時は同じ `projectVersion` を指定し、返らなかった本文を編集根拠にしない。`core.manuscript-snapshots` の履歴ページは初回の `data.snapshot.projectVersion` と `nextBefore` に拘束し、`core.manuscript-snapshot` で同じ文書の版を読む。外側のAction snapshotは呼出の観測を示し、固定された履歴・原稿の版は `data.snapshot` で識別する。front matter、改行、ルビ記法、空白を含む保存原稿をそのまま返し、表示用本文を重ねて返さない。範囲外、補助文字途中の位置、異なる文書のcursorや不明な版は拒否する。
+
 外部clientはcontextを読み、Codexiaの外で代替案を生成し、source snapshotとrevisionの前提条件を付けた型付き変更を送信して、永続的なproposal IDを受け取る。提案モードでは作者が既存UIで変更内容を確認して明示的に承認する。共同執筆モードで許可されたActionは、その要求自身を同じtransactionで適用する。既存のPostgreSQL transactionはread/write setを検証して変更を適用する。再試行では安定した識別子を使う。入力のstale、変更の競合、応答の喪失があっても、データを上書きせずレビュー・復旧の機会を保つ。
 <<<
 

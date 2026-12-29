@@ -272,10 +272,13 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       });
       return;
     },
-    project_scene_get: async ({ params, query, projectId, json }) => {
+    project_scene_get: async ({ params, query, projectId, reply, json }) => {
       const sceneId = requirePathParam(params, 'sceneId');
       const selected = optionalSnapshot(query, projectId);
-      json(200, await store.readSceneSnapshot(projectId, sceneId, selected.pinned));
+      const range = reply.request.query as { fromUtf16?: number; toUtf16?: number };
+      if (range.fromUtf16 && !selected.pinned)
+        throw httpFailure(400, 'INVALID_MANUSCRIPT_RANGE', 'Range continuation requires its original projectVersion');
+      json(200, await store.readSceneSnapshot(projectId, sceneId, selected.pinned, range));
       return;
     },
     project_proposal_get: async ({ params, projectId, canReviewPrivateChangeSets, admittedMcpClient, allowedProjectIds, json }) => {
@@ -287,28 +290,34 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, discloseProposalStatus(proposal, allowedProjectIds === undefined, admittedMcpClient));
       return;
     },
-    manuscript_snapshots_get: async ({ params, query, projectId, json }) => {
+    manuscript_snapshots_get: async ({ params, query, projectId, reply, json }) => {
       if (!store.listManuscriptSnapshots)
         throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
       const selected = optionalSnapshot(query, projectId);
       const sceneId = query.get('sceneId') ?? undefined;
       if (sceneId !== undefined && (!sceneId || sceneId.length > 256)) throw httpFailure(400, 'INVALID_ID', 'Scene identifier is invalid');
-      json(200, await store.listManuscriptSnapshots(projectId, requirePathParam(params, 'manuscriptId'), sceneId, selected.pinned));
+      const page = reply.request.query as { limit?: number; before?: string };
+      if (page.before && (!selected.pinned || !isPostgresRevisionId(page.before)))
+        throw httpFailure(400, 'INVALID_REVISION_CURSOR', 'History continuation requires a valid cursor and its original projectVersion');
+      json(200, await store.listManuscriptSnapshots(projectId, requirePathParam(params, 'manuscriptId'), sceneId, selected.pinned, page));
       return;
     },
-    manuscript_snapshot_get: async ({ params, query, projectId, json }) => {
+    manuscript_snapshot_get: async ({ params, query, projectId, reply, json }) => {
       if (!store.readManuscriptSnapshot)
         throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
       const selected = optionalSnapshot(query, projectId);
       const snapshotId = requirePathParam(params, 'snapshotId');
       if (!isPostgresRevisionId(snapshotId))
         throw httpFailure(400, 'INVALID_SNAPSHOT', 'Manuscript revision ID must be a canonical PostgreSQL revision UUID');
+      const sceneId = query.get('sceneId') ?? undefined;
+      if (sceneId !== undefined && (!sceneId || sceneId.length > 256)) throw httpFailure(400, 'INVALID_ID', 'Scene identifier is invalid');
       const result = await store.readManuscriptSnapshot(
         projectId,
         snapshotId,
         requirePathParam(params, 'manuscriptId'),
-        undefined,
+        sceneId,
         selected.pinned,
+        reply.request.query as { fromUtf16?: number; toUtf16?: number },
       );
       if (!result)
         throw httpFailure(

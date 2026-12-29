@@ -2575,6 +2575,67 @@ test('applying an already absent hierarchy deletion records a durable project ve
   assert.deepEqual(await core.apply(p.id, op), receipt);
 });
 
+test('manuscript editing slices and history cursors identify the exact stored revision', async () => {
+  const p = await hierarchy();
+  const initial = await core.readSceneSnapshot(p.id, 's1');
+  const path = initial.document.path;
+  const raw = '---\ntitle: 台詞\n---\n  ｜星《ほし》𠮷😀\n末尾  \n';
+  await accept(p.id, operation(initial.snapshot, path, raw, initial.document.revision));
+  const first = await core.readSceneSnapshot(p.id, 's1', undefined, { fromUtf16: 0, toUtf16: raw.indexOf('𠮷') });
+  assert.equal(first.document.content, raw.slice(0, raw.indexOf('𠮷')));
+  assert.equal(first.document.totalUtf16, raw.length);
+  const second = await core.readSceneSnapshot(p.id, 's1', first.snapshot, { fromUtf16: present(first.document.nextFromUtf16) });
+  assert.equal(first.document.content + second.document.content, raw);
+  assert.equal(second.document.baseRevisionId, first.document.baseRevisionId);
+  assert.equal(second.document.documentId, first.document.documentId);
+  await assert.rejects(core.readSceneSnapshot(p.id, 's1', first.snapshot, { fromUtf16: raw.indexOf('𠮷') + 1 }), {
+    code: 'invalid_manuscript_range',
+  });
+  const page = await core.listManuscriptSnapshots(p.id, first.document.documentId, undefined, first.snapshot, { limit: 1 });
+  assert.equal(page.headRevisionId, first.document.baseRevisionId);
+  assert.ok(page.nextBefore);
+  await accept(p.id, operation(first.snapshot, path, 'new version', first.document.revision));
+  const older = await core.listManuscriptSnapshots(p.id, page.documentId, undefined, page.snapshot, {
+    limit: 1,
+    before: present(page.nextBefore),
+  });
+  assert.equal(older.snapshots.length, 1);
+  assert.equal(older.nextBefore, null);
+  const detail = await core.readManuscriptSnapshot(p.id, first.document.baseRevisionId, page.documentId, undefined, page.snapshot, {
+    fromUtf16: 0,
+  });
+  assert.equal(detail.manuscriptSnapshot.document.content, raw);
+  await assert.rejects(core.listManuscriptSnapshots(p.id, page.documentId, undefined, page.snapshot, { before: randomUUID() }), {
+    code: 'invalid_revision_cursor',
+  });
+  let baseRevisionId = (await core.readSceneSnapshot(p.id, 's1')).document.baseRevisionId;
+  let text = 'new version';
+  for (let i = 0; i < 101; i++) {
+    const next = `${text}x`;
+    const saved = await persistence.transaction(tx =>
+      tx.saveDocument({
+        projectId: p.id,
+        documentId: first.document.documentId,
+        baseRevisionId,
+        authorId: 'author',
+        clientId: 'testing',
+        changes: [{ fromUtf16: text.length, toUtf16: text.length, insert: 'x' }],
+        resultingSha256: createHash('sha256').update(next).digest('hex'),
+        idempotencyKey: randomUUID(),
+      }),
+    );
+    baseRevisionId = saved.revision.id;
+    text = next;
+  }
+  const newest = await core.listManuscriptSnapshots(p.id, page.documentId);
+  assert.equal(newest.snapshots.length, 100);
+  const last = await core.listManuscriptSnapshots(p.id, page.documentId, undefined, newest.snapshot, {
+    before: present(newest.nextBefore),
+  });
+  assert.equal(last.nextBefore, null);
+  assert.equal(new Set([...newest.snapshots, ...last.snapshots].map(item => item.id)).size, 104);
+});
+
 test('pinned manuscript history excludes future revisions and rejects their body reads', async () => {
   const p = await hierarchy();
   const old = await core.reader(p.id);
