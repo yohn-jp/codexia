@@ -500,7 +500,7 @@ function timelineInputs(story: LoadedStorySnapshot) {
     return {
       sceneId: scene.id,
       order: info.order,
-      text: context?.manuscriptBody ?? '',
+      text: context?.manuscript?.body ?? '',
       title: typeof scene.raw.title === 'string' && scene.raw.title.trim() ? scene.raw.title : (scene.name ?? scene.id),
       explicitDateMeta: [scene.raw.date, scene.raw.storyDate, scene.raw.calendarDate].some(value => typeof value === 'string'),
       locationId: info.locationId,

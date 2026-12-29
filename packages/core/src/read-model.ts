@@ -55,7 +55,6 @@ export interface Tree {
 export interface Scene {
   id: string;
   title: string;
-  text: string;
   revision: string;
 }
 
@@ -77,8 +76,6 @@ export interface ManuscriptSnapshotMeta {
 }
 
 export interface ManuscriptSnapshot extends ManuscriptSnapshotMeta {
-  /** Legacy editor body with YAML frontmatter removed. */
-  body: string;
   /** Exact historical Markdown bytes decoded as UTF-8, including frontmatter. */
   document: { path: string; content: string; revision: string };
 }
@@ -336,7 +333,6 @@ export class CoreReadModel {
       scene: {
         id: this.logicalId(index, document),
         title: document.title,
-        text: manuscriptBody(manuscript.content),
         revision: hash(`${metadata.content}\0${manuscript.content}`),
       },
       document: { path: manuscriptPath, content: manuscript.content, revision: manuscript.revision },
@@ -559,7 +555,6 @@ export class CoreReadModel {
         createdAt: Date.parse(revision.createdAt),
         charCount: Array.from(manuscriptBody(revision.markdown)).length,
         source: 'postgres',
-        body: manuscriptBody(revision.markdown),
         document: { path, content: revision.markdown, revision: revision.sha256 },
       },
     };

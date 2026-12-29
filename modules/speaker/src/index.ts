@@ -114,7 +114,7 @@ type SpeakerPublicIdentity = {
 type SceneContextDto = {
   scene: StoryEntity;
   appears?: StoryEntity[];
-  manuscriptBody?: string;
+  manuscript?: StoryEntity;
   manuscriptPath?: string | null;
   manuscriptFileRevision?: string | null;
 };
@@ -293,7 +293,7 @@ async function loadScene(
   assertStoryEntity(sceneContext.scene);
   if (sceneContext.scene.type !== 'scene' || sceneContext.scene.id !== sceneId)
     throw new TypeError('Story returned an invalid scene context');
-  const text = textOverride ?? sceneContext.manuscriptBody ?? '';
+  const text = textOverride ?? sceneContext.manuscript?.body ?? '';
   if (codePointLength(text) > MAX_SCENE_CHARACTERS)
     throw Object.assign(new Error(`Scene exceeds ${MAX_SCENE_CHARACTERS} characters`), { code: 'scene_too_large' });
   const candidates = resolveCandidates(sceneContext.scene, sceneContext.appears, entities, text);
@@ -573,7 +573,7 @@ async function loadCorpusScenes(context: ModuleActionContext): Promise<{ entitie
     const raw = await invokeData(context, 'story.scene.context', { sceneId: scene.id });
     if (!raw) continue;
     const sceneContext = raw as SceneContextDto;
-    const text = typeof sceneContext.manuscriptBody === 'string' ? sceneContext.manuscriptBody : '';
+    const text = sceneContext.manuscript?.body ?? '';
     if (!text) continue;
     if (codePointLength(text) > MAX_SCENE_CHARACTERS)
       throw Object.assign(new Error(`Scene ${scene.id} exceeds ${MAX_SCENE_CHARACTERS} characters`), { code: 'scene_too_large' });

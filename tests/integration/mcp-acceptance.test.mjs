@@ -850,7 +850,8 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     }),
     'MCP manuscript history read',
   ).data.manuscriptSnapshot;
-  assert.equal(historical.body, 'Scene body.');
+  assert.equal(historical.document.content, 'Scene body.');
+  assert.equal('body' in historical, false);
   // The note is another document, named by its document ID and by the manuscript ID form of its body.
   for (const [action_id, input] of [hierarchy.noteId, `doc-ms-${hierarchy.noteId}`].flatMap(other => [
     ['core.manuscript-snapshots', { manuscriptId: other, sceneId }],

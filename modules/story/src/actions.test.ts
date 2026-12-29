@@ -377,25 +377,21 @@ test('native PostgreSQL manuscript projections are visible to scene context alon
   const reader = makeReader(files);
   const context = makeActionContext(reader);
   const result = await invoke<{
-    manuscript?: { id: string; filePath: string };
-    manuscriptBody?: string;
+    manuscript?: { id: string; filePath: string; body?: string };
     manuscriptPath: string | null;
     manuscriptFileRevision: string | null;
   }>('story.scene.context', { sceneId: id }, context);
   assert.equal(result.data.manuscript?.id, `doc-ms-${id}`);
   assert.equal(result.data.manuscript?.filePath, manuscriptPath);
-  assert.equal(result.data.manuscriptBody, markdown);
+  assert.equal(result.data.manuscript?.body, markdown);
+  assert.equal('manuscriptBody' in result.data, false);
   assert.equal(result.data.manuscriptPath, manuscriptPath);
   assert.equal(result.data.manuscriptFileRevision, revision(markdown));
   assert.deepEqual(result.snapshot, reader.snapshot);
 
-  const legacy = await invoke<{ manuscript?: { id: string }; manuscriptBody?: string }>(
-    'story.scene.context',
-    { sceneId: 'sc-1' },
-    context,
-  );
+  const legacy = await invoke<{ manuscript?: { id: string; body?: string } }>('story.scene.context', { sceneId: 'sc-1' }, context);
   assert.equal(legacy.data.manuscript?.id, 'ms-vol-main-ch-main-1-sc-1');
-  assert.equal(legacy.data.manuscriptBody, 'Uma enters the cafe.\n');
+  assert.equal(legacy.data.manuscript?.body, 'Uma enters the cafe.\n');
 
   const full = await readStorySnapshot(reader);
   assert.equal(full.files.get(manuscriptPath)?.content, markdown);
@@ -431,13 +427,13 @@ test('native scene context preserves Markdown horizontal rules and parses explic
     [ordinaryId, ordinaryMarkdown],
     [unclosedRuleId, unclosedRuleMarkdown],
   ] as const) {
-    const result = await invoke<{ manuscript?: { id: string }; manuscriptBody?: string }>('story.scene.context', { sceneId: id }, context);
+    const result = await invoke<{ manuscript?: { id: string; body?: string } }>('story.scene.context', { sceneId: id }, context);
     assert.equal(result.data.manuscript?.id, `doc-ms-${id}`);
-    assert.equal(result.data.manuscriptBody, markdown);
+    assert.equal(result.data.manuscript?.body, markdown);
     assert.deepEqual(result.snapshot, reader.snapshot);
   }
 
-  const explicit = await invoke<{ manuscript?: { id: string; name?: string; status?: string }; manuscriptBody?: string }>(
+  const explicit = await invoke<{ manuscript?: { id: string; name?: string; status?: string; body?: string } }>(
     'story.scene.context',
     { sceneId: frontmatterId },
     context,
@@ -445,7 +441,7 @@ test('native scene context preserves Markdown horizontal rules and parses explic
   assert.equal(explicit.data.manuscript?.id, `doc-ms-${frontmatterId}`);
   assert.equal(explicit.data.manuscript?.name, 'Explicit title');
   assert.equal(explicit.data.manuscript?.status, 'draft');
-  assert.equal(explicit.data.manuscriptBody, '本文です。');
+  assert.equal(explicit.data.manuscript?.body, '本文です。');
 });
 
 test('a Story proposal edits prose between Markdown rules at the original UTF-16 offsets', async () => {
@@ -1012,12 +1008,12 @@ test('manuscript text keeps its boundary whitespace and is never replaced by ent
   const context = makeActionContext(
     makeReader(fixtureFiles({ 'manuscript/vol-main/ch-main-1/sc-1.md': '---\ntitle: Door\n---\n\n\u3000Uma enters.\n\n' })),
   );
-  const scene = await invoke<{ manuscriptBody?: string; manuscript: { id: string; revision: string } }>(
+  const scene = await invoke<{ manuscript: { id: string; revision: string; body?: string } }>(
     'story.scene.context',
     { sceneId: 'sc-1' },
     context,
   );
-  assert.equal(scene.data.manuscriptBody, '\n\u3000Uma enters.\n\n');
+  assert.equal(scene.data.manuscript.body, '\n\u3000Uma enters.\n\n');
 
   const { id } = scene.data.manuscript;
   const manuscript = (await invoke<{ revision: string }>('story.entities.get', { id }, context)).data;

@@ -58,7 +58,7 @@ type SceneContext = {
   items: Entity[];
   threadsPlanted: Entity[];
   threadsAdvanced: Entity[];
-  manuscriptBody?: string;
+  manuscript?: Entity & { body?: string };
 };
 type VolumeTree = Array<{ volume: Entity; chapters: Array<{ chapter: Entity; scenes: Entity[] }> }>;
 type ReorderTarget = { kind: 'chapter'; volumeId: string } | { kind: 'scene'; volumeId: string; chapterId: string };
@@ -842,10 +842,10 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
           <Help>持ち物・道具: {names(scene.items)}</Help>
           <Help>仕込んだ伏線: {names(scene.threadsPlanted)}</Help>
           <Help>進めた伏線: {names(scene.threadsAdvanced)}</Help>
-          {scene.manuscriptBody ? (
+          {scene.manuscript?.body ? (
             <details>
               <summary>場面の本文を読む</summary>
-              <Result>{scene.manuscriptBody}</Result>
+              <Result>{scene.manuscript.body}</Result>
             </details>
           ) : null}
           <form onSubmit={event => void saveMetadata(event)}>

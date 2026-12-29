@@ -212,7 +212,7 @@ function makeSnapshotStore() {
       };
     },
     async readManuscriptSnapshot(_projectId: string, snapshotId: string, manuscriptId: string, _sceneId?: string, pinned?: SnapshotId) {
-      return { snapshot: pinned ?? SNAPSHOT, manuscriptSnapshot: { id: snapshotId, manuscriptId, body: 'A harbor at night.', document } };
+      return { snapshot: pinned ?? SNAPSHOT, manuscriptSnapshot: { id: snapshotId, manuscriptId, document } };
     },
     async searchSnapshot(_projectId: string, query: string, limit = 20, pinned?: SnapshotId) {
       pinnedReads.push(pinned?.projectVersion);
