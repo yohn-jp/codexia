@@ -449,12 +449,13 @@ test('Story checks registered scene impact before proposing and returns from the
   test.skip(process.env.CODEXIA_PROFILE !== 'full', 'Story is selected by the full profile.');
   const initial = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
   const project = await createReviewProject(initial, 'scene-impact');
+  const baseline = await readReviewFiles(project.id, [scenePath, manuscriptPath]);
   await authorizeAuthor('desktop', page, { path: `/desktop/projects/${encodeURIComponent(project.id)}` });
   const navigator = await openWorkspaceContributionPanel(page, 'story.navigator', '物語の構成');
   await navigator.getByRole('button', { name: 'Review Scene', exact: true }).click();
   const metadata = navigator.getByRole('region', { name: '場面情報の編集' });
-  await metadata.getByLabel('場所', { exact: true }).selectOption('loc-hall');
-  await metadata.getByLabel('登場する項目', { exact: true }).selectOption(['char-sumi']);
+  await metadata.getByRole('combobox', { name: '場所', exact: true }).selectOption('loc-hall');
+  await metadata.getByRole('listbox', { name: '登場する項目', exact: true }).selectOption(['char-sumi']);
   const [metadataPreview] = await Promise.all([
     page.waitForResponse(response => actionResponse(response, 'story.world-state.impact')),
     metadata.getByRole('button', { name: '変更の影響を確認', exact: true }).click(),
@@ -463,9 +464,17 @@ test('Story checks registered scene impact before proposing and returns from the
   expect((await metadataPreview.json()).ok).toBe(true);
   await expect(metadata.getByText('場所と登場する項目の変更', { exact: false })).toBeVisible();
 
+  const outlineTab = page.getByRole('tab', { name: '作品と構成', exact: true });
+  const editor = page.locator('[data-workspace-panel="editor"]');
+  const sourceDocument = page
+    .locator('[data-workspace-panel="outline"]')
+    .getByRole('treeitem', { name: 'Review Scene シーン', exact: true });
+  await outlineTab.click();
+  await sourceDocument.click();
+  await expect(editor.getByRole('heading', { name: 'Review Scene', exact: true })).toBeVisible();
   const panel = await openWorkspaceContributionPanel(page, 'story.world-state', '作中世界の状態');
   const temporal = panel.getByRole('region', { name: '物語内の時間と場面の状態' });
-  await temporal.getByLabel('場面', { exact: true }).selectOption('scene-review');
+  await temporal.getByRole('combobox', { name: '場面', exact: true }).selectOption('scene-review');
   const start = temporal.getByLabel('開始日');
   const end = temporal.getByLabel('終了日');
   const analyze = temporal.getByRole('button', { name: '変更の影響を確認', exact: true });
@@ -507,11 +516,6 @@ test('Story checks registered scene impact before proposing and returns from the
     await expect(affected).toContainText('Harbor Signal');
     await expect(affected).not.toContainText('Market Day');
     await expect(temporal.getByText('対象外 1場面', { exact: false })).toBeVisible();
-    const sourceDocument = page
-      .locator('[data-workspace-panel="outline"]')
-      .getByRole('treeitem', { name: 'Review Scene シーン', exact: true });
-    await sourceDocument.click();
-    await expect(page.getByRole('heading', { name: 'Review Scene', exact: true }).first()).toBeVisible();
     await page.route(`**/api/v1/persistence/projects/${project.id}/documents/*`, route =>
       route.request().method() === 'PATCH'
         ? route.fulfill({ status: 503, json: { error: 'Synthetic save interruption' } })
@@ -531,11 +535,10 @@ test('Story checks registered scene impact before proposing and returns from the
     const { input } = (await proposal).postDataJSON();
     expect(input.patch).toEqual({ world_time: { earliest: 6, latest: 7 } });
     expect(input.baseRevision).toBe(data.impact.source.revision);
+    await outlineTab.click();
     await sourceDocument.click();
-    await expect(page.locator('.cm-content')).toHaveText(draft);
-    const saved = await readReviewFiles(project.id, [scenePath, manuscriptPath]);
-    expect(saved.get(scenePath)).toContain('world_time: {earliest: 1, latest: 1}');
-    expect(saved.get(manuscriptPath)).toContain('この古地図を探している');
+    await expect(editor.locator('.cm-content')).toHaveText(draft);
+    expect(await readReviewFiles(project.id, [scenePath, manuscriptPath])).toEqual(baseline);
   } finally {
     release();
   }
