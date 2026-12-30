@@ -93,10 +93,12 @@ export async function releaseSchemaFingerprint(read: Parameters<typeof readMigra
   return (await releaseSchemaIdentity(read)).fingerprint;
 }
 
-export function directoryReader(directory: string = schemaDirectory): (name: string) => Promise<string | undefined> {
+export function directoryReader(directory: string | undefined = schemaDirectory): (name: string) => Promise<string | undefined> {
+  const sourceDirectory = directory ?? schemaDirectory;
   return async name => {
+    if (typeof name !== 'string' || name.length === 0) throw new Error('Invalid declarative schema source name');
     try {
-      return await readFile(path.join(directory, name), 'utf8');
+      return await readFile(path.join(sourceDirectory, name), 'utf8');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw error;

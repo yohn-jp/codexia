@@ -403,11 +403,7 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     // Once a phase commits, preserve the full checkpoint comparison for subsequent phases.
     const fresh = await observeState({ skipSchemaPlan: checkpoint === null });
     if (checkpoint !== null && JSON.stringify({ ...fresh.observation, observedAt: null }) !== checkpoint) return 'unknown';
-    const verdict = phaseState(phase, fresh);
-    // The preliminary look skips native planning, and an unlocked zero-diff plan is not the final admission. The
-    // same-image Backend still enters its locked transaction to regenerate and bind the exact live plan.
-    if (phase === 'backend' && verdict === 'converged' && first.host.database?.schemaPlan) return 'pending';
-    return verdict;
+    return phaseState(phase, fresh);
   };
 
   // After a change: the expected change is verified, and only then does the observation become the checkpoint.

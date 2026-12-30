@@ -539,8 +539,8 @@ function transformationDigest(fingerprint: string, steps: readonly MigrationStep
   return sha256([fingerprint, steps.map(step => [step.name, step.destructive ?? false, step.app ?? null, step.auth ?? null])]);
 }
 
-async function readRelease(directory: string): Promise<MigrationRelease> {
-  const candidate = await releaseSchemaIdentity(directoryReader(directory));
+async function readRelease(directory: string | undefined = schemaDirectory): Promise<MigrationRelease> {
+  const candidate = await releaseSchemaIdentity(directoryReader(directory ?? schemaDirectory));
   return { target: candidate.fingerprint, candidate: candidate.steps };
 }
 
@@ -806,15 +806,16 @@ async function planMigration(
 export async function planPostgresMigration(
   config: PoolConfig | string,
   options: PostgresMigrationPlanOptions,
-  directory = schemaDirectory,
+  directory: string | undefined = schemaDirectory,
 ): Promise<PostgresMigration> {
-  const release = await readRelease(directory);
+  const sourceDirectory = directory ?? schemaDirectory;
+  const release = await readRelease(sourceDirectory);
   return withSchemaSession(config, async (client, temporary) => {
     const {
       parts: _,
       completed: _completed,
       ...plan
-    } = await planMigration(client, await observeDatabase(client), release, options, directory, temporary);
+    } = await planMigration(client, await observeDatabase(client), release, options, sourceDirectory, temporary);
     return plan;
   });
 }
@@ -822,13 +823,14 @@ export async function planPostgresMigration(
 export async function applyPostgresMigration(
   config: PoolConfig | string,
   options: PostgresMigrationOptions,
-  directory = schemaDirectory,
+  directory: string | undefined = schemaDirectory,
 ): Promise<{ readonly applied: readonly string[] }> {
-  const release = await readRelease(directory);
+  const sourceDirectory = directory ?? schemaDirectory;
+  const release = await readRelease(sourceDirectory);
   const owner = options.ownerRole;
   return withSchemaSession(config, async (client, temporary) => {
     const database = await observeDatabase(client);
-    const migration = await planMigration(client, database, release, options, directory, temporary);
+    const migration = await planMigration(client, database, release, options, sourceDirectory, temporary);
     if (migration.digest !== options.digest) throw new Error('The migration does not match the approved digest');
     if (migration.parts.length) {
       await client.query('BEGIN');
