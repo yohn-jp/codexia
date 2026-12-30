@@ -215,7 +215,14 @@ export class BackupConsoleExecutor {
           ? { state: 'BLOCKED' as const, reason: before ?? 'revision_missing' }
           : operation.kind === 'disable'
             ? { state: 'PASSED' as const, reason: null }
-            : await this.runProbe(client, revision);
+            : await (async () => {
+                try {
+                  await this.installResticRevision(client, revision);
+                } catch {
+                  return { state: 'BLOCKED' as const, reason: 'restic_configuration_failed' };
+                }
+                return this.runProbe(client, revision);
+              })();
       if (operation.kind === 'activate' && verdict.state === 'PASSED' && revision) {
         try {
           await this.installResticRevision(client, revision);
@@ -416,6 +423,35 @@ export function protectedBackupRunner(executable: string, timeoutMs = 40 * 60_00
   };
 }
 
+export function protectedResticProbe(timeoutMs = 10 * 60_000): ExecutorOptions['probe'] {
+  return revision =>
+    new Promise(resolveResult => {
+      const environment: NodeJS.ProcessEnv = {
+        PATH: '/usr/bin:/bin',
+        LANG: 'C.UTF-8',
+        HOME: process.env.HOME ?? '/home/codexia',
+        ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
+        ...(process.env.DBUS_SESSION_BUS_ADDRESS ? { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS } : {}),
+      };
+      execFile(
+        '/usr/bin/systemctl',
+        ['--user', '--wait', 'start', `codexia-backup-probe@${revision.revision}.service`],
+        { timeout: timeoutMs, maxBuffer: 4096, killSignal: 'SIGKILL', env: environment },
+        error => {
+          if (!error) {
+            resolveResult({ state: 'PASSED', reason: null });
+            return;
+          }
+          const code = (error as NodeJS.ErrnoException & { code?: string | number }).code;
+          resolveResult({
+            state: code === 75 || code === '75' ? 'BLOCKED' : 'FAILED',
+            reason: code === 75 || code === '75' ? 'host_lock_busy' : 'restic_repository_check_failed',
+          });
+        },
+      );
+    });
+}
+
 const probeReasons = z.enum([
   'access_denied',
   'transport_failed',
@@ -583,7 +619,7 @@ async function main() {
           },
         }
       : {}),
-    probe: pythonBackupProbe(python, script, policy, config.transportByOrigin),
+    probe: protectedResticProbe(),
     ...(runnerPath ? protectedBackupRunner(runnerPath) : {}),
     resticConfigDirectory: join(process.env.HOME ?? '/home/codexia', '.config/codexia-backup/restic'),
   });

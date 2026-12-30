@@ -154,6 +154,55 @@ test('mounted backup extraction preserves the canonical tree and only falls back
   }
 });
 
+test('Restic probe initializes once, binds a recoverable repository identity, and runs check', async t => {
+  const fixture = await createFixture();
+  t.after(() => rm(fixture.directory, { recursive: true, force: true }));
+  const config = path.join(fixture.home, '.config/codexia-backup');
+  const revision = path.join(config, 'restic', '7');
+  const localBin = path.join(fixture.home, '.local/bin');
+  await Promise.all([revision, localBin].map(directory => mkdir(directory, { recursive: true, mode: 0o700 })));
+  await writeFile(path.join(revision, 'repository'), 's3:https://s3.example.test/codexia/backups\n', { mode: 0o600 });
+  await writeFile(path.join(revision, 'password'), `${'p'.repeat(32)}\n`, { mode: 0o600 });
+  await writeFile(path.join(revision, 'aws-credentials'), '[default]\naws_access_key_id = fixture\naws_secret_access_key = fixture\n', { mode: 0o600 });
+  await writeFile(path.join(revision, 'aws-config'), '[default]\nregion = us-east-1\n', { mode: 0o600 });
+  const marker = path.join(fixture.directory, 'remote-initialized');
+  const calls = path.join(fixture.directory, 'restic-calls');
+  await writeFile(path.join(localBin, 'restic'), `#!/usr/bin/env bash
+set -eu
+printf '%s\\n' "$*" >> ${shellQuote(calls)}
+[[ "\${2:-}" != check ]] || exit 0
+shift
+case "$1 $2" in
+  'cat config')
+    [[ -f ${shellQuote(marker)} ]] || exit 1
+    printf '{"id":"%064d"}\\n' 0;;
+  'init --repository-version') touch ${shellQuote(marker)};;
+  *) exit 2;;
+esac
+`, { mode: 0o700 });
+  const invoke = () => {
+    const command = `exec 9>${shellQuote(fixture.lockFile)}; flock --exclusive --nonblock 9; exec ${shellQuote(backupProgram)} restic-probe-locked 7 --approved --lock-file ${shellQuote(fixture.lockFile)} --lock-fd 9 9>&9`;
+    return spawnSync('bash', ['-c', command], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        HOME: fixture.home,
+        CODEXIA_PUSH_STATE_DIR: fixture.stateDir,
+        PATH: `${localBin}:${fixture.bin}:${process.env.PATH}`,
+      },
+    });
+  };
+  const first = invoke();
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(JSON.parse(first.stdout), { repositoryId: '0'.repeat(64), checked: true });
+  assert.equal(await readFile(path.join(revision, 'repository-id'), 'utf8'), `${'0'.repeat(64)}\n`);
+  const second = invoke();
+  assert.equal(second.status, 0, second.stderr);
+  const trace = await readFile(calls, 'utf8');
+  assert.equal(trace.split('\n').filter(line => line.includes('init --repository-version')).length, 1);
+  assert.equal(trace.split('\n').filter(line => line.endsWith('check')).length, 2);
+});
+
 test('a stopped enabled backup executor resumes before and after the release symlink switch', async t => {
   const fixture = await createFixture();
   t.after(() => rm(fixture.directory, { recursive: true, force: true }));

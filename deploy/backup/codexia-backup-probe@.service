@@ -1,0 +1,12 @@
+[Unit]
+Description=Codexia Restic destination check for revision %i
+Requires=codexia-db.service
+After=codexia-db.service
+
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=%h/.config/codexia-backup/executor.env
+ExecStart=%h/.local/bin/codexia-backup-runner probe %i
+TimeoutStartSec=10min
+KillMode=control-group

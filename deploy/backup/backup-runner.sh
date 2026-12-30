@@ -41,6 +41,18 @@ produce_artifact(){
 }
 
 case "${1:-}" in
+  probe)
+    [[ $# == 2 && "$2" =~ ^[1-9][0-9]*$ ]] || die 'Invalid Restic destination probe'
+    [[ "$state_dir" == /* && -d "$state_dir" && ! -L "$state_dir" && -O "$state_dir" &&
+       "$(stat -c %a -- "$state_dir")" == 700 ]] || die 'Invalid private backup state directory'
+    if exists "$lock_file"; then
+      [[ -f "$lock_file" && ! -L "$lock_file" && -O "$lock_file" ]] || die 'Unsafe backup host lock'
+    fi
+    exec 9>>"$lock_file"
+    flock --exclusive --nonblock 9 || exit 75
+    "$backup_program" restic-probe-locked "$2" --approved --lock-file "$lock_file" --lock-fd 9
+    exit
+    ;;
   deploy-check)
     [[ $# == 2 && "$2" =~ ^[1-9][0-9]*$ ]] || die 'Invalid Restic backup preflight'
     "$backup_program" restic-check-locked "$2" --approved --lock-file "$lock_file" --lock-fd 9

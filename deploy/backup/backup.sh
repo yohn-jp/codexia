@@ -127,7 +127,7 @@ case "$operation" in
       die 'Restored target fingerprint requires the inherited canonical host lock'
     verify_lock_descriptor "$3" "$5"
     ;;
-  restic-init-locked|restic-check-locked|restic-snapshots-locked)
+  restic-init-locked|restic-check-locked|restic-probe-locked|restic-snapshots-locked)
     [[ $# == 7 && "$2" =~ ^[1-9][0-9]*$ && "$3" == --approved &&
        "$4" == --lock-file && "$5" == "$lock_file" && "$6" == --lock-fd ]] ||
       die 'Restic repository operation requires the approved revision and canonical host lock'
@@ -355,6 +355,38 @@ restic_initialize(){
   rm -- "$temporary"
   trap - EXIT
   jq -cn --arg repositoryId "$actual" '{repositoryId:$repositoryId}'
+}
+restic_probe(){
+  local revision="$1" actual temporary
+  local -a restic_env
+  local restic_identity_file
+  # A revision is bound once. If init succeeded but the process stopped before
+  # saving the local ID, the remote config is still readable and can be bound
+  # on the next attempt without initializing a second repository.
+  if [[ -e "$HOME/.config/codexia-backup/restic/$revision/repository-id" ||
+        -L "$HOME/.config/codexia-backup/restic/$revision/repository-id" ]]; then
+    restic_revision "$revision"
+    restic_require_identity
+  else
+    restic_revision "$revision" true
+    actual="$(restic_observed_id 2>/dev/null)" || {
+      restic_command init --repository-version 2 >/dev/null || die 'Restic repository initialization failed'
+      actual="$(restic_observed_id)" || die 'Cannot identify the initialized Restic repository'
+    }
+    temporary="$(mktemp "${restic_identity_file}.XXXXXXXX")"
+    trap 'rm -f -- "$temporary"' EXIT
+    printf '%s\n' "$actual" > "$temporary"
+    sync -f "$temporary"
+    ln -- "$temporary" "$restic_identity_file" || die 'Restic repository identity already exists'
+    sync -f "${restic_identity_file%/*}"
+    rm -- "$temporary"
+    trap - EXIT
+    restic_revision "$revision"
+    restic_require_identity
+  fi
+  restic_command check >/dev/null || die 'Restic repository check failed'
+  restic_require_identity
+  jq -cn --arg repositoryId "$restic_repository_id" '{repositoryId:$repositoryId,checked:true}'
 }
 restic_inspect(){
   local action="$1" revision="$2" snapshots
@@ -857,6 +889,9 @@ case "${1:-}" in
     ;;
   restic-init-locked)
     restic_initialize "$2"
+    ;;
+  restic-probe-locked)
+    restic_probe "$2"
     ;;
   restic-check-locked)
     restic_inspect check "$2"
