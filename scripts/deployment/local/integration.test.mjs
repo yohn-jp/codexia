@@ -2190,8 +2190,13 @@ test('public protocol: only a converged runtime may take the approved transition
   const s = scenario('r8');
   try {
     // converge the runtime first so that the plan is a no-op
+    let follows = 0;
+    s.deps.followBackupRelease = async () => {
+      follows += 1;
+    };
     s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.equal(follows, 1);
     const converge = deploy(s);
     s.deps.ui.approve = async () => assert.fail('a plan must not request approval to change the edge');
     assert.equal(await runLocalBootstrap({ command: 'plan', deps: s.deps }), EXIT.OK);
@@ -2219,10 +2224,7 @@ test('public protocol: only a converged runtime may take the approved transition
     // already enabled by observation: nothing is asked or applied again
     s.notices.length = 0;
     s.deps.ui.approve = async () => assert.fail('an enabled protocol is not re-approved');
-    let follows = 0;
-    s.deps.followBackupRelease = async () => {
-      follows += 1;
-    };
+    follows = 0;
     // A plan only reads; a converged run completes an executor switch that an interrupted rollout left behind.
     assert.equal(await runLocalBootstrap({ command: 'plan', deps: s.deps }), EXIT.OK);
     assert.equal(follows, 0);

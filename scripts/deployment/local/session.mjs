@@ -1021,6 +1021,19 @@ export async function runLocalBootstrap({ command, deps }) {
   // Set before anything that may change the VM or Cloudflare: only an unset flag proves this run changed nothing.
   let changeStarted = false;
   const unfinishedStages = [];
+  const followBackupRelease = async () => {
+    if (command !== 'run' || deps.recoverRestored) return false;
+    running(deps);
+    return runTask(ui, 'backup 実行主体のreleaseを確認', update =>
+      withProgress(deps, update, () =>
+        deps.followBackupRelease?.({
+          onStart: () => {
+            changeStarted = true;
+          },
+        }),
+      ),
+    );
+  };
   const execute = async () => {
     try {
       ui.intro?.('Codexia Bootstrap');
@@ -1463,18 +1476,7 @@ export async function runLocalBootstrap({ command, deps }) {
           if (activation !== 'ACTIVE')
             throw new UnknownState('PUBLICATION_UNVERIFIED', '公開ゲートを含む通常配備の収束を確認できません', '実観測から再実行');
           // A rollout interrupted after its commit leaves the backup executor on the prior release; no plan axis shows it.
-          const followed =
-            command === 'run' &&
-            !deps.recoverRestored &&
-            (await runTask(ui, 'backup 実行主体のreleaseを確認', update =>
-              withProgress(deps, update, () =>
-                deps.followBackupRelease?.({
-                  onStart: () => {
-                    changeStarted = true;
-                  },
-                }),
-              ),
-            ));
+          const followed = await followBackupRelease();
           outcome = 'ACTIVATED';
           if (command === 'run' && !deps.recoverRestored && deps.protocol?.enabled() === false) {
             const published = await enablePublicProtocol({
@@ -1737,6 +1739,7 @@ export async function runLocalBootstrap({ command, deps }) {
               );
               return EXIT.NEEDS_ACTION;
             }
+            await followBackupRelease();
             outcome = 'ACTIVATED';
             ui.notice('通常更新を確認しました');
           } else if (!deps.multiStage && continuation[shapeId]?.length) {
