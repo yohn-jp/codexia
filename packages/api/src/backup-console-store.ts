@@ -9,7 +9,7 @@ const SQL_ENQUEUE_RUN_SELECT_RUNS = readQueryAsset('backup-console/has-pending-r
 const SQL_ENQUEUE_RUN_INSERT_RUNS = readQueryAsset('backup-console-store/enqueue-run-insert-runs');
 const SQL_EXISTING_RUN_SELECT_RUNS = readQueryAsset('backup-console-store/existing-run-select-runs');
 const SQL_LIST_RUNS_SELECT_RUNS = readQueryAsset('backup-console-store/list-runs-select-runs');
-const SQL_LIST_RUNS_SELECT_RUNS_2 = readQueryAsset('backup-console-store/list-runs-select-runs-2');
+const SQL_LIST_RUNS_PAGE_AFTER_CURSOR = readQueryAsset('backup-console-store/list-runs-page-after-cursor');
 const SQL_RUN_SELECT_RUNS = readQueryAsset('backup-console-store/run-select-runs');
 const SQL_RECOVERY_SELECT_RESTORE_DRILLS = readQueryAsset('backup-console-store/recovery-select-restore-drills');
 const SQL_RECOVERY_SELECT_RUNS = readQueryAsset('backup-console-store/recovery-select-runs');
@@ -327,7 +327,7 @@ export class BackupConsoleStore {
       const { rowCount } = await this.pool.query(SQL_LIST_RUNS_SELECT_RUNS, [cursor]);
       if (!rowCount) throw new BackupConsoleError(422, 'BACKUP_CURSOR_INVALID');
     }
-    const { rows } = await this.pool.query<BackupRun>(SQL_LIST_RUNS_SELECT_RUNS_2, [cursor ?? null, limit + 1]);
+    const { rows } = await this.pool.query<BackupRun>(SQL_LIST_RUNS_PAGE_AFTER_CURSOR, [cursor ?? null, limit + 1]);
     const page = rows.slice(0, limit);
     return { runs: page.map(viewRun), nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null };
   }

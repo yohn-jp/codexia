@@ -17,7 +17,7 @@ const SQL_APPLY_UPSERT_UPDATE_CURSOR = readQueryAsset('recent-activity-store/app
 const SQL_APPLY_UPSERT_UPDATE_WRITER = readQueryAsset('recent-activity-store/apply-upsert-update-writer');
 const SQL_APPLY_UPSERT_INSERT_CURSOR = readQueryAsset('recent-activity-store/apply-upsert-insert-cursor');
 const SQL_APPLY_UPSERT_INSERT_WRITER = readQueryAsset('recent-activity-store/apply-upsert-insert-writer');
-const SQL_APPLY_UPSERT_UPDATE_CURSOR_2 = readQueryAsset('recent-activity-store/apply-upsert-update-cursor-2');
+const SQL_APPLY_UPSERT_SET_CURRENT_WRITER = readQueryAsset('recent-activity-store/apply-upsert-set-current-writer');
 const SQL_TRANSACTION_SELECT_STATEMENT = readQueryAsset('recent-activity-store/transaction-select-statement');
 const SQL_ASSERT_WITHIN_CAPACITY_SELECT_CURSOR = readQueryAsset('recent-activity-store/assert-within-capacity-select-cursor');
 const SQL_LOAD_CURSORS_SELECT_CURSOR = readQueryAsset('recent-activity-store/load-cursors-select-cursor');
@@ -180,7 +180,7 @@ export class RecentActivityStore {
           order.sequence,
           pageSequence,
         ]);
-        await client.query(SQL_APPLY_UPSERT_UPDATE_CURSOR_2, [ownerKey, identity, normalizedInput.deviceType, writerKey]);
+        await client.query(SQL_APPLY_UPSERT_SET_CURRENT_WRITER, [ownerKey, identity, normalizedInput.deviceType, writerKey]);
       }
       return (await loadCursors(client, ownerKey, identity)).map(toItem).sort(newestFirst);
     }

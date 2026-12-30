@@ -36,16 +36,16 @@ const SQL_PROCESS_NEXT_UPDATE_OPERATIONS = readQueryAsset('backup-console-execut
 const SQL_PROCESS_NEXT_SELECT_OPERATIONS = readQueryAsset('backup-console-executor/process-next-select-operations');
 const SQL_GET_RUN_STATE = readQueryAsset('backup-console-executor/get-run-state');
 const SQL_PROCESS_NEXT_UPDATE_RUNS = readQueryAsset('backup-console-executor/process-next-update-runs');
-const SQL_PROCESS_NEXT_UPDATE_RUNS_2 = readQueryAsset('backup-console-executor/process-next-update-runs-2');
-const SQL_PROCESS_NEXT_SELECT_RUNS_2 = readQueryAsset('backup-console-executor/process-next-select-runs-2');
-const SQL_PROCESS_NEXT_UPDATE_RUNS_3 = readQueryAsset('backup-console-executor/process-next-update-runs-3');
-const SQL_PROCESS_NEXT_UPDATE_RUNS_4 = readQueryAsset('backup-console-executor/process-next-update-runs-4');
-const SQL_PROCESS_NEXT_UPDATE_RUNS_5 = readQueryAsset('backup-console-executor/process-next-update-runs-5');
-const SQL_PROCESS_NEXT_UPDATE_RUNS_6 = readQueryAsset('backup-console-executor/process-next-update-runs-6');
-const SQL_PROCESS_NEXT_UPDATE_RUNS_7 = readQueryAsset('backup-console-executor/process-next-update-runs-7');
-const SQL_PROCESS_NEXT_UPDATE_STATE_2 = readQueryAsset('backup-console-executor/process-next-update-state-2');
-const SQL_PROCESS_NEXT_UPDATE_STATE_3 = readQueryAsset('backup-console-executor/process-next-update-state-3');
-const SQL_PROCESS_NEXT_SELECT_STATEMENT_2 = readQueryAsset('backup-console-executor/process-next-select-statement-2');
+const SQL_PROCESS_NEXT_MARK_INTERRUPTED_RUNS_UNKNOWN = readQueryAsset('backup-console-executor/process-next-mark-interrupted-runs-unknown');
+const SQL_PROCESS_NEXT_LOCK_OLDEST_QUEUED_RUN = readQueryAsset('backup-console-executor/process-next-lock-oldest-queued-run');
+const SQL_PROCESS_NEXT_BLOCK_SCHEDULED_RUN = readQueryAsset('backup-console-executor/process-next-block-scheduled-run');
+const SQL_PROCESS_NEXT_MARK_RUN_STARTING = readQueryAsset('backup-console-executor/process-next-mark-run-starting');
+const SQL_PROCESS_NEXT_REQUEUE_RUN_AFTER_HOST_LOCK_BUSY = readQueryAsset('backup-console-executor/process-next-requeue-run-after-host-lock-busy');
+const SQL_PROCESS_NEXT_RECORD_RUNNER_INTERRUPTION = readQueryAsset('backup-console-executor/process-next-record-runner-interruption');
+const SQL_PROCESS_NEXT_MARK_RUN_UNKNOWN_WITHOUT_RECEIPT = readQueryAsset('backup-console-executor/process-next-mark-run-unknown-without-receipt');
+const SQL_PROCESS_NEXT_RECORD_PROBE_HEALTH = readQueryAsset('backup-console-executor/process-next-record-probe-health');
+const SQL_PROCESS_NEXT_APPLY_ACTIVE_REVISION = readQueryAsset('backup-console-executor/process-next-apply-active-revision');
+const SQL_PROCESS_NEXT_RELEASE_ADVISORY_LOCK = readQueryAsset('backup-console-executor/process-next-release-advisory-lock');
 const SQL_RUN_PROBE_SELECT_CREDENTIALS = readQueryAsset('backup-console/read-credential');
 const SQL_RECORD_UPDATE_OPERATIONS = readQueryAsset('backup-console-executor/record-update-operations');
 
@@ -113,7 +113,7 @@ export class BackupConsoleExecutor {
           // Only after it reports idle can an unjournaled worker claim be retired safely.
           await backupTransaction(client, async () => {
             await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS);
-            await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS_2);
+            await client.query(SQL_PROCESS_NEXT_MARK_INTERRUPTED_RUNS_UNKNOWN);
           });
         } catch {
           return false;
@@ -121,14 +121,14 @@ export class BackupConsoleExecutor {
         const run = await backupTransaction(client, async () => {
           const {
             rows: [queued],
-          } = await client.query<BackupRun>(SQL_PROCESS_NEXT_SELECT_RUNS_2);
+          } = await client.query<BackupRun>(SQL_PROCESS_NEXT_LOCK_OLDEST_QUEUED_RUN);
           if (!queued) return null;
           if (queued.kind === 'scheduled') {
             // Existing revisions only authorize manual runs. Keep a disposition for older queued slots.
-            await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS_3, [queued.id]);
+            await client.query(SQL_PROCESS_NEXT_BLOCK_SCHEDULED_RUN, [queued.id]);
             return null;
           }
-          await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS_4, [queued.id]);
+          await client.query(SQL_PROCESS_NEXT_MARK_RUN_STARTING, [queued.id]);
           return queued;
         });
         if (!run) return false;
@@ -141,11 +141,11 @@ export class BackupConsoleExecutor {
               const {
                 rows: [current],
               } = await client.query<{ state: string }>(SQL_GET_RUN_STATE, [run.id]);
-              if (current?.state === 'RUNNING') await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS_5, [run.id]);
+              if (current?.state === 'RUNNING') await client.query(SQL_PROCESS_NEXT_REQUEUE_RUN_AFTER_HOST_LOCK_BUSY, [run.id]);
             } else {
               // manualStart leaves the 'starting' phase before any writer is quiesced, so a failure still in
               // 'starting' proves no side effect began and is a definitive failure, not an unknown outcome.
-              await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS_6, [run.id]);
+              await client.query(SQL_PROCESS_NEXT_RECORD_RUNNER_INTERRUPTION, [run.id]);
             }
           });
           return true;
@@ -154,7 +154,7 @@ export class BackupConsoleExecutor {
           rows: [result],
         } = await client.query<{ state: string }>(SQL_GET_RUN_STATE, [run.id]);
         if (result?.state === 'RUNNING') {
-          await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS_7, [run.id]);
+          await client.query(SQL_PROCESS_NEXT_MARK_RUN_UNKNOWN_WITHOUT_RECEIPT, [run.id]);
         }
         return true;
       }
@@ -174,14 +174,14 @@ export class BackupConsoleExecutor {
           after ?? (operation.kind === 'activate' && !retentionProven && verdict.state === 'PASSED' ? 'retention_unverified' : null);
         if (blocked || verdict.state !== 'PASSED' || operation.kind === 'probe') {
           if (!blocked && operation.kind === 'probe') {
-            await client.query(SQL_PROCESS_NEXT_UPDATE_STATE_2, [verdict.state === 'PASSED' ? 'ready' : 'degraded', operation.revision]);
+            await client.query(SQL_PROCESS_NEXT_RECORD_PROBE_HEALTH, [verdict.state === 'PASSED' ? 'ready' : 'degraded', operation.revision]);
           }
           await this.record(client, operation.id, blocked ? 'BLOCKED' : verdict.state, blocked ?? verdict.reason, evidence);
           return;
         }
         // The executor owns the applied pointer. Commit the result and the pointer together.
         await client.query(
-          SQL_PROCESS_NEXT_UPDATE_STATE_3,
+          SQL_PROCESS_NEXT_APPLY_ACTIVE_REVISION,
           operation.kind === 'activate' ? [operation.revision, 'ready'] : [null, 'unknown'],
         );
         await this.record(client, operation.id, 'APPLIED', null, evidence);
@@ -191,7 +191,7 @@ export class BackupConsoleExecutor {
       let discard = false;
       if (locked) {
         try {
-          await client.query(SQL_PROCESS_NEXT_SELECT_STATEMENT_2, [backupExecutorLock]);
+          await client.query(SQL_PROCESS_NEXT_RELEASE_ADVISORY_LOCK, [backupExecutorLock]);
         } catch {
           discard = true;
         }

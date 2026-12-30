@@ -30,25 +30,25 @@ const SQL_DEPLOY_START_SELECT_STATEMENT = readQueryAsset('backup-console/lock-mu
 const SQL_DEPLOY_START_SELECT_RUNS = readQueryAsset('backup-console-control/deploy-start-select-runs');
 const SQL_DEPLOY_START_SELECT_STATE = readQueryAsset('backup-console-control/deploy-start-select-state');
 const SQL_DEPLOY_START_SELECT_OPERATIONS = readQueryAsset('backup-console/has-pending-operations');
-const SQL_DEPLOY_START_SELECT_RUNS_2 = readQueryAsset('backup-console-control/deploy-start-select-runs-2');
+const SQL_DEPLOY_START_CHECK_BLOCKING_RUNS = readQueryAsset('backup-console-control/deploy-start-check-blocking-runs');
 const SQL_DEPLOY_START_INSERT_RUNS = readQueryAsset('backup-console-control/deploy-start-insert-runs');
 const SQL_MANUAL_START_SELECT_RUNS = readQueryAsset('backup-console-control/manual-start-select-runs');
 const SQL_MANUAL_START_UPDATE_RUNS = readQueryAsset('backup-console-control/manual-start-update-runs');
 const SQL_MANUAL_START_SELECT_STATE = readQueryAsset('backup-console-control/manual-start-select-state');
-const SQL_MANUAL_START_UPDATE_RUNS_2 = readQueryAsset('backup-console-control/manual-start-update-runs-2');
+const SQL_MANUAL_START_MARK_RUN_QUIESCING = readQueryAsset('backup-console-control/manual-start-mark-run-quiescing');
 const SQL_FINISH_UPDATE_RUNS = readQueryAsset('backup-console-control/finish-update-runs');
-const SQL_FINISH_UPDATE_RUNS_2 = readQueryAsset('backup-console-control/finish-update-runs-2');
-const SQL_FINISH_UPDATE_RUNS_3 = readQueryAsset('backup-console-control/finish-update-runs-3');
-const SQL_FINISH_UPDATE_RUNS_4 = readQueryAsset('backup-console-control/finish-update-runs-4');
-const SQL_FINISH_UPDATE_RUNS_5 = readQueryAsset('backup-console-control/finish-update-runs-5');
+const SQL_FINISH_PIN_MANIFEST_FOR_TRANSFER = readQueryAsset('backup-console-control/finish-pin-manifest-for-transfer');
+const SQL_FINISH_MARK_RUN_RECOVERY_REQUIRED = readQueryAsset('backup-console-control/finish-mark-run-recovery-required');
+const SQL_FINISH_RECORD_TRANSFER_OUTCOME = readQueryAsset('backup-console-control/finish-record-transfer-outcome');
+const SQL_FINISH_RECORD_TERMINAL_RUN_RECEIPT = readQueryAsset('backup-console-control/finish-record-terminal-run-receipt');
 const SQL_TERMINATE_UPDATE_RUNS = readQueryAsset('backup-console-control/terminate-update-runs');
 const SQL_DEPLOY_FINISHED_SELECT_RUNS = readQueryAsset('backup-console-control/deploy-finished-select-runs');
 const SQL_RECORD_RESTORE_SELECT_RUNS = readQueryAsset('backup-console-control/record-restore-select-runs');
 const SQL_RECORD_RESTORE_INSERT_RESTORE_DRILLS = readQueryAsset('backup-console-control/record-restore-insert-restore-drills');
 const SQL_RECONCILE_RESTORED_JOURNAL_SELECT_RUNS = readQueryAsset('backup-console-control/reconcile-restored-journal-select-runs');
 const SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS = readQueryAsset('backup-console-control/reconcile-restored-journal-update-runs');
-const SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS_2 = readQueryAsset('backup-console-control/reconcile-restored-journal-update-runs-2');
-const SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS_3 = readQueryAsset('backup-console-control/reconcile-restored-journal-update-runs-3');
+const SQL_RECONCILE_RESTORED_JOURNAL_BLOCK_QUEUED_RUNS = readQueryAsset('backup-console-control/reconcile-restored-journal-block-queued-runs');
+const SQL_RECONCILE_RESTORED_JOURNAL_QUARANTINE_UNRESOLVED_RUNS = readQueryAsset('backup-console-control/reconcile-restored-journal-quarantine-unresolved-runs');
 const SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_OPERATIONS = readQueryAsset(
   'backup-console-control/reconcile-restored-journal-update-operations',
 );
@@ -58,7 +58,7 @@ const SQL_RECONCILE_RESTORED_ABSENCE_SELECT_RUNS = readQueryAsset('backup-consol
 const SQL_WITH_RESTORED_JOURNAL_SELECT_STATEMENT = readQueryAsset('backup-console-control/with-restored-journal-select-statement');
 const SQL_CREDENTIAL_SELECT_CREDENTIALS = readQueryAsset('backup-console/read-credential');
 const SQL_MAIN_SELECT_RUNS = readQueryAsset('backup-console-control/main-select-runs');
-const SQL_MAIN_SELECT_RUNS_2 = readQueryAsset('backup-console-control/main-select-runs-2');
+const SQL_MAIN_SELECT_UNKNOWN_RUNS = readQueryAsset('backup-console-control/main-select-unknown-runs');
 const SQL_FINISH_MANUAL_RUN = readQueryAsset('backup-console-control/finish-manual-run');
 const SQL_FINISH_DEPLOY_RUN = readQueryAsset('backup-console-control/finish-deploy-run');
 
@@ -155,7 +155,7 @@ export class BackupConsoleControl {
         throw new Error('Required off-VM backup credential is unavailable');
       const { rowCount: operationCount } = await client.query(SQL_DEPLOY_START_SELECT_OPERATIONS);
       if (operationCount) throw new Error('Backup configuration operation is in progress');
-      const { rowCount } = await client.query(SQL_DEPLOY_START_SELECT_RUNS_2, [restoredBackupUnknownReason]);
+      const { rowCount } = await client.query(SQL_DEPLOY_START_CHECK_BLOCKING_RUNS, [restoredBackupUnknownReason]);
       if (rowCount) throw new Error('Another backup run requires recovery');
       await client.query(SQL_DEPLOY_START_INSERT_RUNS, [
         runId,
@@ -209,7 +209,7 @@ export class BackupConsoleControl {
         if (state?.active_revision !== run.revision) throw new Error('Active backup revision changed');
         if (run.source_sha && (run.source_sha !== sourceSha || run.image_digest !== imageDigest))
           throw new Error('Manual run source identity changed');
-        await client.query(SQL_MANUAL_START_UPDATE_RUNS_2, [runId, sourceSha, imageDigest]);
+        await client.query(SQL_MANUAL_START_MARK_RUN_QUIESCING, [runId, sourceSha, imageDigest]);
         return true;
       });
       if (!admitted) throw new TerminalControlError('Maintenance window is closed');
@@ -251,7 +251,7 @@ export class BackupConsoleControl {
         await client.query(SQL_FINISH_UPDATE_RUNS, [runId]);
         throw new Error('Backup manifest digest differs from the runner receipt');
       }
-      const { rowCount: pinned } = await client.query(SQL_FINISH_UPDATE_RUNS_2, [runId, sumsSha]);
+      const { rowCount: pinned } = await client.query(SQL_FINISH_PIN_MANIFEST_FOR_TRANSFER, [runId, sumsSha]);
       if (pinned !== 1) throw new Error('Backup manifest digest could not be pinned');
       let evidence: Record<string, unknown>;
       let finalState: 'REMOTE_VERIFIED' | 'FAILED' = 'REMOTE_VERIFIED';
@@ -274,7 +274,7 @@ export class BackupConsoleControl {
         // A retry of an UNKNOWN run can already have an unresolved remote outcome.
         // Credential failure is definitive only before the first transfer.
         if (run.state === 'UNKNOWN' && !transferAttempted) {
-          await client.query(SQL_FINISH_UPDATE_RUNS_3, [runId]);
+          await client.query(SQL_FINISH_MARK_RUN_RECOVERY_REQUIRED, [runId]);
           throw new RetryableControlError(run.reason_code ?? 'transfer_failed');
         }
         const s3Failure =
@@ -286,7 +286,7 @@ export class BackupConsoleControl {
         if (!independentVerified) {
           const failedState = s3Failure.retryable ? 'UNKNOWN' : 'FAILED';
           const reason = secondaryMount && !s3Failure.retryable ? 'independent_artifact_invalid' : s3Failure.reasonCode;
-          await client.query(SQL_FINISH_UPDATE_RUNS_4, [runId, failedState, s3Failure.retryable ? 'recovery_required' : 'failed', reason]);
+          await client.query(SQL_FINISH_RECORD_TRANSFER_OUTCOME, [runId, failedState, s3Failure.retryable ? 'recovery_required' : 'failed', reason]);
           if (s3Failure.retryable) throw new RetryableControlError(reason);
           throw new Error(
             secondaryMount
@@ -307,7 +307,7 @@ export class BackupConsoleControl {
       }
       await client.query('BEGIN');
       await client.query(SQL_DEPLOY_START_SELECT_STATEMENT);
-      const { rowCount } = await client.query(SQL_FINISH_UPDATE_RUNS_5, [runId, sumsSha, evidence, kind, finalState, reasonCode]);
+      const { rowCount } = await client.query(SQL_FINISH_RECORD_TERMINAL_RUN_RECEIPT, [runId, sumsSha, evidence, kind, finalState, reasonCode]);
       if (rowCount !== 1) throw new Error('Backup receipt could not be committed');
       await client.query('COMMIT');
     } catch (error) {
@@ -459,8 +459,8 @@ export class BackupConsoleControl {
       ]);
       if (alreadyQuarantined) return;
       const fenceEvidence = { executorFenceSha256: executorFenceSha, restoreTransferReceiptSha256: approvedReceiptSha };
-      await client.query(SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS_2, [fenceEvidence]);
-      await client.query(SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS_3, [restoredBackupUnknownReason, fenceEvidence]);
+      await client.query(SQL_RECONCILE_RESTORED_JOURNAL_BLOCK_QUEUED_RUNS, [fenceEvidence]);
+      await client.query(SQL_RECONCILE_RESTORED_JOURNAL_QUARANTINE_UNRESOLVED_RUNS, [restoredBackupUnknownReason, fenceEvidence]);
       await client.query(SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_OPERATIONS, [fenceEvidence]);
       await client.query(SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_STATE);
     });
@@ -739,7 +739,7 @@ async function main(argv: string[]) {
     } else if (command === 'recover' && args.length === 0) {
       // The host runner owns durable intent replay and service restoration. Unknown rows are
       // not rewritten here: recovery must attach a validated receipt or remain visibly unknown.
-      await pool.query(SQL_MAIN_SELECT_RUNS_2);
+      await pool.query(SQL_MAIN_SELECT_UNKNOWN_RUNS);
     } else throw new Error('Unsupported backup control command');
     if (output) process.stdout.write(`${output}\n`);
   } finally {
