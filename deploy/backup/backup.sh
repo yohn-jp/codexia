@@ -147,7 +147,7 @@ case "$operation" in
       die 'Push backup requires explicit approval and the canonical host lock'
     verify_lock_descriptor "$6" "$8"
     ;;
-  drill|restore)
+  drill|restic-drill|restore)
     mkdir -p "$STATE_DIR"
     exec 9>"$lock_file"
     flock --exclusive --nonblock 9 || die 'Backup or deployment already running'
@@ -846,9 +846,16 @@ case "${1:-}" in
     [[ "$3" =~ ^age1[0-9a-z]+$ ]] || die 'Provide an age public recipient, not a private key'
     backup_artifact "$2" "$3" "${10:-}"
     ;;
-  drill)
-    [[ ( $# == 4 || $# == 8 || $# == 15 ) && "$4" == --approved && "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" ]] ||
-      die 'Usage: drill /absolute/backup/directory /absolute/private/age-identity --approved [--candidate-full-image IMAGE@sha256:DIGEST --candidate-ledger sha256:DIGEST [--candidate-api-ready --candidate-runtime-settings /absolute/private/runtime.env --candidate-introspection-secret-file /absolute/private/secret --candidate-auth-secret-file /absolute/private/auth-secret]]'
+  drill|restic-drill)
+    [[ ( $# == 4 || $# == 8 || $# == 15 ) && "$4" == --approved ]] ||
+      die 'Restore drill requires explicit approval'
+    if [[ "$operation" == restic-drill ]]; then
+      [[ "$2" =~ ^[1-9][0-9]*$ && "$3" =~ ^[a-f0-9]{64}$ ]] ||
+        die 'Usage: restic-drill REVISION SNAPSHOT_ID --approved [candidate verification options]'
+    else
+      [[ "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" ]] ||
+        die 'Usage: drill /absolute/backup/directory /absolute/private/age-identity --approved [candidate verification options]'
+    fi
     candidate=; ledger=; candidate_api_ready=false; candidate_runtime_settings=
     if [[ $# -ge 8 ]]; then
       [[ "$5" == --candidate-full-image && "${CODEXIA_IMAGE_REPOSITORY:-}" =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/codexia-backend$ &&
@@ -911,17 +918,30 @@ case "${1:-}" in
       [[ "$candidate_auth_secret" =~ ^[!-~]{32,512}$ ]] ||
         die 'Candidate root auth secret has an invalid format'
     fi
-    backup_directory "$2" read
-    identity_mode="$(stat -Lc '%a' -- "$3")"
-    identity_owner="$(stat -Lc '%u' -- "$3")"
-    [[ "$identity_mode" == 400 || "$identity_mode" == 600 ]] || die 'Recovery identity must be mode 0400 or 0600'
-    [[ "$identity_owner" == "$(id -u)" ]] || die 'Recovery identity must be owned by the current recovery user'
-    dir="$(realpath -- "$2")"
-    # Validate fixed ciphertext names, never execute filenames from the checksum file.
-    artifact_hash="$(validate_artifact "$dir")"
-    manifest="$(age -d -i "$3" "$dir/manifest.age")"
-    mapfile -t fields <<< "$manifest"
-    [[ "${#fields[@]}" == 2 && "${fields[0]}" =~ ^codexia-backup/v[34]$ && "${fields[1]}" =~ ^[0-9a-f]{64}$ ]] || die 'Invalid decrypted backup manifest'
+    if [[ "$operation" == restic-drill ]]; then
+      restic_revision "$2"
+      restic_require_identity
+      snapshot_id="$3"
+      snapshot="$(restic_command cat snapshot "$snapshot_id")" || die 'Cannot read the selected Restic snapshot'
+      fingerprint="$(jq -er '
+        select(.paths == ["/database.dump"] and (.tags | index("codexia")))
+        | [.tags[] | select(test("^database-fingerprint-[a-f0-9]{64}$"))]
+        | select(length == 1) | .[0] | sub("^database-fingerprint-"; "")
+      ' <<< "$snapshot")" || die 'Snapshot lacks a unique Codexia database fingerprint'
+      fields=(codexia-backup/v4 "$fingerprint")
+    else
+      backup_directory "$2" read
+      identity_mode="$(stat -Lc '%a' -- "$3")"
+      identity_owner="$(stat -Lc '%u' -- "$3")"
+      [[ "$identity_mode" == 400 || "$identity_mode" == 600 ]] || die 'Recovery identity must be mode 0400 or 0600'
+      [[ "$identity_owner" == "$(id -u)" ]] || die 'Recovery identity must be owned by the current recovery user'
+      dir="$(realpath -- "$2")"
+      # Validate fixed ciphertext names, never execute filenames from the checksum file.
+      artifact_hash="$(validate_artifact "$dir")"
+      manifest="$(age -d -i "$3" "$dir/manifest.age")"
+      mapfile -t fields <<< "$manifest"
+      [[ "${#fields[@]}" == 2 && "${fields[0]}" =~ ^codexia-backup/v[34]$ && "${fields[1]}" =~ ^[0-9a-f]{64}$ ]] || die 'Invalid decrypted backup manifest'
+    fi
     suffix="$(cat /proc/sys/kernel/random/uuid)"
     db="codexia-restore-drill-$suffix"; data="$db-data"
     api_name="$db-api"; api_created=false; api_runtime_dir=''
@@ -1023,8 +1043,11 @@ case "${1:-}" in
     done
     podman exec "$db" psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d codexia -c 'SELECT 1' >/dev/null || die 'Isolated DB not ready on final loopback listener'
     podman exec "$db" psql -X -v ON_ERROR_STOP=1 -U postgres -d codexia -c 'CREATE ROLE codexia; CREATE ROLE codexia_admin; CREATE ROLE codexia_owner NOLOGIN NOINHERIT;' >/dev/null
-    age -d -i "$3" "$dir/database.dump.age" |
-      podman exec -i "$db" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d codexia
+    if [[ "$operation" == restic-drill ]]; then
+      restic_command dump "$snapshot_id" /database.dump
+    else
+      age -d -i "$3" "$dir/database.dump.age"
+    fi | podman exec -i "$db" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d codexia
     restored_database_hash="$(manifest_format="${fields[0]}" db_fingerprint "$db" postgres)" || die 'Could not retrieve restored database fingerprint'
     [[ "$restored_database_hash" == "${fields[1]}" ]] || die 'Restored database logical fingerprint mismatch'
     if [[ -n "$candidate" ]]; then
@@ -1033,9 +1056,16 @@ case "${1:-}" in
     fi
     cleanup_restore_resources
     trap - EXIT
-    [[ "$(validate_artifact "$dir")" == "$artifact_hash" ]] || die 'Backup artifact changed during the restore drill'
-    printf 'Isolated restore verified: database fingerprint matches\n'
-    printf 'Verified checksum manifest sha256: %s\n' "$artifact_hash"
+    if [[ "$operation" == restic-drill ]]; then
+      restic_require_identity
+      [[ "$(restic_command cat snapshot "$snapshot_id")" == "$snapshot" ]] || die 'Restic snapshot changed during restore drill'
+      printf 'Isolated restore verified: database fingerprint matches\n'
+      printf 'Verified Restic repository ID: %s\nVerified Restic snapshot ID: %s\n' "$restic_repository_id" "$snapshot_id"
+    else
+      [[ "$(validate_artifact "$dir")" == "$artifact_hash" ]] || die 'Backup artifact changed during the restore drill'
+      printf 'Isolated restore verified: database fingerprint matches\n'
+      printf 'Verified checksum manifest sha256: %s\n' "$artifact_hash"
+    fi
     printf 'Verified database logical sha256: %s\n' "${fields[1]}"
     if [[ -n "$ledger" ]]; then printf 'Isolated candidate ledger verified: %s\n' "$ledger"; fi
     if [[ "$candidate_api_ready" == true ]]; then printf 'Isolated candidate API readiness verified\n'; fi
