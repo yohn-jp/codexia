@@ -1,5 +1,6 @@
 import XCTest
 import Foundation
+import GRDB
 import CodexiaAPI
 import CodexiaTransport
 import HTTPTypes
@@ -271,10 +272,19 @@ final class JournalSaveBehaviorTests: XCTestCase {
         let reopened = try makeCoordinator(journal: ProtectedDraftJournal(directory: root), transport: fixture)
         let valid = try await reopened.recover(documentID: "document")
         XCTAssertEqual(valid?.conflict?.current?.revision?.id, "head-at-conflict")
-        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first)
-        var records = try JSONDecoder().decode([DraftRecord].self, from: Data(contentsOf: file))
-        records[0].conflict?.current?.revision?.projectId = "foreign-project"
-        try JSONEncoder().encode(records).write(to: file, options: .atomic)
+        let database = try DatabaseQueue(path: root.appendingPathComponent("Codexia.sqlite").path)
+        let storedPayload = try await database.read { db in
+            try Data.fetchOne(db, sql: "SELECT payload FROM draft_records WHERE operation_id = ?",
+                arguments: [original.operationID])
+        }
+        let payload = try XCTUnwrap(storedPayload)
+        var record = try JSONDecoder().decode(DraftRecord.self, from: payload)
+        record.conflict?.current?.revision?.projectId = "foreign-project"
+        let updated = try JSONEncoder().encode(record)
+        try await database.write { db in
+            try db.execute(sql: "UPDATE draft_records SET payload = ? WHERE operation_id = ?",
+                arguments: [updated, original.operationID])
+        }
 
         let recovered = try await reopened.recover(documentID: "document")
         XCTAssertEqual(recovered?.text, "local")

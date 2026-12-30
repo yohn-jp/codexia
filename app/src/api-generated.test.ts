@@ -49,7 +49,7 @@ test('the generated document list URL preserves Desktop queries and the response
     updatedAt: '2026-11-23T00:00:00.000Z',
     summary: 'retained',
   };
-  const list = { documents: [document], future: true };
+  const list = { documents: [document], projectVersion: 1, future: true };
   let respond = () => Response.json(list);
   const requestedUrls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -67,12 +67,15 @@ test('the generated document list URL preserves Desktop queries and the response
   const root = '/api/v1/persistence/projects/project%2Fwith%20space%3F%23/documents?limit=1000';
   assert.deepEqual(requestedUrls, [root, `${root}&parentId=root`, `${root}&parentId=volume%2Fwith+space%26`]);
 
-  respond = () => Response.json({ documents: [{ ...document, createdAt: 'not-an-OpenAPI-date' }] });
+  respond = () => Response.json({ documents: [{ ...document, createdAt: 'not-an-OpenAPI-date' }], projectVersion: 1 });
   await assert.rejects(api.persistenceDocuments(projectId, parentId, controller.signal), { status: 502, code: 'INVALID_RESPONSE' });
-  respond = () => Response.json({ documents: [{ ...document, version: -1 }] });
+  respond = () => Response.json({ documents: [{ ...document, version: -1 }], projectVersion: 1 });
   await assert.rejects(api.persistenceDocuments(projectId, parentId, controller.signal), { status: 502, code: 'INVALID_RESPONSE' });
-  respond = () => Response.json({ documents: [{ ...document, version: 0 }] });
-  assert.deepEqual(await api.persistenceDocuments(projectId, parentId, controller.signal), { documents: [{ ...document, version: 0 }] });
+  respond = () => Response.json({ documents: [{ ...document, version: 0 }], projectVersion: 1 });
+  assert.deepEqual(await api.persistenceDocuments(projectId, parentId, controller.signal), {
+    documents: [{ ...document, version: 0 }],
+    projectVersion: 1,
+  });
   respond = () => Response.json({ error: 'Invalid query', code: 'INVALID_QUERY' }, { status: 400 });
   await assert.rejects(api.persistenceDocuments(projectId, parentId, controller.signal), { status: 400, code: 'INVALID_QUERY' });
   assert.equal(requestedUrls.length, 7);

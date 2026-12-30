@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 #if canImport(CryptoKit)
 import CryptoKit
 #else
@@ -65,6 +66,12 @@ public enum SaveDisposition: Sendable {
     case nothingToSave
     case atRisk
 }
+
+public typealias JournalReceiptCommitter = @Sendable (
+    Database,
+    DraftRecord,
+    Components.Schemas.SaveDocumentResponse
+) throws -> Void
 
 public enum DraftJournalError: Error, Equatable {
     case invalidScope
@@ -179,36 +186,156 @@ private struct DraftCommitReceipt: Codable {
     let contentSHA256: String
 }
 
-/// Atomic, author/API/project/document scoped storage under Application Support.
+/// Author/API/project/document scoped drafts in the shared protected local SQLite store.
 /// Keychain is deliberately not involved: this stores manuscript drafts only.
 public actor ProtectedDraftJournal {
-    public let directory: URL
-    private let fileManager: FileManager
+    private let databaseQueue: DatabaseQueue
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
     private var activeScopes: Set<String> = []
 
     public init(directory: URL? = nil, fileManager: FileManager = .default) throws {
-        self.fileManager = fileManager
-        if let directory {
-            self.directory = directory
-        } else {
+        let root: URL
+        if let directory { root = directory }
+        else {
             guard let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
                 throw DraftJournalError.invalidScope
             }
-            self.directory = support.appendingPathComponent("Codexia/Drafts", isDirectory: true)
+            root = support.appendingPathComponent("Codexia", isDirectory: true)
         }
-        try fileManager.createDirectory(at: self.directory, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
         #if os(iOS)
-        try fileManager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: self.directory.path)
+        try fileManager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: root.path)
+        #endif
+        let url = root.appendingPathComponent("Codexia.sqlite", isDirectory: false)
+        databaseQueue = try DatabaseQueue(path: url.path)
+        try Self.protectDatabase(at: url, fileManager: fileManager)
+        try Self.createSchema(in: databaseQueue)
+        try Self.migrateLegacyFiles(in: root, databaseQueue: databaseQueue)
+    }
+
+    public init(databaseQueue: DatabaseQueue, directory: URL, fileManager: FileManager = .default) throws {
+        self.databaseQueue = databaseQueue
+        #if os(iOS)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        try fileManager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: directory.path)
+        let url = directory.appendingPathComponent("Codexia.sqlite", isDirectory: false)
+        try Self.protectDatabase(at: url, fileManager: fileManager)
+        #endif
+        try Self.createSchema(in: databaseQueue)
+        try Self.migrateLegacyFiles(in: directory, databaseQueue: databaseQueue)
+    }
+
+    private static func protectDatabase(at url: URL, fileManager: FileManager) throws {
+        #if os(iOS)
+        if fileManager.fileExists(atPath: url.path) {
+            try fileManager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path)
+        }
         #endif
     }
 
+    private static func createSchema(in queue: DatabaseQueue) throws {
+        var migrator = DatabaseMigrator()
+        migrator.registerMigration("codexia-draft-journal-v1") { db in
+            try db.execute(sql: """
+                CREATE TABLE draft_records (
+                    scope_key TEXT NOT NULL,
+                    ordinal INTEGER NOT NULL,
+                    operation_id TEXT NOT NULL,
+                    author_id TEXT NOT NULL,
+                    api_origin TEXT NOT NULL,
+                    project_id TEXT NOT NULL,
+                    document_id TEXT NOT NULL,
+                    base_revision_id TEXT NOT NULL,
+                    content_sha256 TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    payload BLOB NOT NULL,
+                    PRIMARY KEY (scope_key, ordinal),
+                    UNIQUE (scope_key, operation_id)
+                )
+                """)
+            try db.execute(sql: """
+                CREATE TABLE draft_receipts (
+                    scope_key TEXT PRIMARY KEY NOT NULL,
+                    operation_id TEXT NOT NULL,
+                    payload BLOB NOT NULL
+                )
+                """)
+            try db.execute(sql: "CREATE INDEX draft_records_scope_state ON draft_records(scope_key, state)")
+        }
+        try migrator.migrate(queue)
+    }
+
+    private static func migrateLegacyFiles(in directory: URL, databaseQueue: DatabaseQueue) throws {
+        let decoder = JSONDecoder()
+        let encoder = JSONEncoder()
+        let roots = [directory, directory.appendingPathComponent("Drafts", isDirectory: true)]
+        for root in roots where FileManager.default.fileExists(atPath: root.path) {
+            let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+                .filter { url in
+                    guard url.pathExtension == "json" else { return false }
+                    let name = url.lastPathComponent
+                    let key = name.hasSuffix(".receipt.json")
+                        ? String(name.dropLast(".receipt.json".count))
+                        : url.deletingPathExtension().lastPathComponent
+                    return key.count == 64 && key.allSatisfy(\.isHexDigit)
+                }
+            for url in files {
+                let name = url.lastPathComponent
+                if name.hasSuffix(".receipt.json") {
+                    let key = String(name.dropLast(".receipt.json".count))
+                    let oldReceipt = try decoder.decode(DraftCommitReceipt.self, from: Data(contentsOf: url))
+                    try databaseQueue.write { db in
+                        try db.execute(sql: "INSERT INTO draft_receipts(scope_key, operation_id, payload) VALUES (?, ?, ?) ON CONFLICT(scope_key) DO UPDATE SET operation_id = excluded.operation_id, payload = excluded.payload",
+                            arguments: [key, oldReceipt.operationID, try encoder.encode(oldReceipt)])
+                    }
+                    try FileManager.default.removeItem(at: url)
+                    continue
+                }
+                let key = url.deletingPathExtension().lastPathComponent
+                let oldRecords = try decoder.decode([DraftRecord].self, from: Data(contentsOf: url))
+                guard let first = oldRecords.first else {
+                    try FileManager.default.removeItem(at: url)
+                    continue
+                }
+                let scope = JournalScope(authorID: first.authorID, apiOrigin: first.apiOrigin,
+                    projectID: first.projectID, documentID: first.documentID)
+                guard !scope.authorID.isEmpty, !scope.projectID.isEmpty,
+                      canonicalOrigin(scope.apiOrigin) == scope.apiOrigin,
+                      Self.scopeKey(scope) == key,
+                      oldRecords.allSatisfy({ $0.authorID == scope.authorID && $0.apiOrigin == scope.apiOrigin
+                        && $0.projectID == scope.projectID && $0.documentID == scope.documentID
+                        && $0.contentSHA256 == Self.sha256($0.text)
+                        && $0.saveRequest.resultingSha256 == $0.contentSHA256
+                        && $0.saveRequest.baseRevisionId == $0.baseRevisionID
+                        && !$0.expectedReceiptAuthorID.isEmpty }) else { throw DraftJournalError.corruptRecord }
+                try databaseQueue.write { db in
+                    try db.execute(sql: "DELETE FROM draft_records WHERE scope_key = ?", arguments: [key])
+                    for (ordinal, record) in oldRecords.enumerated() {
+                        try db.execute(sql: """
+                            INSERT INTO draft_records(scope_key, ordinal, operation_id, author_id, api_origin,
+                                project_id, document_id, base_revision_id, content_sha256, state, payload)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """, arguments: [key, ordinal, record.operationID, record.authorID, record.apiOrigin,
+                                record.projectID, record.documentID, record.baseRevisionID, record.contentSHA256,
+                                record.state.rawValue, try encoder.encode(record)])
+                    }
+                }
+                try FileManager.default.removeItem(at: url)
+            }
+            if root.lastPathComponent == "Drafts" {
+                try? FileManager.default.removeItem(at: root)
+            }
+        }
+    }
+
     fileprivate func records(scope: JournalScope) throws -> [DraftRecord] {
-        let url = try fileURL(scope: scope)
-        guard fileManager.fileExists(atPath: url.path) else { return [] }
+        try validate(scope: scope)
         do {
-            let records = try decoder.decode([DraftRecord].self, from: Data(contentsOf: url))
+            let records = try databaseQueue.read { db in
+                let rows = try Row.fetchAll(db, sql: "SELECT payload FROM draft_records WHERE scope_key = ? ORDER BY ordinal", arguments: [Self.scopeKey(scope)])
+                return try rows.map { try decoder.decode(DraftRecord.self, from: $0["payload"]) }
+            }
             guard records.allSatisfy({ $0.authorID == scope.authorID && $0.apiOrigin == scope.apiOrigin
                 && $0.projectID == scope.projectID && $0.documentID == scope.documentID
                 && $0.contentSHA256 == Self.sha256($0.text)
@@ -228,26 +355,38 @@ public actor ProtectedDraftJournal {
         catch { throw DraftJournalError.corruptRecord }
     }
 
-    fileprivate func acquire(scope: JournalScope) -> Bool { activeScopes.insert(scopeKey(scope)).inserted }
-    fileprivate func release(scope: JournalScope) { activeScopes.remove(scopeKey(scope)) }
+    fileprivate func acquire(scope: JournalScope) -> Bool { activeScopes.insert(Self.scopeKey(scope)).inserted }
+    fileprivate func release(scope: JournalScope) { activeScopes.remove(Self.scopeKey(scope)) }
 
     fileprivate func write(_ records: [DraftRecord], scope: JournalScope) throws {
-        try writeProtected(encoder.encode(records), to: fileURL(scope: scope))
+        try validate(scope: scope)
+        try databaseQueue.write { db in try replace(records, scope: scope, database: db) }
     }
 
-    private func writeProtected(_ data: Data, to url: URL) throws {
-        var options: Data.WritingOptions = [.atomic]
-        #if os(iOS)
-        options.insert(.completeFileProtectionUntilFirstUserAuthentication)
-        #endif
-        try data.write(to: url, options: options)
+    private func replace(_ records: [DraftRecord], scope: JournalScope, database db: Database) throws {
+        let key = Self.scopeKey(scope)
+        try db.execute(sql: "DELETE FROM draft_records WHERE scope_key = ?", arguments: [key])
+        for (ordinal, record) in records.enumerated() {
+            try db.execute(sql: """
+                INSERT INTO draft_records(scope_key, ordinal, operation_id, author_id, api_origin,
+                    project_id, document_id, base_revision_id, content_sha256, state, payload)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, arguments: [key, ordinal, record.operationID, record.authorID, record.apiOrigin,
+                    record.projectID, record.documentID, record.baseRevisionID, record.contentSHA256,
+                    record.state.rawValue, try encoder.encode(record)])
+        }
+    }
+
+    private func receipt(scope: JournalScope) throws -> DraftCommitReceipt? {
+        try databaseQueue.read { db in
+            guard let row = try Row.fetchOne(db, sql: "SELECT payload FROM draft_receipts WHERE scope_key = ?", arguments: [Self.scopeKey(scope)]) else { return nil }
+            return try decoder.decode(DraftCommitReceipt.self, from: row["payload"])
+        }
     }
 
     fileprivate func insert(_ record: DraftRecord, scope: JournalScope) throws -> DraftRecord {
         var current = try records(scope: scope)
-        let receiptURL = try receiptURL(scope: scope)
-        if let data = try? Data(contentsOf: receiptURL),
-           let receipt = try? decoder.decode(DraftCommitReceipt.self, from: data),
+        if let receipt = try? receipt(scope: scope),
            receipt.sessionID == record.sessionID, let version = receipt.version,
            !current.contains(where: { $0.operationID == receipt.operationID }),
            record.version <= version || record.baseRevisionID == receipt.baseRevisionID {
@@ -307,7 +446,8 @@ public actor ProtectedDraftJournal {
     fileprivate func finish(scope: JournalScope, operationID: String, state: DraftRecord.State,
                             receipt: Components.Schemas.SaveDocumentResponse? = nil,
                             conflict: Components.Schemas.SaveConflictResponse? = nil,
-                            expectedAuthorID: String? = nil) throws -> Bool {
+                            expectedAuthorID: String? = nil,
+                            commitReceipt: JournalReceiptCommitter? = nil) throws -> Bool {
         var current = try records(scope: scope)
         guard let index = current.firstIndex(where: { $0.operationID == operationID }) else {
             throw DraftJournalError.corruptRecord
@@ -322,17 +462,22 @@ public actor ProtectedDraftJournal {
                 try write(current, scope: scope)
                 return false
             }
-            try writeProtected(encoder.encode(DraftCommitReceipt(
+            let committedReceipt = DraftCommitReceipt(
                 operationID: record.operationID,
                 sessionID: record.sessionID,
                 version: record.version,
                 baseRevisionID: record.baseRevisionID,
                 revisionID: receipt.revision.id,
                 contentSHA256: record.contentSHA256
-            )), to: receiptURL(scope: scope))
+            )
             current.remove(at: index)
             guard index < current.count, current[index].state == .protected else {
-                try write(current, scope: scope)
+                try databaseQueue.write { db in
+                    try commitReceipt?(db, record, receipt)
+                    try db.execute(sql: "INSERT INTO draft_receipts(scope_key, operation_id, payload) VALUES (?, ?, ?) ON CONFLICT(scope_key) DO UPDATE SET operation_id = excluded.operation_id, payload = excluded.payload",
+                        arguments: [Self.scopeKey(scope), committedReceipt.operationID, try encoder.encode(committedReceipt)])
+                    try replace(current, scope: scope, database: db)
+                }
                 return true
             }
             var next = current[index]
@@ -344,6 +489,13 @@ public actor ProtectedDraftJournal {
                 resultingSha256: next.contentSHA256, clientId: next.clientID
             )
             current[index] = next
+            try databaseQueue.write { db in
+                try commitReceipt?(db, record, receipt)
+                try db.execute(sql: "INSERT INTO draft_receipts(scope_key, operation_id, payload) VALUES (?, ?, ?) ON CONFLICT(scope_key) DO UPDATE SET operation_id = excluded.operation_id, payload = excluded.payload",
+                    arguments: [Self.scopeKey(scope), committedReceipt.operationID, try encoder.encode(committedReceipt)])
+                try replace(current, scope: scope, database: db)
+            }
+            return true
         } else {
             record.state = state
             record.conflict = conflict
@@ -380,20 +532,14 @@ public actor ProtectedDraftJournal {
         return replacement
     }
 
-    private func fileURL(scope: JournalScope) throws -> URL {
+    private func validate(scope: JournalScope) throws {
         guard !scope.authorID.isEmpty, !scope.projectID.isEmpty, !scope.documentID.isEmpty,
               canonicalOrigin(scope.apiOrigin) == scope.apiOrigin else {
             throw DraftJournalError.invalidScope
         }
-        let name = scopeKey(scope)
-        return directory.appendingPathComponent(name).appendingPathExtension("json")
     }
 
-    private func receiptURL(scope: JournalScope) throws -> URL {
-        try fileURL(scope: scope).deletingPathExtension().appendingPathExtension("receipt.json")
-    }
-
-    private func scopeKey(_ scope: JournalScope) -> String {
+    private static func scopeKey(_ scope: JournalScope) -> String {
         Self.sha256((try? JSONEncoder().encode([scope.authorID, scope.apiOrigin, scope.projectID, scope.documentID])) ?? Data())
     }
 
@@ -418,11 +564,13 @@ public actor JournalSaveCoordinator {
     private let projectID: String
     private let clientID: String
     private let expectedReceiptAuthorID: String
+    private let receiptCommitter: JournalReceiptCommitter?
     private let journal: ProtectedDraftJournal
     private let api: any APIProtocol
 
     public init(authorID: String, apiOrigin: URL, projectID: String, clientID: String, expectedReceiptAuthorID: String = "owner",
-                journal: ProtectedDraftJournal, api: any APIProtocol) throws {
+                journal: ProtectedDraftJournal, api: any APIProtocol,
+                receiptCommitter: JournalReceiptCommitter? = nil) throws {
         guard !authorID.isEmpty, !projectID.isEmpty, !clientID.isEmpty, !expectedReceiptAuthorID.isEmpty,
               let canonical = canonicalOrigin(apiOrigin.absoluteString) else {
             throw DraftJournalError.invalidScope
@@ -432,6 +580,7 @@ public actor JournalSaveCoordinator {
         self.projectID = projectID
         self.clientID = clientID
         self.expectedReceiptAuthorID = expectedReceiptAuthorID
+        self.receiptCommitter = receiptCommitter
         self.journal = journal
         self.api = api
     }
@@ -561,7 +710,8 @@ public actor JournalSaveCoordinator {
                 switch outcome {
                 case .committed(let receipt):
                     let accepted = try await journal.finish(scope: key, operationID: record.operationID,
-                        state: .committed, receipt: receipt, expectedAuthorID: record.expectedReceiptAuthorID)
+                        state: .committed, receipt: receipt, expectedAuthorID: record.expectedReceiptAuthorID,
+                        commitReceipt: receiptCommitter)
                     result = accepted ? .saved(receipt, snapshot: snapshot) : .atRisk
                 case .unknown(let uncertainty):
                     try await journal.finish(scope: key, operationID: record.operationID, state: .unknown)

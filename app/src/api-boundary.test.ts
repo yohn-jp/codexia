@@ -187,7 +187,7 @@ test('complete workspace document reads cover 999 records and reject an ambiguou
   let count = 999;
   globalThis.fetch = async input => {
     assert.equal(String(input), '/api/v1/persistence/projects/project-1/documents?limit=1000');
-    return Response.json({ documents: documents.slice(0, count) });
+    return Response.json({ documents: documents.slice(0, count), projectVersion: 1 });
   };
   assert.equal((await api.persistenceDocuments('project-1')).documents.length, 999);
   count = 1000;

@@ -1,7 +1,7 @@
 import Foundation
 
 /// A reading the author registered for the work (MODULES: 作品読み辞書).
-public struct RegisteredReading: Decodable, Equatable, Sendable {
+public struct RegisteredReading: Codable, Equatable, Sendable {
     public let id: String
     public let surface: String
     public let readings: [String]
@@ -48,9 +48,10 @@ public struct ReadingDictionary: Equatable, Sendable {
     public static let unavailable = ReadingDictionary(isUnavailable: true)
 
     /// Reads the body of `search.readings.list`. A warning, a failure or another work's answer is unavailable.
-    public static func decode(actionResult: Data, projectID: String) -> ReadingDictionary {
+    public static func decode(actionResult: Data, projectID: String,
+                              projectVersion: Int64? = nil) -> ReadingDictionary {
         struct Result: Decodable {
-            struct Snapshot: Decodable { let projectId: String }
+            struct Snapshot: Decodable { let projectId: String; let projectVersion: Int64? }
             struct Payload: Decodable {
                 let entries: [RegisteredReading]
                 let warning: String?
@@ -60,7 +61,8 @@ public struct ReadingDictionary: Equatable, Sendable {
             let data: Payload
         }
         guard let result = try? JSONDecoder().decode(Result.self, from: actionResult),
-              result.ok, result.snapshot.projectId == projectID, result.data.warning == nil
+              result.ok, result.snapshot.projectId == projectID, result.data.warning == nil,
+              projectVersion == nil || result.snapshot.projectVersion == projectVersion
         else { return .unavailable }
         return ReadingDictionary(entries: result.data.entries)
     }

@@ -892,6 +892,7 @@ model SearchResultBody {
 
 model ProjectSearchBody {
   snapshot?: JsonObject;
+  projectVersion?: PositiveVersion;
   query?: string;
   results?: SearchResultBody[];
   ...Record<unknown>;
@@ -1651,6 +1652,7 @@ model DocumentChange {
 model SaveDocumentResponse {
   document: PersistenceDocument;
   revision: PersistenceDocumentRevision;
+  projectVersion?: PositiveVersion;
   replayed: boolean;
   ...Record<never>;
 }
@@ -1706,12 +1708,14 @@ model PersistenceDocumentRevision {
 
 model PersistenceDocumentListResponse {
   documents: PersistenceDocument[];
+  projectVersion: PositiveVersion;
   ...Record<unknown>;
 }
 
 model PersistenceDocumentGetResponse {
   document: PersistenceDocument;
   revision: PersistenceDocumentRevision | null;
+  projectVersion: PositiveVersion;
   ...Record<unknown>;
 }
 

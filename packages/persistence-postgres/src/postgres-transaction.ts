@@ -1249,6 +1249,9 @@ export class PostgresTransaction implements PersistenceTransaction {
     return {
       document: asJsonObject(row.response_document) as unknown as Document,
       revision,
+      ...(row.after_project_version === null || row.after_project_version === undefined
+        ? {}
+        : { projectVersion: asNumber(row.after_project_version) }),
       replayed: true,
     };
   }
@@ -1300,11 +1303,13 @@ export class PostgresTransaction implements PersistenceTransaction {
     requestSha256: string;
     changeDescription: unknown;
     clientId: string;
-  }): Promise<void> {
+  }): Promise<number> {
+    const project = await this.getProject(command.projectId);
+    if (!project) throw notFound('project', command.projectId);
+    const beforeVersion = project.version - (this.finalizedProjectVersions.has(command.projectId) ? 1 : 0);
+    const afterVersion = beforeVersion + 1;
     const auditProject = this.ownerActorId ? await this.getProject(command.projectId) : undefined;
     if (this.ownerActorId && !auditProject) throw notFound('project', command.projectId);
-    const currentVersion = auditProject?.version ?? null;
-    const beforeVersion = currentVersion === null ? null : currentVersion - (this.finalizedProjectVersions.has(command.projectId) ? 1 : 0);
     await this.query(DOCUMENT_RECORD_OPERATION_SQL, [
       command.projectId,
       command.idempotencyKey,
@@ -1318,8 +1323,9 @@ export class PostgresTransaction implements PersistenceTransaction {
       toJson(command.document),
       this.ownerActorId ?? null,
       beforeVersion,
-      beforeVersion === null ? null : beforeVersion + 1,
+      afterVersion,
     ]);
+    return afterVersion;
   }
 
   async appendOrderKey(previousKey: string | null): Promise<string | undefined> {
@@ -1390,7 +1396,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       authorId: command.authorId,
     });
     const document = await this.updateDocumentHead(command.projectId, documentId, null, revision.id);
-    await this.recordDocumentOperation({
+    const projectVersion = await this.recordDocumentOperation({
       projectId: command.projectId,
       documentId,
       baseRevisionId: null,
@@ -1402,7 +1408,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       changeDescription: { initialBodySha256: revision.sha256 },
       clientId: '',
     });
-    return { document, revision, replayed: false };
+    return { document, revision, projectVersion, replayed: false };
   }
 
   private async lockedHead(projectId: ProjectId, documentId: DocumentId): Promise<Document> {
@@ -1499,7 +1505,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     });
     const document = await this.updateDocumentHead(command.projectId, command.documentId, base.id, revision.id);
     await this.advanceEvidenceAnchors(command.projectId, command.documentId, base, revision.id, markdown, changes);
-    await this.recordDocumentOperation({
+    const projectVersion = await this.recordDocumentOperation({
       projectId: command.projectId,
       documentId: command.documentId,
       baseRevisionId: base.id,
@@ -1508,7 +1514,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       idempotencyKey: command.idempotencyKey,
       ...receipt,
     });
-    return { document, revision, replayed: false };
+    return { document, revision, projectVersion, replayed: false };
   }
 
   async saveDocument(command: SaveDocumentCommand): Promise<DocumentWriteResult> {

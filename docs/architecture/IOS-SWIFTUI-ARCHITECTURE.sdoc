@@ -137,7 +137,8 @@ TITLE: 6. 端末内永続化・同期と復旧の契約
 MID: 13db72fef32907f9b09d48d6115ce5cb
 STATEMENT: >>>
 - 取得済み作品の構成、原稿、知識、作品辞書・語彙を端末内に永続化し、画面・検索・推論はこの取得済みデータを利用できる。取得したデータは作品版・基準Revisionに結び付け、異なる版を一つの確定Snapshotとして扱わない。取得範囲、同期状態、利用不能な資料を明示する。原稿以外の全業務操作をオフラインで実行することは要求しない。
-- 未確定のネイティブ編集と操作記録は、適切なiOS Data Protectionを設定したApplication Support内の永続化領域に、原子的に保存する。作者、API origin、作品、文書、基準Revision、操作ID、内容ハッシュ、復旧状態を保持する。未確定原稿は再取得可能な投影・索引と分離し、キャッシュ失効、再取得、容量管理、モデル更新で消去しない。Keychainは資格情報のみを管理する。
+- アプリ実行時の共有GRDB/SQLite connectionと取得済みsnapshotは`CodexiaAppCore`が所有し、`CodexiaEditor`のjournalが同じdatabase上で未確定原稿・operation記録を所有する。作者・API origin・作品・resource・版に結び付く取得済みsnapshotと、作者・API origin・作品・文書・基準Revision・操作ID・内容ハッシュ・復旧状態を別のtable／scopeで保持する。snapshot本文とRevision、draft/operation状態とreceiptはそれぞれ同一SQLite transactionで更新する。異なるresource世代を一つの確定snapshotに見せない。Keychainは資格情報のみを管理する。
+- database directoryとdatabase fileには`completeUntilFirstUserAuthentication`のData Protectionを適用する。WAL等のsidecarを使う場合も同じ保護を維持する。キャッシュ失効・再取得・容量整理は取得済みsnapshotと再構築可能な索引だけを対象にし、未確定原稿・operationを削除しない。容量不足、破損、DB transaction失敗は明示的な保存失敗として扱い、未保存を成功表示しない。
 - 端末内保存とサーバー確定を区別する。ローカル保存に成功した編集を通信なしで再開でき、通信復旧後に既存APIへ送信する。永続化・同期の実装は標準機能と保守されるライブラリを優先し、汎用同期サービスや第二のDB正本を前提としない。
 - オフライン利用は以前にサーバーが確定した作者・接続先に束縛された取得済み領域に限定する。端末の保護を維持し、明示的なサインアウト・別作者・既知の権限失効では旧領域を表示・送信しない。未確定原稿は隔離して保持する。通信不能中の権限変更を即時に知ることはできず、再接続時は最新認可を確認してから同期する。
 - 保存は既知の基準Revisionとidempotency／operation keyから開始する。応答を失った場合、別の変更を送る前に**同じoperation ID**の結果を照合する。基準が古ければ明示的な比較／解決を行い、文章を強制上書きしたり競合を暗黙にmergeしたりしない。

@@ -399,6 +399,11 @@
     },
     {
       "kind": "nativeIosView",
+      "id": "ReadingDictionarySearchScreen",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
+      "kind": "nativeIosView",
       "id": "ReadingScreen",
       "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
     },
