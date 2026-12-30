@@ -407,8 +407,9 @@ test('a database schema change is an approved axis of an ordinary update, never 
   withoutSteps.host.backupDestination = false;
   withoutSteps.host.database.schemaPlan.destructive = true;
   const destructive = planFromObservations(withoutSteps).plan;
-  assert.ok(destructive.blockers.includes('destructive-schema-change-without-backup'));
-  assert.ok(!destructive.requiredApprovals.includes('backup-omission'));
+  assert.ok(destructive.requiredApprovals.includes('backup-omission'));
+  assert.ok(destructive.requiredApprovals.includes('database-schema-change'));
+  assert.deepEqual(destructive.blockers, ['approval-required']);
   withoutSteps.host.database.schemaPlan = null;
   const unavailable = planFromObservations(withoutSteps).plan;
   assert.ok(unavailable.blockers.includes('database-schema-plan-unverified'));

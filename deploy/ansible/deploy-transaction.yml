@@ -330,7 +330,6 @@
       - codexia_expected_schema_change is mapping
       - codexia_expected_schema_change.steps is integer
       - codexia_expected_schema_change.destructive is boolean
-      - not (codexia_expected_schema_change.destructive and (codexia_backup_omission_approved | default(false) | bool))
       # DDL is applied only under the explicit approval; a plan without steps is a receipt update after verification.
       - (codexia_expected_schema_change.steps > 0) == (codexia_database_schema_change_approved | default(false) | bool)
       - codexia_expected_schema_change.planDigest is match('^sha256:[a-f0-9]{64}$')

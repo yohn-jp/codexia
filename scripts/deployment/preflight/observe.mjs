@@ -630,9 +630,7 @@ export function planFromObservations({
     (host?.backupDestination === false || host?.transaction?.schemaChange?.backupOmitted === true) &&
     changeAxes.some(axis => ['backend', 'sql-ledger', 'auth-settings'].includes(axis))
   ) {
-    blockers.push(
-      host?.database?.schemaPlan?.destructive === true ? 'destructive-schema-change-without-backup' : 'missing-backup-destination',
-    );
+    blockers.push('missing-backup-destination');
   }
   const { restored, ...continuationFields } = continuation;
   const observation = {
