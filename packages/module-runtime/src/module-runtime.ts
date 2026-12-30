@@ -25,6 +25,7 @@ import {
   type NativeChangeSetReference,
   type OwnModuleRecord,
   type OwnModuleRecordProposal,
+  type RegisteredModuleChangeSet,
   type SnapshotId,
   type SpeakerStatePort,
   snapshotKey,
@@ -94,6 +95,7 @@ export interface ActionHostContext {
   mcpDelegations?: ModuleActionContext['mcpDelegations'];
   /** Host policies receive the executing module and the snapshot already admitted by the API. */
   findProposal?(proposalId: string): Promise<ChangeProposal | undefined>;
+  findChangeSet?(moduleId: ModuleId, proposalId: string): Promise<RegisteredModuleChangeSet | undefined>;
   proposeChangeSet?(moduleId: ModuleId, input: ModuleChangeSetProposal, signal: AbortSignal): Promise<NativeChangeSetReference>;
   readOwnModuleRecord?(scope: OwnModuleRecordScope, key: string, signal: AbortSignal): Promise<OwnModuleRecord | undefined>;
   proposeOwnModuleRecord?(
@@ -1166,6 +1168,19 @@ export class ModuleRuntime {
               // A replay answers with the registered proposal just as the first call did.
               proposals.push(proposal);
               return proposal;
+            },
+          }
+        : {}),
+      ...(effect === 'propose' && inheritedEffect === 'propose' && host.access !== 'public' && moduleId !== 'core' && host.findChangeSet
+        ? {
+            findChangeSet: async (proposalId: string) => {
+              const found = await host.findChangeSet?.(moduleId, proposalId);
+              if (!found) return undefined;
+              if (found.reference.projectId !== host.reader.snapshot.projectId)
+                throw new ModuleRuntimeError('action_snapshot_mismatch', 'Proposal coordinator returned another project');
+              // A replay answers with the registered ChangeSet just as the first call did.
+              changeSets.push(found.reference);
+              return found;
             },
           }
         : {}),

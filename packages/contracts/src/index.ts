@@ -475,18 +475,25 @@ export interface NativeChangeSetReference {
   id: string;
   projectId: string;
 }
+export interface RegisteredModuleChangeSet {
+  reference: NativeChangeSetReference;
+  /** The evidence registered with it, by which the caller tells a retry from a reused identity. */
+  evidence: readonly ProposalEvidence[];
+}
 /**
  * One typed write a module asks Core to register. Observed record versions are resolved by Core against the
  * action's snapshot; `effect` selects the delegation the write needs.
  */
 export type ModuleChangeOperation = { effect: EffectClass } & (
   | { type: 'story.artifact.save'; path: string; content: string | null }
-  | { type: 'story.hierarchy.save'; documentId: string; metadata: Record<string, unknown> }
   /** One of the module's own state files under `meta/scriptorium/modules/<moduleId>/`. `content: null` removes it. */
   | { type: 'module.artifact.save'; path: string; content: string | null }
   /** The whole new text of an existing manuscript, addressed by its snapshot path. */
   | { type: 'manuscript.save'; path: string; content: string }
-  /** The whole metadata file of an existing scene. Its identity, title, order and manuscript stay as they are. */
+  /**
+   * The whole metadata file of an existing hierarchy document. Identity, parent and manuscript stay as they are;
+   * only Story may change the title and order.
+   */
   | { type: 'story.metadata.save'; path: string; content: string }
   /**
    * A new volume, chapter or scene with its Story attributes. Parents are named by their author-facing ID and
@@ -557,6 +564,8 @@ export interface ModuleActionContext {
   propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string, signal?: AbortSignal): Promise<ChangeProposal>;
   /** The proposal already registered under this identity, so a retry can return it. Propose actions only. */
   findProposal?(proposalId: string): Promise<ChangeProposal | undefined>;
+  /** The calling module's ChangeSet already registered under this identity. Propose actions only. */
+  findChangeSet?(proposalId: string): Promise<RegisteredModuleChangeSet | undefined>;
   /** Register one Native ChangeSet for author review; delegated writers may apply it in the same transaction. */
   proposeChangeSet?(input: ModuleChangeSetProposal, signal?: AbortSignal): Promise<NativeChangeSetReference>;
   /** Read a record owned by this module at the enclosing snapshot. */
