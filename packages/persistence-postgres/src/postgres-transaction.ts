@@ -2130,7 +2130,8 @@ export class PostgresTransaction implements PersistenceTransaction {
         return this.deleteDocument(operation.command);
       case 'module.record.save':
         return this.saveModuleRecord(operation.command);
-      case 'story.artifact.save': {
+      case 'story.artifact.save':
+      case 'module.artifact.save': {
         const { projectId, path, content, expectedVersion } = operation.command;
         return this.saveModuleRecord({
           projectId,

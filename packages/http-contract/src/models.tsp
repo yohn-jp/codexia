@@ -580,6 +580,11 @@ model PersistenceChangeSetDesktopStoryArtifactSave {
   command: { projectId: string; path: string; content: string | null; expectedVersion: int32 | null; };
 }
 
+model PersistenceChangeSetDesktopModuleArtifactSave {
+  type: "module.artifact.save";
+  command: { projectId: string; moduleId: string; path: string; content: string | null; expectedVersion: int32 | null; };
+}
+
 model PersistenceChangeSetDesktopStoryHierarchySave {
   type: "story.hierarchy.save";
   command: {
@@ -673,6 +678,7 @@ union PersistenceChangeSetDesktopOperation {
   moduleRecordSave: PersistenceChangeSetDesktopModuleRecordSave,
   storyArtifactSave: PersistenceChangeSetDesktopStoryArtifactSave,
   storyHierarchySave: PersistenceChangeSetDesktopStoryHierarchySave,
+  moduleArtifactSave: PersistenceChangeSetDesktopModuleArtifactSave,
   knowledgeNodeSave: PersistenceChangeSetDesktopKnowledgeNodeSave,
   knowledgeAliasSave: PersistenceChangeSetDesktopKnowledgeAliasSave,
   knowledgeRelationSave: PersistenceChangeSetDesktopKnowledgeRelationSave,

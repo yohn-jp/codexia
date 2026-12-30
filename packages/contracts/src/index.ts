@@ -482,6 +482,12 @@ export interface NativeChangeSetReference {
 export type ModuleChangeOperation = { effect: EffectClass } & (
   | { type: 'story.artifact.save'; path: string; content: string | null }
   | { type: 'story.hierarchy.save'; documentId: string; metadata: Record<string, unknown> }
+  /** One of the module's own state files under `meta/scriptorium/modules/<moduleId>/`. `content: null` removes it. */
+  | { type: 'module.artifact.save'; path: string; content: string | null }
+  /** The whole new text of an existing manuscript, addressed by its snapshot path. */
+  | { type: 'manuscript.save'; path: string; content: string }
+  /** The whole metadata file of an existing scene. Its identity, title, order and manuscript stay as they are. */
+  | { type: 'story.metadata.save'; path: string; content: string }
   /**
    * A new volume, chapter or scene with its Story attributes. Parents are named by their author-facing ID and
    * may be created earlier in the same proposal.
