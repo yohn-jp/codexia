@@ -56,7 +56,6 @@
     "GET /api/public/projects/{projectId}/modules/publishing/share/{token}",
     "GET /api/public/projects/{projectId}/modules/publishing/share/{token}/scenes/{sceneId}",
     "GET /api/ready",
-    "GET /api/review-queue",
     "GET /api/session",
     "GET /api/v1/persistence/projects",
     "GET /api/v1/persistence/projects/{projectId}",

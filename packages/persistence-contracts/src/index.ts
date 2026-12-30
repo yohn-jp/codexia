@@ -768,13 +768,6 @@ export interface EvidenceLinkPage {
   assertions: readonly AssertionEvidence[];
 }
 
-export interface ProposalReviewQueueOptions {
-  /** Omit proposals whose write payload is only visible to an author. */
-  excludePrivateProposals?: boolean;
-  /** Works whose private proposals are still listed under `excludePrivateProposals`. */
-  privateProjectIds?: readonly ProjectId[];
-}
-
 export interface OpenWorkExportRows {
   project: Project;
   documents: Document & { deletedAt: string | null };
@@ -859,16 +852,6 @@ export interface PersistenceReader {
   /** Records for the given keys in one read; absent keys are left out and order is unspecified. */
   getModuleRecords(projectId: ProjectId, moduleId: string, keys: readonly string[]): Promise<readonly ModuleRecord[]>;
   listModuleRecords(projectId: ProjectId, moduleId?: string): Promise<readonly ModuleRecord[]>;
-  /** Count unresolved proposals in explicit project order, or all standalone projects in recent-project order when null; return only the bounded prefix. */
-  listProposalReviewQueue(
-    projectIds: readonly ProjectId[] | null,
-    moduleId: string,
-    limit: number,
-    options?: ProposalReviewQueueOptions,
-  ): Promise<{
-    unresolvedCount: number;
-    records: readonly { record: ModuleRecord; projectVersion: number }[];
-  }>;
   /** Portable exchange excludes internal authority payloads at the SQL boundary. */
   listPortableModuleRecords(
     projectId: ProjectId,

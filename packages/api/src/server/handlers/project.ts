@@ -1,7 +1,6 @@
 import type { CoreStore } from '@codexia/core';
-import type { ProjectId, ProjectPageCursor } from '@codexia/persistence-contracts';
+import type { ProjectPageCursor } from '@codexia/persistence-contracts';
 import { httpContractQueryDefault } from '../../http-contract.js';
-import { hasPermission, permittedProjectIds } from '../../member-access.js';
 import { decodeProjectPageCursor, encodeProjectPageCursor } from '../../project-pagination.js';
 import type { RecentActivityStore } from '../../recent-activity-store.js';
 import type { Handler } from '../handler-context.js';
@@ -60,39 +59,6 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       const { title } = parsedBody as { title: string };
       const project = await store.createProject({ title: title.trim(), ...(member ? { memberUserId: member.userId } : {}) }, actorId);
       json(201, project);
-      return;
-    },
-    review_queue_get: async ({
-      canReviewPrivateChangeSets,
-      admittedMcpClient,
-      allowedProjectIds,
-      member,
-      requireCurrentMcpAssignment,
-      json,
-    }) => {
-      if (!store.reviewQueue)
-        throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
-      const projectIds = allowedProjectIds ? [...allowedProjectIds] : null;
-      // A member sees unpublished sharing changes only for the works it may publish, and never through its MCP client.
-      const reviewer = admittedMcpClient ? undefined : member;
-      const publishes = (projectId: string): boolean => Boolean(reviewer && hasPermission(reviewer, projectId, 'publish'));
-      const queue = await store.reviewQueue(
-        projectIds,
-        member
-          ? {
-              excludePrivateProposals: true,
-              privateProjectIds: (reviewer ? permittedProjectIds(reviewer).filter(publishes) : []) as ProjectId[],
-            }
-          : { excludePrivateProposals: !canReviewPrivateChangeSets },
-      );
-      await requireCurrentMcpAssignment(admittedMcpClient?.projectIds);
-      json(200, {
-        ...queue,
-        items: queue.items.map(item => ({
-          ...item,
-          proposal: discloseProposalStatus(item.proposal, allowedProjectIds === undefined, admittedMcpClient),
-        })),
-      });
       return;
     },
     project_get: async ({ projectId, allowedProjectIds, json }) => {

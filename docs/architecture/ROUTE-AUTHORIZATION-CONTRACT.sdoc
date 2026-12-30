@@ -150,7 +150,6 @@ STATEMENT: >>>
 | --- | --- | --- |
 | `GET /api/projects` | O / M-R | MCPは割当済み作品のみをページング・列挙 |
 | `POST /api/projects` | O | titleの検証、新規作成は作者のみ |
-| `GET /api/review-queue` | O / M-R | Mは私有提案を除外。author reviewは別 |
 | `GET /api/projects/:p` | O / M-R | 同じprojectのobserveまで |
 | `GET /api/projects/:p/{tree,history,status,observation}` | O / M-R | 固定project/version、存在しないsnapshotを現在値で代替しない |
 | `GET /api/projects/:p/scenes/:d` | O / M-R | canonical document・snapshot境界、本文・根拠の可視範囲を限定 |

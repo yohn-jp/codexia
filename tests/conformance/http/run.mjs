@@ -519,7 +519,7 @@ function ownerReadOperations(operations) {
         !persistencePathPattern.test(path) &&
         !path.endsWith('/events') &&
         !path.includes('/modules/mcp/') &&
-        /^\/api\/(?:session|inbox|review-queue|projects)(?:\/|$)/u.test(path),
+        /^\/api\/(?:session|inbox|projects)(?:\/|$)/u.test(path),
     )
     .map(({ path, operation }) => ({ path, operationId: operation.operationId }));
 }

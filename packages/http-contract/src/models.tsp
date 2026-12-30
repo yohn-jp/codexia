@@ -864,18 +864,6 @@ model ProjectReviewQueueBody {
   ...Record<unknown>;
 }
 
-model GlobalReviewQueueItemBody {
-  projectId?: string;
-  proposal?: CoreProposalStatusBody;
-  ...Record<unknown>;
-}
-
-model GlobalReviewQueueBody {
-  unresolvedCount?: int32;
-  items?: GlobalReviewQueueItemBody[];
-  ...Record<unknown>;
-}
-
 model ProjectActionDescriptorBody {
   id?: string;
   module?: string;

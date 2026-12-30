@@ -72,7 +72,6 @@ import {
   type Project,
   type ProjectId,
   type ProjectPageCursor,
-  type ProposalReviewQueueOptions,
   type ProposeKnowledgeMergeCommand,
   PUBLISHING_CHANGESET_SOURCE,
   type RecordProjectAuditCommand,
@@ -1123,52 +1122,6 @@ export class PostgresTransaction implements PersistenceTransaction {
       id: asString(row.id),
       createdAt: asString(row.created_at),
     }));
-  }
-
-  async listProposalReviewQueue(
-    projectIds: readonly ProjectId[] | null,
-    moduleId: string,
-    limit: number,
-    { excludePrivateProposals, privateProjectIds }: ProposalReviewQueueOptions = {},
-  ): Promise<{
-    unresolvedCount: number;
-    records: readonly { record: ModuleRecord; projectVersion: number }[];
-  }> {
-    if (
-      (projectIds !== null && (projectIds.length > 200 || new Set(projectIds).size !== projectIds.length)) ||
-      !Number.isInteger(limit) ||
-      limit < 1 ||
-      limit > 1000
-    )
-      throw validationError('Invalid proposal review scope or page size');
-    if (projectIds?.length === 0) return { unresolvedCount: 0, records: [] };
-    const scope = `FROM project p
-      JOIN module_record m ON m.project_id = p.id AND m.module_id = $2
-      LEFT JOIN unnest($1::uuid[]) WITH ORDINALITY AS scope(project_id, position) ON p.id = scope.project_id
-      WHERE ($1::uuid[] IS NULL OR scope.project_id IS NOT NULL)
-        AND m.key LIKE 'proposal:%' AND (m.value->>'state') IS DISTINCT FROM 'applied'
-        AND (cardinality($3::text[]) = 0 OR p.id = ANY($4::uuid[]) OR NOT EXISTS (
-          SELECT 1
-          FROM jsonb_path_query(m.value, '$.proposal.operations[*].writes[*].path') AS write_path(value)
-          WHERE write_path.value #>> '{}' = ANY($3::text[])
-        ))`;
-    const args = [projectIds, moduleId, excludePrivateProposals ? PRIVATE_PUBLISHING_PATHS : [], privateProjectIds ?? []];
-    // biome-ignore lint/plugin/no-inline-postgres-sql: Count and page use the same proposal filtering fragment.
-    const count = await this.query(`SELECT count(*) AS count ${scope}`, args);
-    const unresolvedCount = asNumber(count.rows[0]?.count);
-    const page = await this.query(
-      // biome-ignore lint/plugin/no-inline-postgres-sql: Count and page use the same proposal filtering fragment.
-      `SELECT m.*, p.version AS project_version ${scope}
-      ORDER BY scope.position, p.updated_at DESC, p.id, m.key LIMIT $5`,
-      [...args, limit],
-    );
-    return {
-      unresolvedCount,
-      records: page.rows.map(row => ({
-        record: mapModuleRecord(row),
-        projectVersion: asNumber(row.project_version),
-      })),
-    };
   }
 
   async listPortableModuleRecords(

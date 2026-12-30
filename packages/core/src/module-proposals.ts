@@ -5,7 +5,6 @@ import {
   type ChangeSetId,
   type Persistence,
   type PersistenceReader,
-  type ProposalReviewQueueOptions,
   PUBLISHING_CHANGESET_SOURCE,
   type ReviewReference,
 } from '@codexia/persistence-contracts';
@@ -100,29 +99,6 @@ export class ModuleProposals {
           return { ...status, stale: isStale(status, project.version) };
         });
       return { snapshot: { projectId, projectVersion: project.version }, proposals };
-    });
-  }
-  async reviewQueue(
-    projectIds: readonly string[] | null,
-    options?: ProposalReviewQueueOptions,
-  ): Promise<{ unresolvedCount: number; items: Array<{ projectId: string; proposal: ProposalStatus }> }> {
-    return this.persistence.read(async reader => {
-      const { unresolvedCount, records } = await reader.listProposalReviewQueue(
-        projectIds === null ? null : projectIds.map(pid),
-        AUTHORITY,
-        1000,
-        options,
-      );
-      return {
-        unresolvedCount,
-        items: records.map(({ record, projectVersion }) => {
-          const status = record.value as unknown as ProposalStatus;
-          return {
-            projectId: record.projectId,
-            proposal: { ...status, stale: isStale(status, projectVersion) },
-          };
-        }),
-      };
     });
   }
   /**

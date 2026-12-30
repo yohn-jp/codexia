@@ -1843,36 +1843,6 @@ test('pinned manuscript history excludes future revisions and rejects their body
   assert.ok(!(await core.history(p.id, old.snapshot)).some(item => item.hash === future.id));
 });
 
-test('review queue preserves proposal ordering, scope and stale semantics', async () => {
-  const first = await project(),
-    second = await project(),
-    outside = await project();
-  for (const p of [first, second, outside]) {
-    const snapshot = (await core.observe(p.id)).snapshot;
-    for (const id of ['z-review', 'a-review']) {
-      await storeProposal(p.id, { id, snapshot, source: 'author', operations: [operation(snapshot, `bible/${id}.yaml`, 'A')] });
-    }
-  }
-  const secondSnapshot = (await core.observe(second.id)).snapshot;
-  await accept(second.id, operation(secondSnapshot, 'bible/other.yaml', 'B'));
-  const page = await core.reviewQueue([second.id, first.id]);
-  assert.equal(page.unresolvedCount, 4);
-  assert.deepEqual(
-    page.items.map(({ projectId, proposal }) => ({
-      projectId,
-      id: proposal.proposal.id,
-      state: proposal.state,
-      stale: proposal.stale,
-    })),
-    [
-      { projectId: second.id, id: 'a-review', state: 'proposed', stale: true },
-      { projectId: second.id, id: 'z-review', state: 'proposed', stale: true },
-      { projectId: first.id, id: 'a-review', state: 'proposed', stale: false },
-      { projectId: first.id, id: 'z-review', state: 'proposed', stale: false },
-    ],
-  );
-});
-
 test('literal search maps lowercase expansions to original UTF-16 ranges', async () => {
   const p = await hierarchy(),
     reader = await core.reader(p.id),
@@ -1904,7 +1874,7 @@ test('literal search snippets never split a surrogate pair at either edge', asyn
     assert.equal(result.length, 1);
   }
 });
-test('proposal detail, list and review queue agree after a content revision', async () => {
+test('proposal detail and list agree after a content revision', async () => {
   const p = await project(),
     snapshot = (await core.observe(p.id)).snapshot;
   const proposal: ChangeProposal = { id: randomUUID(), snapshot, source: 'author', operations: [operation(snapshot, 'bible/a.yaml', 'A')] };
@@ -1917,7 +1887,6 @@ test('proposal detail, list and review queue agree after a content revision', as
     (await core.listProposals(p.id)).find(item => item.proposal.id === proposal.id),
     detail,
   );
-  assert.deepEqual((await core.reviewQueue([p.id])).items.find(item => item.proposal.proposal.id === proposal.id)?.proposal, detail);
 });
 
 test('two approved hierarchy creates with the same logical ID cannot both apply', async () => {

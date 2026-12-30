@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: d1835dc70082a803cc38ea2020950014
 STATEMENT: >>>
-`run.mjs` は、生成されたOpenAPIと、専用の使い捨てPostgreSQLデータベースを使うFastifyサーバーに対して、公式Schemathesis CLIを実行する。生成された全persistence操作と、owner APIの `GET` 操作を選ぶ。owner APIの対象は、生成OpenAPIから独立して導出する（`/api/session`、`/api/inbox`、`/api/review-queue`、`/api/projects` 配下のowner principalによる読み取り。イベントストリームとMCP transportは除外）。導出した件数をSchemathesisの選択件数と照合する。Auth、MCP、streaming、module、Backup Console、および変更を伴うowner API操作は、それぞれ専用fixtureか独立した証拠を必要とするため、このG2検証から除外し、ここで検証済みとは数えない。
+`run.mjs` は、生成されたOpenAPIと、専用の使い捨てPostgreSQLデータベースを使うFastifyサーバーに対して、公式Schemathesis CLIを実行する。生成された全persistence操作と、owner APIの `GET` 操作を選ぶ。owner APIの対象は、生成OpenAPIから独立して導出する（`/api/session`、`/api/inbox`、`/api/projects` 配下のowner principalによる読み取り。イベントストリームとMCP transportは除外）。導出した件数をSchemathesisの選択件数と照合する。Auth、MCP、streaming、module、Backup Console、および変更を伴うowner API操作は、それぞれ専用fixtureか独立した証拠を必要とするため、このG2検証から除外し、ここで検証済みとは数えない。
 
 検証ハーネスは次の4項目を実行する。
 

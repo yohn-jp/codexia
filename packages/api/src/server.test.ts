@@ -2455,7 +2455,6 @@ describe('Codexia HTTP boundary', () => {
     let currentAssignments = allAssigned;
     let revokeOnLinkedRead: 'before' | 'after' | undefined;
     let revokeOnList = false;
-    let revokeOnQueue = false;
     let readsUntilWithdrawal: number | undefined;
     const oauthMcp = {
       issuer,
@@ -2483,10 +2482,6 @@ describe('Codexia HTTP boundary', () => {
     const firstAssignedProject = { id: firstAssignedId, title: 'Previous MCP project', version: 1, updatedAt: '2026-10-17T00:00:00.000Z' };
     const unassignedProject = { id: unassignedId, title: 'Other disposable project', version: 1 };
     const persistence = admissionPersistence(storeFixture.store, [firstAssignedProject, unassignedProject, assignedProject]);
-    storeFixture.store.reviewQueue = async () => {
-      if (revokeOnQueue) currentAssignments = ['project-1'];
-      return { items: [], unresolvedCount: 0 };
-    };
     const fixtureReader = storeFixture.store.reader.bind(storeFixture.store);
     let linkedReaders = 0;
     storeFixture.store.reader = async (id, pinned) => {
@@ -2693,19 +2688,12 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(revokedDirectList.status, 403, 'direct enumeration must not disclose an old assignment');
     revokeOnList = false;
     currentAssignments = allAssigned;
-    revokeOnQueue = true;
-    const revokedQueue = await send('/api/review-queue', readToken);
-    assert.equal(revokedQueue.status, 403, 'a count derived from a revoked assignment must not be returned');
-    revokeOnQueue = false;
-    for (const path of ['/api/projects', '/api/review-queue']) {
-      currentAssignments = allAssigned;
-      // Initial admission and the handler's explicit check pass; removal occurs at the final delivery check.
-      readsUntilWithdrawal = 3;
-      const withdrawn = await send(path, readToken);
-      assert.equal(readsUntilWithdrawal, undefined);
-      assert.equal(withdrawn.status, 403);
-      assert.equal((await withdrawn.text()).includes(firstAssignedId), false);
-    }
+    // Initial admission and the handler's explicit check pass; removal occurs at the final delivery check.
+    readsUntilWithdrawal = 3;
+    const withdrawn = await send('/api/projects', readToken);
+    assert.equal(readsUntilWithdrawal, undefined);
+    assert.equal(withdrawn.status, 403);
+    assert.equal((await withdrawn.text()).includes(firstAssignedId), false);
     currentAssignments = allAssigned;
     const readScene = storeFixture.store.readSceneSnapshot.bind(storeFixture.store);
     storeFixture.store.readSceneSnapshot = async (...args) => {
@@ -3374,29 +3362,6 @@ describe('Codexia HTTP boundary', () => {
     assert.deepEqual(body.snapshot, snapshot);
     assert.equal(body.proposals.find(item => item.proposal.id === proposal.id)?.stale, false);
     assert.equal((await native.store.observe(native.project.id)).snapshot.projectVersion, snapshot.projectVersion + 1);
-  });
-
-  it('review queue delegates once with the admitted project inventory and preserves the exact count', async t => {
-    const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-review-queue-'));
-    tempDirs.push(staticDir);
-    const calls: Array<readonly string[] | null> = [];
-    const store = Object.assign(makeStore(), {
-      async reviewQueue(projectIds: readonly string[] | null) {
-        calls.push(projectIds);
-        return { unresolvedCount: 1234, items: [] };
-      },
-      async listProposals() {
-        throw Error('global queue must not expand per-project proposals');
-      },
-    });
-    const apiServer = await startCustomApi(store, staticDir);
-    t.after(() => apiServer.close());
-    assert.equal((await fetch(`${apiServer.base}/api/review-queue`)).status, 401);
-    const owner = signedRequests.ownerHeaders();
-    const response = await fetch(`${apiServer.base}/api/review-queue`, { headers: { Authorization: owner.Authorization } });
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { unresolvedCount: 1234, items: [] });
-    assert.deepEqual(calls, [null]);
   });
 
   it('keeps owner event streams scoped, rejects retired synchronization, and closes streams on shutdown', async t => {
@@ -4552,17 +4517,6 @@ it('restricts Publishing review payloads and legacy files to authenticated autho
         assert.equal(response.status, 200);
         const { proposals } = (await response.json()) as { proposals: ProposalStatus[] };
         assert.deepEqual(proposals.map(status => status.proposal.id).sort(), expectedIds);
-      }
-      if (!author) {
-        const globalQueue = await fetch(`${base}/api/review-queue`, { headers: getHeaders });
-        assert.equal(globalQueue.status, 200);
-        const queue = (await globalQueue.json()) as {
-          unresolvedCount: number;
-          items: Array<{ projectId: string; proposal: ProposalStatus }>;
-        };
-        assert.ok(queue.items.every(item => item.projectId === projectId));
-        assert.deepEqual(queue.items.map(item => item.proposal.proposal.id).sort(), expectedIds);
-        assert.equal(queue.unresolvedCount, expectedIds.length);
       }
       for (const id of [ordinaryId, ...privateIds]) {
         const response = await fetch(`${base + projectPath}/proposals/${id}`, { headers: getHeaders });

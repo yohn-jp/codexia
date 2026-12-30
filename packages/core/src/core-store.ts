@@ -7,15 +7,7 @@ import type {
   SnapshotId,
   SnapshotReader,
 } from '@codexia/contracts';
-import type {
-  ChangeSetResult,
-  JsonObject,
-  Persistence,
-  Project,
-  ProjectId,
-  ProjectPageCursor,
-  ProposalReviewQueueOptions,
-} from '@codexia/persistence-contracts';
+import type { ChangeSetResult, JsonObject, Persistence, Project, ProjectId, ProjectPageCursor } from '@codexia/persistence-contracts';
 import { ModuleProposals } from './module-proposals.js';
 import {
   type CreateHierarchyInput,
@@ -156,13 +148,6 @@ export class CoreStore {
 
   async listProposals(projectId: string): Promise<ProposalStatus[]> {
     return (await this.listProposalsSnapshot(projectId)).proposals;
-  }
-
-  async reviewQueue(
-    projectIds: readonly string[] | null,
-    options?: ProposalReviewQueueOptions,
-  ): Promise<{ unresolvedCount: number; items: Array<{ projectId: string; proposal: ProposalStatus }> }> {
-    return this.proposals.reviewQueue(projectIds, options);
   }
 
   reviewPage(...args: Parameters<ModuleProposals['reviewPage']>): ReturnType<ModuleProposals['reviewPage']> {

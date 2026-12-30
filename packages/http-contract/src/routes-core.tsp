@@ -113,10 +113,6 @@ op listProjects(@query @minValue(1) @maxValue(200) limit?: int32 = 200, @query c
 @route("/api/projects") @post @operationId("projects_create_post")
 op createProject(@body body: CoreProjectCreateRequest): { @statusCode _: 201; @body body: Project; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; };
 
-@tag("reviews") @extension("x-codexia-admission", #{ kind: "api", mcp: "read", member: "filtered" })
-@route("/api/review-queue") @get @operationId("review_queue_get")
-op getReviewQueue(): GlobalReviewQueueBody | ApiAdmissionUnauthorized | ApiAdmissionForbidden | { @statusCode _: 503; @body body: ApiError; };
-
 @tag("projects") @extension("x-codexia-admission", #{ kind: "api", mcp: "read", member: "read" })
 @route("/api/projects/{projectId}") @get @operationId("project_get")
 op getProject(@path projectId: string): ProjectReadBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
