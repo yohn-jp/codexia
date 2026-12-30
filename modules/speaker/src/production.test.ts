@@ -160,7 +160,12 @@ async function createRuntime(
   files: Map<string, { content: string; revision: string }>,
   getSnapshot: () => SnapshotId,
   speakerState: SpeakerStatePort,
-): Promise<{ runtime: ModuleRuntime; host: Parameters<ModuleRuntime['invokeAction']>[3]; jobProgress: Map<string, number[][]> }> {
+): Promise<{
+  runtime: ModuleRuntime;
+  host: Parameters<ModuleRuntime['invokeAction']>[3];
+  jobProgress: Map<string, number[][]>;
+  proposals: Array<ModuleChangeSetProposal & { id: string }>;
+}> {
   const manifests = [
     readManifest(new URL('../../story/package.json', import.meta.url)),
     readManifest(new URL('../../nlp/package.json', import.meta.url)),
