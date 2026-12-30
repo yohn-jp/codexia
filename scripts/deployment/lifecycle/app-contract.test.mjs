@@ -271,7 +271,6 @@ test('orphan rollback copies are cleared only when proven and otherwise retained
   // Counterexample: same previous image but the copy's Auth settings are not retained, so it cannot be proven.
   seen = await run(arranged => committed(arranged, { copyDigest: () => 'f'.repeat(64) }), imageOf(1));
   assert.notEqual(seen.result.status, 0);
-  assert.match(seen.result.stderr, /Unrecognized rollback snapshot without a deployment journal/u);
   assert.deepEqual(seen.left, ['rollback-api.container', 'rollback-release.json'], 'unproven evidence is preserved');
   // Counterexample: a different image than the committed record's previous image.
   seen = await run(

@@ -46,7 +46,7 @@ async function expectSelectedDuplicatePosition(page: Page, text: string): Promis
 
 async function fillExactDraft(page: Page, text: string): Promise<void> {
   await replaceManuscript(page, text);
-  await expectDeviceDraft(page);
+  await expectDeviceDraft(page, text);
 }
 
 function observeWrites(page: Page, projectId: string): string[] {

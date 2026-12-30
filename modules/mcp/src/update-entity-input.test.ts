@@ -41,10 +41,10 @@ test('update_entity rejects an oversized patch before invoking the Story action'
     { mcpReq: { signal: new AbortController().signal } } as ServerContext,
   );
 
-  assert.deepEqual(result, {
-    isError: true,
-    structuredContent: { error: { code: 'INVALID_INPUT', message: 'Entity patch exceeds the 1 MiB MCP limit' } },
-    content: [{ type: 'text', text: JSON.stringify({ code: 'INVALID_INPUT', message: 'Entity patch exceeds the 1 MiB MCP limit' }) }],
-  });
+  const failure = result as { isError: boolean; structuredContent: { error: { code: string } }; content: { type: string; text: string }[] };
+  assert.equal(failure.isError, true);
+  assert.equal(failure.structuredContent.error.code, 'INVALID_INPUT');
+  assert.equal(failure.content.length, 1);
+  assert.deepEqual([failure.content[0]?.type, JSON.parse(failure.content[0]?.text ?? '').code], ['text', 'INVALID_INPUT']);
   assert.equal(invoked, false);
 });

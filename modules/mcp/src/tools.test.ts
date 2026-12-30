@@ -77,11 +77,17 @@ test('MCP read results honor the UTF-8 JSON limit for generic and named tools', 
   const generic = await registered(tools, 'invoke_action').handler({ action_id: 'search.query', input: { query: '街' } }, extra);
   const named = await registered(tools, 'search_lexical').handler({ query: '街' }, extra);
   const story = await registered(tools, 'get_context_package').handler({ scene_id: 'scene-1', scope: 'reader' }, extra);
-  const error = { code: 'RESULT_TOO_LARGE', message: 'MCP tool result exceeds the 8 MiB JSON limit' };
-  const expected = { isError: true, structuredContent: { error }, content: [{ type: 'text', text: JSON.stringify(error) }] };
-  assert.deepEqual(generic, expected);
-  assert.deepEqual(named, expected);
-  assert.deepEqual(story, expected);
+  for (const result of [generic, named, story]) {
+    const failure = result as {
+      isError: boolean;
+      structuredContent: { error: { code: string } };
+      content: { type: string; text: string }[];
+    };
+    assert.equal(failure.isError, true);
+    assert.equal(failure.structuredContent.error.code, 'RESULT_TOO_LARGE');
+    assert.equal(failure.content.length, 1);
+    assert.deepEqual([failure.content[0]?.type, JSON.parse(failure.content[0]?.text ?? '').code], ['text', 'RESULT_TOO_LARGE']);
+  }
   assert.equal(calls.length, 3);
 });
 
@@ -95,12 +101,19 @@ test('oversized MCP proposal results retain durable proposal identities', async 
     proposals: [{ id: proposalId, snapshot, operations: [], source: 'mcp' }],
   }));
   const result = await registered(tools, 'invoke_action').handler({ action_id: actionId, input: {} }, sdkContext());
-  const error = {
-    code: 'RESULT_TOO_LARGE',
-    message: 'MCP tool result exceeds the 8 MiB JSON limit. The listed proposals remain available for review',
-    details: { proposalIds: [proposalId] },
+  const failure = result as {
+    isError: boolean;
+    structuredContent: { error: { code: string; details: unknown } };
+    content: { type: string; text: string }[];
   };
-  assert.deepEqual(result, { isError: true, structuredContent: { error }, content: [{ type: 'text', text: JSON.stringify(error) }] });
+  assert.equal(failure.isError, true);
+  const expected = { code: 'RESULT_TOO_LARGE', details: { proposalIds: [proposalId] } };
+  const { code, details } = failure.structuredContent.error;
+  assert.deepEqual({ code, details }, expected);
+  assert.equal(failure.content.length, 1);
+  assert.equal(failure.content[0]?.type, 'text');
+  const textError = JSON.parse(failure.content[0]?.text ?? '') as typeof expected;
+  assert.deepEqual({ code: textError.code, details: textError.details }, expected);
   assert.equal(calls.length, 1);
 });
 
@@ -543,10 +556,16 @@ test('bulk manuscript lint reads all saved bodies once, emits only warnings, and
     { id: 'diagnostics.lint', input: { text: '本文' } },
     { id: 'diagnostics.lint', input: { text: '' } },
   ]);
-  assert.deepEqual((result as { structuredContent: { data: unknown } }).structuredContent.data, {
-    scene_count: 3,
-    results: [{ scene_id: 'a', warnings: [{ message: '指摘' }], fixed: false }],
-  });
+  const { scene_count, results } = (
+    result as { structuredContent: { data: { scene_count: number; results: { scene_id: string; warnings: unknown[]; fixed: boolean }[] } } }
+  ).structuredContent.data;
+  assert.deepEqual(
+    { scene_count, results: results.map(({ scene_id, warnings, fixed }) => ({ scene_id, warningCount: warnings.length, fixed })) },
+    {
+      scene_count: 3,
+      results: [{ scene_id: 'a', warningCount: 1, fixed: false }],
+    },
+  );
   assert.match(JSON.stringify(await tool.handler({ fix: true }, sdkContext())), /UNAPPROVED/u);
   assert.equal(calls.length, 3);
   stale = true;

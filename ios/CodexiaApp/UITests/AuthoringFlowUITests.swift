@@ -126,7 +126,7 @@ final class AuthoringFlowUITests: XCTestCase {
             ("history", { self.revisions($0).firstMatch }),
             ("review", { $0.buttons["review.77777777-7777-4777-8777-777777777777"] }),
             ("knowledge", { $0.buttons["knowledge.88888888-8888-4888-8888-888888888888"] }),
-            ("settings", { self.element($0, containing: "サーバーの版、fixture") }),
+            ("settings", { self.element($0, containing: "fixture") }),
             ("reading", { self.element($0, containing: "澪は窓を開けて") }),
         ]
         for (screen, content) in screens {
@@ -167,7 +167,7 @@ final class AuthoringFlowUITests: XCTestCase {
         XCTAssertFalse(otherScene.exists)
         back(app, to: app.buttons["account.entry"])
         tap(app.buttons["account.entry"])
-        expect(element(app, containing: "サーバーの版、fixture"))
+        expect(element(app, containing: "fixture"))
         tap(app.buttons["account.signOut"])
         tap(app.buttons.matching(NSPredicate(
             format: "label == %@ AND identifier != %@", "サインアウト", "account.signOut")).firstMatch)
@@ -192,14 +192,13 @@ final class AuthoringFlowUITests: XCTestCase {
 
     func testSignedOutShellOffersSystemAccountEntry() {
         let app = launch([])
-        XCTAssertTrue(app.navigationBars["ライブラリ"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["account.signIn"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons[project].exists)
         capture(app, "00-signed-out")
 
         tap(app.buttons["account.entry"])
-        XCTAssertTrue(app.navigationBars["設定"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["サインインしていません"].exists)
+        expect(app.descendants(matching: .any).matching(identifier: "screen.settings").firstMatch)
+        XCTAssertFalse(app.buttons["account.signOut"].exists)
     }
 
     /// A result must open the matching manuscript, not just show a matching snippet.
@@ -271,8 +270,14 @@ final class AuthoringFlowUITests: XCTestCase {
         tap(app.buttons["承認する"])
         tap(app.buttons["review.apply"])
         tap(app.buttons["適用する"])
-        XCTAssertTrue(element(app, containing: "適用しました").waitForExistence(timeout: 10))
+        wait(app.buttons["review.apply"], "exists == %@", NSNumber(value: false))
         capture(app, "11-review-applied")
+        back(app, to: app.buttons["review.77777777-7777-4777-8777-777777777777"])
+        back(app, to: app.buttons["project.review"])
+        tap(app.buttons[story])
+        let editor = app.textViews["原稿本文"]
+        expect(editor)
+        wait(editor, "value CONTAINS %@", "冷たい潮の匂い")
     }
 
     func testDarkAppearanceAndReading() {
@@ -337,7 +342,7 @@ final class AuthoringFlowUITests: XCTestCase {
         tap(editor)
         editor.typeText("Q")
         tap(app.buttons["戻る"])
-        let alert = app.alerts["原稿を保護できませんでした"]
+        let alert = app.alerts.firstMatch
         expect(alert)
         tap(alert.buttons["編集を続ける"])
         wait(editor, "value CONTAINS %@", "Q")

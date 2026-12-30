@@ -326,7 +326,7 @@ test('Story edits only current characters and NLP excludes preserved characters'
     baseRevision: 'preserved',
   });
   assert.ok(!blocked.ok);
-  assert.match(blocked.error.message, /Entity not found/);
+  assert.equal(blocked.error.code, 'invalid_input');
   assert.deepEqual(await artifact(archivedCollisionPath), archivedCollision);
   assert.deepEqual(await artifact(archiveOnlyPath), archiveOnly);
 

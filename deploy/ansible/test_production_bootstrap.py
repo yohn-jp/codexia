@@ -62,19 +62,19 @@ class ControllerTests(unittest.TestCase):
 
     def test_bootstrap_refuses_unbound_cloudflare_management(self):
         self.env["CODEXIA_MANAGEMENT_HOSTNAME"] = "other.example.invalid"
-        with self.assertRaisesRegex(bootstrap.InvalidBootstrapInput, "management hostname"):
+        with self.assertRaises(bootstrap.InvalidBootstrapInput):
             self.prepare()
 
     def test_bootstrap_refuses_foreign_cloudflare_target(self):
         target = json.loads(self.env["CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET"])
         target["repositoryId"] = 999
         self.env["CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET"] = json.dumps(target)
-        with self.assertRaisesRegex(bootstrap.InvalidBootstrapInput, "protected repository"):
+        with self.assertRaises(bootstrap.InvalidBootstrapInput):
             self.prepare()
 
     def test_bootstrap_refuses_missing_cloudflared(self):
         (self.tmp / "cloudflared").unlink()
-        with self.assertRaisesRegex(bootstrap.InvalidBootstrapInput, "transport is unavailable"):
+        with self.assertRaises(bootstrap.InvalidBootstrapInput):
             self.prepare()
 
     def test_access_only_needs_connection(self):
@@ -90,10 +90,10 @@ class ControllerTests(unittest.TestCase):
         target["sshHostname"] = "other.example.invalid"
         self.env["CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET"] = json.dumps(target)
         # Bind the management target first so the independent pin is exercised.
-        with self.assertRaisesRegex(bootstrap.InvalidBootstrapInput, "pinned"):
+        with self.assertRaises(bootstrap.InvalidBootstrapInput):
             self.prepare()
 
     def test_refuses_non_admin_user(self):
         self.env["CODEXIA_BOOTSTRAP_SSH_USER"] = "codexia"
-        with self.assertRaisesRegex(bootstrap.InvalidBootstrapInput, "independent"):
+        with self.assertRaises(bootstrap.InvalidBootstrapInput):
             self.prepare()

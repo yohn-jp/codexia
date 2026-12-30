@@ -36,21 +36,28 @@ export async function openProtectionDetails(page: Page): Promise<Locator> {
   if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) await details.locator('summary').click();
   return details;
 }
-export async function expectDeviceDraft(page: Page): Promise<void> {
-  const details = await openProtectionDetails(page);
-  await expect(details).toContainText('この端末: 現在の編集をこのブラウザーに記録しました');
+function currentSceneDrafts(page: Page) {
+  const path = new URL(page.url()).pathname;
+  const scene = /\/projects\/([^/]+)\/scenes\/([^/]+)\/?$/.exec(path);
+  if (!scene) throw new Error(`No scene selected: ${path}`);
+  return readPersistenceDrafts(page).then(drafts => drafts.filter(draft => draft.projectId === scene[1] && draft.documentId === scene[2]));
+}
+export async function expectDeviceDraft(page: Page, markdown: string): Promise<void> {
+  await openProtectionDetails(page);
+  await expect.poll(async () => (await currentSceneDrafts(page)).some(draft => draft.markdown === markdown)).toBe(true);
 }
 export async function expectNoUnsavedDeviceChanges(page: Page): Promise<void> {
-  const details = await openProtectionDetails(page);
-  await expect(details).toContainText('この端末: この原稿に未保存の変更はありません');
+  await openProtectionDetails(page);
+  await expect.poll(() => currentSceneDrafts(page)).toEqual([]);
+  await expectServerSaved(page);
 }
 export async function expectServerSaved(page: Page): Promise<void> {
   await expect(page.locator('.pg-save-state')).toHaveAttribute('data-state', 'saved', { timeout: 15_000 });
 }
 export async function expectServerSaveFailure(page: Page): Promise<void> {
   const details = await openProtectionDetails(page);
-  await expect(details.locator('summary')).toHaveText(/保存結果を確認できません|作品への保存を確認できません/, { timeout: 15_000 });
-  await expect(details).toContainText('今回の保存結果を確認できません');
+  await expect(details).toHaveAttribute('data-state', 'uncertain', { timeout: 15_000 });
+  await expect.poll(async () => (await currentSceneDrafts(page)).some(draft => draft.pendingSave !== undefined)).toBe(true);
 }
 export async function openRevisionHistory(scope: Page | Locator): Promise<void> {
   const menu = scope.locator('.pg-editor-command-menu');
@@ -144,7 +151,7 @@ async function clickManuscriptEnd(editor: Locator): Promise<void> {
 
 export async function fillDraft(page: Page, text: string): Promise<void> {
   await replaceManuscript(page, text);
-  await expectDeviceDraft(page);
+  await expectDeviceDraft(page, text);
 }
 
 export async function seedWritingProject(
@@ -212,9 +219,16 @@ export async function createOAuthWritingFixture(
   return { ...fixture, author };
 }
 
-export async function readPersistenceDrafts(
-  page: Page,
-): Promise<Array<{ key: string; projectId: string; documentId: string; markdown: string; generation: number }>> {
+export async function readPersistenceDrafts(page: Page): Promise<
+  Array<{
+    key: string;
+    projectId: string;
+    documentId: string;
+    markdown: string;
+    generation: number;
+    pendingSave?: { idempotencyKey: string };
+  }>
+> {
   return page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const open = indexedDB.open('scriptorium-recovery');

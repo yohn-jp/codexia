@@ -197,7 +197,7 @@ test('coauthor module proposal applies a new batch atomically and never upgrades
     ),
   );
   assert.deepEqual(await core.propose(id, batch, grant), batch);
-  await assert.rejects(core.propose(id, batch, { ...grant, clientId: 'client-b' }), /different actor/u);
+  await assert.rejects(core.propose(id, batch, { ...grant, clientId: 'client-b' }), { code: 'proposal_identity_conflict' });
   const before = (await core.observe(id)).snapshot;
   const rollback: ChangeProposal = {
     id: randomUUID(),
@@ -205,20 +205,21 @@ test('coauthor module proposal applies a new batch atomically and never upgrades
     snapshot: before,
     operations: [operation(before, 'bible/c.yaml', 'C'), operation(before, 'bible/c.yaml', 'conflict')],
   };
-  await assert.rejects(core.propose(id, rollback, grant), /revision changed/u);
+  await assert.rejects(core.propose(id, rollback, grant), { code: 'revision_conflict' });
   assert.equal(await core.getProposal(id, rollback.id), null);
   assert.equal(await (await core.reader(id)).read('bible/c.yaml'), null);
   assert.deepEqual((await core.observe(id)).snapshot, before);
   let assertions = 0;
+  const revocation = new Error('grant revoked');
   const revoked: ChangeProposal = { ...rollback, id: randomUUID(), operations: [operation(before, 'bible/d.yaml', 'D')] };
   await assert.rejects(
     core.propose(id, revoked, {
       ...grant,
       assertActive() {
-        if (++assertions > 1) throw new Error('grant revoked');
+        if (++assertions > 1) throw revocation;
       },
     }),
-    /grant revoked/u,
+    error => error === revocation,
   );
   assert.equal(await core.getProposal(id, revoked.id), null);
   assert.deepEqual((await core.observe(id)).snapshot, before);
@@ -227,11 +228,11 @@ test('coauthor module proposal applies a new batch atomically and never upgrades
     id: randomUUID(),
     operations: [{ ...operation(before, 'meta/scriptorium/modules/story/v1/series.json', '{}'), effect: 'settings' }],
   };
-  await assert.rejects(core.propose(id, restricted, grant), /permits only admitted project writing operations/u);
+  await assert.rejects(core.propose(id, restricted, grant), { code: 'proposal_scope_mismatch' });
   assert.equal(await core.getProposal(id, restricted.id), null);
   const existing: ChangeProposal = { ...revoked, id: randomUUID() };
   await core.propose(id, existing);
-  await assert.rejects(core.propose(id, existing, grant), /different actor/u);
+  await assert.rejects(core.propose(id, existing, grant), { code: 'proposal_identity_conflict' });
   assert.equal((await core.getProposal(id, existing.id))?.state, 'proposed');
 });
 test('coauthor batch rejects duplicate logical hierarchy IDs introduced in the same transaction', async () => {
@@ -479,6 +480,7 @@ test('coauthor hierarchy creation applies atomically with actor-bound receipt, a
   await assert.rejects(core.proposeHierarchyCreate(p.id, input, { ...opts, actorId: 'other-client' }), { code: 'idempotency_conflict' });
   const aborted = { ...opts, idempotencyKey: randomUUID(), projectVersion: snapshot.projectVersion + 1 };
   let checked = 0;
+  const expiry = new Error('authorization expired before commit');
   await assert.rejects(
     core.proposeHierarchyCreate(
       p.id,
@@ -488,12 +490,12 @@ test('coauthor hierarchy creation applies atomically with actor-bound receipt, a
         coauthor: {
           ...opts.coauthor,
           assertActive: () => {
-            if (++checked > 1) throw new Error('authorization expired before commit');
+            if (++checked > 1) throw expiry;
           },
         },
       },
     ),
-    /authorization expired/u,
+    error => error === expiry,
   );
   assert.equal(await persistence.read(reader => reader.getChangeSetByIdempotencyKey(p.id, aborted.idempotencyKey)), undefined);
   assert.equal((await core.observe(p.id)).snapshot.projectVersion, snapshot.projectVersion + 1);
@@ -1030,10 +1032,12 @@ test('proposal approval binds exact payload and durable replay receipts', async 
   const p = await project(),
     reader = await core.reader(p.id),
     op = operation(reader.snapshot, 'bible/notes.yaml', 'name: A\n');
-  await assert.rejects(core.apply(p.id, op), /approved/);
+  await assert.rejects(core.apply(p.id, op), { code: 'operation_not_approved' });
   const receipt = await accept(p.id, op);
   assert.deepEqual(await core.apply(p.id, op), receipt);
-  await assert.rejects(core.apply(p.id, { ...op, writes: [{ ...present(op.writes[0]), content: 'forged' }] }), /approved/);
+  await assert.rejects(core.apply(p.id, { ...op, writes: [{ ...present(op.writes[0]), content: 'forged' }] }), {
+    code: 'operation_not_approved',
+  });
   assert.equal((await new CoreStore({ persistence }).listProposals(p.id))[0]?.state, 'applied');
 });
 test('duplicate proposal identities reject changed envelopes', async () => {
@@ -1043,16 +1047,18 @@ test('duplicate proposal identities reject changed envelopes', async () => {
   const proposal: ChangeProposal = { id: randomUUID(), snapshot: reader.snapshot, operations: [op], source: 'author' };
   await core.propose(p.id, proposal);
   assert.deepEqual(await core.propose(p.id, proposal), proposal);
-  await assert.rejects(core.propose(p.id, { ...proposal, source: 'module' }), /different payload/);
+  await assert.rejects(core.propose(p.id, { ...proposal, source: 'module' }), { code: 'proposal_identity_conflict' });
 });
 test('unapproved and cross-project operations cannot change canonical records', async () => {
   const p = await project(),
     other = await project(),
     reader = await core.reader(p.id),
     op = operation(reader.snapshot, 'bible/a.yaml', 'A');
-  await assert.rejects(core.apply(other.id, op), /another project/);
-  await assert.rejects(core.reader(other.id, reader.snapshot), /another project/);
-  await assert.rejects(core.approve(p.id, { proposalId: randomUUID(), operationIds: [op.id], authorScope: 'owner' }), /not found/);
+  await assert.rejects(core.apply(other.id, op), { code: 'operation_scope_mismatch' });
+  await assert.rejects(core.reader(other.id, reader.snapshot), { code: 'snapshot_scope_mismatch' });
+  await assert.rejects(core.approve(p.id, { proposalId: randomUUID(), operationIds: [op.id], authorScope: 'owner' }), {
+    code: 'proposal_not_found',
+  });
   assert.equal(await (await core.reader(p.id)).read('bible/a.yaml'), null);
 });
 test('stale proposal cannot overwrite a newer canonical body', async () => {
@@ -1834,7 +1840,10 @@ test('approved reorder detects a sibling moved in from another compatibility pat
   assert.ok(await (await core.reader(p.id)).read(staleParentPath));
 
   const before = await persistence.read(reader => reader.listDocuments(p.id));
-  await assert.rejects(applyReorder(reorder), /sibling set changed/);
+  await assert.rejects(
+    applyReorder(reorder),
+    (error: unknown) => error instanceof PersistenceError && error.code === 'conflict' && error.details?.resource === 'hierarchy_siblings',
+  );
   const after = await persistence.read(reader => reader.listDocuments(p.id));
   assert.deepEqual(
     after.map(document => [document.id, document.parentId, document.orderKey]),
@@ -2271,7 +2280,7 @@ test('unsafe paths and unbound manuscript artifacts cannot bypass canonical docu
   const p = await project(),
     reader = await core.reader(p.id);
   await assert.rejects(reader.read('../secret'));
-  await assert.rejects(accept(p.id, operation(reader.snapshot, 'manuscript/unbound.md', 'illegal')), /canonical document/);
+  await assert.rejects(accept(p.id, operation(reader.snapshot, 'manuscript/unbound.md', 'illegal')), { code: 'unbound_manuscript' });
   assert.equal(await (await core.reader(p.id)).read('manuscript/unbound.md'), null);
 });
 test('propose refuses writes that the declared base can never apply', async () => {
@@ -2386,7 +2395,7 @@ test('scope membership changes reject the entire approved operation', async () =
   });
   await accept(projectRecord.id, operation(reader.snapshot, 'bible/new.yaml', 'new'));
 
-  await assert.rejects(core.apply(projectRecord.id, currentOperation), /scope changed/);
+  await assert.rejects(core.apply(projectRecord.id, currentOperation), { code: 'scope_conflict' });
   assert.equal(await (await core.reader(projectRecord.id)).read('meta/result.yaml'), null);
 });
 test('a manuscript write without exact changes keeps evidence outside the edited text confirmed', async () => {
@@ -2452,7 +2461,7 @@ test('scope-bound evidence revisions are checked when proposing and applying', a
       },
     ],
   };
-  await assert.rejects(core.propose(projectRecord.id, proposal), /evidence revision changed/);
+  await assert.rejects(core.propose(projectRecord.id, proposal), { code: 'evidence_revision_conflict' });
 
   present(present(present(proposal.evidence)[0]).paths[0]).revision = null;
   await core.propose(projectRecord.id, proposal);
@@ -2463,7 +2472,7 @@ test('scope-bound evidence revisions are checked when proposing and applying', a
   });
   await accept(projectRecord.id, operation(reader.snapshot, evidencePath, 'source'));
 
-  await assert.rejects(core.apply(projectRecord.id, operationRecord), /evidence revision changed/);
+  await assert.rejects(core.apply(projectRecord.id, operationRecord), { code: 'evidence_revision_conflict' });
   assert.equal(await (await core.reader(projectRecord.id)).read('meta/result.yaml'), null);
 });
 

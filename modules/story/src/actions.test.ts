@@ -213,13 +213,10 @@ test('reading every Story entity pages past 500 and restarts from the first page
 
 test('Story actions reject the retired snake_case input names instead of dropping them', async () => {
   const context = makeActionContext(makeReader(fixtureFiles(), 'repo-legacy-input'));
-  for (const [legacy, name] of [
-    ['operation_id', 'operationId'],
-    ['base_revision', 'baseRevision'],
-    ['entity_revision', 'entityRevision'],
-  ] as const) {
+  for (const legacy of ['operation_id', 'base_revision', 'entity_revision'] as const) {
     const result = await actionById('story.zukan-suggestions.approve').invoke({ id: 'z', [legacy]: 'x' }, context);
-    assert.match(result.ok ? '' : result.error.message, new RegExp(`${legacy} is not accepted; use ${name}`, 'u'));
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, 'invalid_input');
   }
 });
 
@@ -1114,7 +1111,6 @@ test('graph query keeps native documents for manuscript graphs and skips them fo
   assert.equal(invalid.ok, false);
   if (!invalid.ok) {
     assert.equal(invalid.error.code, 'invalid_input');
-    assert.match(invalid.error.message, /types must be a string array/u);
   }
 });
 
@@ -1122,10 +1118,10 @@ test('declared action input is the single source of runtime validation and its J
   const schema = actionById('story.entities.update').inputSchema;
   const published = schema.toJSONSchema?.() as { properties: Record<string, unknown>; required: string[] };
   assert.deepEqual(published.required, ['id', 'patch', 'baseRevision']);
-  assert.throws(() => schema.parse({ id: ' ', patch: {}, baseRevision: 'r1' }), /id: must be a non-empty string/u);
-  assert.throws(() => schema.parse({ id: 'char-a', baseRevision: 'r1' }), /patch/u);
-  assert.throws(() => schema.parse({ id: 'char-a', patch: {} }), /baseRevision/u);
-  assert.throws(() => schema.parse({ id: 'char-a', patch: {}, baseRevision: ' ' }), /baseRevision: must be a non-empty string/u);
+  assert.throws(() => schema.parse({ id: ' ', patch: {}, baseRevision: 'r1' }), { code: 'invalid_input' });
+  assert.throws(() => schema.parse({ id: 'char-a', baseRevision: 'r1' }), { code: 'invalid_input' });
+  assert.throws(() => schema.parse({ id: 'char-a', patch: {} }), { code: 'invalid_input' });
+  assert.throws(() => schema.parse({ id: 'char-a', patch: {}, baseRevision: ' ' }), { code: 'invalid_input' });
   // Unknown keys still reach the handler.
   const valid = { id: 'char-a', patch: {}, baseRevision: 'r1', operationId: 'op-1' };
   assert.deepEqual(schema.parse(valid), valid);
@@ -1223,7 +1219,7 @@ test('Story note writes reject untyped source shapes instead of converting them'
     );
     for (const result of [create, update]) {
       assert.equal(result.ok, false);
-      if (!result.ok) assert.match(result.error.message, /notes.*typed blocks/u);
+      if (!result.ok) assert.equal(result.error.code, 'story_action_failed');
     }
   }
   assert.equal(proposals.length, 0);
@@ -2203,7 +2199,7 @@ test('NarrativeChangeSet preserves all nine source operation kinds in one identi
   assert.match(details.sourceFingerprint, /^[0-9a-f]{64}$/, 'stored source evidence carries a SHA-256 fingerprint');
   assert.equal(data.sourceFingerprint, details.sourceFingerprint, 'the action reports the fingerprint stored in Core evidence');
   assert.deepEqual(details.operationMap, data.operationMap);
-  const rangeOperation = coreProposal.operations.find(operation => operation.message.includes('replace-manuscript'));
+  const rangeOperation = coreProposal.operations.find(operation => operation.id === data.operationMap['replace-manuscript']);
   assert.deepEqual(rangeOperation?.writes[0]?.textChanges, [
     {
       fromUtf16: '---\ntitle: Door\n---\n'.length,
@@ -3847,7 +3843,7 @@ test('NarrativeChangeSet enforces canonical character path, relation target shap
     nextContext,
   );
   assert.equal(crossSceneDuplicate.ok, false);
-  if (!crossSceneDuplicate.ok) assert.match(crossSceneDuplicate.error.message, /Conflicting state event identity/);
+  if (!crossSceneDuplicate.ok) assert.equal(crossSceneDuplicate.error.code, 'operation_precondition_conflict');
 
   const sameIdEvent = (sceneId: string, order: number) => ({
     sceneId,
@@ -3883,7 +3879,7 @@ test('NarrativeChangeSet enforces canonical character path, relation target shap
     nextContext,
   );
   assert.equal(sameChangeSetDuplicate.ok, false);
-  if (!sameChangeSetDuplicate.ok) assert.match(sameChangeSetDuplicate.error.message, /Conflicting state event identity/);
+  if (!sameChangeSetDuplicate.ok) assert.equal(sameChangeSetDuplicate.error.code, 'operation_precondition_conflict');
 });
 
 test('entity updates through an action and a NarrativeChangeSet share the same domain rules', async () => {

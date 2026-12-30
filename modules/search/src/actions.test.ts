@@ -126,7 +126,7 @@ test('lexical search does not activate optional NLP or Semantic providers unless
     },
   });
   const query = findAction(module.actions, 'search.query');
-  assert.throws(() => query.inputSchema.parse({ query: 'harbor', scope: ' ../outside' }), /Unsafe project path/u);
+  assert.throws(() => query.inputSchema.parse({ query: 'harbor', scope: ' ../outside' }), { code: 'invalid_input' });
   const basic = await query.invoke(query.inputSchema.parse({ query: 'moonlit harbor' }), context);
   assert.equal(basic.ok, true);
   if (basic.ok) assert.equal((basic.data as { results: unknown[] }).results.length, 1);
@@ -245,7 +245,7 @@ test('term and query lengths count Unicode code points through proposal and regi
     parseTermRegistry(JSON.parse(written)).terms.map(term => term.canonical),
     [longest],
   );
-  assert.throws(() => propose.inputSchema.parse({ canonical: `${longest}𠮷`, targetPath: target }), /256 characters/u);
+  assert.throws(() => propose.inputSchema.parse({ canonical: `${longest}𠮷`, targetPath: target }), { code: 'invalid_input' });
   const query = findAction(actions, 'search.query').inputSchema;
   const longestQuery = '𠮷'.repeat(MODULE_SEARCH_QUERY_MAX_LENGTH);
   assert.doesNotThrow(() => query.parse({ query: longestQuery }));
@@ -518,10 +518,9 @@ test('native Knowledge references store only identity and path, resolve aliases 
     [TERM_REGISTRY_PATH, path],
   );
   assert.doesNotThrow(() => assertChangeOperation(proposed[0]));
-  await assert.rejects(
-    () => link.invoke(link.inputSchema.parse({ knowledgeId: retired, targetPath: path }), context),
-    /Confirmed Knowledge unavailable/,
-  );
+  await assert.rejects(() => link.invoke(link.inputSchema.parse({ knowledgeId: retired, targetPath: path }), context), {
+    code: 'invalid_input',
+  });
   // New snapshot changes the authoritative aliases; the reference stays unchanged.
   const nextSnapshot = { ...snapshot, projectVersion: 12 };
   const changed = withKnowledge(makeReader(values, nextSnapshot), [knowledgeEntry(a, '新しい塔'), ...entries.slice(1, 2)], 'b'.repeat(64));
@@ -607,10 +606,7 @@ test('a Knowledge projection from another project or snapshot cannot resolve ali
     const data = result.data as { spans: unknown[]; warning?: string };
     assert.deepEqual(data.spans, []);
     assert.equal(data.warning, 'knowledge_terminology_unavailable');
-    await assert.rejects(
-      () => link.invoke(link.inputSchema.parse({ knowledgeId: id, targetPath: path }), context),
-      /Invalid native Knowledge snapshot/u,
-    );
+    await assert.rejects(() => link.invoke(link.inputSchema.parse({ knowledgeId: id, targetPath: path }), context), TypeError);
   }
   const unavailable = await link.invoke(
     link.inputSchema.parse({ knowledgeId: id, targetPath: path }),

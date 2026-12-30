@@ -160,7 +160,7 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   const editor = manuscriptEditor(page);
   const draft = '提案レビュー中も保持する未保存の原稿😀';
   await replaceManuscript(page, draft);
-  await expectDeviceDraft(page);
+  await expectDeviceDraft(page, draft);
 
   await openReview(page);
   await expect(page.locator('.native-changeset-card')).toContainText(proposal.changeSetId);

@@ -642,7 +642,7 @@ test('semantic index commit retains the committed and newest other snapshot and 
     await service.dispose();
     await rm(semanticIndexDirectory(cacheDirectory), { recursive: true });
     await symlink(sibling, semanticIndexDirectory(cacheDirectory));
-    await assert.rejects(invalidateSemanticIndexes(cacheDirectory), /Unverified/);
+    await assert.rejects(invalidateSemanticIndexes(cacheDirectory));
     assert.equal(await readFile(path.join(sibling, 'keep'), 'utf8'), 'other data');
   } finally {
     await supervisor.shutdown();

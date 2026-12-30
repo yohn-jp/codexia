@@ -310,9 +310,8 @@ test('external-agent admission excludes Assistant discovery and denies direct, f
       externalHost,
     );
     assert.equal(http.status, 403);
-    assert.deepEqual(await http.json(), {
-      error: { code: 'external_agent_assistant_denied', message: 'External agents cannot invoke Assistant', retryable: false },
-    });
+    const body = (await http.json()) as { error: { code: string; retryable: boolean } };
+    assert.deepEqual([body.error.code, body.error.retryable], ['external_agent_assistant_denied', false]);
     assert.equal(loaded, 0, 'external discovery and dispatch must not load Assistant provider code');
     assert.equal(executed, 0, 'external dispatch must not enter an Assistant action or HTTP handler');
   } finally {
@@ -1993,17 +1992,22 @@ test('HTTP contributions are hidden until activation and public reads cannot pro
 
   const publicContext = await runtime.invokeHttp('publishing', 'public-context', new Request('http://localhost/public/context'), host);
   assert.equal(publicContext.status, 200);
-  assert.deepEqual(await publicContext.json(), {
-    actions: [],
-    nested: {
-      ok: false,
-      snapshot,
-      error: { code: 'public_action_unavailable', message: 'Public routes cannot invoke composed actions', retryable: false },
+  const body = (await publicContext.json()) as { nested: { error: { code: string; retryable: boolean } } };
+  const { code, retryable } = body.nested.error;
+  assert.deepEqual(
+    { ...body, nested: { ...body.nested, error: { code, retryable } } },
+    {
+      actions: [],
+      nested: {
+        ok: false,
+        snapshot,
+        error: { code: 'public_action_unavailable', retryable: false },
+      },
+      linkedReaderError: 'public_access_restricted',
+      configured: true,
+      canProposeOwnRecord: false,
     },
-    linkedReaderError: 'public_access_restricted',
-    configured: true,
-    canProposeOwnRecord: false,
-  });
+  );
   assert.deepEqual(ownRecordReads, [
     {
       scope: { moduleId: 'publishing', snapshot, access: 'public', caller: 'external-agent', effect: 'read' },

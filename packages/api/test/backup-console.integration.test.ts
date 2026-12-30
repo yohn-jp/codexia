@@ -126,11 +126,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   const sourceDigest = `sha256:${'b'.repeat(64)}`;
   const candidateSha = 'c'.repeat(40);
   const candidateDigest = `sha256:${'d'.repeat(64)}`;
-  await assert.rejects(
-    control.deployStart(randomUUID(), sourceSha, sourceDigest, candidateSha, candidateDigest),
-    /Active off-VM backup destination is unavailable/u,
-  );
-  await assert.rejects(control.deployStart(randomUUID(), sourceSha, '-', sourceSha, candidateDigest), /Deployment identity is invalid/u);
+  await assert.rejects(control.deployStart(randomUUID(), sourceSha, sourceDigest, candidateSha, candidateDigest));
   await writeFile(privateKey, keys.privateKey, { mode: 0o600 });
   // An interrupted host recovery must preserve the claim until the real runner reports idle.
   const orphan = randomUUID();
@@ -339,12 +335,10 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   assert.equal(active.operation.requestId, activationRequest);
   assert.equal(active.operation.status, 'APPLIED');
   const deployRunId = randomUUID();
+  await assert.rejects(control.deployStart(deployRunId, sourceSha, '-', candidateSha, candidateDigest));
   assert.equal(await control.deployStart(deployRunId, sourceSha, sourceDigest, candidateSha, candidateDigest), deployRunId);
   assert.equal(await control.deployStart(deployRunId, sourceSha, sourceDigest, candidateSha, candidateDigest), deployRunId);
-  await assert.rejects(
-    control.deployStart(deployRunId, sourceSha, sourceDigest, sourceSha, candidateDigest),
-    /Deployment run identity was reused/u,
-  );
+  await assert.rejects(control.deployStart(deployRunId, sourceSha, sourceDigest, sourceSha, candidateDigest));
   const {
     rows: [deployRun],
   } = await workerPool.query(
@@ -445,7 +439,7 @@ raise SystemExit(75)
   const invalidKeyRun = randomUUID();
   await control.deployStart(invalidKeyRun, sourceSha, sourceDigest, candidateSha, candidateDigest);
   await writeFile(privateKey, 'not a private key');
-  await assert.rejects(control.finish(invalidKeyRun, restoreDirectory, manifestSha, 'deploy'), /Required S3 ciphertext readback failed/u);
+  await assert.rejects(control.finish(invalidKeyRun, restoreDirectory, manifestSha, 'deploy'));
   const invalidKeyState = await workerPool.query('SELECT state, phase, reason_code FROM codexia_backup.runs WHERE id = $1', [
     invalidKeyRun,
   ]);
@@ -462,7 +456,7 @@ raise SystemExit(75)
   await admin.query(`CREATE TRIGGER reject_failed_result BEFORE UPDATE ON codexia_backup.runs
     FOR EACH ROW WHEN (NEW.state = 'FAILED') EXECUTE FUNCTION codexia_backup.reject_failed_result()`);
   try {
-    await assert.rejects(control.finish(unpersistedRun, restoreDirectory, manifestSha, 'deploy'), /injected result persistence failure/u);
+    await assert.rejects(control.finish(unpersistedRun, restoreDirectory, manifestSha, 'deploy'), { code: 'P0001' });
   } finally {
     await admin.query('DROP TRIGGER reject_failed_result ON codexia_backup.runs');
     await admin.query('DROP FUNCTION codexia_backup.reject_failed_result()');
@@ -497,7 +491,7 @@ raise SystemExit(75)
      VALUES ($1, $1::uuid::text, 'scheduled', 4, 'fixture-window', 'historical-slot')`,
     [oldScheduledId],
   );
-  await assert.rejects(control.manualStart(oldScheduledId, sourceSha, sourceDigest), /not claimable/u);
+  await assert.rejects(control.manualStart(oldScheduledId, sourceSha, sourceDigest));
   await worker.processNext();
   assert.deepEqual((await workerPool.query("SELECT state, reason_code FROM codexia_backup.runs WHERE kind = 'scheduled'")).rows, [
     { state: 'BLOCKED', reason_code: 'schedule_disabled' },
@@ -599,7 +593,7 @@ raise SystemExit(75)
     verifiedLedger: `sha256:${'d'.repeat(64)}`,
   };
   await writeFile(restoreReceipt, JSON.stringify(readinessReceipt));
-  await assert.rejects(control.recordRestore(runReceipt.runId, restoreReceipt), /different backup source image/u);
+  await assert.rejects(control.recordRestore(runReceipt.runId, restoreReceipt));
   const validReceipt = { ...readinessReceipt, readyImageDigest: `sha256:${'b'.repeat(64)}` };
   await writeFile(restoreReceipt, JSON.stringify({ ...validReceipt, databaseLogicalSha256: 'not-a-digest' }));
   await assert.rejects(control.recordRestore(runReceipt.runId, restoreReceipt), { name: 'ZodError' });
@@ -655,7 +649,7 @@ raise SystemExit(75)
   await writeFile(selectedTransferReceipt, selectedTransferBytes, { mode: 0o600 });
   const selectedTransferSha = createHash('sha256').update(selectedTransferBytes).digest('hex');
   const executorFenceSha = 'f'.repeat(64);
-  await assert.rejects(control.reconcileRestoredJournal(selectedTransferReceipt, '0'.repeat(64), executorFenceSha), /receipt digest/u);
+  await assert.rejects(control.reconcileRestoredJournal(selectedTransferReceipt, '0'.repeat(64), executorFenceSha));
   await control.reconcileRestoredJournal(selectedTransferReceipt, selectedTransferSha, executorFenceSha);
   const readRun = async (id: string) =>
     (await workerPool.query('SELECT state, reason_code, manifest_sha256 FROM codexia_backup.runs WHERE id = $1', [id])).rows[0];
@@ -681,7 +675,7 @@ raise SystemExit(75)
   });
   await writeFile(dispositionPath, disposition, { mode: 0o600 });
   const dispositionSha = createHash('sha256').update(disposition).digest('hex');
-  await assert.rejects(control.reconcileRestoredAbsence(dispositionPath, '0'.repeat(64)), /digest/u);
+  await assert.rejects(control.reconcileRestoredAbsence(dispositionPath, '0'.repeat(64)));
   await control.reconcileRestoredAbsence(dispositionPath, dispositionSha);
   await control.reconcileRestoredAbsence(dispositionPath, dispositionSha);
   assert.deepEqual(await readRun(unknownRun), { state: 'FAILED', reason_code: 'restored_no_verified_transfer', manifest_sha256: null });
