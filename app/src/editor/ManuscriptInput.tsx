@@ -8,6 +8,7 @@ import { editorCompositionExtension, isViewComposing } from './cm/compositionGua
 import { dispatchManuscriptTransactions, manuscriptHistory, replaceManuscript } from './cm/editability';
 import { ellipsisNormalizeExtension } from './cm/ellipsisNormalize';
 import { markupDecorationsExtension } from './cm/markupDecorations';
+import { type EditorProposalMark, proposalMarkersExtension, setProposalMarks } from './cm/proposalMarkers';
 import { refreshTermAdornments, termAdornmentsExtension } from './cm/termAdornments';
 import { externalDocumentSync, setDocumentEvidence, textAnchorDecorationsExtension } from './cm/textAnchorDecorations';
 import { manuscriptInput } from './codemirror.css';
@@ -105,6 +106,9 @@ export interface ManuscriptInputProps {
   onEvidenceChange?: (state: DocumentEvidenceState) => void;
   evidenceRangeRequest?: EvidenceRangeRequest;
   onEvidenceRangeResult?: (request: EvidenceRangeRequest, revealed: boolean) => void;
+  /** Proposal positions verified against `evidenceSourceText`, as source offsets. */
+  proposalMarks?: ReadonlyArray<{ changeSetId: string; from: number }> | undefined;
+  onOpenProposal?: ((changeSetId: string, invoker: HTMLElement) => void) | undefined;
 }
 
 /** CodeMirror adapter retaining IME-safe editing, source bracket/ellipsis rules and history keymaps. */
@@ -136,6 +140,8 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     evidenceRangeRequest,
     onEvidenceRangeResult,
     readingDictionary,
+    proposalMarks,
+    onOpenProposal,
   },
   ref,
 ) {
@@ -155,6 +161,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   const sentencePositionIndexRef = useRef<UiSentencePositionIndexCache<EditorState['doc']> | null>(null);
   const editabilityCompartment = useRef(new Compartment()).current;
   const suppressPositionRef = useRef(false);
+  const openProposalRef = useRef(onOpenProposal);
   const resolverRef = useRef<ResolveEditorTerms | undefined>(resolveTerms);
   const navigatorRef = useRef<((targetPath: string, termId: string) => void) | undefined>(onTermNavigate);
   const evidenceRef = useRef<DocumentEvidenceState | null>(evidenceState);
@@ -167,6 +174,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   const latestRef = useRef({ onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange, onPositionMismatch });
   // CodeMirror reads these through its own listeners and plugins, between renders. They follow the committed props.
   useLayoutEffect(() => {
+    openProposalRef.current = onOpenProposal;
     resolverRef.current = resolveTerms;
     navigatorRef.current = onTermNavigate;
     evidenceRef.current = evidenceState;
@@ -398,6 +406,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         termAdornmentsExtension(resolverRef, navigatorRef),
         textAnchorDecorationsExtension(evidenceRef, documentRevisionRef, evidenceCallbackRef, navigatorRef, sourceTextRef),
         markupDecorationsExtension,
+        proposalMarkersExtension(openProposalRef),
         EditorView.domEventHandlers({
           keydown: (event, view) => {
             const writable = !view.state.readOnly && !event.isComposing && !isViewComposing(view);
@@ -533,6 +542,21 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     // The render's edit count is read once per render; the effect re-runs when the prop changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalTextRevision, value]);
+
+  // Declared after the text sync, which it reads. Positions of another text are not shown.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const offset = editorOffsetReader(value);
+    const next: EditorProposalMark[] =
+      readSourceText(view, sourceTextRef.current) === value
+        ? (proposalMarks ?? []).flatMap(mark => {
+            const position = offset(mark.from);
+            return position === null ? [] : [{ changeSetId: mark.changeSetId, offset: position }];
+          })
+        : [];
+    view.dispatch({ effects: setProposalMarks.of(next) });
+  }, [proposalMarks, value, externalTextRevision]);
 
   // A save gives the text in the editor a new Revision without moving the caret. Report the caret again, so that the
   // resume position names the Revision it can be restored on. Declared after the text sync, which it reads.

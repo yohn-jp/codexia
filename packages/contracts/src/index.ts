@@ -403,17 +403,6 @@ export interface Approval {
   operationIds: string[];
   authorScope: string;
 }
-/** Port shared by module and external callers: no author authority. */
-export interface ProposalCoordinator {
-  observe(projectId: string): Promise<ProjectObservation>;
-  reader(projectId: string, pinned?: SnapshotId): Promise<SnapshotReader>;
-  propose(projectId: string, proposal: ChangeProposal): Promise<ChangeProposal>;
-}
-/** Host-only port; modules and MCP never receive author approval authority. */
-export interface MutationCoordinator extends ProposalCoordinator {
-  approve(projectId: string, approval: Approval): Promise<void>;
-  apply(projectId: string, operation: ChangeOperation): Promise<ApplyReceipt>;
-}
 export interface JobRequest<T = unknown> {
   id: string;
   module: ModuleId;
@@ -447,7 +436,7 @@ export interface ValueSchema<T = unknown> {
   toJSONSchema?(): object;
 }
 export type ActionResult<T = unknown> =
-  | { ok: true; snapshot: SnapshotId; data: T; proposals?: ChangeProposal[] }
+  | { ok: true; snapshot: SnapshotId; data: T; changeSets?: NativeChangeSetReference[] }
   | { ok: false; snapshot: SnapshotId; error: MachineError };
 /** Optional host-owned history for a source domain task; never grants author approval. */
 export interface DomainJobDescriptor {
@@ -474,6 +463,82 @@ export interface OwnModuleRecordProposal {
 export interface NativeChangeSetReference {
   id: string;
   projectId: string;
+}
+export interface RegisteredModuleChangeSet {
+  reference: NativeChangeSetReference;
+  /** The evidence registered with it, by which the caller tells a retry from a reused identity. */
+  evidence: readonly ProposalEvidence[];
+}
+/**
+ * One typed write a module asks Core to register. Observed record versions are resolved by Core against the
+ * action's snapshot; `effect` selects the delegation the write needs.
+ */
+export type ModuleChangeOperation = { effect: EffectClass } & (
+  | { type: 'story.artifact.save'; path: string; content: string | null }
+  /** One of the module's own state files under `meta/scriptorium/modules/<moduleId>/`. `content: null` removes it. */
+  | { type: 'module.artifact.save'; path: string; content: string | null }
+  /** The whole new text of an existing manuscript, addressed by its snapshot path. */
+  | { type: 'manuscript.save'; path: string; content: string }
+  /**
+   * The whole metadata file of an existing hierarchy document. Identity, parent and manuscript stay as they are;
+   * only Story may change the title and order.
+   */
+  | { type: 'story.metadata.save'; path: string; content: string }
+  /**
+   * A new volume, chapter or scene with its Story attributes. Parents are named by their author-facing ID and
+   * may be created earlier in the same proposal.
+   */
+  | {
+      type: 'document.create';
+      kind: 'volume' | 'chapter' | 'scene';
+      logicalId: string;
+      title: string;
+      volumeId?: string;
+      chapterId?: string;
+      markdown?: string;
+      attributes?: Record<string, unknown>;
+    }
+  | {
+      type: 'document.save';
+      documentId: string;
+      baseRevisionId: string;
+      changes: readonly { fromUtf16: number; toUtf16: number; insert: string }[];
+    }
+  | { type: 'module.record.save'; key: string; value: Record<string, unknown>; expectedVersion: number | null }
+);
+/** Register a module proposal on a host that admits Native ChangeSets. */
+export function registerChangeSet(
+  context: Pick<ModuleActionContext, 'proposeChangeSet'>,
+  input: ModuleChangeSetProposal,
+  signal?: AbortSignal,
+): Promise<NativeChangeSetReference> {
+  if (!context.proposeChangeSet)
+    throw Object.assign(new Error('This host cannot register change proposals'), { code: 'proposal_unavailable' });
+  return context.proposeChangeSet(input, signal);
+}
+/**
+ * Every effect delegation must cover: the declared one, plus what the operation type does whatever it declares.
+ * A module can only widen the requirement, never narrow it.
+ */
+export function moduleOperationEffects(operations: readonly ModuleChangeOperation[]): { effect: EffectClass }[] {
+  const effects = new Set<EffectClass>();
+  for (const operation of operations) {
+    effects.add(operation.effect);
+    if (operation.type === 'manuscript.save' || operation.type === 'document.save') effects.add('manuscript');
+    if (operation.type === 'story.artifact.save' || operation.type === 'story.metadata.save') effects.add('metadata');
+    if (operation.type === 'document.create') {
+      effects.add('structure');
+      if (operation.markdown) effects.add('manuscript');
+    }
+  }
+  return [...effects].map(effect => ({ effect }));
+}
+/** One indivisible module proposal: it is approved, rejected and applied as a whole. */
+export interface ModuleChangeSetProposal {
+  /** Retry identity; the same identity with a different payload is rejected. */
+  proposalId?: string;
+  operations: readonly ModuleChangeOperation[];
+  evidence?: readonly ProposalEvidence[];
 }
 export {
   PUBLISHING_EPISODES_KEY,
@@ -511,10 +576,10 @@ export interface ModuleActionContext {
   signal: AbortSignal;
   /** Actual fractional progress of this host-tracked domain invocation. */
   reportProgress?(progress: number): Promise<void>;
-  /** Only proposes; approval remains an authenticated author action. */
-  propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string, signal?: AbortSignal): Promise<ChangeProposal>;
-  /** The proposal already registered under this identity, so a retry can return it. Propose actions only. */
-  findProposal?(proposalId: string): Promise<ChangeProposal | undefined>;
+  /** The calling module's ChangeSet already registered under this identity. Propose actions only. */
+  findChangeSet?(proposalId: string): Promise<RegisteredModuleChangeSet | undefined>;
+  /** Register one Native ChangeSet for author review; delegated writers may apply it in the same transaction. */
+  proposeChangeSet?(input: ModuleChangeSetProposal, signal?: AbortSignal): Promise<NativeChangeSetReference>;
   /** Read a record owned by this module at the enclosing snapshot. */
   readOwnModuleRecord?(key: string): Promise<OwnModuleRecord | undefined>;
   /** Propose an update to this module's own record under the existing author approval boundary. */
@@ -1055,8 +1120,6 @@ export interface BrowserModuleContext {
   /** Selects a range of the open manuscript. False, with nothing moved, once that manuscript is no longer exactly `text`. */
   revealManuscript?(range: { documentPath: string; text: string; start: number; end: number }): boolean;
   invoke(actionId: string, input: unknown): Promise<ActionResult>;
-  /** The shell journals the complete proposal before acknowledging it to the module UI. */
-  propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string): Promise<ChangeProposal>;
   /** A native reference's loaded title, null if missing, or undefined for an authored path. Never performs I/O. */
   readDocumentTitle?(path: string): string | null | undefined;
   /** Host-validated navigation within the bound project/snapshot. */
@@ -1071,6 +1134,8 @@ export interface BrowserModuleContext {
   memory?: Map<string, unknown>;
   /** The bound snapshot's body path of a listed document, or null while it has no body. */
   resolveDocumentPath?(documentId: string): Promise<string | null>;
+  /** Places the host's unreviewed-proposal marker for an artifact into an element the module owns. Returns the removal. */
+  mountProposalMarker?(element: HTMLElement, target: { path: string; label: string }): () => void;
   refresh(): Promise<void>;
 }
 export interface BrowserModuleDefinition {

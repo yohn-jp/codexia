@@ -347,13 +347,16 @@ test('Core author review feed presents durable proposal and ChangeSet lifecycles
   );
   await persistence.transaction(tx => tx.applyChangeSet({ projectId: p.id, changeSetId: approved.id, expectedVersion: approved.version }));
 
-  const feed = await core.listAuthorReviews(p.id);
+  const { items: feed } = await core.reviewPage(p.id, 50, true, undefined, true);
   assert.deepEqual(feed.map(item => item.kind).sort(), ['core-proposal', 'native-change-set']);
+  const first = await core.reviewPage(p.id, 1, true);
+  const second = await core.reviewPage(p.id, 1, true, first.next);
   assert.deepEqual(
-    (await core.listAuthorReviews(p.id, 1)).map(item => item.kind).sort(),
-    ['core-proposal', 'native-change-set'],
-    'the limit applies to each bounded authority inventory, so neither proposal family is hidden',
+    [...first.items, ...second.items].map(item => item.id),
+    feed.map(item => item.id),
+    'the cursor reaches every record beyond the first page',
   );
+  assert.equal(second.next, undefined);
   const legacy = feed.find(item => item.kind === 'core-proposal');
   assert.ok(legacy?.kind === 'core-proposal');
   assert.equal(legacy.status.state, 'partially_approved');

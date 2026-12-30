@@ -7,7 +7,6 @@ import type {
   UiContribution,
 } from '@codexia/contracts';
 import { WorkspaceContribution } from '../contributions/ContributionHost';
-import type { BrowserJournal } from '../storage/journal';
 import type { WorkspacePanel } from '../workspace/contracts';
 import { panelGroupLabels } from '../workspace/labels';
 
@@ -16,12 +15,9 @@ export function availableModulePanels({
   contributions,
   modules,
   projectId,
-  authorScope,
   snapshot,
   memory,
-  journal,
   refresh,
-  onProposalStored,
   onNativeChangeSetProposed,
   readCurrentEditor,
   readManuscript,
@@ -30,6 +26,7 @@ export function availableModulePanels({
   navigateDocument,
   listDocuments,
   resolveDocumentPath,
+  mountProposalMarker,
   openSubject,
   entityRequest,
 }: {
@@ -37,13 +34,10 @@ export function availableModulePanels({
   contributions: UiContribution[];
   modules: ModuleStatus[];
   projectId: string | null;
-  authorScope: string;
   snapshot: SnapshotId | null;
   /** Held for this project and author only; see `ModuleFeature.memory`. */
   memory: Map<string, unknown>;
-  journal: BrowserJournal | null;
   refresh: () => Promise<void>;
-  onProposalStored: () => void;
   onNativeChangeSetProposed: (projectId: string, changeSetId: string) => void;
   readCurrentEditor: () => BrowserEditorDocument | null;
   readManuscript: BrowserModuleContext['readManuscript'];
@@ -52,6 +46,7 @@ export function availableModulePanels({
   navigateDocument: (path: string) => Promise<void>;
   listDocuments?: BrowserModuleContext['listDocuments'];
   resolveDocumentPath?: BrowserModuleContext['resolveDocumentPath'];
+  mountProposalMarker?: BrowserModuleContext['mountProposalMarker'];
   openSubject?: (subject: SubjectReference) => void;
   entityRequest?: { readonly entityId: string };
 }): WorkspacePanel[] {
@@ -81,15 +76,12 @@ export function availableModulePanels({
             contributions={contributions}
             modules={modules}
             projectId={projectId}
-            authorScope={authorScope}
             snapshot={snapshot}
             keepAcrossSnapshots={keepAcrossSnapshots}
             flagStaleResults={flagStaleResults}
             writesFromRead={writesFromRead}
             memory={memory}
             refresh={refresh}
-            journal={journal}
-            onProposalStored={onProposalStored}
             onNativeChangeSetProposed={onNativeChangeSetProposed}
             readCurrentEditor={readCurrentEditor}
             readManuscript={readManuscript}
@@ -98,6 +90,7 @@ export function availableModulePanels({
             navigateDocument={navigateDocument}
             listDocuments={listDocuments}
             resolveDocumentPath={resolveDocumentPath}
+            mountProposalMarker={mountProposalMarker}
             openSubject={openSubject}
             entityRequest={item.id === 'story.inspector' ? entityRequest : undefined}
           />

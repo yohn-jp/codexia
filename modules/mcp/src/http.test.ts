@@ -35,6 +35,45 @@ function actionContext(
   };
   let storedProposal: ChangeProposal | undefined;
   let storedProposalStatus: Record<string, unknown> | undefined;
+  let storedNative: { id: string; provenance: { details: Record<string, unknown> }; status: string } | undefined;
+  const sourceResults = () => ({
+    resultIds: Object.fromEntries(sourceOperationIds.map((id, index) => [id, `char-${index ? 'two' : 'one'}`])),
+    resultPaths: Object.fromEntries(sourceOperationIds.map((id, index) => [id, [`characters/char-${index ? 'two' : 'one'}.yaml`]])),
+    resultRevisions: Object.fromEntries(sourceOperationIds.map(id => [id, `sha256-${id}`])),
+    affectedEntities: {},
+  });
+  const source = (input: unknown) => ({
+    sourceChangeSet: input,
+    sourceFingerprint: 'f'.repeat(64),
+    submittedAt: '2026-10-17T00:00:00.000Z',
+    ...sourceResults(),
+  });
+  // A proposal left by the earlier per-operation authority, which stays readable as history.
+  const seedHistory = (input: unknown) => {
+    const changeSet = input as { id: string };
+    const coreProposalId = fixtureProposalId ?? changeSet.id;
+    const operationMap = Object.fromEntries(sourceOperationIds.map(id => [id, id]));
+    const sourceDetails = { ...source(input), coreProposalId, operationMap };
+    const proposal: ChangeProposal = {
+      id: coreProposalId,
+      snapshot,
+      operations: sourceOperationIds.map((id, index) => ({
+        id,
+        generation: 0,
+        projectId: snapshot.projectId,
+        baseProjectVersion: snapshot.projectVersion,
+        effect: 'metadata',
+        reads: [],
+        writes: [{ path: `characters/char-${index ? 'two' : 'one'}.yaml`, revision: 'a'.repeat(64), content: 'updated' }],
+        message: 'test source change',
+      })),
+      source: 'mcp',
+      evidence: [{ id: 'ncs-one', snapshot, module: 'story', kind: 'source.narrative-change-set.v1', paths: [], details: sourceDetails }],
+    };
+    storedNative = undefined;
+    storedProposal = proposal;
+    storedProposalStatus = { proposal, state: 'proposed', approvedOperationIds: [], applications: [], stale: false };
+  };
   return {
     projectId: 'project-one',
     reader,
@@ -66,90 +105,33 @@ function actionContext(
         };
       }
       if (actionId === 'story.changes.propose') {
-        const changeSet = input as { id: string; projectId: string; operations: Array<{ id: string }> };
-        const coreProposalId = fixtureProposalId ?? changeSet.id;
-        const operationMap = Object.fromEntries(sourceOperationIds.map(id => [id, id]));
-        const resultIds = Object.fromEntries(sourceOperationIds.map((id, index) => [id, `char-${index ? 'two' : 'one'}`]));
-        const resultPaths = Object.fromEntries(
-          sourceOperationIds.map((id, index) => [id, [`characters/char-${index ? 'two' : 'one'}.yaml`]]),
-        );
-        const resultRevisions = Object.fromEntries(sourceOperationIds.map(id => [id, `sha256-${id}`]));
-        const sourceDetails = {
-          sourceChangeSet: input,
-          sourceFingerprint: 'f'.repeat(64),
-          submittedAt: '2026-10-17T00:00:00.000Z',
-          coreProposalId,
-          operationMap,
-          resultIds,
-          resultPaths,
-          resultRevisions,
-          affectedEntities: {},
-        };
-        const proposal: ChangeProposal = {
-          id: coreProposalId,
-          snapshot,
-          operations: sourceOperationIds.map((id, index) => ({
-            id,
-            generation: 0,
-            projectId: snapshot.projectId,
-            baseProjectVersion: snapshot.projectVersion,
-            effect: 'metadata',
-            reads: [],
-            writes: [
-              {
-                path: `characters/char-${index ? 'two' : 'one'}.yaml`,
-                revision: 'a'.repeat(64),
-                content: 'updated',
-              },
-            ],
-            message: 'test source change',
-          })),
-          source: 'mcp',
-          evidence: [
-            {
-              id: 'ncs-one',
-              snapshot,
-              module: 'story',
-              kind: 'source.narrative-change-set.v1',
-              paths: [],
-              details: sourceDetails,
-            },
-          ],
-        };
-        storedProposal = proposal;
-        storedProposalStatus = {
-          proposal,
-          state: 'proposed',
-          approvedOperationIds: [],
-          applications: [],
-          stale: false,
+        const changeSet = input as { id: string; projectId: string };
+        const nativeChangeSet = { id: '00000000-0000-4000-8000-000000000001', projectId: snapshot.projectId };
+        storedProposal = undefined;
+        storedProposalStatus = undefined;
+        storedNative = {
+          ...nativeChangeSet,
+          status: 'proposed',
+          provenance: { details: { evidence: [{ kind: 'source.narrative-change-set.v1', details: source(input) }] } },
         };
         return {
           ok: true,
           snapshot,
           data: {
             changeSetId: changeSet.id,
-            proposalId: coreProposalId,
-            coreProposalId,
-            submittedAt: sourceDetails.submittedAt,
-            sourceFingerprint: sourceDetails.sourceFingerprint,
+            proposalId: fixtureProposalId ?? changeSet.id,
+            submittedAt: '2026-10-17T00:00:00.000Z',
+            sourceFingerprint: 'f'.repeat(64),
             operationIds: sourceOperationIds,
-            operationMap,
-            dependencies: {},
-            resultIds,
-            resultPaths,
-            resultRevisions,
-            affectedEntities: {},
+            ...sourceResults(),
             replayed: false,
+            nativeChangeSet,
           },
-          proposals: [proposal],
+          changeSets: [nativeChangeSet],
         };
       }
-      if (actionId === 'core.proposals.get' && storedProposal && storedProposalStatus) {
-        const { proposalId } = input as { proposalId?: unknown };
-        if (proposalId === storedProposal.id) {
-          return { ok: true, snapshot, data: { proposal: storedProposalStatus } };
-        }
+      if (actionId === 'core.reviews.get' && storedNative) {
+        return { ok: true, snapshot, data: { reference_kind: 'native-change-set', current: true, changeSet: storedNative } };
       }
       if (actionId === 'core.reviews.get' && storedProposal && storedProposalStatus) {
         return { ok: true, snapshot, data: { reference_kind: 'core-proposal', proposal: storedProposalStatus } };
@@ -160,8 +142,15 @@ function actionContext(
           snapshot,
           data: {
             current: true,
-            change_sets:
-              storedProposalStatus && storedProposal
+            change_sets: storedNative
+              ? [
+                  {
+                    change_set_id: (storedNative.provenance.details.evidence as { details: { sourceChangeSet: { id: string } } }[])[0]
+                      ?.details.sourceChangeSet.id,
+                    reference_kind: 'native-change-set',
+                  },
+                ]
+              : storedProposalStatus && storedProposal
                 ? [
                     {
                       change_set_id: storedProposal.id,
@@ -192,11 +181,13 @@ function actionContext(
       return reader;
     },
     signal: new AbortController().signal,
-    async propose() {
-      throw new Error('Read-only test action unexpectedly proposed');
-    },
     async runJob() {
       throw new Error('MCP must not start a model job');
+    },
+    seedHistory,
+    setNativeStatus(status: string) {
+      if (!storedNative) throw new Error('No ChangeSet is stored');
+      storedNative = { ...storedNative, status };
     },
     setProposalReview(approvedOperationIds: string[], applications: unknown[]) {
       if (!storedProposalStatus || typeof storedProposalStatus !== 'object') throw new Error('No proposal is stored');
@@ -228,6 +219,8 @@ function actionContext(
       };
     },
   } satisfies ModuleActionContext & {
+    seedHistory(input: unknown): void;
+    setNativeStatus(status: string): void;
     setProposalReview(approvedOperationIds: string[], applications: unknown[]): void;
     setProposalPayloadIncomplete(approvedOperationIds: string[], applications: unknown[], appliedOperationIds?: string[]): void;
   };
@@ -773,7 +766,7 @@ test('submit_change_set returns a source ChangeSetRecord with its source ID', as
       arguments: { change_set: changeSet },
     });
     assert.notEqual(result.isError, true);
-    assert.deepEqual(calls, ['story.changes.propose', 'core.proposals.get']);
+    assert.deepEqual(calls, ['story.changes.propose', 'core.reviews.get']);
     const record = result.structuredContent as { changeSet: { id: string }; status: string; fingerprint: string };
     assert.deepEqual(
       record.changeSet,
@@ -786,18 +779,7 @@ test('submit_change_set returns a source ChangeSetRecord with its source ID', as
     assert.equal((listed.structuredContent as { change_sets: Array<{ change_set_id: string }> }).change_sets[0]?.change_set_id, 'cs-one');
     const fetched = await client.callTool({ name: 'get_change_set', arguments: { change_set_id: 'cs-one' } });
     assert.deepEqual(fetched.structuredContent, record);
-    host.setProposalReview(
-      ['op-one'],
-      [
-        {
-          operationId: 'op-one',
-          generation: 0,
-          projectVersion: 4,
-          remoteBase: 'a'.repeat(40),
-          revisions: [{ path: 'characters/char-one.yaml', revision: 'b'.repeat(64) }],
-        },
-      ],
-    );
+    host.setNativeStatus('applied');
     const applied = await client.callTool({ name: 'get_change_set', arguments: { change_set_id: 'cs-one' } });
     const appliedRecord = applied.structuredContent as {
       status: string;
@@ -887,11 +869,7 @@ test('ChangeSet readback preserves approved IDs while selected applications are 
 
   try {
     await client.connect(transport);
-    const submitted = await client.callTool({
-      name: 'submit_change_set',
-      arguments: { change_set: changeSet },
-    });
-    assert.notEqual(submitted.isError, true);
+    host.seedHistory(changeSet);
     host.setProposalReview(
       ['op-one', 'op-two'],
       [
@@ -1045,7 +1023,8 @@ test("submit_change_set maps source IDs outside Core's proposal ID alphabet and 
     });
     assert.notEqual(result.isError, true);
     assert.equal((result.structuredContent as { changeSet: { id: string } }).changeSet.id, changeSet.id);
-    assert.deepEqual(calls, ['story.changes.propose', 'core.proposals.get']);
+    assert.deepEqual(calls, ['story.changes.propose', 'core.reviews.get']);
+    host.seedHistory(changeSet);
     host.setProposalPayloadIncomplete(['op-one'], [], ['op-one']);
     const unavailable = await client.callTool({ name: 'get_change_set', arguments: { change_set_id: changeSet.id } });
     assert.equal(unavailable.isError, true);

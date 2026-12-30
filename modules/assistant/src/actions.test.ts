@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type {
-  ActionResult,
-  ChangeOperation,
-  ChangeProposal,
-  KnowledgeProjectionRef,
-  ModuleActionContext,
-  SnapshotId,
-} from '@codexia/contracts';
+import type { ActionResult, KnowledgeProjectionRef, ModuleActionContext, ModuleChangeSetProposal, SnapshotId } from '@codexia/contracts';
 import { createAssistantActions } from './actions.js';
 import { createModule } from './index.js';
 
@@ -34,7 +27,7 @@ function context(
   options: {
     files?: Record<string, string>;
     invoke?: (actionId: string, input: unknown) => Promise<ActionResult>;
-    onPropose?: (operations: ChangeOperation[]) => void;
+    onPropose?: (input: ModuleChangeSetProposal) => void;
     onProgress?: (progress: number) => void;
   } = {},
 ): ModuleActionContext {
@@ -57,15 +50,9 @@ function context(
     async reportProgress(progress) {
       options.onProgress?.(progress);
     },
-    async propose(operations, proposalEvidence, proposalId) {
-      options.onPropose?.(operations);
-      return {
-        id: proposalId ?? 'proposal-test',
-        snapshot,
-        operations,
-        source: 'module',
-        ...(proposalEvidence ? { evidence: proposalEvidence } : {}),
-      } satisfies ChangeProposal;
+    async proposeChangeSet(input) {
+      options.onPropose?.(input);
+      return { id: 'change-test', projectId: snapshot.projectId };
     },
     async runJob(request) {
       return { ok: false, id: request.id, snapshot, error: { code: 'unused', message: 'No jobs are expected', retryable: false } };
@@ -336,7 +323,7 @@ test('rewrite proposal preserves all candidates until the author chooses one and
     [scenePath]: `id: sc-rewrite\ntype: scene\nchapter: ch-rewrite\norder: 1\ntitle: Rewrite\nmanuscript: ${manuscriptPath}\n`,
     [manuscriptPath]: '---\ntitle: Rewrite\n---\n彼は夜の駅で彼女を見つけた。',
   };
-  let proposed: ChangeOperation[] = [];
+  let proposed: ModuleChangeSetProposal | undefined;
   const action = getAction(createAssistantActions(), 'assistant.rewrite.propose');
   const result = await action.invoke(
     {
@@ -346,16 +333,21 @@ test('rewrite proposal preserves all candidates until the author chooses one and
     },
     context({
       files,
-      onPropose(operations) {
-        proposed = operations;
+      onPropose(input) {
+        proposed = input;
       },
     }),
   );
   assert.equal(result.ok, true);
-  assert.equal(proposed.length, 1);
-  assert.equal(proposed[0]?.effect, 'manuscript');
-  assert.deepEqual(proposed[0]?.reads.map(item => item.path).sort(), [scenePath, manuscriptPath].sort());
-  assert.equal(proposed[0]?.writes[0]?.content, '---\ntitle: Rewrite\n---\n夜の駅で、彼は彼女へ目を向けた。');
+  assert.deepEqual(proposed?.operations, [
+    {
+      type: 'manuscript.save',
+      effect: 'manuscript',
+      path: manuscriptPath,
+      content: '---\ntitle: Rewrite\n---\n夜の駅で、彼は彼女へ目を向けた。',
+    },
+  ]);
+  assert.deepEqual(proposed?.evidence?.[0]?.paths.map(item => item.path).sort(), [scenePath, manuscriptPath].sort());
   if (result.ok) assert.equal((result.data as Record<string, unknown>).replacementText, '夜の駅で、彼は彼女へ目を向けた。');
 });
 

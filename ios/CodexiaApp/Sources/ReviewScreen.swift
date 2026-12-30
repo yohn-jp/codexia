@@ -118,6 +118,7 @@ private struct OperationSummary {
     private static let titles = [
         "document.create": "原稿の作成", "document.update": "構成の変更", "document.delete": "原稿の削除",
         "document.save": "本文の変更", "document.restore": "版の復元", "module.record.save": "拡張機能の記録",
+        "story.artifact.save": "人物・設定の記録", "module.artifact.save": "モジュールの資料", "story.hierarchy.save": "目次の設定", "scratch.file.save": "メモの保存",
         "knowledge.node.save": "知識の登録・更新", "knowledge.alias.save": "別名の登録・更新",
         "knowledge.relation.save": "関係の登録・更新", "knowledge.merge": "知識の統合",
         "evidence.anchor.save": "根拠の位置", "evidence.mention.save": "根拠の言及",

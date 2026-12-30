@@ -2320,85 +2320,6 @@ test('proposal application candidates return all exact approvals without the unr
   }
 });
 
-test('proposal review queue counts unresolved records without returning the unbounded tail', async () => {
-  const first = await createProject('Review first');
-  const second = await createProject('Review second');
-  const outside = await createProject('Review outside');
-  const moduleId = 'core.authority.proposals';
-  try {
-    await directPool.query(
-      `INSERT INTO module_record(project_id,module_id,key,value)
-      SELECT $1,$2,'proposal:' || lpad(n::text,4,'0'), jsonb_build_object('state','proposed')
-      FROM generate_series(1,1002) AS n`,
-      [first.id, moduleId],
-    );
-    await directPool.query(
-      `INSERT INTO module_record(project_id,module_id,key,value) VALUES
-      ($1,$4,'proposal:0000','{"state":"applied"}'),
-      ($2,$4,'proposal:0001','{"state":"approved"}'),
-      ($3,$4,'proposal:0001','{"state":"proposed"}'),
-      ($1,$4,'receipt:0000','{}'),
-      ($1,'story','proposal:0000','{"state":"proposed"}')`,
-      [first.id, second.id, outside.id, moduleId],
-    );
-    const page = await persistence.read(reader => reader.listProposalReviewQueue([second.id, first.id], moduleId, 1000));
-    assert.equal(page.unresolvedCount, 1003);
-    assert.equal(page.records.length, 1000);
-    assert.deepEqual(
-      page.records.slice(0, 2).map(({ record }) => [record.projectId, record.key]),
-      [
-        [second.id, 'proposal:0001'],
-        [first.id, 'proposal:0001'],
-      ],
-    );
-    assert.equal(page.records.at(-1)?.record.key, 'proposal:0999');
-    assert.ok(page.records.every(({ record, projectVersion }) => record.projectId !== outside.id && projectVersion === 1));
-    assert.deepEqual(await persistence.read(reader => reader.listProposalReviewQueue([], moduleId, 1000)), {
-      unresolvedCount: 0,
-      records: [],
-    });
-    const standalone = await persistence.read(reader => reader.listProposalReviewQueue(null, moduleId, 1000));
-    assert.ok(standalone.unresolvedCount >= 1004);
-    assert.equal(standalone.records.length, 1000);
-    assert.ok(standalone.records.some(({ record }) => record.projectId === outside.id));
-
-    await directPool.query(
-      `INSERT INTO module_record(project_id,module_id,key,value)
-      SELECT $1,$2,'proposal:' || item.key,
-        jsonb_build_object('state', 'approved', 'proposal', jsonb_build_object('operations', jsonb_build_array(
-          jsonb_build_object('writes', jsonb_build_array(
-            jsonb_build_object('path', 'bible/public.yaml'),
-            jsonb_build_object('path', item.path, 'content', 'synthetic review content')
-          ))
-        )))
-      FROM (VALUES
-        ('0000-episodes', 'meta/scriptorium/modules/publishing/episodes.yaml'),
-        ('0000-grants', 'meta/scriptorium/modules/publishing/share-grants.jsonl'),
-        ('0000-visible', 'meta/scriptorium/modules/publishing/share-grants.jsonl.example')
-      ) AS item(key,path)`,
-      [second.id, moduleId],
-    );
-    const visible = await persistence.read(reader =>
-      reader.listProposalReviewQueue([second.id, first.id], moduleId, 2, {
-        excludePrivateProposals: true,
-      }),
-    );
-    assert.equal(visible.unresolvedCount, 1004);
-    assert.deepEqual(
-      visible.records.map(({ record }) => record.key),
-      ['proposal:0000-visible', 'proposal:0001'],
-    );
-    const author = await persistence.read(reader => reader.listProposalReviewQueue([second.id, first.id], moduleId, 2));
-    assert.equal(author.unresolvedCount, 1006);
-    assert.deepEqual(
-      author.records.map(({ record }) => record.key),
-      ['proposal:0000-episodes', 'proposal:0000-grants'],
-    );
-  } finally {
-    await directPool.query('DELETE FROM module_record WHERE project_id = ANY($1::uuid[])', [[first.id, second.id, outside.id]]);
-  }
-});
-
 test('[TEST-API-002-002] finite wait budgets: lock, pool saturation, idle transaction, statement and lost commit response recover safely', async t => {
   const bounded = createPostgresPersistence({
     connectionString,
@@ -2614,4 +2535,69 @@ test('Knowledge merge preview and apply share one related set and reject a relat
   const movedSql = "SELECT count(*)::int AS n FROM assertion WHERE project_id = $1 AND proposition->>'nodeId' = $2";
   const moved = await directPool.query(movedSql, [project.id, targetId]);
   assert.equal(moved.rows[0].n, 2);
+});
+
+test('a Story ChangeSet applies source files and hierarchy attributes together or not at all', async () => {
+  const project = await createProject(`story-changeset-${randomUUID()}`);
+  const { document } = await createDocument(project.id, 'body');
+  const path = 'bible/characters/hero/profile.yaml';
+  const metadataPath = 'plot/volumes/v/chapters/c/scenes/s.yaml';
+  await persistence.transaction(transaction =>
+    transaction.saveHierarchyPathMapping({ projectId: project.id, documentId: document.id, metadataPath, metadata: {} }),
+  );
+  const propose = (idempotencyKey: string, source: string) =>
+    persistence.transaction(async transaction => {
+      const current = await transaction.getProject(project.id);
+      assert.ok(current);
+      return transaction.createChangeSet({
+        projectId: project.id,
+        authorId: 'author',
+        idempotencyKey,
+        readSet: [
+          { resource: 'module_record', id: JSON.stringify(['core.artifacts', path]), expectedVersion: null },
+          { resource: 'module_record', id: JSON.stringify(['core.document-paths', document.id]), expectedVersion: 1 },
+        ],
+        writeSet: [
+          { resource: 'module_record', id: JSON.stringify(['core.artifacts', path]) },
+          { resource: 'module_record', id: JSON.stringify(['core.document-paths', document.id]) },
+        ],
+        provenance: { source, actorId: 'author', details: { projectVersion: current.version } },
+        operations: [
+          {
+            type: 'story.artifact.save',
+            command: { projectId: project.id, path, content: 'id: hero\n', expectedVersion: null },
+          },
+          {
+            type: 'story.hierarchy.save',
+            command: {
+              projectId: project.id,
+              documentId: document.id,
+              metadataPath,
+              metadata: { pov: 'hero' },
+              expectedVersion: 1,
+            },
+          },
+        ],
+      });
+    });
+  const stored = (moduleId: string, key: string) => persistence.read(reader => reader.getModuleRecord(project.id, moduleId, key));
+
+  await assert.rejects(
+    propose('wrong-source', 'author'),
+    (error: unknown) => error instanceof PersistenceError && error.code === 'validation',
+  );
+  const { changeSet } = await propose('story', 'native-story-change');
+  assert.equal(await stored('core.artifacts', path), undefined);
+  const applied = await persistence.transaction(async transaction => {
+    const approved = await transaction.approveChangeSet({
+      projectId: project.id,
+      changeSetId: changeSet.id,
+      expectedVersion: changeSet.version,
+      approvedBy: 'author',
+    });
+    return transaction.applyChangeSet({ projectId: project.id, changeSetId: approved.id, expectedVersion: approved.version });
+  });
+  assert.equal(applied.changeSet.status, 'applied');
+  assert.equal((await stored('core.artifacts', path))?.value.content, 'id: hero\n');
+  assert.deepEqual((await stored('core.document-paths', document.id))?.value.metadata, { pov: 'hero' });
 });

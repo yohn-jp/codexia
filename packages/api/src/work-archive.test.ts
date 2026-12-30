@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import type { ChangeOperation, ChangeProposal } from '@codexia/contracts';
 import { factDigest, reviewBasis } from '@codexia/contracts/fact-review';
 import { CoreError, CoreStore } from '@codexia/core';
 import type {
@@ -417,49 +416,6 @@ test('portable import keeps deleted mapped hierarchy paths reserved in PostgreSQ
     await persistence
       .read(reader => reader.listDocuments(imported.project.id))
       .then(documents => documents.some(document => document.title === 'Unused path')),
-  );
-
-  // Exercise the transactional guard independently of proposal-time validation:
-  // construct an approved hierarchy write and require apply to reject the retained mapping.
-  const snapshot = (await core.observe(imported.project.id)).snapshot;
-  const path = 'plot/volumes/reserve-volume/chapters/reserve-chapter/scenes/reserve-scene.yaml';
-  const operation: ChangeOperation = {
-    id: randomUUID(),
-    generation: 0,
-    projectId: imported.project.id,
-    baseProjectVersion: snapshot.projectVersion,
-    effect: 'structure',
-    reads: [{ path, revision: null }],
-    writes: [{ path, revision: null, content: 'id: reserve-scene\ntitle: Reused\n' }],
-    message: 'Attempt reserved path',
-  };
-  const proposal: ChangeProposal = { id: randomUUID(), snapshot, operations: [operation], source: 'author' };
-  await assert.rejects(
-    core.propose(imported.project.id, proposal),
-    (error: unknown) => error instanceof CoreError && error.code === 'hierarchy_path_reserved',
-  );
-  await persistence.transaction(tx =>
-    tx.saveModuleRecord({
-      projectId: imported.project.id,
-      moduleId: 'core.authority.proposals',
-      key: `proposal:${proposal.id}`,
-      value: JSON.parse(
-        JSON.stringify({
-          proposal,
-          state: 'approved',
-          approvedOperationIds: [operation.id],
-          approvedByOperationId: { [operation.id]: 'owner' },
-          applications: [],
-          appliedOperationIds: [],
-          stale: false,
-        }),
-      ),
-      expectedVersion: null,
-    }),
-  );
-  await assert.rejects(
-    core.apply(imported.project.id, operation),
-    (error: unknown) => error instanceof CoreError && error.code === 'hierarchy_path_reserved',
   );
 });
 

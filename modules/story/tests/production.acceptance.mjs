@@ -8,6 +8,13 @@ import { test } from 'node:test';
 import { CoreStore } from '../../../packages/core/dist/index.js';
 import { ModuleRuntime } from '../../../packages/module-runtime/dist/index.js';
 import { createPostgresPersistence } from '../../../packages/persistence-postgres/dist/index.js';
+import {
+  applyChangeSet,
+  approveAndApply,
+  approveChangeSet,
+  changeSetPorts,
+  readChangeSet,
+} from '../../../tests/helpers/native-changesets.mjs';
 import { postgresFixture } from '../../../tests/helpers/postgres-fixture.mjs';
 
 const workFiles = {
@@ -33,51 +40,19 @@ const packageJson = JSON.parse(await readFile(new URL('../package.json', import.
 const storyManifest = packageJson.codexiaModule;
 const storyEntry = new URL('../dist/index.js', import.meta.url).href;
 
-function proposalReaderAction(store, projectId) {
-  const passthrough = {
-    parse(value) {
-      return value;
-    },
-  };
-  return {
-    module: 'core',
-    action: {
-      id: 'core.proposals.get',
-      effect: 'read',
-      inputSchema: passthrough,
-      outputSchema: passthrough,
-      async invoke(input, context) {
-        if (typeof input?.proposalId !== 'string') throw new TypeError('proposalId is required');
-        const proposal = await store.getProposal(projectId, input.proposalId);
-        if (!proposal) throw Object.assign(new Error('Proposal not found'), { code: 'PROPOSAL_NOT_FOUND' });
-        return { ok: true, snapshot: context.reader.snapshot, data: { proposal } };
-      },
-    },
-  };
-}
-
 function makeHost(store, projectId, reader, knownProjectIds) {
   return {
     projectId,
     reader,
     signal: new AbortController().signal,
     access: 'owner',
-    actions: [proposalReaderAction(store, projectId)],
+    actions: [],
     async linkedReader(linkedProjectId) {
       if (!knownProjectIds.has(linkedProjectId))
         throw Object.assign(new Error('Unknown linked PostgreSQL project'), { code: 'linked_project_unavailable' });
       return store.reader(linkedProjectId);
     },
-    async propose(operations, evidence, proposalId, signal) {
-      if (signal?.aborted) throw Object.assign(new Error('Acceptance proposal was cancelled'), { code: 'action_cancelled' });
-      return store.propose(projectId, {
-        id: proposalId ?? `story-acceptance-${randomUUID()}`,
-        snapshot: reader.snapshot,
-        operations,
-        source: 'module',
-        ...(evidence ? { evidence } : {}),
-      });
-    },
+    ...changeSetPorts(store, projectId, reader),
   };
 }
 
@@ -93,15 +68,6 @@ function startRuntime(cacheDirectory) {
 function assertAction(result, actionId) {
   assert.equal(result.ok, true, `${actionId} failed: ${JSON.stringify(result.error)}`);
   return result.data;
-}
-
-async function approveAndApply(store, projectId, proposal, operationIds = proposal.operations.map(operation => operation.id)) {
-  await store.approve(projectId, { proposalId: proposal.id, operationIds, authorScope: 'story-production-acceptance-owner' });
-  const receipts = [];
-  for (const operation of proposal.operations.filter(candidate => operationIds.includes(candidate.id))) {
-    receipts.push(await store.apply(projectId, operation));
-  }
-  return receipts;
 }
 
 test('a native PostgreSQL note is a Story manuscript and does not create a scene', async t => {
@@ -217,9 +183,9 @@ test('Story actions preserve review, linked-project, concurrency, and recovery b
     const created = assertAction(createdResult, 'story.zukan-suggestions.create');
     assert.equal(created.created, true);
     assert.equal(created.suggestion.status, 'pending', 'assistant-created facts remain pending until an author applies the proposal');
-    assert.equal(createdResult.proposals?.length, 1);
-    const originalZukanProposal = createdResult.proposals[0];
-    await approveAndApply(store, workProject.id, originalZukanProposal);
+    assert.equal(createdResult.changeSets?.length, 1);
+    const [originalZukan] = createdResult.changeSets;
+    await approveAndApply(work.persistence, originalZukan);
     const persistedZukan = assertAction(
       await invoke(workProject.id, 'story.zukan-suggestions.list', { entityId: 'char-uma', status: 'pending' }),
       'story.zukan-suggestions.list',
@@ -231,11 +197,12 @@ test('Story actions preserve review, linked-project, concurrency, and recovery b
     });
     const retriedResult = await invoke(workProject.id, 'story.zukan-suggestions.create', zukanInput);
     const retried = assertAction(retriedResult, 'story.zukan-suggestions.create retry');
-    assert.equal(retried.created, false);
     assert.equal(retried.replayed, true);
-    assert.equal(retried.proposalStatus.proposal.id, originalZukanProposal.id);
-    assert.equal(retried.proposalStatus.proposal.snapshot.projectVersion, createdResult.proposals[0].snapshot.projectVersion);
-    assert.equal(retriedResult.proposals, undefined, 'a retry never rebases the old operation onto the newer PostgreSQL snapshot');
+    assert.deepEqual(
+      retriedResult.changeSets,
+      [originalZukan],
+      'a retry never rebases the old operation onto the newer PostgreSQL snapshot',
+    );
     const changedMeaning = await invoke(workProject.id, 'story.zukan-suggestions.create', {
       ...zukanInput,
       proposedText: 'Changed meaning under the same operation identity.',
@@ -250,7 +217,7 @@ test('Story actions preserve review, linked-project, concurrency, and recovery b
     });
     const newZukan = assertAction(newZukanResult, 'story.zukan-suggestions.create after row removal');
     assert.equal(newZukan.created, true);
-    assert.notEqual(newZukanResult.proposals?.[0]?.id, originalZukanProposal.id);
+    assert.notEqual(newZukanResult.changeSets?.[0]?.id, originalZukan.id);
     assert.notEqual(newZukan.suggestion.id, created.suggestion.id);
 
     const seriesResult = await invoke(workProject.id, 'story.series.create', {
@@ -259,16 +226,16 @@ test('Story actions preserve review, linked-project, concurrency, and recovery b
       operationId: `story-series-${randomUUID().replaceAll('-', '')}`,
     });
     const series = assertAction(seriesResult, 'story.series.create');
-    const seriesProposal = seriesResult.proposals?.[0];
-    assert.ok(seriesProposal);
-    await approveAndApply(store, workProject.id, seriesProposal);
+    const [seriesReference] = seriesResult.changeSets ?? [];
+    assert.ok(seriesReference);
+    await approveAndApply(work.persistence, seriesReference);
     const bindingResult = await invoke(workProject.id, 'story.series.binding.update', {
       seriesId: series.id,
       operationId: `story-series-bind-${randomUUID().replaceAll('-', '')}`,
     });
     const binding = assertAction(bindingResult, 'story.series.binding.update');
     assert.equal(binding.bibleProjectId, bibleProject.id);
-    await approveAndApply(store, workProject.id, bindingResult.proposals[0]);
+    await approveAndApply(work.persistence, bindingResult.changeSets[0]);
     const overlay = assertAction(await invoke(workProject.id, 'story.series.overlay'), 'story.series.overlay');
     assert.equal(overlay.workSnapshot.projectId, workProject.id);
     assert.equal(overlay.bibleSnapshot.projectId, bibleProject.id);
@@ -342,30 +309,20 @@ test('Story actions preserve review, linked-project, concurrency, and recovery b
     const submittedResult = await invoke(workProject.id, 'story.changes.propose', changeSet);
     const submitted = assertAction(submittedResult, 'story.changes.propose');
     assert.equal(submitted.replayed, false);
-    assert.equal(
-      submitted.dependencies['create-scene']?.[0],
-      'create-garden',
-      'the scene precondition includes the preceding virtual Bible write',
-    );
-    assert.equal(submittedResult.proposals?.length, 1, 'the complete source change set becomes one Core proposal');
-    const coreProposalId = submitted.data?.coreProposalId ?? submitted.coreProposalId;
-    const persistedProposal = await store.getProposal(workProject.id, coreProposalId);
-    assert.equal(persistedProposal?.proposal.id, coreProposalId);
-    const sourceEvidence = persistedProposal.proposal.evidence.find(item => item.kind === 'source.narrative-change-set.v1');
+    assert.equal(submittedResult.changeSets?.length, 1, 'the complete source change set becomes one ChangeSet');
+    const [submittedReference] = submittedResult.changeSets;
+    assert.equal(submitted.nativeChangeSet.id, submittedReference.id);
+    const registered = await readChangeSet(work.persistence, submittedReference);
+    const sourceEvidence = registered.provenance.details.evidence.find(item => item.kind === 'source.narrative-change-set.v1');
     assert.deepEqual(sourceEvidence.details.sourceChangeSet, changeSet);
-    const coreOperations = persistedProposal.proposal.operations;
-    assert.equal(coreOperations.length, 3);
-    const firstScopes = new Map(coreOperations[0].readScopes.map(scope => [scope.prefix, scope.revision]));
-    const sceneScopes = new Map(coreOperations[1].readScopes.map(scope => [scope.prefix, scope.revision]));
-    assert.notEqual(sceneScopes.get('bible'), firstScopes.get('bible'), 'the second operation hashes the first virtual Bible write');
-    assert.equal(sceneScopes.get('plot'), firstScopes.get('plot'), 'virtual scene creation retains the original plot membership');
-    assert.ok(coreOperations[1].reads.some(read => read.path === 'plot/volumes/vol-main/chapters/ch-main-1/chapter.yaml' && read.revision));
-    assert.ok(coreOperations[1].reads.some(read => read.path === 'bible/characters/char-uma/profile.yaml' && read.revision));
-    assert.ok(coreOperations[2].reads.some(read => read.path === 'bible/locations/loc-cafe.yaml' && read.revision));
+    assert.deepEqual(
+      registered.operations.map(operation => operation.type),
+      ['document.create', 'story.hierarchy.save', 'story.artifact.save', 'story.artifact.save'],
+    );
 
     const replayed = assertAction(await invoke(workProject.id, 'story.changes.propose', changeSet), 'story.changes.propose exact retry');
     assert.equal(replayed.replayed, true);
-    assert.equal(replayed.coreProposalId, coreProposalId);
+    assert.deepEqual(replayed.nativeChangeSet, submittedReference);
     const changedChangeSet = await invoke(workProject.id, 'story.changes.propose', {
       ...changeSet,
       goal: `${changeSet.goal} with a changed meaning`,
@@ -373,27 +330,8 @@ test('Story actions preserve review, linked-project, concurrency, and recovery b
     assert.equal(changedChangeSet.ok, false);
     assert.equal(changedChangeSet.error?.code, 'change_set_identity_conflict');
 
-    await store.approve(workProject.id, {
-      proposalId: coreProposalId,
-      operationIds: [coreOperations[0].id],
-      authorScope: 'story-production-acceptance-owner',
-    });
-    await store.apply(workProject.id, coreOperations[0]);
-    let partial = await store.getProposal(workProject.id, coreProposalId);
-    assert.equal(partial.state, 'partially_approved');
-    assert.deepEqual(partial.approvedOperationIds, [coreOperations[0].id]);
-    await approveAndApply(
-      store,
-      workProject.id,
-      persistedProposal.proposal,
-      coreOperations.slice(1).map(operation => operation.id),
-    );
-    partial = await store.getProposal(workProject.id, coreProposalId);
-    assert.equal(partial.state, 'applied');
-    assert.deepEqual(
-      partial.applications.map(receipt => receipt.operationId),
-      coreOperations.map(operation => operation.id),
-    );
+    await approveAndApply(work.persistence, submittedReference);
+    assert.equal((await readChangeSet(work.persistence, submittedReference)).status, 'applied');
 
     const postApplyEntities = assertAction(
       await invoke(workProject.id, 'story.entities.list', { detail: true }),
@@ -422,20 +360,16 @@ test('Story actions preserve review, linked-project, concurrency, and recovery b
     };
     const guardResult = await invoke(workProject.id, 'story.changes.propose', guardChangeSet);
     assert.equal(guardResult.ok, true, guardResult.ok ? undefined : guardResult.error.message);
-    const guardProposal = guardResult.proposals[0];
-    const guardOperation = guardProposal.operations[0];
-    assert.ok(guardOperation.reads.some(read => read.path === 'bible/locations/loc-park.yaml' && read.revision));
-    await store.approve(workProject.id, {
-      proposalId: guardProposal.id,
-      operationIds: [guardOperation.id],
-      authorScope: 'story-production-acceptance-owner',
-    });
+    const [guardReference] = guardResult.changeSets;
+    const approvedGuard = await approveChangeSet(work.persistence, guardReference);
     const currentPark = await (await store.reader(workProject.id)).read('bible/locations/loc-park.yaml');
     await work.applyFiles({ 'bible/locations/loc-park.yaml': `${currentPark.content}\n# changed after author approval\n` });
-    await assert.rejects(store.apply(workProject.id, guardOperation), { status: 409, code: 'revision_conflict' });
-    const stale = await store.getProposal(workProject.id, guardProposal.id);
-    assert.equal(stale?.state, 'approved', 'a stale approved operation remains unapplied and reviewable');
-    assert.deepEqual(stale?.applications, [], 'a rejected apply must not emit a receipt');
+    await assert.rejects(applyChangeSet(work.persistence, approvedGuard), { code: 'conflict' });
+    assert.equal(
+      (await readChangeSet(work.persistence, guardReference)).status,
+      'approved',
+      'a stale approved ChangeSet remains unapplied and reviewable',
+    );
 
     const workVersionBeforeRestart = (await store.observe(workProject.id)).snapshot.projectVersion;
     const bibleVersionBeforeRestart = (await store.observe(bibleProject.id)).snapshot.projectVersion;
@@ -464,10 +398,12 @@ test('Story actions preserve review, linked-project, concurrency, and recovery b
     assert.equal(recoveredOverlay.workSnapshot.projectVersion, workVersionBeforeRestart);
     assert.equal(recoveredOverlay.bibleSnapshot.projectVersion, bibleVersionBeforeRestart);
     assert.equal(recoveredOverlay.bibleEntities.find(entity => entity.id === 'char-uma')?.name, 'Bible Uma');
-    const recoveredStatuses = await recoveredStore.listProposals(workProject.id);
-    assert.equal(recoveredStatuses.find(status => status.proposal.id === originalZukanProposal.id)?.state, 'applied');
-    assert.equal(recoveredStatuses.find(status => status.proposal.id === coreProposalId)?.state, 'applied');
-    assert.equal(recoveredStatuses.find(status => status.proposal.id === guardProposal.id)?.state, 'approved');
+    for (const [reference, status] of [
+      [originalZukan, 'applied'],
+      [submittedReference, 'applied'],
+      [guardReference, 'approved'],
+    ])
+      assert.equal((await readChangeSet(persistence, reference)).status, status);
     assert.equal(
       (await recoveredStore.observe(bibleProject.id)).snapshot.projectVersion,
       bibleBefore.snapshot.projectVersion,

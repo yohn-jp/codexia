@@ -8,6 +8,8 @@ export interface StorySubject {
   readonly id: string;
   readonly type: string;
   readonly name?: string;
+  /** Story資料の保存先。提案の対象を特定する。 */
+  readonly filePath?: string;
   readonly aliases?: readonly string[];
   readonly status?: string;
   readonly tags?: readonly string[];

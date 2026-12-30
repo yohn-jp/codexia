@@ -1,4 +1,4 @@
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type Dispatch, type ReactNode, type RefObject, type SetStateAction, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { EDITOR_DISMISS, type ManuscriptInputHandle } from '../../editor/ManuscriptInput';
 import { TypographyPresets } from '../../editor/TypographyPresets';
 import { FONT_SIZE_RANGE, parseFontSizeInput, storeTypographySettings, type TypographySettings } from '../../editor/typography';
@@ -35,6 +35,7 @@ export function EditorActions({
   readingDirection,
   setReadingDirection,
   editorReadOnly,
+  proposalMarker,
 }: {
   coordinator: WorkspaceAuthoringCoordinator;
   documentKey: string;
@@ -53,6 +54,8 @@ export function EditorActions({
   readingDirection: 'horizontal' | 'vertical';
   setReadingDirection: (direction: 'horizontal' | 'vertical') => void;
   editorReadOnly: boolean;
+  /** 原稿への提案の入口。本文を動かさないよう、操作列の中に置く。 */
+  proposalMarker: ReactNode;
 }) {
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   const menuGroup = useId();
@@ -174,6 +177,7 @@ export function EditorActions({
         </div>
       </details>
       {!reading && <WritingPaletteMenu key={documentKey} menuGroup={menuGroup} editorRef={editorRef} editorReadOnly={editorReadOnly} />}
+      {proposalMarker}
     </fieldset>
   );
 }

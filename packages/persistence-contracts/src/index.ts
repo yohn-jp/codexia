@@ -511,7 +511,12 @@ export const HIERARCHY_CREATE_SOURCE = 'native-hierarchy-create';
 export const NOTE_CHANGESET_SOURCE = 'native-note-change';
 export const CORE_DOCUMENT_PATHS = 'core.document-paths';
 export const PUBLISHING_CHANGESET_SOURCE = 'publishing.native';
+export const STORY_CHANGESET_SOURCE = 'native-story-change';
+export const STORY_ARTIFACTS = 'core.artifacts';
+/** A ChangeSet registered by an optional module other than Story. */
+export const MODULE_CHANGESET_SOURCE = 'native-module-change';
 /** One versioned vocabulary record saved or removed for the author. */
+export const SCRATCH_CHANGESET_SOURCE = 'native-scratch-capture';
 export const VOCABULARY_CHANGESET_SOURCE = 'native-vocabulary-change';
 
 interface HierarchyParentReference {
@@ -545,6 +550,33 @@ export interface SaveHierarchyPathMappingCommand extends HierarchyPathMapping {
   projectId: ProjectId;
   documentId: DocumentId;
   metadata: JsonObject;
+}
+
+/** One Story-owned source file. `content: null` removes it; hierarchy metadata is not stored here. */
+export interface SaveStoryArtifactCommand {
+  projectId: ProjectId;
+  path: string;
+  content: string | null;
+  expectedVersion: number | null;
+}
+
+/** One UTF-8 state file owned by an optional module. `content: null` removes it. */
+export interface SaveModuleArtifactCommand extends SaveStoryArtifactCommand {
+  moduleId: string;
+}
+
+/** One new Scratch note or attachment below `meta/scratch/`. Attachments stay base64 in the same record format. */
+export interface SaveScratchFileCommand {
+  projectId: ProjectId;
+  path: string;
+  content: string;
+  encoding: 'utf8' | 'base64';
+  expectedVersion: number | null;
+}
+
+/** Story attributes of one hierarchy document. Its title, parent, order and revision stay on the document. */
+export interface SaveStoryHierarchyMetadataCommand extends SaveHierarchyPathMappingCommand {
+  expectedVersion: number | null;
 }
 
 /** Existing unchanged paths remain readable/editable; only newly claimed paths require reservation checks. */
@@ -598,6 +630,10 @@ export type ChangeSetOperation =
   | { type: 'document.update'; command: UpdateDocumentCommand }
   | { type: 'document.delete'; command: DeleteDocumentCommand }
   | { type: 'module.record.save'; command: SaveModuleRecordCommand }
+  | { type: 'story.artifact.save'; command: SaveStoryArtifactCommand }
+  | { type: 'module.artifact.save'; command: SaveModuleArtifactCommand }
+  | { type: 'story.hierarchy.save'; command: SaveStoryHierarchyMetadataCommand }
+  | { type: 'scratch.file.save'; command: SaveScratchFileCommand }
   | { type: 'document.create'; command: CreateDocumentCommand; hierarchy?: HierarchyDocumentCreate }
   | { type: 'document.save'; command: SaveDocumentCommand }
   | { type: 'document.restore'; command: RestoreDocumentRevisionCommand }
@@ -732,13 +768,6 @@ export interface EvidenceLinkPage {
   assertions: readonly AssertionEvidence[];
 }
 
-export interface ProposalReviewQueueOptions {
-  /** Omit proposals whose write payload is only visible to an author. */
-  excludePrivateProposals?: boolean;
-  /** Works whose private proposals are still listed under `excludePrivateProposals`. */
-  privateProjectIds?: readonly ProjectId[];
-}
-
 export interface OpenWorkExportRows {
   project: Project;
   documents: Document & { deletedAt: string | null };
@@ -823,16 +852,6 @@ export interface PersistenceReader {
   /** Records for the given keys in one read; absent keys are left out and order is unspecified. */
   getModuleRecords(projectId: ProjectId, moduleId: string, keys: readonly string[]): Promise<readonly ModuleRecord[]>;
   listModuleRecords(projectId: ProjectId, moduleId?: string): Promise<readonly ModuleRecord[]>;
-  /** Count unresolved proposals in explicit project order, or all standalone projects in recent-project order when null; return only the bounded prefix. */
-  listProposalReviewQueue(
-    projectIds: readonly ProjectId[] | null,
-    moduleId: string,
-    limit: number,
-    options?: ProposalReviewQueueOptions,
-  ): Promise<{
-    unresolvedCount: number;
-    records: readonly { record: ModuleRecord; projectVersion: number }[];
-  }>;
   /** Portable exchange excludes internal authority payloads at the SQL boundary. */
   listPortableModuleRecords(
     projectId: ProjectId,

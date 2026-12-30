@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ModuleChangeOperation, ModuleChangeSetProposal } from '@codexia/contracts';
 import {
-  assertChangeOperation,
-  type ChangeOperation,
   type KnowledgeProjectionEntry,
   MODULE_SEARCH_QUERY_MAX_LENGTH,
   type ModuleAction,
@@ -57,7 +56,7 @@ function actionContext(
   reader: SnapshotReader,
   options: {
     invoke?: ModuleActionContext['invoke'];
-    propose?: ModuleActionContext['propose'];
+    proposeChangeSet?: ModuleActionContext['proposeChangeSet'];
   } = {},
 ): ModuleActionContext {
   return {
@@ -75,14 +74,21 @@ function actionContext(
     async linkedReader() {
       throw new Error('unused');
     },
-    async propose(operations, evidence, proposalId) {
-      if (options.propose) return options.propose(operations, evidence, proposalId);
+    async proposeChangeSet(input) {
+      if (options.proposeChangeSet) return options.proposeChangeSet(input);
       throw new Error('unexpected proposal');
     },
     async runJob() {
       throw new Error('unused');
     },
   };
+}
+
+/** The state file the single proposed operation saves. */
+function saved(operations: readonly ModuleChangeOperation[]) {
+  const [operation] = operations;
+  assert.ok(operation?.type === 'module.artifact.save' && operation.content !== null);
+  return { path: operation.path, content: operation.content };
 }
 
 function findAction(actions: ModuleAction[], id: string): ModuleAction {
@@ -176,13 +182,13 @@ test('lexical search does not activate optional NLP or Semantic providers unless
 
 test('terminology changes are emitted only as revision-guarded dictionary proposals', async () => {
   const reader = makeReader({ 'manuscript/vol-main/ch-main-1/sc-1.md': 'A blue harbor.' });
-  let proposed: ChangeOperation[] = [];
-  let evidence: Parameters<ModuleActionContext['propose']>[1];
+  let proposed: ModuleChangeOperation[] = [];
+  let evidence: ModuleChangeSetProposal['evidence'];
   const context = actionContext(reader, {
-    propose: async (operations, rows) => {
-      proposed = operations;
-      evidence = rows;
-      return { id: 'proposal-1', snapshot, operations, source: 'module' };
+    proposeChangeSet: async input => {
+      proposed = [...input.operations];
+      evidence = input.evidence;
+      return { id: 'change-1', projectId: snapshot.projectId };
     },
   });
   const actions = createSearchActions(
@@ -201,23 +207,15 @@ test('terminology changes are emitted only as revision-guarded dictionary propos
   );
   assert.equal(proposal.ok, true);
   assert.equal(proposed.length, 1);
-  assert.deepEqual(
-    first(proposed).writes.map(({ path }) => path),
-    [TERM_REGISTRY_PATH],
-  );
-  assert.deepEqual(first(proposed).reads, [
+  assert.equal(saved(proposed).path, TERM_REGISTRY_PATH);
+  assert.deepEqual(evidence?.[0]?.paths, [
     { path: TERM_REGISTRY_PATH, revision: null },
     { path: 'manuscript/vol-main/ch-main-1/sc-1.md', revision: revision('A blue harbor.') },
   ]);
   assert.equal(first(proposed).effect, 'metadata');
-  assert.doesNotThrow(() => assertChangeOperation(proposed[0]));
-  const written = parseTermRegistry(JSON.parse(first(first(proposed).writes).content ?? '')).terms;
+  const written = parseTermRegistry(JSON.parse(saved(proposed).content)).terms;
   assert.deepEqual(first(written).aliases, ['Harbor']);
   assert.deepEqual((proposal.ok && (proposal.data as { term: unknown }).term) || null, first(written));
-  assert.equal(
-    evidence?.[0]?.paths.some(({ path }) => path === 'manuscript/vol-main/ch-main-1/sc-1.md'),
-    true,
-  );
 });
 
 test('term and query lengths count Unicode code points through proposal and registry reload', async () => {
@@ -235,9 +233,9 @@ test('term and query lengths count Unicode code points through proposal and regi
   await propose.invoke(
     propose.inputSchema.parse({ canonical: longest, aliases: [longest], targetPath: target }),
     actionContext(makeReader({ [target]: 'A blue harbor.' }), {
-      propose: async operations => {
-        written = first(first(operations).writes).content ?? '';
-        return { id: 'proposal-1', snapshot, operations, source: 'module' };
+      proposeChangeSet: async input => {
+        written = saved(input.operations).content;
+        return { id: 'change-1', projectId: snapshot.projectId };
       },
     }),
   );
@@ -279,22 +277,22 @@ test('a term registry never grows past 1 MiB and an oversized one can still be l
       }),
       new SnapshotIndexCache(),
     );
-  let proposed: ChangeOperation[] = [];
+  let proposed: ModuleChangeOperation[] = [];
   const run = (registry: string, id: string, input: unknown) => {
     const action = findAction(actions(), id);
     return action.invoke(
       action.inputSchema.parse(input),
       actionContext(makeReader({ [targetPath]: 'a', [TERM_REGISTRY_PATH]: registry }), {
-        async propose(operations) {
-          proposed = operations;
-          return { id: 'proposal', snapshot, operations, source: 'module' };
+        async proposeChangeSet(input) {
+          proposed = [...input.operations];
+          return { id: 'change-1', projectId: snapshot.projectId };
         },
       }),
     );
   };
 
   await run(serialize(current), 'search.terms.propose', { ...added, aliases: ['b'.repeat(exact)] });
-  const stored = first(first(proposed).writes).content ?? '';
+  const stored = saved(proposed).content;
   assert.equal(Buffer.byteLength(stored), limit);
   const reread = await run(stored, 'search.terms.list', {});
   assert.ok(reread.ok);
@@ -316,7 +314,7 @@ test('a term registry never grows past 1 MiB and an oversized one can still be l
   assert.equal(data.warning, 'term_registry_oversized');
   const removed = await run(oversized, 'search.terms.remove', { id: 'term-0' });
   assert.ok(removed.ok);
-  const shrunk = first(first(proposed).writes).content ?? '';
+  const shrunk = saved(proposed).content;
   assert.ok(Buffer.byteLength(shrunk) < Buffer.byteLength(oversized));
   assert.ok(Buffer.byteLength(shrunk) > limit, 'a single removal is accepted even when it is not yet enough');
 
@@ -325,7 +323,7 @@ test('a term registry never grows past 1 MiB and an oversized one can still be l
   const compact = JSON.stringify({ schemaVersion: 1, terms: Array.from({ length: 4800 }, (_, index) => term(index, short)) });
   assert.ok(Buffer.byteLength(compact) > limit);
   assert.ok((await run(compact, 'search.terms.remove', { id: 'term-0' })).ok);
-  assert.ok(Buffer.byteLength(first(first(proposed).writes).content ?? '') < Buffer.byteLength(compact));
+  assert.ok(Buffer.byteLength(saved(proposed).content) < Buffer.byteLength(compact));
 });
 
 async function resolveTermSpans(text: string, terms: Array<{ id: string; canonical: string }>) {
@@ -473,12 +471,12 @@ test('native Knowledge references store only identity and path, resolve aliases 
     }),
     new SnapshotIndexCache(),
   );
-  let proposed: ChangeOperation[] = [];
+  let proposed: ModuleChangeOperation[] = [];
   const reader = withKnowledge(makeReader(values), entries, knowledgeRevision);
   const context = actionContext(reader, {
-    async propose(operations) {
-      proposed = operations;
-      return { id: 'link', snapshot, operations, source: 'module' };
+    async proposeChangeSet(input) {
+      proposed = [...input.operations];
+      return { id: 'change-1', projectId: snapshot.projectId };
     },
   });
   const resolve = findAction(actions, 'search.terms.resolve');
@@ -506,18 +504,12 @@ test('native Knowledge references store only identity and path, resolve aliases 
   const link = findAction(actions, 'search.terms.linkKnowledge');
   const linked = await link.invoke(link.inputSchema.parse({ knowledgeId: b, targetPath: path }), context);
   assert.equal(linked.ok, true);
-  const stored = JSON.parse(first(first(proposed).writes).content ?? '');
+  const stored = JSON.parse(saved(proposed).content);
   assert.deepEqual(stored.knowledgeReferences, [
     { knowledgeId: a, targetPath: path },
     { knowledgeId: b, targetPath: path },
   ]);
   assert.doesNotMatch(JSON.stringify(stored), /青い塔|赤い塔|aliases/);
-  assert.equal(first(proposed).readKnowledgeRevision, knowledgeRevision);
-  assert.deepEqual(
-    first(proposed).reads.map(({ path }) => path),
-    [TERM_REGISTRY_PATH, path],
-  );
-  assert.doesNotThrow(() => assertChangeOperation(proposed[0]));
   await assert.rejects(() => link.invoke(link.inputSchema.parse({ knowledgeId: retired, targetPath: path }), context), {
     code: 'invalid_input',
   });
@@ -554,11 +546,11 @@ test('incomplete bounded alias inventory fails closed for automatic Knowledge li
     new SnapshotIndexCache(),
   );
   const resolve = findAction(actions, 'search.terms.resolve');
-  let proposed: ChangeOperation[] = [];
+  let proposed: ModuleChangeOperation[] = [];
   const context = actionContext(withKnowledge(makeReader(values), entries, 'c'.repeat(64)), {
-    async propose(operations) {
-      proposed = operations;
-      return { id: 'link', snapshot, operations, source: 'module' };
+    async proposeChangeSet(input) {
+      proposed = [...input.operations];
+      return { id: 'change-1', projectId: snapshot.projectId };
     },
   });
   const out = await resolve.invoke(resolve.inputSchema.parse({ text: '塔' }), context);

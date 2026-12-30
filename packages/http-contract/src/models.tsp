@@ -577,6 +577,29 @@ model PersistenceChangeSetDesktopModuleRecordSave {
   command: { projectId: string; moduleId: string; key: string; value: JsonObject; expectedVersion: int32 | null; };
 }
 
+model PersistenceChangeSetDesktopStoryArtifactSave {
+  type: "story.artifact.save";
+  command: { projectId: string; path: string; content: string | null; expectedVersion: int32 | null; };
+}
+
+model PersistenceChangeSetDesktopModuleArtifactSave {
+  type: "module.artifact.save";
+  command: { projectId: string; moduleId: string; path: string; content: string | null; expectedVersion: int32 | null; };
+}
+
+model PersistenceChangeSetDesktopScratchFileSave {
+  type: "scratch.file.save";
+  command: { projectId: string; path: string; content: string; encoding: "utf8" | "base64"; expectedVersion: int32 | null; };
+}
+
+model PersistenceChangeSetDesktopStoryHierarchySave {
+  type: "story.hierarchy.save";
+  command: {
+    projectId: string; documentId: string; metadataPath: string; manuscriptPath?: string;
+    metadata: JsonObject; expectedVersion: int32 | null;
+  };
+}
+
 model PersistenceChangeSetDesktopKnowledgeNodeSave {
   type: "knowledge.node.save";
   command: {
@@ -660,6 +683,10 @@ union PersistenceChangeSetDesktopOperation {
   documentSave: PersistenceChangeSetDesktopDocumentSave,
   documentRestore: PersistenceChangeSetDesktopDocumentRestore,
   moduleRecordSave: PersistenceChangeSetDesktopModuleRecordSave,
+  storyArtifactSave: PersistenceChangeSetDesktopStoryArtifactSave,
+  storyHierarchySave: PersistenceChangeSetDesktopStoryHierarchySave,
+  scratchFileSave: PersistenceChangeSetDesktopScratchFileSave,
+  moduleArtifactSave: PersistenceChangeSetDesktopModuleArtifactSave,
   knowledgeNodeSave: PersistenceChangeSetDesktopKnowledgeNodeSave,
   knowledgeAliasSave: PersistenceChangeSetDesktopKnowledgeAliasSave,
   knowledgeRelationSave: PersistenceChangeSetDesktopKnowledgeRelationSave,
@@ -741,8 +768,13 @@ union DesktopReviewFeedItem {
   nativeChangeSet: DesktopNativeReviewFeedItem,
 }
 
+// A cursor is base64url JSON of the last record's kind, ID and UTC microsecond timestamp.
+@minLength(1) @maxLength(512) @pattern("^[A-Za-z0-9_-]+$")
+scalar ReviewFeedCursor extends string;
+
 model DesktopReviewFeedBody {
   items: DesktopReviewFeedItem[];
+  nextCursor?: ReviewFeedCursor;
 }
 
 model PersistenceChangeSetResultBody {
@@ -829,18 +861,6 @@ model ProposalListBody {
 model ProjectReviewQueueBody {
   snapshot?: JsonObject;
   proposals?: CoreProposalStatusBody[];
-  ...Record<unknown>;
-}
-
-model GlobalReviewQueueItemBody {
-  projectId?: string;
-  proposal?: CoreProposalStatusBody;
-  ...Record<unknown>;
-}
-
-model GlobalReviewQueueBody {
-  unresolvedCount?: int32;
-  items?: GlobalReviewQueueItemBody[];
   ...Record<unknown>;
 }
 
@@ -949,7 +969,7 @@ model ScratchCreateBody {
   id?: string; path?: string; createdAt?: utcDateTime;
   source?: "voice" | "camera" | "text"; sceneId?: string | null;
   attachments?: ScratchAttachmentBody[];
-  proposal?: JsonObject; receipt?: ProposalApplyReceiptBody;
+  changeSet?: { id: string; projectId: string; };
   ...Record<unknown>;
 }
 
@@ -960,7 +980,7 @@ model DesktopActionSuccessBody {
   ok: true;
   snapshot: SnapshotIdBody;
   data: unknown;
-  proposals?: CoreChangeProposalBody[];
+  changeSets?: { id: string; projectId: string; }[];
   ...Record<unknown>;
 }
 

@@ -158,6 +158,9 @@ export const insertLine = style({
   zIndex: 1,
 });
 
+/** A row's proposal mark starts under its title, past the toggle column, so it reads as part of that row. */
+export const proposal = style({ paddingInlineStart: '32px' });
+
 export const children = style({
   display: 'grid',
   gap: '2px',

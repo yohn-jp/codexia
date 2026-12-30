@@ -1,10 +1,7 @@
 import {
   type BrowserEditorDocument,
   type BrowserModuleContext,
-  type ChangeOperation,
-  type ChangeProposal,
   type ModuleStatus,
-  normalizedProposal,
   type SnapshotId,
   type SubjectReference,
   snapshotKey,
@@ -15,7 +12,6 @@ import { api } from '../api';
 import { readActionChangeSet } from '../api-knowledge';
 import { moduleBrowserLoaders } from '../generated/browser-modules';
 import { useSessionPrincipal } from '../session-access';
-import type { BrowserJournal, JournalProposalOwnership } from '../storage/journal';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './ContributionHost.css';
@@ -26,11 +22,8 @@ const NATIVE_REVIEW_REFERENCE_ACTIONS = new Set(['publishing.episodes.propose', 
 export function MountedContribution({
   item,
   projectId,
-  authorScope,
   snapshot,
   refresh,
-  journal,
-  onProposalStored,
   onNativeChangeSetProposed,
   readCurrentEditor,
   readManuscript,
@@ -39,6 +32,7 @@ export function MountedContribution({
   navigateDocument,
   listDocuments,
   resolveDocumentPath,
+  mountProposalMarker,
   openSubject,
   entityRequest,
   keepAcrossSnapshots = false,
@@ -48,11 +42,8 @@ export function MountedContribution({
 }: {
   item: UiContribution;
   projectId: string;
-  authorScope: string;
   snapshot: SnapshotId | null;
   refresh: () => Promise<void>;
-  journal: BrowserJournal | null;
-  onProposalStored: () => void;
   onNativeChangeSetProposed: (projectId: string, changeSetId: string) => void;
   readCurrentEditor: () => BrowserEditorDocument | null;
   readManuscript?: BrowserModuleContext['readManuscript'];
@@ -61,6 +52,7 @@ export function MountedContribution({
   navigateDocument?: (path: string) => Promise<void>;
   listDocuments?: BrowserModuleContext['listDocuments'];
   resolveDocumentPath?: BrowserModuleContext['resolveDocumentPath'];
+  mountProposalMarker?: BrowserModuleContext['mountProposalMarker'];
   openSubject?: (subject: SubjectReference) => void;
   /** A new object is a new request, also for the same entity. */
   entityRequest?: { readonly entityId: string };
@@ -154,8 +146,8 @@ export function MountedContribution({
     navigateDocument,
     listDocuments,
     resolveDocumentPath,
+    mountProposalMarker,
     openSubject,
-    onProposalStored,
     onNativeChangeSetProposed,
     refresh,
   });
@@ -168,8 +160,8 @@ export function MountedContribution({
       navigateDocument,
       listDocuments,
       resolveDocumentPath,
+      mountProposalMarker,
       openSubject,
-      onProposalStored,
       onNativeChangeSetProposed,
       refresh,
     };
@@ -181,8 +173,8 @@ export function MountedContribution({
     navigateDocument,
     listDocuments,
     resolveDocumentPath,
+    mountProposalMarker,
     openSubject,
-    onProposalStored,
     onNativeChangeSetProposed,
     refresh,
   ]);
@@ -226,7 +218,7 @@ export function MountedContribution({
         if (!element || cancelled) return;
         const context: BrowserModuleContext = {
           projectId,
-          // A panel that writes what it read renders against that version; `invoke` and `propose` refuse a newer one.
+          // A panel that writes what it read renders against that version; `invoke` refuses a newer one.
           get snapshot() {
             return writesFromRead && mountSnapshot ? mountSnapshot : getSnapshot();
           },
@@ -244,6 +236,7 @@ export function MountedContribution({
           },
           readDocumentTitle: path => hostCallbacksRef.current.readDocumentTitle?.(path),
           listDocuments: () => hostCallbacksRef.current.listDocuments?.() ?? [],
+          mountProposalMarker: (element, target) => hostCallbacksRef.current.mountProposalMarker?.(element, target) ?? (() => {}),
           resolveDocumentPath: async documentId => {
             const resolve = hostCallbacksRef.current.resolveDocumentPath;
             if (!resolve) throw new Error('この表示では文書を範囲に指定できません。');
@@ -282,90 +275,12 @@ export function MountedContribution({
               const changeSet = readActionChangeSet(result.data, nativeReviewReference);
               if (changeSet.projectId !== projectId) throw new Error('この変更セットは別の作品のものです。');
               hostCallbacksRef.current.onNativeChangeSetProposed(changeSet.projectId, changeSet.id);
-            } else if (result.ok && result.proposals?.length) {
-              if (!journal) throw new Error('ブラウザーの復旧用保存領域を使えないため、提案をパネルへ渡せませんでした。');
-              for (const proposal of result.proposals) await journal.putProposal(snapshot.projectId, authorScope, proposal);
-              if (result.proposals.length > 0) hostCallbacksRef.current.onProposalStored();
+            } else if (result.ok && result.changeSets?.length) {
+              const [reference] = result.changeSets;
+              if (reference.projectId !== projectId) throw new Error('この変更セットは別の作品のものです。');
+              hostCallbacksRef.current.onNativeChangeSetProposed(reference.projectId, reference.id);
             }
             return result;
-          },
-          propose: async (operations: ChangeOperation[], evidence) => {
-            const isCancelled = () => cancelled || controller.signal.aborted;
-            const abortError = () => new DOMException('Panel closed', 'AbortError');
-            if (isCancelled()) throw abortError();
-            if (!journal) throw new Error('ブラウザーの復旧用保存領域を使えないため、提案をパネルへ渡せませんでした。');
-            const snapshot = getSnapshot();
-            const proposalJournal = journal;
-            const ownedProposals = new Map<string, JournalProposalOwnership>();
-            // A cancelled POST may already be durable in Core even if no reply arrived.
-            // Once dispatch begins, the browser copy must survive for ID-based reconciliation.
-            let submissionMayHaveReachedCore = false;
-            const removeCancelledProposals = async () => {
-              if (submissionMayHaveReachedCore) return;
-              let removedAny = false;
-              for (const [proposalId, ownership] of ownedProposals) {
-                removedAny = (await proposalJournal.removeProposal(snapshot.projectId, authorScope, proposalId, ownership)) || removedAny;
-                ownedProposals.delete(proposalId);
-              }
-              if (removedAny) hostCallbacksRef.current.onProposalStored();
-            };
-            const persistWhileActive = async (proposal: ChangeProposal) => {
-              try {
-                const ownership = await proposalJournal.putProposal(snapshot.projectId, authorScope, proposal);
-                if (ownership) ownedProposals.set(proposal.id, ownership);
-              } catch (cause) {
-                if (!isCancelled()) throw cause;
-                await removeCancelledProposals();
-                throw abortError();
-              }
-              if (isCancelled()) {
-                await removeCancelledProposals();
-                throw abortError();
-              }
-            };
-
-            // Submit the shape Core stores, so the journaled copy and the server copy have one identity.
-            const submitted = normalizedProposal({
-              id: crypto.randomUUID(),
-              snapshot,
-              operations,
-              // The cookie-owner proposals endpoint assigns "author" regardless of the browser request's source.
-              source: 'author',
-              ...(evidence ? { evidence } : {}),
-            });
-            await persistWhileActive(submitted);
-            hostCallbacksRef.current.onProposalStored();
-            if (isCancelled()) {
-              await removeCancelledProposals();
-              throw abortError();
-            }
-
-            let proposal: ChangeProposal;
-            try {
-              submissionMayHaveReachedCore = true;
-              proposal = await api.propose(projectId, submitted, controller.signal);
-            } catch (cause) {
-              if (!isCancelled()) throw cause;
-              await removeCancelledProposals();
-              throw abortError();
-            }
-            if (isCancelled()) {
-              await removeCancelledProposals();
-              throw abortError();
-            }
-
-            await persistWhileActive(proposal);
-            const ownership = ownedProposals.get(submitted.id);
-            if (proposal.id !== submitted.id && ownership) {
-              await proposalJournal.removeProposal(snapshot.projectId, authorScope, submitted.id, ownership);
-              ownedProposals.delete(submitted.id);
-              if (isCancelled()) {
-                await removeCancelledProposals();
-                throw abortError();
-              }
-            }
-            hostCallbacksRef.current.onProposalStored();
-            return proposal;
           },
           refresh: () => hostCallbacksRef.current.refresh(),
         };
@@ -387,7 +302,7 @@ export function MountedContribution({
       if (snapshotControllerRef.current === snapshotController) snapshotControllerRef.current = null;
       dispose?.();
     };
-  }, [authorScope, item.action, item.id, item.module, journal, projectId, mountSnapshotId, keepAcrossSnapshots, writesFromRead, memory]);
+  }, [item.action, item.id, item.module, projectId, mountSnapshotId, keepAcrossSnapshots, writesFromRead, memory]);
 
   return (
     <article className={`contribution-card ${styles.card}`} aria-label={item.title}>

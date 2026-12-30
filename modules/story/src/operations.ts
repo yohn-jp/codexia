@@ -1,13 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
-import {
-  type ChangeOperation,
-  type FileChange,
-  type FileRevision,
-  nextOrderKey,
-  type ScopeRevision,
-  type SnapshotReader,
-  snapshotScopeRevision,
-} from '@codexia/contracts';
+import { nextOrderKey, type SnapshotReader } from '@codexia/contracts';
 import { assertStoryNotes, type StoryEntityType } from '@codexia/contracts/story-notes';
 import { moduleActionInputError, validateModuleActionInput } from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
@@ -219,29 +210,6 @@ export function containsEntityLink(raw: ObjectValue, target: string, kind: strin
   return false;
 }
 
-export async function storyEntityScopes(
-  reader: SnapshotReader,
-  virtualFiles?: ReadonlyMap<string, { content: string; revision: string | null }>,
-): Promise<ScopeRevision[]> {
-  const effectiveReader: SnapshotReader = virtualFiles
-    ? {
-        snapshot: reader.snapshot,
-        async read(path) {
-          const virtual = virtualFiles.get(path);
-          return virtual
-            ? { content: virtual.content, revision: virtual.revision ?? createHash('sha256').update(virtual.content, 'utf8').digest('hex') }
-            : reader.read(path);
-        },
-        async list(prefix) {
-          const base = await reader.list(prefix);
-          const virtual = [...virtualFiles.keys()].filter(path => path === prefix || path.startsWith(`${prefix}/`));
-          return [...new Set([...base, ...virtual])].sort((a, b) => a.localeCompare(b));
-        },
-      }
-    : reader;
-  return Promise.all(['bible', 'plot'].map(async prefix => ({ prefix, revision: await snapshotScopeRevision(effectiveReader, prefix) })));
-}
-
 export function nextSiblingOrder(
   entities: Iterable<{ type: string; raw: ObjectValue }>,
   type: 'chapter' | 'scene',
@@ -260,7 +228,6 @@ export function bindSceneManuscript(id: string, draft: ObjectValue) {
   draft.manuscript = path;
   return {
     path,
-    revision: null,
     content: `---\n${YAML.stringify({ title: typeof draft.title === 'string' ? draft.title : id, status: 'planned' })}---\n`,
   };
 }
@@ -328,37 +295,6 @@ export function validateStateEventReferences<T extends RelationEndpoint>(
     throw storyError('Location state object must be a location', errorCode);
   }
   return { subject, ...(object ? { object } : {}) };
-}
-
-export interface ProposedWrite {
-  path: string;
-  revision: string | null;
-  content: string | null;
-}
-
-export function buildOperation(input: {
-  reader: SnapshotReader;
-  reads: FileRevision[];
-  writes: ProposedWrite[];
-  readScopes?: ScopeRevision[];
-  message: string;
-  effect: ChangeOperation['effect'];
-  operationId?: string;
-}): ChangeOperation {
-  const requestedId = input.operationId?.trim();
-  const id = requestedId ? (requestedId.startsWith('story-') ? requestedId : `story-${requestedId}`) : `story-${randomUUID()}`;
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new TypeError('operationId must contain only letters, numbers, hyphens, and underscores');
-  return {
-    id,
-    generation: 0,
-    projectId: input.reader.snapshot.projectId,
-    baseProjectVersion: input.reader.snapshot.projectVersion,
-    effect: input.effect,
-    reads: input.reads,
-    ...(input.readScopes ? { readScopes: input.readScopes } : {}),
-    writes: input.writes.map((write): FileChange => ({ path: write.path, revision: write.revision, content: write.content })),
-    message: input.message,
-  };
 }
 
 export async function readTextFile(reader: SnapshotReader, path: string): Promise<{ content: string; revision: string | null }> {

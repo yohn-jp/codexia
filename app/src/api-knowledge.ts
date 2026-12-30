@@ -204,8 +204,13 @@ export const knowledgeApi = {
     return { ...result, changeSets };
   },
 
-  authorReviewFeed: async (projectId: string, limit = 50, signal?: AbortSignal): Promise<{ items: AuthorReviewFeedItem[] }> => {
-    const response = await persistenceReviewFeedGet(projectId, { limit }, options(signal));
+  authorReviewFeed: async (
+    projectId: string,
+    limit = 50,
+    signal?: AbortSignal,
+    cursor?: string,
+  ): Promise<{ items: AuthorReviewFeedItem[]; nextCursor?: string }> => {
+    const response = await persistenceReviewFeedGet(projectId, { limit, ...(cursor ? { cursor } : {}) }, options(signal));
     if (!Array.isArray(response.items)) return invalidResponse();
     const items = response.items as unknown as AuthorReviewFeedItem[];
     for (const item of items) {
@@ -228,7 +233,7 @@ export const knowledgeApi = {
         return invalidResponse();
       }
     }
-    return { ...response, items };
+    return { items, ...(response.nextCursor ? { nextCursor: response.nextCursor } : {}) };
   },
 
   nativeChangeSet: async (

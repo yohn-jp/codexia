@@ -63,6 +63,7 @@ import {
   type KnowledgeRelation,
   type LinkAssertionEvidenceCommand,
   type MentionLink,
+  MODULE_CHANGESET_SOURCE,
   type ModuleRecord,
   NOTE_CHANGESET_SOURCE,
   type OpenWorkExportRows,
@@ -71,7 +72,6 @@ import {
   type Project,
   type ProjectId,
   type ProjectPageCursor,
-  type ProposalReviewQueueOptions,
   type ProposeKnowledgeMergeCommand,
   PUBLISHING_CHANGESET_SOURCE,
   type RecordProjectAuditCommand,
@@ -88,6 +88,8 @@ import {
   type SaveKnowledgeRelationCommand,
   type SaveMentionLinkCommand,
   type SaveModuleRecordCommand,
+  STORY_ARTIFACTS,
+  STORY_CHANGESET_SOURCE,
   storyDocumentId,
   storyMetadata,
   type TextChange,
@@ -1122,52 +1124,6 @@ export class PostgresTransaction implements PersistenceTransaction {
     }));
   }
 
-  async listProposalReviewQueue(
-    projectIds: readonly ProjectId[] | null,
-    moduleId: string,
-    limit: number,
-    { excludePrivateProposals, privateProjectIds }: ProposalReviewQueueOptions = {},
-  ): Promise<{
-    unresolvedCount: number;
-    records: readonly { record: ModuleRecord; projectVersion: number }[];
-  }> {
-    if (
-      (projectIds !== null && (projectIds.length > 200 || new Set(projectIds).size !== projectIds.length)) ||
-      !Number.isInteger(limit) ||
-      limit < 1 ||
-      limit > 1000
-    )
-      throw validationError('Invalid proposal review scope or page size');
-    if (projectIds?.length === 0) return { unresolvedCount: 0, records: [] };
-    const scope = `FROM project p
-      JOIN module_record m ON m.project_id = p.id AND m.module_id = $2
-      LEFT JOIN unnest($1::uuid[]) WITH ORDINALITY AS scope(project_id, position) ON p.id = scope.project_id
-      WHERE ($1::uuid[] IS NULL OR scope.project_id IS NOT NULL)
-        AND m.key LIKE 'proposal:%' AND (m.value->>'state') IS DISTINCT FROM 'applied'
-        AND (cardinality($3::text[]) = 0 OR p.id = ANY($4::uuid[]) OR NOT EXISTS (
-          SELECT 1
-          FROM jsonb_path_query(m.value, '$.proposal.operations[*].writes[*].path') AS write_path(value)
-          WHERE write_path.value #>> '{}' = ANY($3::text[])
-        ))`;
-    const args = [projectIds, moduleId, excludePrivateProposals ? PRIVATE_PUBLISHING_PATHS : [], privateProjectIds ?? []];
-    // biome-ignore lint/plugin/no-inline-postgres-sql: Count and page use the same proposal filtering fragment.
-    const count = await this.query(`SELECT count(*) AS count ${scope}`, args);
-    const unresolvedCount = asNumber(count.rows[0]?.count);
-    const page = await this.query(
-      // biome-ignore lint/plugin/no-inline-postgres-sql: Count and page use the same proposal filtering fragment.
-      `SELECT m.*, p.version AS project_version ${scope}
-      ORDER BY scope.position, p.updated_at DESC, p.id, m.key LIMIT $5`,
-      [...args, limit],
-    );
-    return {
-      unresolvedCount,
-      records: page.rows.map(row => ({
-        record: mapModuleRecord(row),
-        projectVersion: asNumber(row.project_version),
-      })),
-    };
-  }
-
   async listPortableModuleRecords(
     projectId: ProjectId,
   ): Promise<{ records: AsyncIterable<ModuleRecord>; omittedAuthorityModules: readonly string[] }> {
@@ -1876,6 +1832,8 @@ export class PostgresTransaction implements PersistenceTransaction {
       command.provenance.source === HIERARCHY_CREATE_SOURCE ||
       command.provenance.source === HIERARCHY_UPDATE_SOURCE ||
       command.provenance.source === NOTE_CHANGESET_SOURCE ||
+      command.provenance.source === STORY_CHANGESET_SOURCE ||
+      command.provenance.source === MODULE_CHANGESET_SOURCE ||
       scopedModuleRecord
     ) {
       const sourceVersion = command.provenance.details.projectVersion;
@@ -1887,17 +1845,38 @@ export class PostgresTransaction implements PersistenceTransaction {
       readSet = await this.prepareNativeChangeSetReadSet(command.projectId, command.operations, command.readSet);
       await this.assertChangeSetReadSet(command.projectId, readSet);
     }
-    if (scopedModuleRecord) await this.assertChangeSetReadSet(command.projectId, readSet);
+    if (scopedModuleRecord || command.provenance.source === STORY_CHANGESET_SOURCE || command.provenance.source === MODULE_CHANGESET_SOURCE)
+      await this.assertChangeSetReadSet(command.projectId, readSet);
     const firstOperation = command.operations[0];
     if (command.provenance.source === VOCABULARY_CHANGESET_SOURCE && firstOperation?.type === 'module.record.save')
       await this.assertVocabularySource(firstOperation.command, true);
-    if (firstOperation?.type === 'document.create' && firstOperation.hierarchy) {
+    if (command.provenance.source === STORY_CHANGESET_SOURCE) {
+      // Parents created earlier in the set exist only at application, which repeats each ordinary check.
+      const pending = new Set<DocumentId>();
+      for (const operation of command.operations) {
+        if (operation.type !== 'document.create' || !operation.hierarchy || !operation.command.documentId) continue;
+        await this.checkHierarchyCreate(operation.command, operation.hierarchy, pending);
+        pending.add(operation.command.documentId);
+      }
+      for (const operation of command.operations) {
+        if (operation.type === 'story.hierarchy.save' && !pending.has(operation.command.documentId))
+          await this.assertStoryHierarchyIdentity(operation.command);
+      }
+    } else if (firstOperation?.type === 'document.create' && firstOperation.hierarchy) {
       const { documents, mappingRows } = await this.checkHierarchyCreate(firstOperation.command, firstOperation.hierarchy);
       // The validator bound every following operation to this new chapter. Check child identities and paths now,
       // then repeat the ordinary parent check at application once the earlier operation has created the chapter.
       for (const child of command.operations.slice(1)) {
         if (child.type !== 'document.create' || !child.hierarchy) throw validationError('Invalid hierarchy batch');
-        await this.checkHierarchyCreate(child.command, child.hierarchy, firstOperation.command.documentId, { documents, mappingRows });
+        await this.checkHierarchyCreate(
+          child.command,
+          child.hierarchy,
+          new Set(firstOperation.command.documentId ? [firstOperation.command.documentId] : []),
+          {
+            documents,
+            mappingRows,
+          },
+        );
       }
     }
     const id = command.id ?? (randomUUID() as ChangeSetId);
@@ -2000,7 +1979,9 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (
       changeSet.provenance.source === 'native-knowledge-service' ||
       changeSet.provenance.source === HIERARCHY_UPDATE_SOURCE ||
-      changeSet.provenance.source === NOTE_CHANGESET_SOURCE
+      changeSet.provenance.source === NOTE_CHANGESET_SOURCE ||
+      changeSet.provenance.source === STORY_CHANGESET_SOURCE ||
+      changeSet.provenance.source === MODULE_CHANGESET_SOURCE
     ) {
       const sourceVersion = changeSet.provenance.details.projectVersion;
       if (typeof sourceVersion !== 'number' || !Number.isInteger(sourceVersion))
@@ -2106,6 +2087,26 @@ export class PostgresTransaction implements PersistenceTransaction {
         return this.deleteDocument(operation.command);
       case 'module.record.save':
         return this.saveModuleRecord(operation.command);
+      case 'story.artifact.save':
+      case 'module.artifact.save': {
+        const { projectId, path, content, expectedVersion } = operation.command;
+        return this.saveModuleRecord({
+          projectId,
+          moduleId: STORY_ARTIFACTS,
+          key: path,
+          value: content === null ? { deleted: true } : { content, encoding: 'utf8' },
+          expectedVersion,
+        });
+      }
+      case 'scratch.file.save': {
+        const { projectId, path, content, encoding, expectedVersion } = operation.command;
+        return this.saveModuleRecord({ projectId, moduleId: STORY_ARTIFACTS, key: path, value: { content, encoding }, expectedVersion });
+      }
+      case 'story.hierarchy.save': {
+        const { expectedVersion: _observed, ...mapping } = operation.command;
+        await this.assertStoryHierarchyIdentity(mapping);
+        return this.saveHierarchyPathMapping(mapping);
+      }
       case 'document.create': {
         if (!operation.hierarchy) return this.createDocument(operation.command);
         if (!approvedBy) throw validationError('Approved hierarchy creation lacks its author approval identity');
@@ -2288,7 +2289,7 @@ export class PostgresTransaction implements PersistenceTransaction {
   private async checkHierarchyCreate(
     command: CreateDocumentCommand,
     hierarchy: HierarchyDocumentCreate,
-    pendingChapterId?: DocumentId,
+    pending?: ReadonlySet<DocumentId>,
     scope?: { documents: readonly Document[]; mappingRows: readonly ModuleRecord[] },
   ) {
     const { projectId, documentId } = command;
@@ -2332,9 +2333,11 @@ export class PostgresTransaction implements PersistenceTransaction {
     const currentVolume = volume && documentById.get(volume.documentId);
     const currentChapter = chapter && documentById.get(chapter.documentId);
     if (
-      (volume && (currentVolume?.kind !== 'volume' || currentVolume.parentId !== null || !matchesLookup(currentVolume, volume.lookupId))) ||
+      (volume &&
+        !pending?.has(volume.documentId) &&
+        (currentVolume?.kind !== 'volume' || currentVolume.parentId !== null || !matchesLookup(currentVolume, volume.lookupId))) ||
       (chapter &&
-        chapter.documentId !== pendingChapterId &&
+        !pending?.has(chapter.documentId) &&
         (currentChapter?.kind !== 'chapter' ||
           currentChapter.parentId !== volume?.documentId ||
           !matchesLookup(currentChapter, chapter.lookupId)))
@@ -2368,6 +2371,21 @@ export class PostgresTransaction implements PersistenceTransaction {
       null,
     );
     return created;
+  }
+
+  /** Story attributes never rename or relocate the identity of an existing hierarchy document. */
+  private async assertStoryHierarchyIdentity(command: SaveHierarchyPathMappingCommand): Promise<void> {
+    const { projectId, documentId, metadata, metadataPath, manuscriptPath } = command;
+    const document = await this.getDocument(projectId, documentId);
+    const mapping = await this.getModuleRecord(projectId, CORE_DOCUMENT_PATHS, documentId);
+    if (
+      !document ||
+      !mapping ||
+      mapping.value.metadataPath !== metadataPath ||
+      mapping.value.manuscriptPath !== manuscriptPath ||
+      storyDocumentId(document, metadata) !== storyDocumentId(document, storyMetadata(mapping.value))
+    )
+      throw validationError('Story attributes must keep the identity and paths of their hierarchy document');
   }
 
   private async assertHierarchyReorderScope(changeSet: ChangeSet): Promise<void> {

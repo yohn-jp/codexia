@@ -34,7 +34,7 @@ Desktop React WebとネイティブSwiftUI iOSは、同じ認証済みAPIを使�
 | Snapshot、operation、信頼済みmoduleの契約 | `packages/contracts` |
 | 正規record、revision、ChangeSetのinterface | `packages/persistence-contracts` |
 | PostgreSQL transaction、schema、検査済みmigration | `packages/persistence-postgres` |
-| Project read modelとmodule proposalの調整 | `packages/core` |
+| Project read modelとChangeSet提案の調整 | `packages/core` |
 | 認証、API入場制御、host連携 | `packages/api` |
 | 遅延module有効化と監督下のworker | `packages/module-runtime` |
 | 執筆、browser復旧、個別shell | `app` |
@@ -52,15 +52,14 @@ MID: 61cc7ee7a26c482ca820d40100000002
 STATEMENT: >>>
 **設計の対象:** Coreの内部構造を規定する。読者はCoreの設計者、実装者、レビュアーである。公開API、永続データ形式、承認方式、製品機能、PostgreSQLの所有権を変更するものではない。[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-logical-ownership-and-physical-structure, 論理的な責務と実装の階層化] をCoreに具体化する。
 
-CoreStoreは公開操作を束ねる唯一の調整入口であり、MutationCoordinatorの実装とCoreインスタンスの構築・内部の配線を担う。CoreStoreが単一であることは、Snapshot生成、検索、変更計画、永続化の詳細を同一クラス・ファイルに実装する理由にならない。パッケージの公開入口は公開型・操作のexportを担い、公開入口への内部からの逆向き依存を禁止する。
+CoreStoreは公開操作を束ねる唯一の調整入口であり、Coreインスタンスの構築・内部の配線を担う。CoreStoreが単一であることは、Snapshot生成、検索、変更計画、永続化の詳細を同一クラス・ファイルに実装する理由にならない。パッケージの公開入口は公開型・操作のexportを担い、公開入口への内部からの逆向き依存を禁止する。
 
 | 内部責務 | 所有する判断・処理 | 所有しない責務 |
 | --- | --- | --- |
 | Snapshot構築 | 一貫したDB読取からManifestを生成し、文書・階層・モジュールの投影を組み立てる | 現行版と固定版の選択、互換性移行、承認 |
 | Snapshotライフサイクル | SnapshotId解決、永続Manifest、互換性証明、明示保守 | 検索、統計、原稿編集、承認 |
 | Snapshot読取と派生索引 | 固定版のファイル読取、索引、キャッシュ、Tree・Scene・検索・統計・履歴の読取モデル | 永続化正本、承認、投影移行 |
-| Module Proposal調整 | 登録・承認・状態読取・適用・Receiptの整合、適用トランザクションの調整 | HTTP認証・認可、SQL、Native ChangeSetの状態管理 |
-| 適用時検証と書込 | 承認済み操作のPrecondition検証、順序付け、階層・原稿・Artifactの書込 | 独自トランザクション開始、独自承認・Receipt状態 |
+| 過去の提案記録の投影 | 撤去した提案経路が残した記録の読取専用の状態投影 | 提案の作成・承認・適用、記録の更新 |
 | Native ChangeSet計画 | 階層作成・削除・並べ替え・構成更新、原稿復元、許可済みModule Record操作の計画と登録 | ChangeSetの独立した適用機構、SQL、直接編集の迂回 |
 | Knowledge・Evidence | 既存の領域実装が所有する投影、識別、グラフ等の処理 | 第二のDB正本、独自の承認経路 |
 
@@ -100,20 +99,19 @@ TITLE: 変更調整とトランザクション境界
 [TEXT]
 MID: 61cc7ee7a26c482ca820d40100000006
 STATEMENT: >>>
-CoreのModule ProposalとPersistenceのNative ChangeSetは既存の異なる契約であり、内部構造の整理によって統合・増設しない。APIの認証・認可は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]、正規のDB操作と原子性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル] およびPersistenceの既存契約が所有する。
+変更の提案・承認・適用の正本はPersistenceのNative ChangeSetだけとする。内部構造の整理で別の提案契約を増設しない。APIの認証・認可は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]、正規のDB操作と原子性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル] およびPersistenceの既存契約が所有する。
 
-Module Proposalの登録、承認、適用は公開入口を維持し、それぞれの永続状態の読取・照合・更新を同じ所有領域に置く。適用処理では、次の順序と境界を保つ。
+承認と適用はChangeSet全体を単位とする。適用はProjectの変更を直列化したトランザクション内で、承認状態、Project Version、Read Set、Knowledge・EvidenceのRevisionを照合し、全操作、Project Version、Receiptを一括して確定する。適用済みの再実行は既存Receiptを返し、拒否時に部分的な書込やReceiptを残さない。
 
-1. 入力契約とProject Scopeを確認する。
-2. PersistenceTransactionでProjectの変更を直列化し、正確なOperation Digestと承認状態を照合する。
-3. 適用済みの同一操作は既存Receiptを返す。複数の正確な承認済みコピーに必要なReceiptを記録する。再実行によって書込やVersion更新を重複させない。
-4. 未適用なら現在のManifest、Revision、Knowledge・EvidenceのRevision、Scope・Sibling Membership等の適用条件を確認し、永続化された承認者を確定する。
-5. 同じトランザクションで順序付けられた階層・原稿・Artifactの書込を適用し、Project Versionを確定する。
-6. 書込後の正規状態からReceiptを組み立て、承認済みProposalの状態・Receiptを保存してからコミットする。
-
-Precondition検証・書込処理・Receipt処理を内部単位へ分けても、トランザクションを分割せず、Lock・再実行判定・失敗時Rollbackの順序を変更しない。書込単位は呼出元から受け取ったトランザクション内で動作し、独自の承認・Project Version更新方針・再試行機構を持たない。拒否時に部分的な書込やReceiptを残してはならない。
+以前の方式で保存した提案記録（core.authority.proposals）は読取専用の履歴とする。状態、操作単位の承認、適用Receipt、提案主体を保持し、登録・承認・適用の入口は設けない。旧記録の識別子は新しいChangeSetの登録に再利用せず、legacy_proposal_identityとして拒否する。未完了・部分承認済みの記録はレビュー一覧に未適用の変更内容を表示し、必要なものは作者が通常の編集または新しい識別子の提案で出し直して改めて承認する。旧記録からの自動変換・自動適用は行わない。レビュー一覧は旧記録とChangeSetを新しい順にカーソルで読み、全件に到達できるようにする。
 
 Native ChangeSetの計画は既存PersistenceのChangeSet登録・承認・適用を再利用する。階層の作成・削除・並べ替え・構成更新は、同一契約のProject Fence、Idempotency照合、階層読取と論理ID解決を共有する。操作固有の親子・所属・順序・Read/Write Set・Provenance・エラー判定は各操作の所有者に残す。構成更新（改名・親移動・配置）は、作者が観測したProject Versionと対象の正規所属を前提とする。配置の位置は同じ親に属する同種の階層ノード（巻・章・場面）の中で指定する。ノート等の別種類の文書には書き込まない。配置による兄弟の順序変更は型付き操作とRead/Write Setに明示し、承認・適用時もそのProject Versionを検証する。本文Revisionを作り直さない。Replay判定より先に新規要求向けのVersion検証を行うなど、既存の再実行意味を変えてはならない。原稿復元、Publishing設定は固有の入力契約とSnapshot・Idempotency条件を維持し、共通化のための汎用Mutation Engineを作らない。
+
+Storyの人物・設定などの正本は、Story資料のパスをキーとする既存の内部記録と、目次文書ごとの属性記録とする。Story ChangeSet（provenance source native-story-change）だけが型付き操作story.artifact.saveとstory.hierarchy.saveでこれらを書き込む。前者は目次以外のStory資料、後者は目次文書の属性を対象とし、各操作は観測した記録版をRead Setに宣言する。登録・承認・適用はProject Versionを検証し、表題・親・順序・本文Revisionは文書側が所有する。
+
+モジュールが所有する状態ファイル（meta/scriptorium/modules/<moduleId>/配下）は、そのモジュールのChangeSet（native-story-changeまたはnative-module-change）だけがmodule.artifact.saveで書き込み、観測した記録版をRead Setに宣言する。モジュールは本文をmanuscript.save、場面属性をstory.metadata.saveでパスと全文により指定でき、CoreがChangeSet登録時にdocument.saveとstory.hierarchy.saveへ解決する。story.metadata.saveは識別子・親・本文の対応を変更しない。表題と順序はStoryだけが変更でき、同じChangeSetのdocument.updateになる。Storyの一回の操作は変更する全ファイルを記録ごとに併合し、分割して承認・適用できない一つのChangeSetにする。再試行はfindChangeSetが返す登録済みの参照と根拠で判定する。
+
+module actionはproposeChangeSetで型付き書込の組を一つのNative ChangeSetとして登録する。Coreはaction Snapshotと同じProject Versionを前提に記録版を解決し、Read/Write Setと根拠をChangeSetに固定する。同じproposalIdの再送は同じChangeSetを返し、異なる内容は拒否する。委譲された書込主体は全操作のeffectが許可される場合だけ同一取引で承認・適用する。
 
 原稿・ノートの生Markdown編集はCore Actionのcore.operation.saveでNative ChangeSetへ登録できる。変更範囲は固定Revisionに対するUTF-16位置であり、既存のPersistenceのdocument.saveと同じ再生・Hash・証拠位置更新を使用する。変更の承認・適用は既存の経路に従う。
 
@@ -182,13 +180,13 @@ MID: da475516d4a14ad0170adc3b164da445
 STATEMENT: >>>
 Documentの保存には、観測したbase revision、正確なtext変更、結果hash、idempotency keyが必要である。baseが古い場合は競合とし、作者の下書きを上書きしない。revisionの復元では新しい変更不能revisionを作る。再試行時には書き込みを重複させず、元の成功結果を返す。
 
-moduleとMCPにはreadおよびproposal portを提供する。既存proposalを承認できるのは認証済み作者の境界だけである。新規共同執筆要求は [LINK: DOC-ARCHITECTURE-MCP-OAUTH, 共同執筆の認可] に従い、対応ActionのChangeSet生成・承認・適用が同一取引にある場合だけ委譲を認める。承認対象のoperationはread/write setとscope guardを宣言し、PostgreSQL transactionが前提条件を再検証して原子的に書き込む。永続proposal状態と適用receiptは、processやローカル状態を置き換えても保持する。取消や応答の喪失だけを根拠に、受け付けた書き込みがrollbackされたと判断しない。
+moduleとMCPにはreadおよびproposal portを提供する。既存proposalを承認できるのは認証済み作者の境界だけである。新規共同執筆要求は [LINK: DOC-ARCHITECTURE-MCP-OAUTH, 共同執筆の認可] に従い、対応ActionのChangeSet生成・承認・適用が同一取引にある場合だけ委譲を認める。承認対象のChangeSetはread/write setとscope guardを宣言し、PostgreSQL transactionが前提条件を再検証して原子的に書き込む。ChangeSetの状態と適用receiptは、processやローカル状態を置き換えても保持する。取消や応答の喪失だけを根拠に、受け付けた書き込みがrollbackされたと判断しない。
 
 作者が確認した Knowledge マージと承認済み Knowledge マージ ChangeSet は、同じ Persistence の計画処理とトランザクション実装を使用する。参照の移管とマージ監査記録の前に、project version と preview digest を照合する。
 
 マージの取得上限は作品全体ではなく、操作対象に関係する完全な参照集合に適用する。Assertion は対象ノードの `proposition` と `narrativeTime` の任意深度にある値（配列要素を含む）、および `perspective` を漏れなく照合する。DB の抽出条件が上位集合を返す場合も、既存の参照判定で絞り込んだ後の集合の完全性を証明する。対象に無関係な Assertion の件数だけを理由に拒否しない。関連 Assertion の上限は 1,000 件とし、上限超過または完全性が証明できない場合は拒否する。取得上限に一致しただけの結果を完全とはみなさない。未対応の参照形式を検出した場合は従来どおり拒否し、Preview と Apply は同じ参照判定と競合判定を使用する。承認・digest・project fence・原子的な参照移管の境界は変更しない。
 
-BrowserのIndexedDBには、復旧可能な下書きと保留中のproposalを正規recordとは分けて保存する。編集中はinputとIMEの状態を即時の正本として扱う。保存済み表示にはdatabaseの結果と、それに対応する永続ローカルjournalの遷移を必要とする。競合、storage error、応答不明の場合も復旧用dataを保持する。author／project scopeとnavigation generationで遅れて届く応答を遮断する。
+BrowserのIndexedDBには、復旧可能な下書きを正規recordとは分けて保存する。編集中はinputとIMEの状態を即時の正本として扱う。保存済み表示にはdatabaseの結果と、それに対応する永続ローカルjournalの遷移を必要とする。競合、storage error、応答不明の場合も復旧用dataを保持する。author／project scopeとnavigation generationで遅れて届く応答を遮断する。
 <<<
 
 [[/SECTION]]

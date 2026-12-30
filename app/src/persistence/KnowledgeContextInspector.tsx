@@ -28,6 +28,7 @@ import {
   perspectiveLabel,
 } from './knowledge-status-label';
 import { persistenceLabels } from './labels';
+import { ProposalMarker } from './proposals/SubjectProposals';
 import type { EvidenceRevisionIdentity } from './saved-evidence';
 import type { SubjectTab } from './subject/subject';
 
@@ -269,6 +270,7 @@ export function KnowledgeContextInspector({
     <section className={styles.root} aria-label={persistenceLabels.nodeDetail}>
       <header className={styles.header}>
         <h3 className={styles.title}>{node.name}</h3>
+        <ProposalMarker subject={{ kind: 'knowledge', id: node.id }} label={node.name} />
         <p className={styles.kicker}>
           {knowledgeTypeLabel(node.type)} · {knowledgeStatusLabel(node.status)}
         </p>
@@ -578,6 +580,7 @@ export function KnowledgeContextInspector({
                         {statementText} · {assertionModalityLabel(assertion.modality)} · {perspectiveLabel(assertion.perspective)} ·{' '}
                         {knowledgeStatusLabel(assertion.status)}
                       </p>
+                      <ProposalMarker subject={{ kind: 'assertion', id: assertion.id }} label={statementText || '命題'} />
                       {Object.keys(assertion.narrativeTime ?? {}).length > 0 && (
                         <p className={styles.meta}>時点: {JSON.stringify(assertion.narrativeTime)}</p>
                       )}

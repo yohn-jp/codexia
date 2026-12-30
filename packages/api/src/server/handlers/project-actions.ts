@@ -184,16 +184,16 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
         boundSnapshot !== undefined,
         requireCurrentMcpAssignment,
       );
-      if (member && respondAsyncRequested) {
-        const propose = host.propose;
-        // An accepted job outlives the request's member lock, so its proposal takes the lock and reads the assignment again.
-        host.propose = (...proposal) =>
+      if (member && respondAsyncRequested && host.proposeChangeSet) {
+        const proposeChangeSet = host.proposeChangeSet;
+        // An accepted job outlives the request's member lock, so its ChangeSet takes the lock and reads the assignment again.
+        host.proposeChangeSet = (...proposal) =>
           domainJobId
             ? commit(async () => {
                 await authorizeActionProposal();
-                return propose(...proposal);
+                return proposeChangeSet(...proposal);
               })
-            : propose(...proposal);
+            : proposeChangeSet(...proposal);
       }
       if (descriptor.module === 'core') {
         const coreAction = host.actions?.find(({ action }) => action.id === descriptor.id)?.action;
@@ -211,11 +211,6 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
           linkedReader: async (repositoryId: string) => {
             if (!host.linkedReader) throw new Error('Linked repository readers are not available');
             return host.linkedReader(repositoryId);
-          },
-          propose: async (operations, evidence, proposalId) => {
-            if (coreAction.effect !== 'propose')
-              throw httpFailure(403, 'ACTION_EFFECT_DENIED', 'Read-only Core actions cannot propose changes');
-            return host.propose(operations, evidence, proposalId, signal);
           },
           runJob: async request => ({
             ok: false,

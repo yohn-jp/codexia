@@ -30,6 +30,12 @@ test('audit cursor preflight rejects malformed input but admits a valid continua
     assert.equal((await expectedDomainRejection({ ...base, operation, query: `cursor=${cursor(invalid)}` })).code, 'INVALID_CURSOR');
   }
 });
+test('review cursor preflight rejects malformed input but admits a valid continuation', async () => {
+  const operation = 'GET /api/v1/persistence/projects/{projectId}/review-feed';
+  assert.equal((await expectedDomainRejection({ ...base, operation, query: 'cursor=0' })).code, 'INVALID_CURSOR');
+  const cursor = Buffer.from(JSON.stringify(['core-proposal', 'fixture', '2026-11-20T00:00:00.000123Z'])).toString('base64url');
+  assert.equal(await expectedDomainRejection({ ...base, operation, query: `cursor=${cursor}` }), null);
+});
 test('duplicate archive graph identity is semantic; malformed shape is not', async () => {
   const operation = 'POST /api/v1/persistence/import';
   const archive = {

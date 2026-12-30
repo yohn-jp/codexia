@@ -16,6 +16,7 @@ import { persistenceLabels } from '../labels';
 import * as knowledgeStyle from '../PersistenceKnowledge.css';
 import * as linkActions from '../PersistenceLinkActions.css';
 import * as noticeStyle from '../PersistenceNotice.css';
+import { ProposalMarker } from '../proposals/SubjectProposals';
 import { StorySubjectDetail, StorySubjectList, storyName, storyTypeLabel } from '../subject/StorySubjects';
 import { SubjectTabs } from '../subject/SubjectTabs';
 import { linkedKnowledge, soleKnowledgeSubject, soleStorySubject } from '../subject/subject';
@@ -121,6 +122,7 @@ export function KnowledgeSection({
   const soleEntityId = subject?.kind === 'knowledge' ? soleStorySubject(associations, subject.id) : null;
   const linkedEntity = soleEntityId ? storyById.get(soleEntityId) : undefined;
   const storyOnly = storyEntityId && !sameKnowledge ? storyById.get(storyEntityId) : undefined;
+  const shownEntity = storyOnly ?? linkedEntity;
   const openStory = (entityId: string) => hub.open({ kind: 'story', id: entityId });
   const linkedName = (id: string): string => {
     const entity = storyById.get(id);
@@ -342,6 +344,7 @@ export function KnowledgeSection({
                 <span>{knowledgeStatusLabel(node.status)}</span>
               </small>
             </button>
+            <ProposalMarker subject={{ kind: 'knowledge', id: node.id }} label={node.name} />
             {canWrite && node.status === 'proposed' && (
               <Button
                 tone="outline"
@@ -396,6 +399,15 @@ export function KnowledgeSection({
               </Button>
             ) : null}
             {storyOnly ? <h3 className={subjectStyle.title}>{storyName(storyOnly)}</h3> : null}
+            {subject.kind === 'knowledge' && (
+              <ProposalMarker
+                subject={{ kind: 'knowledge', id: subject.id }}
+                label={selectedNode?.id === subject.id ? selectedNode.name : 'この知識'}
+              />
+            )}
+            {shownEntity?.filePath !== undefined && (
+              <ProposalMarker subject={{ kind: 'story-artifact', id: shownEntity.filePath }} label={storyName(shownEntity)} />
+            )}
             {termReference && subject.kind === 'knowledge' && (
               <Button type="button" tone="ghost" size="compact" onClick={termReference}>
                 用語の参照文書を開く

@@ -1,11 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { type ChangeOperation, type ChangeProposal, codePointLength } from '@codexia/contracts';
+import { codePointLength } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
-import { isPersistedProposalWithinSizeLimit } from '@codexia/core/proposal-size';
 import { httpFailure, isRecord } from './http-support.js';
-import type { ProjectAccess } from './project-access.js';
 
 const MAX_SCRATCH_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+const MAX_SCRATCH_CHANGE_BYTES = 8 * 1024 * 1024;
 
 function hasBase64AlphabetAndPadding(value: string): boolean {
   if (value.length % 4 !== 0) return false;
@@ -32,14 +31,8 @@ function hasBase64AlphabetAndPadding(value: string): boolean {
   return true;
 }
 
-// Scratch capture: validates the author's input, then proposes, approves and applies one metadata operation through Core.
-export async function createScratch(
-  deps: { store: CoreStore; freshReader: ProjectAccess['freshReader'] },
-  projectId: string,
-  value: unknown,
-  authorScope: string,
-): Promise<unknown> {
-  const { store, freshReader } = deps;
+// Scratch capture: validates the author's input, then saves the note and attachments as one approved and applied ChangeSet.
+export async function createScratch(store: CoreStore, projectId: string, value: unknown, authorScope: string): Promise<unknown> {
   if (
     !isRecord(value) ||
     typeof value.text !== 'string' ||
@@ -89,8 +82,6 @@ export async function createScratch(
   if (!text.trim() && attachments.length === 0)
     throw httpFailure(400, 'INVALID_SCRATCH', 'Scratch text or at least one attachment is required');
   const filePath = `meta/scratch/${id}.md`;
-  const reader = await freshReader(projectId);
-  const old = await reader.read(filePath);
   const markdownLines = [
     '---',
     `id: ${JSON.stringify(id)}`,
@@ -114,37 +105,13 @@ export async function createScratch(
     markdownLines.push(`${attachment.mimeType.startsWith('image/') ? '!' : ''}[${label}](${destination})`, '');
   }
   const markdown = markdownLines.join('\n');
-  const writes: ChangeOperation['writes'] = [{ path: filePath, revision: old?.revision ?? null, content: markdown }];
-  for (const attachment of attachments) {
-    const previous = await reader.read(attachment.path, 'base64');
-    writes.push({
-      path: attachment.path,
-      revision: previous?.revision ?? null,
-      content: attachment.content.toString('base64'),
-      encoding: 'base64',
-    });
-  }
-  const operation: ChangeOperation = {
-    id: randomBytes(16).toString('hex'),
-    generation: 0,
-    projectId,
-    baseProjectVersion: reader.snapshot.projectVersion,
-    effect: 'metadata',
-    reads: writes.map(({ path, revision }) => ({ path, revision })),
-    writes,
-    message: `scratch: ${id}`,
-  };
-  const proposalInput: ChangeProposal = {
-    id: randomBytes(16).toString('hex'),
-    snapshot: reader.snapshot,
-    operations: [operation],
-    source: 'author',
-  };
-  if (!isPersistedProposalWithinSizeLimit(proposalInput))
-    throw httpFailure(413, 'SCRATCH_ATTACHMENT_TOO_LARGE', 'Scratch submission exceeds the 8 MiB persisted proposal limit');
-  const proposal = await store.propose(projectId, proposalInput);
-  await store.approve(projectId, { proposalId: proposal.id, operationIds: [operation.id], authorScope });
-  const receipt = await store.apply(projectId, operation, authorScope);
+  const files: Array<{ path: string; content: string; encoding: 'utf8' | 'base64' }> = [
+    { path: filePath, content: markdown, encoding: 'utf8' },
+    ...attachments.map(({ path, content }) => ({ path, content: content.toString('base64'), encoding: 'base64' as const })),
+  ];
+  if (Buffer.byteLength(JSON.stringify(files), 'utf8') > MAX_SCRATCH_CHANGE_BYTES)
+    throw httpFailure(413, 'SCRATCH_ATTACHMENT_TOO_LARGE', 'Scratch submission exceeds the 8 MiB stored change limit');
+  const { changeSet } = await store.saveScratch(projectId, files, authorScope, `scratch:${id}`);
   return {
     id,
     path: filePath,
@@ -152,7 +119,6 @@ export async function createScratch(
     ...(source ? { source } : {}),
     sceneId: sceneId ?? null,
     attachments: attachments.map(({ filename, path, mimeType }) => ({ filename, path, mimeType })),
-    proposal,
-    receipt,
+    changeSet: { id: changeSet.id, projectId: changeSet.projectId },
   };
 }

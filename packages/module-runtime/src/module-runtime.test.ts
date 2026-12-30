@@ -4,19 +4,18 @@ import { fileURLToPath } from 'node:url';
 import type {
   ActionDescriptor,
   ActionResult,
-  ChangeOperation,
-  ChangeProposal,
   JobRequest,
   ModuleAction,
   ModuleActionContext,
+  ModuleChangeSetProposal,
   ModuleDefinition,
   ModuleId,
   ModuleManifest,
-  ProposalEvidence,
   SnapshotId,
   ValueSchema,
   WorkerService,
 } from '@codexia/contracts';
+import { registerChangeSet } from '@codexia/contracts';
 import { createStoryActions } from '../../../modules/story/src/actions.js';
 import {
   type ActionHostContext,
@@ -72,24 +71,14 @@ function readContext(signal = new AbortController().signal) {
       },
     },
     signal,
-    async propose(): Promise<ChangeProposal> {
-      throw new Error('not used');
-    },
   };
 }
 
-function proposalOperation(): ChangeOperation {
-  return {
-    id: 'operation-1',
-    generation: 1,
-    projectId: snapshot.projectId,
-    baseProjectVersion: snapshot.projectVersion,
-    effect: 'metadata',
-    reads: [],
-    writes: [{ path: 'meta/scriptorium/modules/story/settings.yaml', revision: null, content: 'setting: true\n' }],
-    message: 'Update story setting',
-  };
-}
+const noteChange = (proposalId?: string): ModuleChangeSetProposal => ({
+  ...(proposalId ? { proposalId } : {}),
+  operations: [{ type: 'module.record.save', effect: 'metadata', key: 'note', value: {}, expectedVersion: null }],
+});
+const reference = (id = 'proposal-1') => ({ id, projectId: snapshot.projectId });
 
 test('metadata resolution rejects unknown, absent, version, dependency, cycle, and capability failures without loading code', () => {
   const base = manifest('story');
@@ -476,7 +465,6 @@ test('module job descriptors reject read actions and malformed ASCII types', asy
 
 test('declared module jobs pass the exact validated action result and proposals to the host once', async () => {
   const metadata = manifest('story');
-  const operation = proposalOperation();
   let executions = 0;
   let tracks = 0;
   let observed: { descriptor: ActionDescriptor; snapshot: SnapshotId; signal: AbortSignal } | undefined;
@@ -494,7 +482,7 @@ test('declared module jobs pass the exact validated action result and proposals 
           outputSchema: schema,
           async invoke(_input, context) {
             executions += 1;
-            await context.propose([operation], undefined, 'summary-refresh-proposal');
+            await registerChangeSet(context, noteChange('summary-refresh-proposal'));
             return { ok: true, snapshot: context.reader.snapshot, data: { refreshed: true } };
           },
         }),
@@ -503,8 +491,8 @@ test('declared module jobs pass the exact validated action result and proposals 
   const host = {
     ...readContext(),
     access: 'owner' as const,
-    async propose(operations: ChangeOperation[], _evidence: unknown, proposalId?: string): Promise<ChangeProposal> {
-      return { id: proposalId ?? 'proposal-1', snapshot, operations, source: 'module' };
+    async proposeChangeSet(_moduleId: string, input: ModuleChangeSetProposal) {
+      return reference(input.proposalId);
     },
     async trackDomainJob(
       descriptor: ActionDescriptor & { job: NonNullable<ActionDescriptor['job']> },
@@ -536,7 +524,7 @@ test('declared module jobs pass the exact validated action result and proposals 
       ok: true,
       snapshot,
       data: { refreshed: true },
-      proposals: [{ id: 'summary-refresh-proposal', snapshot, operations: [operation], source: 'module' }],
+      changeSets: [reference('summary-refresh-proposal')],
     });
   } finally {
     await runtime.shutdown();
@@ -926,7 +914,6 @@ test('enabled idle modules import no heavy capability; proposals are host-issued
   let loaded = 0;
   let created = 0;
   let forwardedProposalId: string | undefined;
-  const operation = proposalOperation();
   const runtime = new ModuleRuntime({
     manifests: [metadata],
     enabled: ['story'],
@@ -950,7 +937,7 @@ test('enabled idle modules import no heavy capability; proposals are host-issued
           async invoke(_input, actionContext) {
             const lease = await context.acquireCapability<{ id: string }>('model:test');
             await lease.release();
-            await actionContext.propose([operation], undefined, 'mcp-batch-1');
+            await registerChangeSet(actionContext, noteChange('mcp-batch-1'));
             return { ok: true, snapshot, data: { accepted: false } };
           },
         });
@@ -965,20 +952,20 @@ test('enabled idle modules import no heavy capability; proposals are host-issued
   assert.equal(runtime.status('story').availability, 'enabled-idle');
   const host = {
     ...readContext(),
-    async propose(operations: ChangeOperation[], _evidence: ProposalEvidence[] | undefined, proposalId?: string): Promise<ChangeProposal> {
-      forwardedProposalId = proposalId;
-      return { id: proposalId ?? 'proposal-1', snapshot, operations, source: 'module' };
+    async proposeChangeSet(_moduleId: string, input: ModuleChangeSetProposal) {
+      forwardedProposalId = input.proposalId;
+      return reference(input.proposalId);
     },
   };
   const result = await runtime.invokeAction('story', 'propose', {}, host);
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(forwardedProposalId, 'mcp-batch-1', "the host receives the caller's stable proposal ID");
   if (result.ok) {
-    assert.deepEqual(result.proposals, [{ id: 'mcp-batch-1', snapshot, operations: [operation], source: 'module' }]);
+    assert.deepEqual(result.changeSets, [reference('mcp-batch-1')]);
   }
   // Without the read effect the proposal content stays behind: only its identity is disclosed.
   const proposeOnly = await runtime.invokeAction('story', 'propose', {}, { ...host, allowedEffects: ['propose'] });
-  assert.deepEqual(proposeOnly, { ok: true, snapshot, data: { proposalIds: ['mcp-batch-1'] } });
+  assert.deepEqual(proposeOnly, { ok: true, snapshot, data: { proposalIds: [], changeSetIds: ['mcp-batch-1'] } });
   await runtime.shutdown();
 });
 
@@ -994,7 +981,6 @@ test('per-call proposal cancellation reaches the host and prevents a late propos
     finishProposal = resolve;
   });
   const callController = new AbortController();
-  const operation = proposalOperation();
   const runtime = new ModuleRuntime({
     manifests: [metadata],
     enabled: ['story'],
@@ -1007,7 +993,7 @@ test('per-call proposal cancellation reaches the host and prevents a late propos
           inputSchema: schema,
           outputSchema: schema,
           async invoke(_input, action) {
-            await action.propose([operation], undefined, 'mcp-cancelled', callController.signal);
+            await registerChangeSet(action, noteChange('mcp-cancelled'), callController.signal);
             return { ok: true, snapshot, data: { accepted: false } };
           },
         }),
@@ -1015,16 +1001,11 @@ test('per-call proposal cancellation reaches the host and prevents a late propos
   });
   const host = {
     ...readContext(),
-    async propose(
-      operations: ChangeOperation[],
-      _evidence: ProposalEvidence[] | undefined,
-      proposalId?: string,
-      signal?: AbortSignal,
-    ): Promise<ChangeProposal> {
+    async proposeChangeSet(_moduleId: string, input: ModuleChangeSetProposal, signal: AbortSignal) {
       hostSignal = signal;
       startProposal();
       await hostProposal;
-      return { id: proposalId ?? 'proposal-1', snapshot, operations, source: 'module' };
+      return reference(input.proposalId);
     },
   };
 
@@ -1896,7 +1877,7 @@ test('HTTP contributions are hidden until activation and public reads cannot pro
             access: 'public',
             effect: 'read',
             async handle(_request, context) {
-              await context.propose([proposalOperation()]);
+              await registerChangeSet(context, noteChange());
               return Response.json({ ok: true });
             },
           },
@@ -1981,9 +1962,9 @@ test('HTTP contributions are hidden until activation and public reads cannot pro
       linkedReaderCalls += 1;
       return { ...readContext().reader, snapshot: { ...snapshot, projectId: 'repo-linked' } };
     },
-    async propose(operations: ChangeOperation[]): Promise<ChangeProposal> {
+    async proposeChangeSet() {
       proposals += 1;
-      return { id: 'proposal-http', snapshot, operations, source: 'module' };
+      return reference('proposal-http');
     },
   };
   const denied = await runtime.invokeHttp('publishing', 'public-read', new Request('http://localhost/public/status'), host);
@@ -2094,7 +2075,7 @@ test('owner compute HTTP contributions can compose reads, compute, and jobs but 
               const nestedProposal = await context.invoke('story.propose', {});
               let directProposalCode: string | undefined;
               try {
-                await context.propose([proposalOperation()]);
+                await registerChangeSet(context, noteChange());
               } catch (error) {
                 directProposalCode = (error as { code?: string }).code;
               }
@@ -2127,9 +2108,9 @@ test('owner compute HTTP contributions can compose reads, compute, and jobs but 
   const host = {
     ...readContext(),
     access: 'owner' as const,
-    async propose(operations: ChangeOperation[]): Promise<ChangeProposal> {
+    async proposeChangeSet() {
       hostProposalCalls += 1;
-      return { id: 'unexpected-proposal', snapshot, operations, source: 'module' };
+      return reference('unexpected-proposal');
     },
   };
   try {
@@ -2326,7 +2307,7 @@ test('module disable bounds the drain and rejects both a late proposal and a lat
             markStarted();
             await release;
             try {
-              await action.propose([proposalOperation()]);
+              await registerChangeSet(action, noteChange());
             } catch (error) {
               proposalFailure = error;
             }
@@ -2342,9 +2323,9 @@ test('module disable bounds the drain and rejects both a late proposal and a lat
   });
   const host = {
     ...readContext(),
-    async propose(): Promise<ChangeProposal> {
+    async proposeChangeSet() {
       proposalCalls += 1;
-      return { id: 'proposal-late', snapshot, operations: [], source: 'module' };
+      return reference('proposal-late');
     },
   };
   const invocation = runtime.invokeAction('assistant', 'assistant.wait', {}, host);
@@ -2548,7 +2529,7 @@ test('host action-effect ceilings filter discovery and independently deny nested
               const nested = await context.invoke('story.compute', {});
               let proposalError: string | undefined;
               try {
-                await context.propose([proposalOperation()]);
+                await registerChangeSet(context, noteChange());
               } catch (error) {
                 proposalError = error instanceof ModuleRuntimeError ? error.code : 'unknown';
               }
@@ -2575,7 +2556,7 @@ test('host action-effect ceilings filter discovery and independently deny nested
     access: 'owner',
     caller: 'external-agent',
     allowedEffects: ['read'],
-    async propose() {
+    async proposeChangeSet(): Promise<never> {
       proposalExecutions += 1;
       throw new Error('proposal port must not be reached');
     },
@@ -2627,7 +2608,7 @@ test('a proposing action composes reads for itself while the propose-only client
             async invoke(_input, context) {
               const stored = await context.invoke('story.read', {});
               if (!stored.ok) return stored;
-              await context.propose([proposalOperation()]);
+              await registerChangeSet(context, noteChange());
               return { ok: true, snapshot: context.reader.snapshot, data: stored.data };
             },
           },
@@ -2664,13 +2645,13 @@ test('a proposing action composes reads for itself while the propose-only client
     access: 'owner',
     caller: 'external-agent',
     allowedEffects: ['propose'],
-    async propose() {
-      return { id: 'registered', snapshot, operations: [proposalOperation()], source: 'mcp' };
+    async proposeChangeSet() {
+      return reference('registered');
     },
   };
   t.after(() => runtime.shutdown());
 
-  const identities = { ok: true, snapshot, data: { proposalIds: ['registered'] } };
+  const identities = { ok: true, snapshot, data: { proposalIds: [], changeSetIds: ['registered'] } };
   assert.deepEqual(await runtime.invokeAction('story', 'story.submit', {}, host), identities);
   const response = await runtime.invokeHttp('story', 'stream', new Request('https://api.example.test/stream', { method: 'POST' }), host);
   const payload = (await response.json()) as { read: ActionResult; submit: ActionResult };

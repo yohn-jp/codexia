@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import type { ChangeOperation } from '@codexia/contracts';
 import { ApiError, api } from './api.js';
 
 const originalFetch = globalThis.fetch;
@@ -34,41 +33,10 @@ test('audit browser API rejects an invalid runtime profile in the version respon
   await assert.rejects(api.version(), invalid);
 });
 
-test('audit browser API validates PostgreSQL apply receipts before recovery accepts them', async () => {
-  const operation: ChangeOperation = {
-    id: 'op-1',
-    generation: 0,
-    effect: 'manuscript',
-    message: 'save',
-    projectId: 'project-1',
-    baseProjectVersion: 1,
-    reads: [],
-    writes: [{ path: 'documents/a.md', revision: null, content: 'text' }],
-  };
-  for (const receipt of [
-    { operationId: 'op-1', generation: '0', projectVersion: 2, revisions: [] },
-    { operationId: 'op-1', generation: 0, projectVersion: 0, revisions: [] },
-    { operationId: 'op-1', generation: 0, localCommit: 'b'.repeat(40), revisions: [] },
-  ]) {
-    globalThis.fetch = async () => Response.json(receipt);
-    await assert.rejects(api.apply('project-1', operation), invalid);
-  }
-  globalThis.fetch = async () => Response.json({ operationId: 'op-1', generation: 0, projectVersion: 2, revisions: [] });
-  assert.equal((await api.apply('project-1', operation)).projectVersion, 2);
-});
-
-test('audit browser API preserves service errors and permits 204 only for no-content endpoints', async () => {
+test('audit browser API preserves service errors and rejects 204 where content is required', async () => {
   globalThis.fetch = async () => new Response('temporarily unavailable', { status: 503 });
   await assert.rejects(api.session(), (error: unknown) => error instanceof ApiError && error.status === 503);
   globalThis.fetch = async () => new Response(null, { status: 204 });
-  assert.equal(
-    await api.approve('project-1', {
-      proposalId: 'proposal-1',
-      operationIds: ['operation-1'],
-      authorScope: 'owner',
-    }),
-    undefined,
-  );
   await assert.rejects(api.deletePersistenceDocument('project-1', 'document-1', 1), invalid);
   await assert.rejects(api.persistenceProjectPage(100), invalid);
   globalThis.fetch = async () => Response.json([]);

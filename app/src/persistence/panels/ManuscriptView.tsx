@@ -7,6 +7,7 @@ import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
 import { persistenceLabels } from '../labels';
 import * as editorColumn from '../PersistenceEditorColumn.css';
 import * as readingStyle from '../PersistenceReading.css';
+import { useManuscriptProposals } from '../proposals/SubjectProposals';
 import type { ActiveStructure } from '../useAuthoringProjection';
 import type { ContinueRequest } from '../useManuscriptNavigation';
 
@@ -77,6 +78,13 @@ export function ManuscriptView({
   evidenceJumpBlocked: boolean;
   onEvidenceRangeResult: (request: EvidenceRangeRequest, revealed: boolean) => void;
 }) {
+  const proposals = useManuscriptProposals({
+    documentId: active.document.id,
+    title: active.document.title,
+    revisionId: active.revision.id,
+    length: active.revision.markdown.length,
+    clean: !evidenceJumpBlocked,
+  });
   return (
     <>
       <div hidden={reading || hideEditor}>
@@ -108,6 +116,8 @@ export function ManuscriptView({
           readOnly={editorReadOnly}
           onChange={onEditorChange}
           readingDictionary={readingDictionary}
+          proposalMarks={proposals.marks}
+          onOpenProposal={proposals.open}
           evidenceRangeRequest={
             evidenceJump?.positionConfirmed &&
             evidenceJump.projectId === projectId &&

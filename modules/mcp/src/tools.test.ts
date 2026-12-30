@@ -98,7 +98,7 @@ test('oversized MCP proposal results retain durable proposal identities', async 
     ok: true,
     snapshot,
     data: { preview: '街'.repeat(3 * 1024 * 1024) },
-    proposals: [{ id: proposalId, snapshot, operations: [], source: 'mcp' }],
+    changeSets: [{ id: proposalId, projectId: snapshot.projectId }],
   }));
   const result = await registered(tools, 'invoke_action').handler({ action_id: actionId, input: {} }, sdkContext());
   const failure = result as {
@@ -490,8 +490,10 @@ test('Story summaries name entities from stored titles and lint fixes pin the st
       };
     if (id === 'core.proposals.get' || id === 'core.reviews.get')
       return { ok: false, snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'Proposal not found', retryable: false } };
-    if (id === 'diagnostics.proposeLintFix')
-      return { ok: true, snapshot, data: null, proposals: [{ id: 'registered-fix', snapshot, operations: [], source: 'module' }] };
+    if (id === 'diagnostics.proposeLintFix') {
+      const reference = { id: 'registered-fix', projectId: snapshot.projectId };
+      return { ok: true, snapshot, data: { changeSet: reference }, changeSets: [reference] };
+    }
     return { ok: true, snapshot, data: null };
   });
   const content = async (name: string, args: Record<string, unknown>) =>

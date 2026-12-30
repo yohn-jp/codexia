@@ -96,7 +96,7 @@ try {
       return {
         ok: true,
         snapshot,
-        data: { candidateId: input.candidateId, dismissed: true, proposal: { id: 'proposal-dismissal-1' } },
+        data: { candidateId: input.candidateId, dismissed: true, changeSet: { id: 'proposal-dismissal-1' } },
       };
     }
     if (actionId === 'semantic.index.status')
@@ -122,7 +122,7 @@ try {
       return {
         ok: true,
         snapshot,
-        data: { settings: { schemaVersion: 1, rerankerEnabled: input.rerankerEnabled }, proposal: { id: 'proposal-settings-1' } },
+        data: { settings: { schemaVersion: 1, rerankerEnabled: input.rerankerEnabled }, changeSet: { id: 'proposal-settings-1' } },
       };
     if (actionId === 'semantic.index.rebuild') {
       activeTask = { taskId: input.taskId, phase: 'embedding', completed: 2, total: 4 };

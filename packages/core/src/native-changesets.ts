@@ -2,20 +2,25 @@ import {
   isHierarchyKind,
   isPublishingRecordKey,
   MAX_ACTIVE_DOCUMENTS_PER_PROJECT,
+  type ModuleChangeSetProposal,
   NATIVE_CHANGE_SET_LIMITS,
   type NativeChangeSetReference,
   nextOrderKey,
   type OwnModuleRecordProposal,
   orderKeyAt,
+  type ProposalEvidence,
   PUBLISHING_EPISODES_KEY,
   parsePublishingEpisodesRecord,
   parsePublishingShareGrantIndex,
+  type RegisteredModuleChangeSet,
   type SnapshotId,
 } from '@codexia/contracts';
 import {
   type ChangeSet,
   type ChangeSetOperation,
+  type ChangeSetReadSetEntry,
   type ChangeSetResult,
+  type ChangeSetWriteSetEntry,
   type CoauthorAudit,
   type Document,
   type DocumentId,
@@ -24,8 +29,10 @@ import {
   HIERARCHY_REORDER_SOURCE,
   HIERARCHY_UPDATE_SOURCE,
   type HierarchyDocumentCreate,
+  type HierarchyPathMapping,
   hierarchyDocumentPaths,
   type JsonObject,
+  MODULE_CHANGESET_SOURCE,
   NOTE_CHANGESET_SOURCE,
   CORE_DOCUMENT_PATHS as PATHS,
   type Persistence,
@@ -34,15 +41,33 @@ import {
   type ProjectId,
   PUBLISHING_CHANGESET_SOURCE,
   type RestoreDocumentRevisionCommand,
+  type RevisionId,
   replayDocumentTextChanges,
   type SaveDocumentCommand,
+  SCRATCH_CHANGESET_SOURCE,
+  STORY_ARTIFACTS,
+  STORY_CHANGESET_SOURCE,
   storyDocumentId,
   storyMetadata,
+  type TextChange,
+  textReplacementChanges,
   type UpdateDocumentCommand,
 } from '@codexia/persistence-contracts';
-import { assertDocumentTitle, canonicalJson, fail, hash, pid, rethrowHierarchyConflict, stableId } from './core-primitives.js';
-import { isJsonValue } from './operation-records.js';
+import YAML from 'yaml';
+import {
+  assertDocumentTitle,
+  canonicalJson,
+  fail,
+  hash,
+  isJsonValue,
+  LEGACY_PROPOSAL_AUTHORITY,
+  pid,
+  rethrowHierarchyConflict,
+  stableId,
+} from './core-primitives.js';
+import { constructCurrentManifest } from './snapshot-construction.js';
 import type { SnapshotLifecycle } from './snapshot-lifecycle.js';
+import { snapshotFile } from './snapshot-reader.js';
 
 export type CreateHierarchyInput =
   | { kind: 'volume'; id: string; title: string }
@@ -166,7 +191,42 @@ export async function replayedChangeSet(
   return existing;
 }
 
+export const moduleIdempotencyKey = (moduleId: string, proposalId: string): string => `module:${moduleId}:${proposalId}`;
+
 export class NativeChangeSets {
+  /** The author's own capture is approved and applied in the transaction that registers it. */
+  async saveScratch(
+    project: string,
+    files: readonly { path: string; content: string; encoding: 'utf8' | 'base64' }[],
+    actorId: string,
+    idempotencyKey: string,
+  ): Promise<ChangeSetResult> {
+    const projectId = pid(project);
+    return this.persistence.transaction(async tx => {
+      const operations: ChangeSetOperation[] = files.map(file => ({
+        type: 'scratch.file.save',
+        command: { projectId, ...file, expectedVersion: null },
+      }));
+      const targets = files.map(file => ({ resource: 'module_record' as const, id: JSON.stringify([STORY_ARTIFACTS, file.path]) }));
+      const proposed = await tx.createChangeSet({
+        projectId,
+        authorId: actorId,
+        idempotencyKey,
+        operations,
+        readSet: targets.map(target => ({ ...target, expectedVersion: null })),
+        writeSet: targets,
+        provenance: { source: SCRATCH_CHANGESET_SOURCE, actorId, details: {} },
+      });
+      const approved = await tx.approveChangeSet({
+        projectId,
+        changeSetId: proposed.changeSet.id,
+        expectedVersion: proposed.changeSet.version,
+        approvedBy: actorId,
+      });
+      return tx.applyChangeSet({ projectId, changeSetId: approved.id, expectedVersion: approved.version });
+    });
+  }
+
   constructor(
     private readonly persistence: Persistence,
     private readonly snapshots: Pick<SnapshotLifecycle, 'readStoredManifest'>,
@@ -888,6 +948,332 @@ export class NativeChangeSets {
       return finishCoauthorChangeSet(tx, proposal, coauthor);
     });
   }
+  /** The ChangeSet a module registered under this identity, readable only by the actor that registered it. */
+  async findModuleChange(
+    moduleId: string,
+    projectId: string,
+    proposalId: string,
+    actorId: string,
+  ): Promise<RegisteredModuleChangeSet | undefined> {
+    const found = await this.persistence.read(reader =>
+      reader.getChangeSetByIdempotencyKey(pid(projectId), moduleIdempotencyKey(moduleId, proposalId)),
+    );
+    if (!found) return undefined;
+    if (found.authorId !== actorId) fail(409, 'proposal_identity_conflict', 'Proposal identity belongs to another actor');
+    const evidence = found.provenance.details.evidence;
+    return {
+      reference: { id: found.id, projectId: found.projectId },
+      evidence: (Array.isArray(evidence) ? evidence : []) as unknown as ProposalEvidence[],
+    };
+  }
+  /**
+   * Register a module's typed writes as one Native ChangeSet. The project fence makes the versions read here
+   * those of the action's snapshot, so a module never states record versions it cannot observe.
+   */
+  async proposeModuleChange(
+    moduleId: string,
+    snapshot: SnapshotId,
+    input: ModuleChangeSetProposal,
+    options: { actorId: string; coauthor?: CoauthorGrant },
+  ): Promise<NativeChangeSetReference> {
+    const projectId = pid(snapshot.projectId);
+    const { actorId, coauthor } = options;
+    const { operations, proposalId } = input;
+    const evidence = input.evidence ?? [];
+    const story = moduleId === 'story';
+    if (
+      moduleId === 'core' ||
+      !actorId.trim() ||
+      !operations.length ||
+      operations.length > NATIVE_CHANGE_SET_LIMITS.operations ||
+      (!story &&
+        operations.some(
+          operation =>
+            operation.type === 'document.create' || (operation.type.startsWith('story.') && operation.type !== 'story.metadata.save'),
+        )) ||
+      (!story && moduleId !== 'speaker' && operations.some(operation => operation.type === 'story.metadata.save')) ||
+      !isJsonValue(operations) ||
+      !isJsonValue(evidence)
+    )
+      fail(400, 'invalid_change_set', 'A module ChangeSet requires a bounded set of its own typed writes');
+    // Scene attributes are Story source, whichever module proposes them.
+    const source =
+      story || operations.some(operation => operation.type === 'story.metadata.save') ? STORY_CHANGESET_SOURCE : MODULE_CHANGESET_SOURCE;
+    const requestDigest = hash(canonicalJson({ actorId, moduleId, operations, evidence, ...coauthorRequestIdentity(coauthor) }));
+    const idempotencyKey = moduleIdempotencyKey(moduleId, proposalId ?? hash(`${snapshot.projectVersion}:${requestDigest}`));
+    return this.persistence.transaction(async tx => {
+      coauthor?.assertActive();
+      await tx.assertProjectVersion(projectId);
+      // A module names a proposal identity, so its reuse is reported as that identity's conflict.
+      const existing = await replayedChangeSet(tx, projectId, idempotencyKey, actorId, source, requestDigest).catch(error => {
+        if (error instanceof PersistenceError && error.code === 'idempotency_conflict')
+          fail(409, 'proposal_identity_conflict', 'Proposal identity has a different actor, mode or payload');
+        throw error;
+      });
+      if (existing) return { id: existing.id, projectId: existing.projectId };
+      // A proposal stored before this version stays read-only history; registering its identity again would reapply it.
+      if (proposalId && (await tx.getModuleRecord(projectId, LEGACY_PROPOSAL_AUTHORITY, `proposal:${proposalId}`)))
+        fail(409, 'legacy_proposal_identity', 'This identity belongs to a proposal history record; propose again with a new identity');
+      await tx.assertProjectVersion(projectId, snapshot.projectVersion);
+      const planned: ChangeSetOperation[] = [];
+      const readSet: ChangeSetReadSetEntry[] = [];
+      const writeSet: ChangeSetWriteSetEntry[] = [];
+      const record = async (recordModule: string, key: string) => {
+        const current = await tx.getModuleRecord(projectId, recordModule, key);
+        const id = JSON.stringify([recordModule, key]);
+        readSet.push({ resource: 'module_record', id, expectedVersion: current?.version ?? null });
+        writeSet.push({ resource: 'module_record', id });
+        return current;
+      };
+      const createsHierarchy = operations.some(operation => operation.type === 'document.create');
+      const hierarchy = createsHierarchy ? await this.readHierarchy(tx, projectId) : undefined;
+      let manifest: Awaited<ReturnType<typeof constructCurrentManifest>> | undefined;
+      const fileAt = async (path: string) => {
+        manifest ??= await constructCurrentManifest(tx, snapshot.projectId);
+        return snapshotFile(manifest, path);
+      };
+      // One document is observed and declared once, however many of its values the proposal changes.
+      const observeDocument = (documentId: DocumentId, expectedVersion: number, expectedRevisionId?: RevisionId) => {
+        const entry = readSet.find(item => item.resource === 'document' && item.id === documentId);
+        const revision = expectedRevisionId === undefined ? {} : { expectedRevisionId };
+        if (entry) Object.assign(entry, revision);
+        else readSet.push({ resource: 'document', id: documentId, expectedVersion, ...revision });
+      };
+      const declareDocumentWrite = (documentId: DocumentId) => {
+        if (!writeSet.some(entry => entry.resource === 'document' && entry.id === documentId))
+          writeSet.push({ resource: 'document', id: documentId });
+      };
+      const saveDocument = async (documentId: DocumentId, baseRevisionId: RevisionId, next: (base: string) => readonly TextChange[]) => {
+        const document = await tx.getDocument(projectId, documentId);
+        if (!document) fail(404, 'scene_not_found', 'Manuscript document not found');
+        if (document.headRevisionId !== baseRevisionId) fail(409, 'revision_conflict', 'The manuscript head has changed');
+        const base = await tx.getRevision(projectId, documentId, baseRevisionId);
+        if (!base) fail(404, 'revision_not_found', 'Manuscript base revision not found');
+        const changes = next(base.markdown).map(change => ({ ...change }));
+        const markdown = replayDocumentTextChanges(base.markdown, changes);
+        observeDocument(documentId, document.version, baseRevisionId);
+        declareDocumentWrite(documentId);
+        planned.push({
+          type: 'document.save',
+          command: {
+            projectId,
+            documentId,
+            baseRevisionId,
+            changes,
+            resultingSha256: hash(markdown),
+            authorId: actorId,
+            clientId: coauthor?.clientId ?? 'core',
+            idempotencyKey: `module-change:${hash(`${idempotencyKey}:${documentId}`)}`,
+          },
+        });
+      };
+      const saveHierarchy = async (documentId: DocumentId, metadata: JsonObject, paths?: HierarchyPathMapping) => {
+        const current = await record(PATHS, documentId);
+        // The recorded paths stay authoritative: the projected metadata may name a default the record never stored.
+        const mapping = (current?.value as Partial<HierarchyPathMapping> | undefined) ?? paths;
+        if (typeof mapping?.metadataPath !== 'string')
+          fail(422, 'invalid_hierarchy_metadata', 'The hierarchy document has no Story attributes');
+        // The document row owns title and order; the record keeps only Story's own attributes.
+        const { title: _title, order: _order, ...attributes } = metadata;
+        planned.push({
+          type: 'story.hierarchy.save',
+          command: {
+            projectId,
+            documentId,
+            metadataPath: mapping.metadataPath,
+            ...(typeof mapping.manuscriptPath === 'string' ? { manuscriptPath: mapping.manuscriptPath } : {}),
+            metadata: attributes,
+            expectedVersion: current?.version ?? null,
+          },
+        });
+      };
+      const updateDocument = (documentId: DocumentId, expectedVersion: number, changes: { title?: string; orderKey?: string }) => {
+        // Saving text advances the document version, so the versioned update of the same document applies first.
+        const save = planned.findIndex(item => item.type === 'document.save' && item.command.documentId === documentId);
+        planned.splice(save < 0 ? planned.length : save, 0, {
+          type: 'document.update',
+          command: {
+            projectId,
+            documentId,
+            expectedVersion,
+            ...(changes.title === undefined ? {} : { title: changes.title }),
+            ...(changes.orderKey === undefined ? {} : { orderKey: changes.orderKey }),
+          },
+        });
+        declareDocumentWrite(documentId);
+      };
+      const pending = new Map<
+        string,
+        { documentId: DocumentId; kind: string; volumeId?: string; parentId: DocumentId | null; orderKey: string }
+      >();
+      for (const operation of operations) {
+        switch (operation.type) {
+          case 'document.create': {
+            if (!hierarchy) break;
+            const { kind, logicalId, title, volumeId, chapterId, markdown = '', attributes } = operation;
+            const parent = (lookupId: string | undefined, parentKind: 'volume' | 'chapter', under?: DocumentId) => {
+              if (lookupId === undefined) fail(422, 'invalid_hierarchy_parent', 'The hierarchy parent is missing');
+              const created = pending.get(lookupId);
+              if (created?.kind === parentKind && (parentKind === 'volume' || created.volumeId === volumeId))
+                return { documentId: created.documentId, lookupId };
+              const found = this.resolveHierarchyParent(hierarchy.documents, hierarchy.mappings, lookupId, parentKind, under);
+              return { documentId: found.id, lookupId: this.hierarchyLogicalId(found, hierarchy.mappings) };
+            };
+            const volume = kind === 'volume' ? undefined : parent(volumeId, 'volume');
+            const chapter = kind === 'scene' ? parent(chapterId, 'chapter', volume?.documentId) : undefined;
+            const scope: HierarchyDocumentCreate =
+              kind === 'volume'
+                ? { kind, logicalId }
+                : kind === 'chapter' && volume
+                  ? { kind, logicalId, volume }
+                  : volume && chapter
+                    ? { kind: 'scene', logicalId, volume, chapter }
+                    : fail(422, 'invalid_hierarchy_parent', 'The hierarchy parent is missing');
+            const paths = hierarchyDocumentPaths(scope);
+            const documentId = stableId(projectId, paths.metadataPath);
+            const parentId = chapter?.documentId ?? volume?.documentId ?? null;
+            const orderKey = nextOrderKey(
+              [...hierarchy.documents, ...pending.values()]
+                .filter(document => document.kind === kind && document.parentId === parentId)
+                .map(document => document.orderKey),
+            );
+            // A creation appends; Story may place it elsewhere among the siblings it renumbers.
+            const placed = typeof attributes?.order === 'string' ? attributes.order : orderKey;
+            pending.set(logicalId, { documentId, kind, volumeId, parentId, orderKey: placed });
+            planned.push({
+              type: operation.type,
+              command: {
+                projectId,
+                documentId,
+                parentId,
+                kind,
+                title,
+                orderKey,
+                appendToEnd: true,
+                markdown,
+                authorId: actorId,
+                idempotencyKey: `module-change:${hash(`${idempotencyKey}:${documentId}`)}`,
+              },
+              hierarchy: scope,
+            });
+            writeSet.push({ resource: 'document', id: documentId });
+            const mappingId = JSON.stringify([PATHS, documentId]);
+            writeSet.push({ resource: 'module_record', id: mappingId });
+            if (attributes) {
+              const { title: _title, order: _order, ...own } = attributes as JsonObject;
+              readSet.push({ resource: 'module_record', id: mappingId, expectedVersion: null });
+              planned.push({
+                type: 'story.hierarchy.save',
+                command: {
+                  projectId,
+                  documentId,
+                  ...paths,
+                  metadata: { ...own, id: logicalId },
+                  expectedVersion: null,
+                },
+              });
+            }
+            if (placed !== orderKey) updateDocument(documentId, 1, { orderKey: placed });
+            break;
+          }
+          case 'story.artifact.save': {
+            const { path, content } = operation;
+            const current = await record(STORY_ARTIFACTS, path);
+            planned.push({
+              type: operation.type,
+              command: { projectId, path, content, expectedVersion: current?.version ?? null },
+            });
+            break;
+          }
+          case 'story.metadata.save': {
+            const file = await fileAt(operation.path);
+            if (!file?.documentId || !file.metadata) fail(404, 'scene_not_found', 'Scene metadata not found');
+            const previous = YAML.parse(file.content) as JsonObject;
+            const metadata = YAML.parse(operation.content) as unknown;
+            if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || !isJsonValue(metadata))
+              fail(422, 'invalid_hierarchy_metadata', 'Hierarchy metadata must be an object');
+            const next = metadata as JsonObject;
+            if (['id', 'manuscript', 'volume', 'chapter'].some(key => next[key] !== previous[key]))
+              fail(422, 'invalid_hierarchy_metadata', 'Hierarchy attributes cannot change identity, parent or manuscript');
+            // Title and order belong to the document, which only Story may change along with its attributes.
+            const title = next.title !== previous.title ? next.title : undefined;
+            const orderKey = next.order !== previous.order ? next.order : undefined;
+            if (title !== undefined || orderKey !== undefined) {
+              if (
+                !story ||
+                (title !== undefined && (typeof title !== 'string' || !title.trim())) ||
+                (orderKey !== undefined && (typeof orderKey !== 'string' || operation.effect !== 'structure'))
+              )
+                fail(422, 'invalid_hierarchy_metadata', 'Hierarchy title and order require a Story change with text values');
+              const document = await tx.getDocument(projectId, file.documentId as DocumentId);
+              if (!document) fail(404, 'scene_not_found', 'Hierarchy document not found');
+              updateDocument(document.id, document.version, { title, orderKey });
+              observeDocument(document.id, document.version);
+            }
+            await saveHierarchy(file.documentId as DocumentId, next, {
+              metadataPath: operation.path,
+              ...(typeof next.manuscript === 'string' ? { manuscriptPath: next.manuscript } : {}),
+            });
+            break;
+          }
+          case 'module.artifact.save': {
+            const { path, content } = operation;
+            const current = await record(STORY_ARTIFACTS, path);
+            planned.push({
+              type: operation.type,
+              command: { projectId, moduleId, path, content, expectedVersion: current?.version ?? null },
+            });
+            break;
+          }
+          case 'manuscript.save': {
+            const file = await fileAt(operation.path);
+            if (!file?.documentId || file.metadata || !('revisionId' in file))
+              fail(404, 'scene_not_found', 'Manuscript document not found');
+            await saveDocument(file.documentId as DocumentId, file.revisionId as RevisionId, base =>
+              textReplacementChanges(base, operation.content),
+            );
+            break;
+          }
+          case 'module.record.save': {
+            const { key, value, expectedVersion } = operation;
+            const current = await record(moduleId, key);
+            if ((current?.version ?? null) !== expectedVersion) fail(409, 'revision_conflict', `The module record changed: ${key}`);
+            planned.push({
+              type: operation.type,
+              command: { projectId, moduleId, key, value: value as JsonObject, expectedVersion },
+            });
+            break;
+          }
+          case 'document.save': {
+            await saveDocument(operation.documentId as DocumentId, operation.baseRevisionId as RevisionId, () => operation.changes);
+            break;
+          }
+        }
+      }
+      const proposal = await tx.createChangeSet({
+        projectId,
+        authorId: actorId,
+        idempotencyKey,
+        operations: planned,
+        readSet,
+        writeSet,
+        provenance: {
+          source,
+          actorId,
+          details: {
+            projectVersion: snapshot.projectVersion,
+            requestDigest,
+            moduleId,
+            ...(evidence.length ? { evidence: evidence as unknown as JsonObject[] } : {}),
+            ...coauthorDetails(coauthor, snapshot.projectVersion),
+          },
+        },
+      });
+      const { changeSet } = await finishCoauthorChangeSet(tx, proposal, coauthor);
+      return { id: changeSet.id, projectId: changeSet.projectId };
+    });
+  }
+
   async proposePublishingSnapshotRecord(
     projectId: string,
     snapshot: SnapshotId,

@@ -1,13 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { text as readStreamText } from 'node:stream/consumers';
-import type { ChangeOperation } from '@codexia/contracts';
-import type { ChangeSet } from '@codexia/persistence-contracts';
+import type { ChangeSet, DocumentId, ProjectId, RevisionId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page, Response } from '@playwright/test';
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { signInLabels } from '../../app/src/sign-in-labels.js';
-import { CoreStore } from '../../packages/core/src/index.js';
 import { type AuthorApiFetch, type AuthorizeAuthor, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
 import {
@@ -1116,74 +1114,78 @@ test('one malformed legacy key does not hide later recoverable PostgreSQL drafts
   }
 });
 
-async function submitProposal(f: Fixture): Promise<{ id: string; operation: ChangeOperation; generated: string }> {
+async function proposeManuscriptChange(f: Fixture) {
+  const generated = `${f.one.revision.markdown}\nProposed change requires explicit author approval.\n`;
   const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
   if (!databaseUrl) throw new Error('Browser acceptance requires its disposable PostgreSQL database');
+  // The public proposal API does not create document-write ChangeSets; seed one through the persistence ingress.
   const persistence = createPostgresPersistence(databaseUrl);
+  let changeSet: ChangeSet;
   try {
-    // Seed a real pending MCP proposal for author review. The OAuth MCP transport has separate API coverage.
-    const store = new CoreStore({ persistence });
-    const reader = await store.reader(f.projectId);
-    const path = `documents/${f.one.document.id}.md`;
-    const current = await reader.read(path);
-    if (!current) throw new Error(`PostgreSQL snapshot omitted the document path ${path}`);
-    const generated = `${current.content}\nMCP proposal requires explicit author approval.\n`;
-    const operation: ChangeOperation = {
-      id: `mcp-op-${randomUUID()}`,
-      generation: 1,
-      projectId: f.projectId,
-      baseProjectVersion: reader.snapshot.projectVersion,
-      effect: 'manuscript',
-      reads: [{ path, revision: current.revision }],
-      writes: [{ path, revision: current.revision, content: generated }],
-      message: 'MCP acceptance proposal',
-    };
-    const id = `mcp-${randomUUID()}`;
-    const stored = await store.propose(f.projectId, { id, snapshot: reader.snapshot, operations: [operation], source: 'mcp' });
-    expect(stored).toMatchObject({ id, source: 'mcp' });
-    return { id, operation, generated };
+    ({ changeSet } = await persistence.transaction(async tx => {
+      const projectId = f.projectId as ProjectId;
+      const documentId = f.one.document.id as DocumentId;
+      const document = await tx.getDocument(projectId, documentId);
+      if (!document) throw new Error('Acceptance document is missing');
+      const baseRevisionId = f.one.revision.id as RevisionId;
+      return tx.createChangeSet({
+        projectId,
+        authorId: 'core-acceptance',
+        idempotencyKey: randomUUID(),
+        readSet: [{ resource: 'document', id: documentId, expectedVersion: document.version, expectedRevisionId: baseRevisionId }],
+        writeSet: [{ resource: 'document', id: documentId }],
+        provenance: { source: 'author', actorId: 'core-acceptance', details: {} },
+        operations: [
+          {
+            type: 'document.save',
+            command: {
+              projectId,
+              documentId,
+              baseRevisionId,
+              changes: [{ fromUtf16: 0, toUtf16: f.one.revision.markdown.length, insert: generated }],
+              resultingSha256: createHash('sha256').update(generated).digest('hex'),
+              authorId: 'core-acceptance',
+              clientId: 'core-acceptance',
+              idempotencyKey: randomUUID(),
+            },
+          },
+        ],
+      });
+    }));
   } finally {
     await persistence.close();
   }
+  const path = `${rootPath}/${f.projectId}/changesets/${changeSet.id}`;
+  const decide = (decision: 'approve' | 'apply', expectedVersion: number) =>
+    f.fetch(`${path}/${decision}`, { method: 'POST', data: { expectedVersion } });
+  return { changeSet, path, decide, generated };
 }
 
-test('external MCP proposals require owner approval before PostgreSQL application', async ({ page, authorizeAuthor }) => {
+test('proposed manuscript changes require owner approval before PostgreSQL application', async ({ page, authorizeAuthor }) => {
   const f = await fixture(page, authorizeAuthor);
-  const proposal = await submitProposal(f);
-  const before = await f.fetch(`/api/projects/${f.projectId}/proposals/${proposal.id}`);
-  expect(await before.json()).toMatchObject({ state: 'proposed', approvedOperationIds: [] });
-  const denied = await f.fetch(`/api/projects/${f.projectId}/apply`, { method: 'POST', data: proposal.operation });
-  expect(denied.ok()).toBe(false);
+  const proposal = await proposeManuscriptChange(f);
+  expect(proposal.changeSet.status).toBe('proposed');
+  expect((await proposal.decide('apply', proposal.changeSet.version)).ok()).toBe(false);
   expect((await read(f)).revision.id).toBe(f.one.revision.id);
-  const approval = await f.fetch(`/api/projects/${f.projectId}/approvals`, {
-    method: 'POST',
-    data: { proposalId: proposal.id, operationIds: [proposal.operation.id] },
-  });
-  expect(approval.status()).toBe(204);
-  const applied = await f.fetch(`/api/projects/${f.projectId}/apply`, { method: 'POST', data: proposal.operation });
-  expect(applied.status()).toBe(201);
+  const approval = await proposal.decide('approve', proposal.changeSet.version);
+  expect(approval.status(), await approval.text()).toBe(200);
+  const { changeSet: approved } = (await approval.json()) as { changeSet: ChangeSet };
+  const applied = await proposal.decide('apply', approved.version);
+  expect(applied.status(), await applied.text()).toBe(200);
   expect((await read(f)).revision.markdown).toBe(proposal.generated);
   await reopen(page, f);
   await expectEditor(page, proposal.generated);
 });
 
-test('full MCP proposal payload and approval state survive Core process and cache loss', async ({
-  page,
-  authorizeAuthor,
-  authorServer,
-}) => {
+test('full ChangeSet payload and approval state survive Core process and cache loss', async ({ page, authorizeAuthor, authorServer }) => {
   const f = await fixture(page, authorizeAuthor);
-  const proposal = await submitProposal(f);
-  const path = `/api/projects/${f.projectId}/proposals/${proposal.id}`;
-  const approval = await f.fetch(`/api/projects/${f.projectId}/approvals`, {
-    method: 'POST',
-    data: { proposalId: proposal.id, operationIds: [proposal.operation.id] },
-  });
-  expect(approval.status()).toBe(204);
-  const before = await (await f.fetch(path)).json();
-  expect(before).toMatchObject({ state: 'approved', approvedOperationIds: [proposal.operation.id] });
+  const proposal = await proposeManuscriptChange(f);
+  const approval = await proposal.decide('approve', proposal.changeSet.version);
+  expect(approval.status(), await approval.text()).toBe(200);
+  const before = await (await f.fetch(proposal.path)).json();
+  expect(before).toMatchObject({ changeSet: { status: 'approved' } });
   await authorServer.restartApi();
-  const after = await f.fetch(path);
+  const after = await f.fetch(proposal.path);
   expect(after.ok()).toBe(true);
   expect(await after.json()).toEqual(before);
   expect((await read(f)).revision.id).toBe(f.one.revision.id);
@@ -1193,19 +1195,14 @@ test('full MCP proposal payload and approval state survive Core process and cach
 
 test('a PostgreSQL update during author approval keeps the conflicting editor draft visible', async ({ page, authorizeAuthor }) => {
   const f = await fixture(page, authorizeAuthor);
-  const proposal = await submitProposal(f);
+  const proposal = await proposeManuscriptChange(f);
   const gate = await holdSaves(page, f);
   try {
     await replaceManuscript(page, 'Author input must survive rejected approval.');
     await gate.seen;
     await replace(f, 'Another writer advanced the project.');
-    const approval = await f.fetch(`/api/projects/${f.projectId}/approvals`, {
-      method: 'POST',
-      data: { proposalId: proposal.id, operationIds: [proposal.operation.id] },
-    });
-    expect(approval.status()).toBe(204);
-    const applied = await f.fetch(`/api/projects/${f.projectId}/apply`, { method: 'POST', data: proposal.operation });
-    expect(applied.status()).toBe(409);
+    const approval = await proposal.decide('approve', proposal.changeSet.version);
+    expect(approval.status(), await approval.text()).toBe(409);
     gate.release();
     await expect(page.getByRole('heading', { name: persistenceLabels.revisionConflict })).toBeVisible();
     await expectEditor(page, 'Author input must survive rejected approval.');

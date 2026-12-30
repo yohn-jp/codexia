@@ -3,8 +3,6 @@ import type { WorkerService } from '@codexia/contracts';
 import {
   type ActionResult,
   assertProjectPath,
-  type ChangeOperation,
-  type ChangeProposal,
   isModulePreservationArchivePath,
   type JobRequest,
   MAX_JOB_INPUT_BYTES,
@@ -13,6 +11,8 @@ import {
   type ModuleContext,
   type ModuleDefinition,
   type ModuleManifest,
+  type NativeChangeSetReference,
+  registerChangeSet,
   type SnapshotId,
   snapshotKey,
 } from '@codexia/contracts';
@@ -551,19 +551,6 @@ function sourceFormatterProposal(input: {
   };
 }
 
-function operation(context: ModuleActionContext, path: string, revision: string, content: string, operationId: string): ChangeOperation {
-  return {
-    id: operationId,
-    generation: 0,
-    projectId: context.reader.snapshot.projectId,
-    baseProjectVersion: context.reader.snapshot.projectVersion,
-    effect: 'manuscript',
-    reads: [{ path, revision }],
-    writes: [{ path, revision, content }],
-    message: 'Apply reviewed manuscript lint fixes',
-  };
-}
-
 async function analyzeAction(value: unknown, context: ModuleActionContext, moduleContext: ModuleContext): Promise<ActionResult> {
   const input = value as ReturnType<typeof analyzeInput.parse>;
   return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
@@ -756,17 +743,17 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
             request: digest([path, requestRevision ?? baseRevision ?? null]),
           }
         : undefined;
-      const existing = retry ? await context.findProposal?.(`diagnostics-lint-fix-${retry.id}`) : undefined;
+      const existing = retry ? await context.findChangeSet?.(`lint-fix-${retry.id}`) : undefined;
       if (existing) {
-        if (!existing.evidence?.some(item => (item.details as { request?: unknown } | null)?.request === retry?.request))
+        if (!existing.evidence.some(item => (item.details as { request?: unknown } | null)?.request === retry?.request))
           throw Object.assign(new Error('The operation ID was already used for a different request'), {
             code: 'proposal_identity_conflict',
           });
         return {
           ok: true,
           snapshot: context.reader.snapshot,
-          data: { path, fixed: true, replayed: true, operationId, proposal: existing },
-          proposals: [existing],
+          data: { path, fixed: true, replayed: true, operationId, changeSet: existing.reference },
+          changeSets: [existing.reference],
         };
       }
       if (replayOnly) return { ok: true, snapshot: context.reader.snapshot, data: { path, replayed: false } };
@@ -802,9 +789,10 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       if (transformed === body) return { ok: true, snapshot: context.reader.snapshot, data: { path, warnings, fixed: false, body } };
       const updated = prefix + transformed;
       const proposedOperationId = operationId ?? randomUUID();
-      const proposal = await context.propose(
-        [operation(context, path, file.revision, updated, proposedOperationId)],
-        [
+      const changeSet = await registerChangeSet(context, {
+        ...(retry ? { proposalId: `lint-fix-${retry.id}` } : {}),
+        operations: [{ type: 'manuscript.save', effect: 'manuscript', path, content: updated }],
+        evidence: [
           {
             id: retry ? `lint-fix-${retry.id}` : randomUUID(),
             snapshot: context.reader.snapshot,
@@ -818,12 +806,11 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
             },
           },
         ],
-        retry && `diagnostics-lint-fix-${retry.id}`,
-      );
+      });
       return {
         ok: true,
         snapshot: context.reader.snapshot,
-        data: { path, warnings, fixed: true, body: transformed, operationId: proposedOperationId, baseRevision: file.revision, proposal },
+        data: { path, warnings, fixed: true, body: transformed, operationId: proposedOperationId, baseRevision: file.revision, changeSet },
       };
     }),
     defineModuleAction('diagnostics.formatManuscript', 'propose', formatManuscriptInput, async (value, context) => {
@@ -867,29 +854,26 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         text: sourceText,
         formattedText,
       });
-      const updated = prefix + formattedText;
-      let proposal: ChangeProposal | null = null;
+      let changeSet: NativeChangeSetReference | null = null;
       if (source.proposal && registerProposal) {
-        const coreProposal = await context.propose(
-          [operation(context, path, file.revision, updated, source.proposal.operations[0].id)],
-          [
-            {
-              id: `${source.proposal.id}-source`,
-              snapshot: context.reader.snapshot,
-              module: 'diagnostics',
-              kind: 'format_manuscript',
-              paths: [{ path, revision: file.revision }],
-              details: { sceneId, manuscriptId: manuscript.id, resultId: source.resultId },
-            },
-          ],
-          source.proposal.id,
+        changeSet = await registerChangeSet(
+          context,
+          {
+            proposalId: source.proposal.id,
+            operations: [{ type: 'manuscript.save', effect: 'manuscript', path, content: prefix + formattedText }],
+            evidence: [
+              {
+                id: `${source.proposal.id}-source`,
+                snapshot: context.reader.snapshot,
+                module: 'diagnostics',
+                kind: 'format_manuscript',
+                paths: [{ path, revision: file.revision }],
+                details: { sceneId, manuscriptId: manuscript.id, resultId: source.resultId },
+              },
+            ],
+          },
           context.signal,
         );
-        if (coreProposal.id !== source.proposal.id)
-          throw Object.assign(new Error('Core returned a different proposal identity for the formatter result'), {
-            code: 'proposal_identity_mismatch',
-          });
-        proposal = coreProposal;
       }
       return {
         ok: true,
@@ -899,7 +883,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
           resultId: source.resultId,
           proposalId: source.proposalId,
           formattedText,
-          proposal,
+          changeSet,
           sourceProposal: source.proposal,
         },
       } as ActionResult;

@@ -1,7 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  type ActionResult,
-  type ChangeOperation,
   codePointLength,
   type JobRequest,
   MAX_JOB_INPUT_BYTES,
@@ -11,7 +9,9 @@ import {
   type ModuleContext,
   type ModuleDefinition,
   type ModuleManifest,
+  type NativeChangeSetReference,
   type ProposalEvidence,
+  registerChangeSet,
   type SnapshotId,
   type SpeakerStatePort,
   snapshotKey,
@@ -140,27 +140,13 @@ function defineSpeakerAction(
     effect,
     inputSchema,
     async (value, context) => {
-      const proposals: NonNullable<Extract<ActionResult, { ok: true }>['proposals']> = [];
-      const scopedContext: ModuleActionContext = {
-        ...context,
-        async invoke(actionId, input, signal) {
-          const result = await context.invoke(actionId, input, signal);
-          if (result.ok && result.proposals) proposals.push(...result.proposals);
-          return result;
-        },
-        async propose(operations, evidence, proposalId, signal) {
-          const proposal = await context.propose(operations, evidence, proposalId, signal);
-          proposals.push(proposal);
-          return proposal;
-        },
-      };
       if (context.signal.aborted)
         throw context.signal.reason ?? Object.assign(new Error('Speaker action cancelled'), { code: 'job_cancelled' });
       const input = validateModuleActionInput(() => parseRecord(inputSchema.parse(value)));
-      const data = await handler(input, scopedContext);
+      const data = await handler(input, context);
       if (context.signal.aborted)
         throw context.signal.reason ?? Object.assign(new Error('Speaker action cancelled'), { code: 'job_cancelled' });
-      return { ok: true, snapshot: context.reader.snapshot, data, ...(proposals.length ? { proposals } : {}) };
+      return { ok: true, snapshot: context.reader.snapshot, data };
     },
     { ...(job ? { job } : {}), failureCode: 'speaker_action_failed', outputSchema: passThrough },
   );
@@ -814,27 +800,24 @@ async function speakerOverrideAction(
     { path: CORRECTIONS_PATH, revision: correctionFile?.revision ?? null },
     ...(sceneContext.manuscriptPath ? [{ path: sceneContext.manuscriptPath, revision: sceneContext.manuscriptFileRevision ?? null }] : []),
   ];
-  const operation: ChangeOperation = {
-    id: `speaker-${randomUUID()}`,
-    generation: 0,
-    projectId: context.reader.snapshot.projectId,
-    baseProjectVersion: context.reader.snapshot.projectVersion,
-    effect: 'metadata',
-    reads,
-    writes: [
-      { path: prepared.scene.filePath, revision: sceneFile.revision, content: updatedScene },
-      { path: CORRECTIONS_PATH, revision: correctionFile?.revision ?? null, content: appendedLog },
-    ],
-    message: `Confirm speaker attribution in ${sceneTitle(prepared.scene)}`,
-  };
   const evidence = proposalEvidence(context, 'speaker_attribution_confirmation', reads, {
     sceneId: input.sceneId,
     sentenceIndex: input.sentenceIndex,
     textHash,
     predictedReason: attribution.reason,
   });
-  const proposal = await context.propose([operation], evidence, `speaker-confirm-${randomUUID()}`, context.signal);
-  return { ...generatedResultIdentity(identity), proposal, attribution, override };
+  const changeSet = await registerChangeSet(
+    context,
+    {
+      operations: [
+        { type: 'story.metadata.save', effect: 'metadata', path: prepared.scene.filePath, content: updatedScene },
+        { type: 'module.artifact.save', effect: 'metadata', path: CORRECTIONS_PATH, content: appendedLog },
+      ],
+      evidence,
+    },
+    context.signal,
+  );
+  return { ...generatedResultIdentity(identity), changeSet, attribution, override };
 }
 
 function unresolvedRows(attributions: SpeakerAttribution[]): Array<{ attribution: SpeakerAttribution; unresolvedInGroup: number }> {
@@ -968,30 +951,27 @@ async function speakerRetrainAction(
     },
   );
   const { model, ...metrics } = result;
-  let adoptionProposal: unknown = null;
+  let adoptionChangeSet: NativeChangeSetReference | null = null;
   if (result.adopted && !input.dryRun) {
     const existing = await context.reader.read(ADOPTED_MODEL_PATH);
     const content = `${JSON.stringify(model, null, 2)}\n`;
-    const operation: ChangeOperation = {
-      id: `speaker-model-${randomUUID()}`,
-      generation: 0,
-      projectId: context.reader.snapshot.projectId,
-      baseProjectVersion: context.reader.snapshot.projectVersion,
-      effect: 'project-settings',
-      reads: [{ path: ADOPTED_MODEL_PATH, revision: existing?.revision ?? null }],
-      writes: [{ path: ADOPTED_MODEL_PATH, revision: existing?.revision ?? null, content }],
-      message: 'Adopt speaker attribution model after held-out evaluation',
-    };
-    adoptionProposal = await context.propose(
-      [operation],
-      proposalEvidence(context, 'speaker_model_adoption', operation.reads, {
-        trainExampleCount: result.trainExampleCount,
-        holdoutSceneIds: result.holdoutSceneIds,
-        accuracyWithoutModel: result.accuracyWithoutModel,
-        accuracyWithModel: result.accuracyWithModel,
-        deltaPt: result.deltaPt,
-      }),
-      `speaker-model-adoption-${randomUUID()}`,
+    adoptionChangeSet = await registerChangeSet(
+      context,
+      {
+        operations: [{ type: 'module.artifact.save', effect: 'project-settings', path: ADOPTED_MODEL_PATH, content }],
+        evidence: proposalEvidence(
+          context,
+          'speaker_model_adoption',
+          [{ path: ADOPTED_MODEL_PATH, revision: existing?.revision ?? null }],
+          {
+            trainExampleCount: result.trainExampleCount,
+            holdoutSceneIds: result.holdoutSceneIds,
+            accuracyWithoutModel: result.accuracyWithoutModel,
+            accuracyWithModel: result.accuracyWithModel,
+            deltaPt: result.deltaPt,
+          },
+        ),
+      },
       context.signal,
     );
   }
@@ -1000,7 +980,7 @@ async function speakerRetrainAction(
     ...generatedResultIdentity(identity),
     ...metrics,
     model,
-    adoptionProposal,
+    adoptionChangeSet,
     dryRun: input.dryRun,
     provenance: cacheProvenance(identity),
   };
@@ -1370,7 +1350,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         context.signal,
       );
       if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
-      return { proposed: Boolean(result.proposals?.length) };
+      return { proposed: Boolean(result.changeSets?.length) };
     }),
     defineSpeakerAction('speaker.evaluation.latest', 'read', emptyInput, async (_input, context) =>
       readEvaluationCache(speakerStateOf(moduleContext), context.reader.snapshot, await cacheIdentityFor(context)),

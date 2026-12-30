@@ -158,7 +158,6 @@ export async function verifyOwnerReadSuccess(origin, token) {
     api_session_get: '/api/session',
     inbox_list_get: '/api/inbox',
     projects_list_get: '/api/projects',
-    review_queue_get: '/api/review-queue',
     project_get: base,
     project_actions_get: `${base}/actions`,
     project_contributions_get: `${base}/contributions`,

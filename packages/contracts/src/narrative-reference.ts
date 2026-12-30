@@ -15,3 +15,12 @@ export function narrativeReviewState(
   if (applied > 0) return 'partially-applied';
   return approved > 0 ? 'approved' : 'proposed';
 }
+
+/** The source NarrativeChangeSet evidence a Story registration stored in a Native ChangeSet's provenance. */
+export function registeredNarrativeSource(provenanceDetails: Record<string, unknown>): Record<string, unknown> | undefined {
+  const evidence = provenanceDetails.evidence;
+  if (!Array.isArray(evidence)) return undefined;
+  return (evidence as Array<{ kind?: unknown; details?: Record<string, unknown> } | null>).find(
+    item => item?.kind === 'source.narrative-change-set.v1',
+  )?.details;
+}

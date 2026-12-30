@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { ProposalStatus } from '@codexia/contracts';
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page } from '@playwright/test';
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import { CoreStore } from '../../packages/core/src/index.js';
+import { seedProjectFiles } from '../helpers/seed-project-files.mjs';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
 import {
@@ -29,7 +29,7 @@ interface ProposalActionResult {
   ok: boolean;
   snapshot: unknown;
   data?: Record<string, unknown>;
-  proposals?: Array<{ id: string; operations: Array<{ id: string; writes: Array<{ path: string; content: string | null }> }> }>;
+  changeSets?: Array<{ id: string }>;
   error?: { code: string; message: string };
 }
 
@@ -197,35 +197,14 @@ async function createReviewProject(
       );
     }
   }
-  const operation = {
-    id: randomUUID(),
-    generation: 0,
-    projectId: project.id,
-    baseProjectVersion: current.snapshot.projectVersion,
-    effect: 'structure',
-    reads: writes.map(({ path, revision }) => ({ path, revision })),
-    writes,
-    message: 'Seed Story and Speaker review data in PostgreSQL',
-  };
-  const proposalResponse = await author.fetch(`${origin}/api/projects/${encodeURIComponent(project.id)}/proposals`, {
-    method: 'POST',
-    headers: { Origin: origin },
-    data: { id: randomUUID(), snapshot: current.snapshot, operations: [operation] },
-  });
-  expect(proposalResponse.status(), await proposalResponse.text()).toBe(201);
-  const proposal = (await proposalResponse.json()) as { id: string };
-  const approvalResponse = await author.fetch(`${origin}/api/projects/${encodeURIComponent(project.id)}/approvals`, {
-    method: 'POST',
-    headers: { Origin: origin },
-    data: { proposalId: proposal.id, operationIds: [operation.id] },
-  });
-  expect(approvalResponse.status(), await approvalResponse.text()).toBe(204);
-  const applyResponse = await author.fetch(`${origin}/api/projects/${encodeURIComponent(project.id)}/apply`, {
-    method: 'POST',
-    headers: { Origin: origin },
-    data: operation,
-  });
-  expect(applyResponse.status(), await applyResponse.text()).toBe(201);
+  const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
+  if (!databaseUrl) throw new Error('Browser acceptance requires its disposable PostgreSQL database');
+  const persistence = createPostgresPersistence(databaseUrl);
+  try {
+    await seedProjectFiles(persistence, project.id, Object.fromEntries(writes.map(({ path, content }) => [path, content])));
+  } finally {
+    await persistence.close();
+  }
   const seededFiles = await readReviewFiles(project.id, [zukanPath, scenePath, manuscriptPath]);
   expect(seededFiles.get(zukanPath)).toContain('zukan-review-queue-item');
   expect(seededFiles.get(scenePath)).toContain('char-akari');
@@ -259,10 +238,12 @@ async function openWorkspaceReviewPanel(page: Page): Promise<void> {
   await expect(page.locator('[data-workspace-panel="review"]')).toBeVisible();
 }
 
-async function readProposalStatus(author: AuthorSession, projectId: string, proposalId: string): Promise<ProposalStatus> {
-  const response = await author.fetch(`/api/projects/${encodeURIComponent(projectId)}/proposals/${encodeURIComponent(proposalId)}`);
+async function readChangeSet(author: AuthorSession, projectId: string, changeSetId: string) {
+  const response = await author.fetch(
+    `/api/v1/persistence/projects/${encodeURIComponent(projectId)}/changesets/${encodeURIComponent(changeSetId)}`,
+  );
   expect(response.ok(), await response.text()).toBe(true);
-  return (await response.json()) as ProposalStatus;
+  return ((await response.json()) as { changeSet: { status: string; operations: unknown[] } }).changeSet;
 }
 
 const coreOnlyTest = test.extend({ optionalModules: false });
@@ -570,7 +551,7 @@ test('Story checks registered scene impact before proposing and returns from the
   }
 });
 
-test('full profile renders Story and Speaker review queues and turns both author decisions into unapproved Core proposals', async ({
+test('full profile renders Story and Speaker review queues and turns both author decisions into unapproved ChangeSets', async ({
   page,
   authorizeAuthor,
 }) => {
@@ -628,15 +609,11 @@ test('full profile renders Story and Speaker review queues and turns both author
   const zukanProposalResult = (await zukanAction.json()) as ProposalActionResult;
   expect(zukanProposalResult.ok).toBe(true);
   expect(zukanProposalResult.data?.suggestion).toMatchObject({ id: 'zukan-review-queue-item', status: 'rejected' });
-  const zukanProposalId = zukanProposalResult.proposals?.[0]?.id;
-  if (!zukanProposalId) throw new Error('The zukan action returned no proposal id');
-  expect(zukanProposalId).toBeTruthy();
-  const zukanStatus = await readProposalStatus(author, project.id, zukanProposalId);
-  expect(zukanStatus.state).toBe('proposed');
-  expect(zukanStatus.approvedOperationIds).toEqual([]);
-  expect(zukanStatus.applications).toEqual([]);
-  expect(zukanStatus.appliedOperationIds).toEqual([]);
-  expect(zukanStatus.proposal.operations[0]?.writes.map(write => write.path)).toContain(zukanPath);
+  const zukanChangeSetId = zukanProposalResult.changeSets?.[0]?.id;
+  if (!zukanChangeSetId) throw new Error('The zukan action returned no ChangeSet id');
+  const zukanChangeSet = await readChangeSet(author, project.id, zukanChangeSetId);
+  expect(zukanChangeSet.status).toBe('proposed');
+  expect(JSON.stringify(zukanChangeSet.operations)).toContain(zukanPath);
   // A profile refresh may remount the module and clear its transient notice.
   // The proposal must still leave the canonical suggestion pending until approval.
   await expect(zukanPanel.getByText('確認待ち：1件')).toBeVisible();
@@ -669,19 +646,14 @@ test('full profile renders Story and Speaker review queues and turns both author
     speakerRow.getByRole('button', { name: 'この話者をレビュー案として確定' }).click(),
   ]);
   expect(speakerAction.ok()).toBe(true);
-  const speakerProposalResult = (await speakerAction.json()) as ProposalActionResult;
+  const speakerProposalResult = (await speakerAction.json()) as { ok: boolean; data?: { changeSet?: { id: string } } };
   expect(speakerProposalResult.ok).toBe(true);
-  const speakerProposalId = speakerProposalResult.proposals?.[0]?.id;
-  if (!speakerProposalId) throw new Error('The speaker action returned no proposal id');
-  expect(speakerProposalId).toBeTruthy();
-  const speakerStatus = await readProposalStatus(author, project.id, speakerProposalId);
-  expect(speakerStatus.state).toBe('proposed');
-  expect(speakerStatus.approvedOperationIds).toEqual([]);
-  expect(speakerStatus.applications).toEqual([]);
-  expect(speakerStatus.appliedOperationIds).toEqual([]);
-  expect(speakerStatus.proposal.operations[0]?.writes.map(write => write.path)).toEqual(
-    expect.arrayContaining([scenePath, correctionsPath]),
-  );
+  const speakerChangeSetId = speakerProposalResult.data?.changeSet?.id;
+  if (!speakerChangeSetId) throw new Error('The speaker action returned no ChangeSet id');
+  const speakerChangeSet = await readChangeSet(author, project.id, speakerChangeSetId);
+  expect(speakerChangeSet.status).toBe('proposed');
+  expect(speakerChangeSet.operations).toHaveLength(2);
+  expect(JSON.stringify(speakerChangeSet.operations)).toContain(correctionsPath);
   // A module refresh can remount its transient status; the canonical speaker
   // attribution must remain unresolved until the Core proposal is applied.
   await expect(speakerPanel.getByRole('heading', { name: '未確定・低信頼の話者帰属' })).toBeVisible();
@@ -702,28 +674,25 @@ test('full profile renders Story and Speaker review queues and turns both author
   const selectedSceneId = new URL(page.url()).pathname.split('/scenes/')[1];
   expect(selectedSceneId).toBeTruthy();
   await openWorkspaceReviewPanel(page);
-  await expect(page.locator('.proposal-review').getByRole('heading', { name: '確認待ちの提案' })).toBeVisible();
+  const zukanCard = page.locator('.native-changeset-select').filter({ hasText: zukanChangeSetId });
+  const speakerCard = page.locator('.native-changeset-select').filter({ hasText: speakerChangeSetId });
+  await expect(zukanCard).toHaveAttribute('data-status', 'proposed');
+  await expect(speakerCard).toHaveAttribute('data-status', 'proposed');
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openWorkspaceReviewPanel(page);
-  const zukanCard = page.locator('.module-proposal-card').filter({ hasText: zukanProposalId });
-  const speakerCard = page.locator('.module-proposal-card').filter({ hasText: speakerProposalId });
-  await expect(zukanCard).toContainText('承認待ち');
-  await expect(speakerCard).toContainText('承認待ち');
-  await zukanCard.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
-  await expect(zukanCard).toContainText('PostgreSQL 保存済み');
-  const approvedZukanStatus = await readProposalStatus(author, project.id, zukanProposalId);
-  const zukanOperationIds = zukanProposalResult.proposals?.[0]?.operations.map(operation => operation.id) ?? [];
-  expect(approvedZukanStatus.approvedOperationIds).toEqual(zukanOperationIds);
-  expect(approvedZukanStatus.appliedOperationIds).toEqual(zukanOperationIds);
-  expect(approvedZukanStatus.applications).toHaveLength(zukanOperationIds.length);
+  await zukanCard.click();
+  await page.getByRole('button', { name: persistenceLabels.approve, exact: true }).click();
+  await page.getByRole('button', { name: persistenceLabels.applyApproved, exact: true }).click();
+  await expect(page.getByRole('region', { name: persistenceLabels.applyReceipt })).toBeVisible();
+  expect((await readChangeSet(author, project.id, zukanChangeSetId)).status).toBe('applied');
 
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/desktop/projects/${encodeURIComponent(project.id)}/scenes/${selectedSceneId}`));
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openWorkspaceReviewPanel(page);
-  await expect(zukanCard).toContainText('PostgreSQL 保存済み');
-  await expect(speakerCard).toContainText('承認待ち');
+  await expect(zukanCard).toHaveAttribute('data-status', 'applied');
+  await expect(speakerCard).toHaveAttribute('data-status', 'proposed');
   const finalFiles = await readReviewFiles(project.id, [zukanPath, scenePath, correctionsPath]);
   expect(JSON.parse(finalFiles.get(zukanPath)?.trim() ?? '').status).toBe('rejected');
   expect(finalFiles.get(scenePath)).not.toMatch(/^speakerOverrides:/mu);

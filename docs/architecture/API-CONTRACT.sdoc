@@ -86,7 +86,7 @@ STATEMENT: >>>
 - `jobs_list_get`、`project_modules_get`、`project_contributions_get`、`project_history_get`、`auth_list_consents_get`、`api_version_get`、`api_browser_version_get` は、実APIが返す承認済みの200応答形状と生成Validator・Serializer・クライアントを一致させる。乖離の注記を正常な公開契約の代替にしない。
 - `persistence_documents_post` は親Documentの非存在で404 `PERSISTENCE_NOT_FOUND` を返し、部分書込みを禁止する。`persistence_nodes_get` は版付きのbrowse応答を返す。ページングのワイヤ定義は該当するTypeSpec operationを参照する。
 - `health_ready_get` のsetup専用応答は`ReadinessResponse`に従う。公開shareの404は`ApiError`に適合する。ChangeSetとreview feedの公開応答は対応する厳格DTOを使用する。
-- 到達不能な旧応答は公開しない（`project_apply_post`・`project_scratch_post`の200、`persistence_anchor_mentions_post`の201、`project_approvals_post`のJSON 200、Backup activate/disableの412とrunsの429）。旧形式の互換応答を追加しない。
+- 到達不能な旧応答は公開しない（`project_scratch_post`の200、`persistence_anchor_mentions_post`の201、Backup activate/disableの412とrunsの429）。旧形式の互換応答を追加しない。
 
 許可主体とURL／methodの認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, 認可境界]、操作の業務的意味・競合・冪等性・復旧は本書と各領域の設計契約、ハンドラー・試験への追跡および適合観測は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 追跡契約] が所有する。未実装・未検証・修正対象をカノン内の一覧に転記せずIssueとCI／PRで追跡する。
 <<<
@@ -124,8 +124,9 @@ TITLE: 公開Scratch APIの添付保存
 [TEXT]
 MID: 5671c2285cdbc5dbd1fe5ddd36317a03
 STATEMENT: >>>
-`POST /api/projects/{projectId}/scratch` は、Scratchノートの本文と添付を一つのCore operationにまとめ、proposalの登録と所有者の承認を経て適用する。
-適用が完了するとHTTP 201でノートの情報、添付、proposal、receiptを返す。
+`POST /api/projects/{projectId}/scratch` は、Scratchノートの本文と添付を一つのNative ChangeSetにまとめ、作成・承認・適用を同じtransactionで行う。
+保存されるChangeSetの上限は8 MiBで、超えた場合は`SCRATCH_ATTACHMENT_TOO_LARGE`（413）を返す。
+適用が完了するとHTTP 201でノートの情報、添付、changeSetの識別子を返す。
 この操作はクライアント指定の冪等性キーを受け付けず、再送は新規作成として扱う。
 
 添付の表示名には入力ファイル名の最後のパス要素を使う。

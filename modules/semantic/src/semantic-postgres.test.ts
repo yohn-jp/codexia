@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import type { ModuleActionContext, ModuleContext, SnapshotId } from '@codexia/contracts';
 import { readCanonicalSnapshotEntities } from '@codexia/module-nlp';
 import { createStoryActions } from '@codexia/module-story';
-import type { DocumentId } from '@codexia/persistence-contracts';
+import type { ChangeSet, DocumentId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { CoreStore } from '../../../packages/core/src/index.js';
 import { createSemanticActions } from './actions.js';
@@ -280,8 +280,8 @@ test('Story edits only current characters and NLP excludes preserved characters'
       async runJob() {
         throw new Error('Unexpected job');
       },
-      async propose(operations) {
-        return store.propose(project.id, { id: randomUUID(), snapshot: reader.snapshot, source: 'module', operations });
+      async proposeChangeSet(proposal) {
+        return store.proposeModuleChange('story', reader.snapshot, proposal, { actorId: 'author' });
       },
     };
     const action = actions.find(candidate => candidate.id === actionId);
@@ -301,15 +301,24 @@ test('Story edits only current characters and NLP excludes preserved characters'
     assert.ok(prior.ok && prior.data);
     const { revision } = prior.data as { revision: string };
     const proposed = await invoke('story.entities.update', { id, patch: { name }, baseRevision: revision });
-    assert.ok(proposed.ok && proposed.proposals?.length === 1);
-    const [proposal] = proposed.proposals;
-    const [operation] = proposal?.operations ?? [];
-    assert.ok(proposal && operation);
-    await store.approve(project.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'owner' });
-    await store.apply(project.id, operation);
+    assert.ok(proposed.ok && proposed.changeSets?.length === 1);
+    const changeSetId = proposed.changeSets[0]?.id as ChangeSet['id'];
+    const changeSet: ChangeSet | undefined = await persistence.read(reader => reader.getChangeSet(project.id, changeSetId));
+    assert.ok(changeSet);
     assert.deepEqual(
-      operation.writes.map(write => write.path),
+      changeSet.operations.map(operation => (operation.type === 'story.artifact.save' ? operation.command.path : operation.type)),
       [path],
+    );
+    const approved = await persistence.transaction(transaction =>
+      transaction.approveChangeSet({
+        projectId: project.id,
+        changeSetId,
+        expectedVersion: changeSet.version,
+        approvedBy: 'author',
+      }),
+    );
+    await persistence.transaction(transaction =>
+      transaction.applyChangeSet({ projectId: project.id, changeSetId, expectedVersion: approved.version }),
     );
     assert.match(String((await artifact(path))?.value.content), new RegExp(`^name: ${name}$`, 'm'));
     const updated = await invoke('story.entities.get', { id });

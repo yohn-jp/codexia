@@ -1,30 +1,15 @@
 import type {
-  ApplyReceipt,
-  Approval,
-  ChangeOperation,
-  ChangeProposal,
-  MutationCoordinator,
   NativeChangeSetReference,
   OwnModuleRecord,
   OwnModuleRecordProposal,
   ProjectObservation,
-  ProposalCreator,
   ProposalStatus,
   SnapshotId,
   SnapshotReader,
 } from '@codexia/contracts';
-import type {
-  ChangeSetResult,
-  JsonObject,
-  Persistence,
-  Project,
-  ProjectId,
-  ProjectPageCursor,
-  ProposalReviewQueueOptions,
-} from '@codexia/persistence-contracts';
-import { type AuthorReviewItem, ModuleProposals } from './module-proposals.js';
+import type { ChangeSetResult, JsonObject, Persistence, Project, ProjectId, ProjectPageCursor } from '@codexia/persistence-contracts';
+import { ModuleProposals } from './module-proposals.js';
 import {
-  type CoauthorGrant,
   type CreateHierarchyInput,
   type HierarchyTarget,
   NativeChangeSets,
@@ -60,8 +45,8 @@ export interface CoreStoreOptions {
   persistence: Persistence;
 }
 
-/** PostgreSQL is the sole durable manuscript, metadata and approved-operation authority. */
-export class CoreStore implements MutationCoordinator {
+/** PostgreSQL is the sole durable manuscript, metadata and approved-change authority. */
+export class CoreStore {
   readonly persistence: Persistence;
   private readonly snapshots: SnapshotLifecycle;
   private readonly reads: CoreReadModel;
@@ -72,7 +57,7 @@ export class CoreStore implements MutationCoordinator {
     this.persistence = options.persistence;
     this.snapshots = new SnapshotLifecycle(this.persistence);
     this.reads = new CoreReadModel(this.persistence, this.snapshots);
-    this.proposals = new ModuleProposals(this.persistence, this.reads);
+    this.proposals = new ModuleProposals(this.persistence);
     this.nativeChanges = new NativeChangeSets(this.persistence, this.snapshots);
   }
 
@@ -165,17 +150,6 @@ export class CoreStore implements MutationCoordinator {
     return (await this.listProposalsSnapshot(projectId)).proposals;
   }
 
-  async reviewQueue(
-    projectIds: readonly string[] | null,
-    options?: ProposalReviewQueueOptions,
-  ): Promise<{ unresolvedCount: number; items: Array<{ projectId: string; proposal: ProposalStatus }> }> {
-    return this.proposals.reviewQueue(projectIds, options);
-  }
-
-  async listAuthorReviews(projectId: string, limit = 50, excludeSources?: readonly string[]): Promise<AuthorReviewItem[]> {
-    return this.proposals.listAuthorReviews(projectId, limit, excludeSources);
-  }
-
   reviewPage(...args: Parameters<ModuleProposals['reviewPage']>): ReturnType<ModuleProposals['reviewPage']> {
     return this.proposals.reviewPage(...args);
   }
@@ -187,21 +161,16 @@ export class CoreStore implements MutationCoordinator {
     return this.proposals.getProposal(projectId, proposalId);
   }
 
-  async propose(projectId: string, proposal: ChangeProposal, coauthor?: CoauthorGrant, creator?: ProposalCreator): Promise<ChangeProposal> {
-    return this.proposals.propose(projectId, proposal, coauthor, creator);
+  saveScratch(...args: Parameters<NativeChangeSets['saveScratch']>): ReturnType<NativeChangeSets['saveScratch']> {
+    return this.nativeChanges.saveScratch(...args);
   }
 
-  async approve(projectId: string, approval: Approval): Promise<void> {
-    return this.proposals.approve(projectId, approval);
+  findModuleChange(...args: Parameters<NativeChangeSets['findModuleChange']>): ReturnType<NativeChangeSets['findModuleChange']> {
+    return this.nativeChanges.findModuleChange(...args);
   }
 
-  async apply(
-    projectId: string,
-    operation: ChangeOperation,
-    appliedBy?: string,
-    canReadApplication?: (status: ProposalStatus, receipt: ApplyReceipt) => boolean,
-  ): Promise<ApplyReceipt> {
-    return this.proposals.apply(projectId, operation, appliedBy, canReadApplication);
+  proposeModuleChange(...args: Parameters<NativeChangeSets['proposeModuleChange']>): ReturnType<NativeChangeSets['proposeModuleChange']> {
+    return this.nativeChanges.proposeModuleChange(...args);
   }
 
   async proposeHierarchyCreate(project: string, input: CreateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {

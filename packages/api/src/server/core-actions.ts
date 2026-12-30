@@ -450,8 +450,11 @@ export function createCoreActionBuilder(deps: {
       id: string,
       inputSchema: ValueSchema,
       read: (context: ModuleActionContext, input: unknown) => Promise<unknown>,
-      /** 'snapshot' reads only the reader's snapshot, so a named older one stays readable after later saves. */
-      source: 'current' | 'snapshot' = 'current',
+      /**
+       * 'snapshot' reads only the reader's snapshot, so a named older one stays readable after later saves. 'record'
+       * reads the current state of one named record, so a caller can read back what its own request just applied.
+       */
+      source: 'current' | 'snapshot' | 'record' = 'current',
     ): ModuleAction => ({
       id,
       effect: 'read',
@@ -459,7 +462,7 @@ export function createCoreActionBuilder(deps: {
       outputSchema: jsonSchema,
       async invoke(input, context) {
         try {
-          const retained = pinnedRead && source === 'snapshot';
+          const retained = source === 'record' || (pinnedRead && source === 'snapshot');
           const moved = async () =>
             !retained && snapshotKey((await store.observe(projectId)).snapshot) !== snapshotKey(context.reader.snapshot);
           const movedBefore = await moved();
@@ -756,15 +759,19 @@ export function createCoreActionBuilder(deps: {
       },
       {
         module: 'core',
-        action: make('core.reviews.get', reviewDetailInput, async (_context, raw) =>
-          reviewReferenceDetail(
-            store,
-            projectId,
-            raw as Parameters<typeof reviewReferenceDetail>[2],
-            canReviewPrivateChangeSets,
-            canReviewPrivateChangeSets && allowedProjectIds === undefined,
-            receiptReader,
-          ),
+        action: make(
+          'core.reviews.get',
+          reviewDetailInput,
+          async (_context, raw) =>
+            reviewReferenceDetail(
+              store,
+              projectId,
+              raw as Parameters<typeof reviewReferenceDetail>[2],
+              canReviewPrivateChangeSets,
+              canReviewPrivateChangeSets && allowedProjectIds === undefined,
+              receiptReader,
+            ),
+          'record',
         ),
       },
       {

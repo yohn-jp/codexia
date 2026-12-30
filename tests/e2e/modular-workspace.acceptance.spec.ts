@@ -5,9 +5,11 @@ import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Locator, Page } from '@playwright/test';
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { workspaceLabels } from '../../app/src/workspace/labels.js';
+import { seedProjectFiles } from '../helpers/seed-project-files.mjs';
 import { type AuthorizeAuthor, type AuthorSession, test as base, expect } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
 import {
@@ -564,19 +566,9 @@ async function createWorkspaceFixture(author: AuthorSession): Promise<WorkspaceF
   return { project, scenes: [one, two], scene: one };
 }
 
-async function seedTermRegistry(author: AuthorSession, fixture: WorkspaceFixture): Promise<void> {
-  const { origin } = author;
-  const projectPath = `/api/projects/${fixture.project.id}`;
+async function seedTermRegistry(fixture: WorkspaceFixture): Promise<void> {
   const documentId = fixture.scenes[1].document.id;
-  const snapshotResponse = await author.fetch(`${projectPath}/snapshot?projection=editor&documentId=${encodeURIComponent(documentId)}`);
-  expect(snapshotResponse.ok()).toBe(true);
-  const snapshotRead = (await snapshotResponse.json()) as {
-    snapshot: { projectId: string; projectVersion: number };
-    document: { path: string; revision: string } | null;
-  };
   const targetPath = `documents/${documentId}.md`;
-  expect(snapshotRead.document?.path).toBe(targetPath);
-  const registryPath = 'meta/scriptorium/modules/search/terms.json';
   const terms = {
     schemaVersion: 1,
     terms: [
@@ -584,31 +576,14 @@ async function seedTermRegistry(author: AuthorSession, fixture: WorkspaceFixture
       { id: `lantern-${randomUUID()}`, canonical: 'Lantern Harbor', aliases: ['Lantern Bay'], targetPath },
     ],
   };
-  const operation = {
-    id: `terms-${randomUUID()}`,
-    generation: 1,
-    projectId: fixture.project.id,
-    baseProjectVersion: snapshotRead.snapshot.projectVersion,
-    effect: 'metadata',
-    reads: [{ path: registryPath, revision: null }],
-    writes: [{ path: registryPath, revision: null, content: JSON.stringify(terms) }],
-    message: 'Acceptance terminology registry',
-  };
-  const proposalId = `terms-proposal-${randomUUID()}`;
-  const proposal = await author.fetch(`${projectPath}/proposals`, {
-    method: 'POST',
-    headers: { Origin: origin },
-    data: { id: proposalId, snapshot: snapshotRead.snapshot, operations: [operation] },
-  });
-  expect(proposal.status()).toBe(201);
-  const approval = await author.fetch(`${projectPath}/approvals`, {
-    method: 'POST',
-    headers: { Origin: origin },
-    data: { proposalId, operationIds: [operation.id] },
-  });
-  expect(approval.status()).toBe(204);
-  const applied = await author.fetch(`${projectPath}/apply`, { method: 'POST', headers: { Origin: origin }, data: operation });
-  expect(applied.status()).toBe(201);
+  const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
+  assert.ok(databaseUrl, 'Browser acceptance requires its disposable PostgreSQL database');
+  const persistence = createPostgresPersistence(databaseUrl);
+  try {
+    await seedProjectFiles(persistence, fixture.project.id, { 'meta/scriptorium/modules/search/terms.json': JSON.stringify(terms) });
+  } finally {
+    await persistence.close();
+  }
 }
 
 async function openFixtureScene(
@@ -619,7 +594,7 @@ async function openFixtureScene(
 ): Promise<WorkspaceFixture & { author: AuthorSession }> {
   const initialAuthor = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
   const fixture = await createWorkspaceFixture(initialAuthor);
-  if (seedTerms) await seedTermRegistry(initialAuthor, fixture);
+  if (seedTerms) await seedTermRegistry(fixture);
   const scene = fixture.scenes[sceneIndex];
   assert.ok(scene);
   // Select by canonical project/document IDs. Several fixtures use the same
@@ -1693,8 +1668,9 @@ test('full profile exposes optional lexical search and terminology without chang
   const modules = (await modulesResponse.json()) as Array<{ id: string; availability: string }>;
   expect(modules.find(module => module.id === 'search')?.availability).toMatch(/^(enabled-idle|active)$/u);
 
-  // Exercise the real Search action -> Runtime -> Core -> PostgreSQL proposal boundary.
+  // Exercise the real Search action -> Runtime -> Core -> PostgreSQL ChangeSet boundary.
   const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
+  const changeSetsPath = `/api/v1/persistence/projects/${encodeURIComponent(projectId)}/changesets`;
   const origin = new URL(page.url()).origin;
   const registry = await fixture.author.fetch(`${projectPath}/actions/search.terms.list`, {
     method: 'POST',
@@ -1725,12 +1701,14 @@ test('full profile exposes optional lexical search and terminology without chang
       data: { input },
     });
     expect(response.status()).toBe(200);
-    const result = (await response.json()) as { ok: boolean; data?: { proposal: { id: string } } };
+    const result = (await response.json()) as { ok: boolean; data?: { changeSet: { id: string } } };
     expect(result.ok, JSON.stringify(result)).toBe(true);
     assert.ok(result.data);
-    const persisted = await fixture.author.fetch(`${projectPath}/proposals/${result.data.proposal.id}`);
+    const persisted = await fixture.author.fetch(`${changeSetsPath}/${result.data.changeSet.id}`);
     expect(persisted.status()).toBe(200);
-    expect(await persisted.json()).toMatchObject({ proposal: { id: result.data.proposal.id, evidence: [{ module: 'search', kind }] } });
+    const { changeSet } = (await persisted.json()) as { changeSet: { status: string; provenance: unknown } };
+    expect(changeSet.status).toBe('proposed');
+    expect(JSON.stringify(changeSet.provenance)).toContain(kind);
   }
 
   // Registered readings: approve, apply and read back, then a change made from an older revision, then removal.
@@ -1743,28 +1721,31 @@ test('full profile exposes optional lexical search and terminology without chang
     expect(response.status()).toBe(200);
     return (await response.json()) as {
       ok: boolean;
-      data: { proposal: { id: string; operations: Array<{ id: string }> }; entries: Array<{ id: string; surface: string }> };
+      data: { changeSet: { id: string }; entries: Array<{ id: string; surface: string }> };
     };
   };
-  const applyProposal = async ({ id, operations }: { id: string; operations: Array<{ id: string }> }) => {
-    const [operation] = operations;
-    assert.ok(operation);
-    const approval = await fixture.author.fetch(`${projectPath}/approvals`, {
-      method: 'POST',
-      headers: { Origin: origin },
-      data: { proposalId: id, operationIds: [operation.id] },
-    });
-    if (approval.status() !== 204) return approval.status();
-    return (await fixture.author.fetch(`${projectPath}/apply`, { method: 'POST', headers: { Origin: origin }, data: operation })).status();
+  const applyChangeSet = async ({ id }: { id: string }) => {
+    let response = await fixture.author.fetch(`${changeSetsPath}/${id}`);
+    expect(response.status()).toBe(200);
+    for (const step of ['approve', 'apply']) {
+      const { changeSet } = (await response.json()) as { changeSet: { version: number } };
+      response = await fixture.author.fetch(`${changeSetsPath}/${id}/${step}`, {
+        method: 'POST',
+        headers: { Origin: origin },
+        data: { expectedVersion: changeSet.version },
+      });
+      if (response.status() !== 200) break;
+    }
+    return response.status();
   };
   const first = await act('search.readings.propose', { surface: '佳苗', readings: ['かなえ'] });
   const concurrent = await act('search.readings.propose', { surface: '銀河', readings: ['ぎんが'] });
-  expect(await applyProposal(first.data.proposal)).toBe(201);
-  expect(await applyProposal(concurrent.data.proposal)).toBe(409);
+  expect(await applyChangeSet(first.data.changeSet)).toBe(200);
+  expect(await applyChangeSet(concurrent.data.changeSet)).toBe(409);
   const { entries } = (await act('search.readings.list', {})).data;
   expect(entries.map(entry => entry.surface)).toEqual(['佳苗']);
   const removal = await act('search.readings.remove', { id: entries[0]?.id });
-  expect(await applyProposal(removal.data.proposal)).toBe(201);
+  expect(await applyChangeSet(removal.data.changeSet)).toBe(200);
   expect((await act('search.readings.list', {})).data.entries).toEqual([]);
 
   const sourceBefore = (await readPersistedDocument(fixture.author, projectId, fixture.scene.document.id)).markdown;
@@ -1828,6 +1809,13 @@ test('full profile exposes optional lexical search and terminology without chang
   expect(sourceAfter).toBe(sourceBefore);
 });
 
+/** The author approves the requested ChangeSet and applies it as a separate step. */
+async function approveAndApplyInReview(page: Page) {
+  await page.getByRole('button', { name: persistenceLabels.approve, exact: true }).click();
+  await page.getByRole('button', { name: persistenceLabels.applyApproved, exact: true }).click();
+  await expect(page.getByRole('region', { name: persistenceLabels.applyReceipt })).toBeVisible();
+}
+
 test('an approved module proposal reaches the open manuscript', async ({ page, authorizeAuthor }) => {
   // biome-ignore lint/suspicious/noSkippedTests: the Assistant browser panel is available only in Full.
   test.skip(profile !== 'full', 'Run this acceptance with CODEXIA_PROFILE=full.');
@@ -1850,8 +1838,7 @@ test('an approved module proposal reaches the open manuscript', async ({ page, a
   await rewrite.getByRole('button', { name: 'ローカル候補を表示' }).click();
   await rewrite.getByRole('button', { name: 'この候補をレビューへ送る' }).nth(1).click();
   await show(persistenceLabels.proposalReview);
-  await page.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
-  await expect(page.locator('.pg-notice')).toContainText('PostgreSQL Revision に保存しました');
+  await approveAndApplyInReview(page);
   await expect.poll(() => readManuscriptMarkdown(page)).not.toContain(sentence);
 });
 
@@ -1878,8 +1865,7 @@ test('a registered reading becomes a work completion candidate after the author 
   await terms.getByRole('button', { name: '読みの提案を作成' }).click();
   await expect(terms.getByText('提案を作成しました。承認後に作品補完へ反映されます。')).toBeVisible();
   await show(persistenceLabels.proposalReview);
-  await page.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
-  await expect(page.locator('.pg-notice')).toContainText('PostgreSQL Revision に保存しました');
+  await approveAndApplyInReview(page);
 
   const manuscript = page.getByRole('textbox', { name: '本文' });
   await manuscript.click();

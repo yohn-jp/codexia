@@ -25,7 +25,6 @@ import { shouldProtectBeforeUnload } from '../application/unload-protection';
 import { JobInbox } from '../components/JobInbox';
 import { ThemeControl, useThemeSetting } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
-import { ProposalReview } from '../contributions/ProposalReview';
 import type { EvidenceRangeRequest, ManuscriptInputHandle } from '../editor/ManuscriptInput';
 import { loadTypographySettings } from '../editor/typography';
 import { useWorkAccess } from '../session-access';
@@ -69,6 +68,9 @@ import { RevisionConfirmationDialog } from './panels/RevisionConfirmationDialog'
 import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
 import { VocabularyPanel } from './panels/VocabularyPanel';
 import { PROFILE_DESCRIPTION, profileLabel } from './profile-label';
+import { operationSubjects } from './proposals/change-set-subjects';
+import { ProposalMarker, ProposalReadStatus, type SubjectMarkerMount, SubjectProposalsProvider } from './proposals/SubjectProposals';
+import { usePendingProposals } from './proposals/usePendingProposals';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage } from './saveMessages';
 import { useSubjectHub } from './subject/useSubjectHub';
@@ -88,6 +90,7 @@ import { useKnowledgeBrowse } from './useKnowledgeBrowse';
 import { useManuscriptNavigation } from './useManuscriptNavigation';
 import { useManuscriptPrint } from './useManuscriptPrint';
 import { useModules } from './useModules';
+import { useNativeReview } from './useNativeReview';
 import { useOutline } from './useOutline';
 import { useProjectLibrary } from './useProjectLibrary';
 import { useReadingDictionary } from './useReadingDictionary';
@@ -132,7 +135,14 @@ export function PersistenceWorkspace({
     return route?.mode === mode ? (route.resource?.sceneId ?? '') : '';
   });
   const [projectId, setProjectId] = useState(() => coordinator.selection()?.projectId ?? '');
-  const [nativeReviewRequest, setNativeReviewRequest] = useState<{ projectId: string; changeSetId: string }>();
+  const [nativeReviewRequest, setNativeReviewRequest] = useState<{ projectId: string; changeSetId: string; sequence: number }>();
+  const [markerMounts, setMarkerMounts] = useState<readonly SubjectMarkerMount[]>([]);
+  const mountProposalMarker = useCallback((element: HTMLElement, target: { path: string; label: string }) => {
+    const mount: SubjectMarkerMount = { element, subject: { kind: 'story-artifact', id: target.path }, label: target.label };
+    setMarkerMounts(previous => [...previous, mount]);
+    return () => setMarkerMounts(previous => previous.filter(item => item !== mount));
+  }, []);
+  const proposalsNearSubject = usePendingProposals(projectId, !sessionBlocked);
   // The project an asynchronous result is applied for, compared after an await. It follows the committed project.
   const projectIdRef = useRef(projectId);
   useLayoutEffect(() => {
@@ -284,14 +294,14 @@ export function PersistenceWorkspace({
   const { reload: reloadEvidence } = documentEvidence;
   const revisionHistory = useRevisionHistory(coordinator, project?.id ?? '', sessionBlocked);
   const { journal, journalError, retryJournal, journalRecoverable } = useWorkspaceJournal(coordinator);
-  const moduleFeature = useModules(coordinator, journal, {
+  const moduleFeature = useModules(coordinator, {
     projectId,
     authorScope,
     documentId: active?.document.id,
     revisionId: active?.revision.id,
     sessionBlocked,
   });
-  const { modules, contributions, proposals, refresh: refreshModules, snapshot: moduleSnapshot } = moduleFeature;
+  const { modules, contributions, refresh: refreshModules, snapshot: moduleSnapshot } = moduleFeature;
   const moduleProfileLabel = profileLabel(modules);
   const readingDictionary = useReadingDictionary({
     projectId,
@@ -509,12 +519,21 @@ export function PersistenceWorkspace({
     moduleFeature.revalidate();
     knowledge.revalidate();
     syncActiveDocument();
-  }, [knowledge.revalidate, library.revalidate, moduleFeature.revalidate, outline.refresh, syncActiveDocument]);
+    proposalsNearSubject.refresh();
+  }, [
+    knowledge.revalidate,
+    library.revalidate,
+    moduleFeature.revalidate,
+    outline.refresh,
+    proposalsNearSubject.refresh,
+    syncActiveDocument,
+  ]);
   const revalidateAfterReturn = useEffectEvent(revalidateAll);
 
   const refreshAfterNativeApply = useCallback(
     (changeSet: ChangeSet) => {
       if (projectIdRef.current !== projectId) return;
+      proposalsNearSubject.refresh();
       refreshAfterReview(changeSet, {
         projectId,
         documentId,
@@ -532,6 +551,7 @@ export function PersistenceWorkspace({
       coordinator,
       documentId,
       outline.refresh,
+      proposalsNearSubject.refresh,
       reloadEvidence,
       reloadProject,
       projectId,
@@ -606,6 +626,10 @@ export function PersistenceWorkspace({
     }
   }
 
+  const nativeReview = useNativeReview(projectId, {
+    onSettled: proposalsNearSubject.refresh,
+    onApplied: refreshAfterNativeApply,
+  });
   const vocabulary = useVocabulary(projectId, refreshAfterNativeApply);
 
   function openVocabulary(): void {
@@ -974,6 +998,7 @@ export function PersistenceWorkspace({
             readingDirection={readingDirection}
             setReadingDirection={setReadingDirection}
             editorReadOnly={editorReadOnly}
+            proposalMarker={<ProposalMarker subject={{ kind: 'document', id: active.document.id }} label={active.document.title} />}
           />
           <ManuscriptView
             idPrefix={uniqueElementId}
@@ -1208,20 +1233,17 @@ export function PersistenceWorkspace({
     contributions,
     modules,
     projectId,
-    authorScope,
     snapshot: moduleSnapshot,
     memory: moduleFeature.memory,
-    journal,
     refresh: refreshModules,
-    onProposalStored: () => {
-      void refreshModules();
-    },
     readCurrentEditor,
+    mountProposalMarker,
     readManuscript,
     revealManuscript,
     onNativeChangeSetProposed: (proposedProjectId, changeSetId) => {
       if (projectIdRef.current === proposedProjectId && !coordinator.isSessionBlocked()) {
-        setNativeReviewRequest({ projectId: proposedProjectId, changeSetId });
+        proposalsNearSubject.refresh();
+        setNativeReviewRequest(previous => ({ projectId: proposedProjectId, changeSetId, sequence: (previous?.sequence ?? 0) + 1 }));
       }
     },
     readDocumentTitle: path => {
@@ -1278,30 +1300,17 @@ export function PersistenceWorkspace({
               </Button>
             </div>
           )}
-          <NativeChangeSetReview
-            key={projectId}
-            projectId={projectId}
-            canWrite={canApprove}
-            showCoreReviews={Boolean(journalError)}
-            documentNames={documentNames}
-            requestedChangeSetId={nativeReviewRequest?.projectId === projectId ? nativeReviewRequest.changeSetId : undefined}
-            onApplied={refreshAfterNativeApply}
-            onOpenSource={(anchor, quote) => openNodeEvidence({ anchor, quote })}
-            onOpenDocument={id => navigateReference(`documents/${id}.md`)}
-          />
-          {journal !== null && (
-            <ProposalReview
+          {nativeReview !== null && (
+            <NativeChangeSetReview
+              key={projectId}
               projectId={projectId}
+              review={nativeReview}
               canWrite={canApprove}
-              authorScope={authorScope}
-              journal={journal}
-              proposals={proposals}
-              onChange={applied => {
-                if (!applied) void refreshModules();
-                // An application may have moved the open document, the outline, Knowledge and the project.
-                else if (projectIdRef.current === projectId) revalidateAll();
-              }}
-              onStatus={message => setNotice(message)}
+              documentNames={documentNames}
+              requestedChangeSetId={nativeReviewRequest?.projectId === projectId ? nativeReviewRequest.changeSetId : undefined}
+              requestSequence={nativeReviewRequest?.sequence ?? 0}
+              onOpenSource={(anchor, quote) => openNodeEvidence({ anchor, quote })}
+              onOpenDocument={id => navigateReference(`documents/${id}.md`)}
             />
           )}
         </>
@@ -1309,70 +1318,101 @@ export function PersistenceWorkspace({
     },
     ...modulePanels,
   );
+  // 未保存の原稿や基準版の相違は、対象近傍からの適用前にも同じ理由で止める。サーバーのCASはそのまま適用される。
+  const blockedReason = (changeSet: ChangeSet): string | undefined => {
+    if (!active) return undefined;
+    const onOpenDocument = changeSet.operations.filter(operation =>
+      operationSubjects(operation).some(target => target.kind === 'document' && target.id === active.document.id),
+    );
+    if (onOpenDocument.length === 0) return undefined;
+    if (saveProjection.dirty || hasConflict) return '原稿に未保存の変更があります。保存してから適用してください。';
+    return onOpenDocument.some(
+      operation =>
+        (operation.type === 'document.save' || operation.type === 'document.restore') &&
+        operation.command.baseRevisionId !== active.revision.id,
+    )
+      ? '提案の基準版が現在の原稿と異なります。適用できません。'
+      : undefined;
+  };
+  const openReview = (changeSetId: string) => {
+    setNativeReviewRequest(previous => ({ projectId, changeSetId, sequence: (previous?.sequence ?? 0) + 1 }));
+    requestPanel({ id: 'review', getFocusTarget: panel => panel });
+  };
   return (
-    <div className={workspaceRoot}>
-      <div className="pg-preserved-editor-parking" hidden inert aria-hidden="true" ref={attachEditorPortalParking} />
-      {editorPortalContainer ? createPortal(editor, editorPortalContainer) : null}
-      {active &&
-        !sessionBlocked &&
-        printSnapshot?.documentId === active.document.id &&
-        createPortal(
-          // biome-ignore lint/style/noInlineStyles: Printed manuscript typography comes from runtime author settings.
-          <article className="print-view pg-print-document" style={typographyStyle}>
-            <h1>{active.document.title}</h1>
-            <div className="pg-print-manuscript">{printSnapshot.markdown}</div>
-          </article>,
-          document.body,
-        )}
-      <DesktopShell
-        onHome={goHome}
-        onHelp={() => void navigateAway(helpPath())}
-        header={
-          <>
-            <h1 className={visuallyHidden}>作品ワークスペース</h1>
-            {moduleProfileLabel && <Badge title={PROFILE_DESCRIPTION[moduleProfileLabel]}>{moduleProfileLabel}</Badge>}
-            {assistantPanel && (
+    <SubjectProposalsProvider
+      projectId={projectId}
+      proposals={proposalsNearSubject}
+      review={nativeReview}
+      mounts={markerMounts}
+      canWrite={canApprove}
+      blockedReason={blockedReason}
+      onOpenReview={openReview}
+    >
+      <div className={workspaceRoot}>
+        <div className="pg-preserved-editor-parking" hidden inert aria-hidden="true" ref={attachEditorPortalParking} />
+        {editorPortalContainer ? createPortal(editor, editorPortalContainer) : null}
+        {active &&
+          !sessionBlocked &&
+          printSnapshot?.documentId === active.document.id &&
+          createPortal(
+            // biome-ignore lint/style/noInlineStyles: Printed manuscript typography comes from runtime author settings.
+            <article className="print-view pg-print-document" style={typographyStyle}>
+              <h1>{active.document.title}</h1>
+              <div className="pg-print-manuscript">{printSnapshot.markdown}</div>
+            </article>,
+            document.body,
+          )}
+        <DesktopShell
+          onHome={goHome}
+          onHelp={() => void navigateAway(helpPath())}
+          header={
+            <>
+              <h1 className={visuallyHidden}>作品ワークスペース</h1>
+              {moduleProfileLabel && <Badge title={PROFILE_DESCRIPTION[moduleProfileLabel]}>{moduleProfileLabel}</Badge>}
+              {assistantPanel && (
+                <Button
+                  type="button"
+                  tone="chrome"
+                  size="dense"
+                  disabled={!projectId || !moduleSnapshot}
+                  title={
+                    !projectId
+                      ? '作品を選択するとAIに依頼できます'
+                      : !moduleSnapshot
+                        ? '作品情報を準備しています'
+                        : '開いている原稿についてAIへの依頼を組み立てる'
+                  }
+                  onClick={() => requestPanel({ id: assistantPanel.id, getFocusTarget: panel => panel })}
+                >
+                  AIに依頼
+                </Button>
+              )}
+              <JobInbox sessionBlocked={sessionBlocked} />
+              <ProposalReadStatus onOpenList={() => requestPanel({ id: 'review', getFocusTarget: panel => panel })} />
+              <ThemeControl mode={theme} placement="header" error={themeError} onChange={changeTheme} />
               <Button
                 type="button"
                 tone="chrome"
                 size="dense"
-                disabled={!projectId || !moduleSnapshot}
-                title={
-                  !projectId
-                    ? '作品を選択するとAIに依頼できます'
-                    : !moduleSnapshot
-                      ? '作品情報を準備しています'
-                      : '開いている原稿についてAIへの依頼を組み立てる'
+                onClick={() =>
+                  void protectTransition().then(allowed => {
+                    if (allowed) onSignOut();
+                  })
                 }
-                onClick={() => requestPanel({ id: assistantPanel.id, getFocusTarget: panel => panel })}
               >
-                AIに依頼
+                ログアウト
               </Button>
-            )}
-            <JobInbox sessionBlocked={sessionBlocked} />
-            <ThemeControl mode={theme} placement="header" error={themeError} onChange={changeTheme} />
-            <Button
-              type="button"
-              tone="chrome"
-              size="dense"
-              onClick={() =>
-                void protectTransition().then(allowed => {
-                  if (allowed) onSignOut();
-                })
-              }
-            >
-              ログアウト
-            </Button>
-          </>
-        }
-        documentTitle={active?.document.title}
-        documentContext={writingContext}
-        status={loading && <p role="status">作品の状態を読み込んでいます。</p>}
-        workspaceScope={`postgres:${authorScope}`}
-        panels={panels}
-        commands={workspaceCommands}
-        beforeLayoutChange={protectTransition}
-      />
-    </div>
+            </>
+          }
+          documentTitle={active?.document.title}
+          documentContext={writingContext}
+          status={loading && <p role="status">作品の状態を読み込んでいます。</p>}
+          workspaceScope={`postgres:${authorScope}`}
+          panels={panels}
+          commands={workspaceCommands}
+          beforeLayoutChange={protectTransition}
+        />
+      </div>
+    </SubjectProposalsProvider>
   );
 }

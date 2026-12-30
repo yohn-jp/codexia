@@ -146,31 +146,52 @@ async function mutationWorkloads(store, persistence, project, target, repeats) {
       ),
     );
     const current = await sample('mutation.snapshot.prepare', () => store.readSceneSnapshot(project.id, target.document.id));
-    const operation = {
-      id: randomUUID(),
-      generation: 1,
-      projectId: project.id,
-      baseProjectVersion: current.snapshot.projectVersion,
-      effect: 'manuscript',
-      reads: [{ path: current.document.path, revision: current.document.revision }],
-      writes: [
-        {
-          path: current.document.path,
-          revision: current.document.revision,
-          content: `${current.document.content}\nSynthetic approved operation ${index}.`,
-        },
-      ],
-      message: `Synthetic benchmark operation ${index}`,
-    };
-    const proposal = { id: `benchmark-proposal-${randomUUID()}`, snapshot: current.snapshot, operations: [operation], source: 'author' };
-    await sample('proposal.create', () => store.propose(project.id, proposal));
-    await sample('proposal.approval', () =>
-      store.approve(project.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'synthetic-benchmark-author' }),
+    const documentId = target.document.id;
+    const markdown = `${current.document.content}\nSynthetic approved operation ${index}.`;
+    const actorId = 'synthetic-benchmark-author';
+    const { changeSet } = await sample('changeset.create', () =>
+      persistence.transaction(async transaction => {
+        const { version, headRevisionId: baseRevisionId } = await transaction.getDocument(project.id, documentId);
+        return transaction.createChangeSet({
+          projectId: project.id,
+          authorId: actorId,
+          idempotencyKey: `benchmark-changeset:${randomUUID()}`,
+          readSet: [{ resource: 'document', id: documentId, expectedVersion: version, expectedRevisionId: baseRevisionId }],
+          writeSet: [{ resource: 'document', id: documentId }],
+          provenance: { source: 'author', actorId, details: {} },
+          operations: [
+            {
+              type: 'document.save',
+              command: {
+                projectId: project.id,
+                documentId,
+                baseRevisionId,
+                changes: [{ fromUtf16: 0, toUtf16: current.document.content.length, insert: markdown }],
+                resultingSha256: createHash('sha256').update(markdown).digest('hex'),
+                authorId: actorId,
+                clientId: 'performance-harness',
+                idempotencyKey: `benchmark-operation:${randomUUID()}`,
+              },
+            },
+          ],
+        });
+      }),
     );
-    const receipt = await sample('operation.apply.receipt', () => store.apply(project.id, operation));
-    if (receipt.operationId !== operation.id) throw new Error('Apply receipt operation mismatch');
-    const replay = await sample('application.receipt.replay', () => store.apply(project.id, operation));
-    if (replay.operationId !== operation.id) throw new Error('Persisted receipt replay mismatch');
+    const approved = await sample('changeset.approval', () =>
+      persistence.transaction(transaction =>
+        transaction.approveChangeSet({
+          projectId: project.id,
+          changeSetId: changeSet.id,
+          expectedVersion: changeSet.version,
+          approvedBy: actorId,
+        }),
+      ),
+    );
+    await sample('changeset.apply', () =>
+      persistence.transaction(transaction =>
+        transaction.applyChangeSet({ projectId: project.id, changeSetId: approved.id, expectedVersion: approved.version }),
+      ),
+    );
   }
 }
 

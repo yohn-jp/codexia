@@ -5,7 +5,7 @@ import { createServer as createHttpServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join as joinPath } from 'node:path';
 import { test } from 'node:test';
-import { CODEXIA_OWNER_SCOPE, delegationPreset } from '@codexia/contracts';
+import { CODEXIA_OWNER_SCOPE, delegationPreset, registerChangeSet } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
 import { declaredInput, defineModuleAction } from '@codexia/module-runtime/module-actions';
 import type { ProjectId } from '@codexia/persistence-contracts';
@@ -197,28 +197,21 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
     'propose',
     declaredInput(z.object({ rerankerEnabled: z.boolean() })),
     async (input, actionContext) => {
-      const path = 'meta/scriptorium/modules/semantic/settings.json';
-      const { snapshot } = actionContext.reader;
-      const file = await actionContext.reader.read(path).catch(() => null);
-      const revision = file?.revision ?? null;
-      const proposal = await actionContext.propose(
-        [
-          {
-            id: `semantic-${randomUUID()}`,
-            generation: 0,
-            projectId: snapshot.projectId,
-            baseProjectVersion: snapshot.projectVersion,
-            effect: 'project-settings',
-            reads: [{ path, revision }],
-            writes: [{ path, revision, content: `${JSON.stringify(input)}\n` }],
-            message: 'Update semantic search settings',
-          },
-        ],
-        [],
-        undefined,
+      const changeSet = await registerChangeSet(
+        actionContext,
+        {
+          operations: [
+            {
+              type: 'module.artifact.save',
+              effect: 'project-settings',
+              path: 'meta/scriptorium/modules/semantic/settings.json',
+              content: `${JSON.stringify(input)}\n`,
+            },
+          ],
+        },
         actionContext.signal,
       );
-      return { ok: true, snapshot, data: { proposal } };
+      return { ok: true, snapshot: actionContext.reader.snapshot, data: { changeSet } };
     },
   );
   const moduleCache = await mkdtemp(joinPath(tmpdir(), 'codexia-members-mcp-'));
@@ -646,9 +639,13 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
 
   // A settings change stays a proposal without `manage`, even for a co-authoring client.
   const settingsStates = async () =>
-    (await new CoreStore({ persistence }).listProposals(workB.id))
-      .filter(status => status.proposal.operations.some(operation => operation.effect === 'project-settings'))
-      .map(status => status.state)
+    (
+      await hostDatabase.query(
+        `SELECT status FROM change_set WHERE project_id = $1 AND operations @> '[{"type":"module.artifact.save"}]'`,
+        [workB.id],
+      )
+    ).rows
+      .map(row => row.status as string)
       .sort();
   const reranker = await invokeAction(coauthoring, 'semantic.settings.update', { rerankerEnabled: true });
   assert.deepEqual(await settingsStates(), ['proposed'], reranker.text);

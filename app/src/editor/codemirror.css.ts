@@ -99,3 +99,19 @@ globalStyle(`${manuscriptInput} .cm-ruby-base`, {
 });
 globalStyle(`${manuscriptInput} .cm-ruby-reading`, { color: themeVars.rubyMuted, fontSize: '0.75em', textEmphasis: 'none' });
 globalStyle(`${manuscriptInput} .cm-bouten`, { textEmphasis: 'filled sesame' });
+// Proposal marks sit in the left margin beside the text, outside the content DOM.
+globalStyle(`${manuscriptInput} .cm-proposal-mark`, {
+  position: 'absolute',
+  left: 0,
+  inlineSize: '1.25rem',
+  blockSize: '1.5rem',
+  padding: 0,
+  border: `1px solid ${themeVars.accent}`,
+  borderRadius: '999px',
+  background: themeVars.folio,
+  color: themeVars.ink,
+  fontSize: '0.75rem',
+  cursor: 'pointer',
+});
+globalStyle(`${manuscriptInput} .cm-proposal-marks`, { position: 'absolute', insetBlockStart: 0, insetInlineStart: 0 });
+globalStyle(`${manuscriptInput} .cm-content`, { paddingInlineStart: '1.5rem' });

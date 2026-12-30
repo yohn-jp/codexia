@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { coreProposalIdForChangeSet, narrativeReviewState } from '@codexia/contracts/narrative-reference';
+import { coreProposalIdForChangeSet, narrativeReviewState, registeredNarrativeSource } from '@codexia/contracts/narrative-reference';
 import type { AuthorReviewItem, CoreStore } from '@codexia/core';
 import { z } from 'zod/v4';
 import { httpFailure, isPostgresRevisionId } from './http-support.js';
@@ -68,6 +68,23 @@ export function reviewSummary(item: AuthorReviewItem) {
         : source.startsWith('native-manuscript-')
           ? 'manuscript'
           : 'knowledge';
+  const narrative = registeredNarrativeSource(item.changeSet.provenance.details)?.sourceChangeSet as { id?: unknown } | undefined;
+  if (typeof narrative?.id === 'string') {
+    const total = item.changeSet.operations.length;
+    return {
+      ...common,
+      change_set_id: narrative.id,
+      native_change_set_id: item.id,
+      kind: 'narrative',
+      status:
+        item.state === 'rejected'
+          ? item.state
+          : narrativeReviewState(total, item.state === 'proposed' ? 0 : total, item.state === 'applied' ? total : 0),
+      review_state: item.state,
+      version: item.changeSet.version,
+      operation_count: total,
+    };
+  }
   return {
     ...common,
     change_set_id: item.id,
@@ -110,6 +127,7 @@ export async function reviewReferenceDetail(
     input.authority === 'native-change-set' ? undefined : coreProposalIdForChangeSet(input.id),
     input.authority !== 'core-proposal' && isPostgresRevisionId(input.id) ? input.id : undefined,
     privateVisible,
+    input.authority === 'core-proposal' ? undefined : coreProposalIdForChangeSet(input.id),
   );
   const matches = items.filter(
     // An incomplete record cannot establish its original source identity, but the deterministic Core ID

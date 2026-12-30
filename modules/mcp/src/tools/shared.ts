@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { type ActionDescriptor, type ActionResult, type ChangeProposal, snapshotKey } from '@codexia/contracts';
+import { type ActionDescriptor, type ActionResult, type NativeChangeSetReference, snapshotKey } from '@codexia/contracts';
 import type { ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
@@ -56,17 +56,21 @@ export function unavailableModuleAction(actions: readonly ActionDescriptor[], mo
   );
 }
 
-export function outputResult(data: unknown, snapshot?: unknown, proposals?: ChangeProposal[]): ToolResponse {
-  const output = { ...(snapshot === undefined ? {} : { snapshot }), data, ...(proposals?.length ? { proposals } : {}) };
+export function outputResult(data: unknown, snapshot?: unknown, changeSets?: NativeChangeSetReference[]): ToolResponse {
+  const output = {
+    ...(snapshot === undefined ? {} : { snapshot }),
+    data,
+    ...(changeSets?.length ? { changeSets } : {}),
+  };
   return structuredRecord(
     output,
-    proposals?.map(({ id }) => id),
+    (changeSets ?? []).map(({ id }) => id),
   );
 }
 
 export function actionResult(result: ActionResult) {
   if (!result.ok) return errorResult(result.error.code, result.error.message);
-  return outputResult(result.data, result.snapshot, result.proposals);
+  return outputResult(result.data, result.snapshot, result.changeSets);
 }
 
 export function requireSameSnapshot(left: unknown, right: unknown): void {

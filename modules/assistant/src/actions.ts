@@ -4,12 +4,12 @@ import {
   ASSISTANT_QUESTION_MAX_LENGTH,
   assertProjectPath,
   type BrowserEditorDocument,
-  type ChangeOperation,
   codePointLength,
   type FileRevision,
   type KnowledgeProjectionRef,
   type ModuleAction,
   type ModuleActionContext,
+  registerChangeSet,
   type SnapshotId,
   snapshotKey,
 } from '@codexia/contracts';
@@ -476,28 +476,6 @@ async function sharedContextPrompt(input: RecordValue, context: ModuleActionCont
   };
 }
 
-function makeOperation(
-  context: ModuleActionContext,
-  effect: ChangeOperation['effect'],
-  message: string,
-  reads: FileRevision[],
-  writes: Array<{ path: string; revision: string | null; content: string }>,
-): ChangeOperation {
-  for (const read of reads) assertProjectPath(read.path);
-  for (const write of writes) assertProjectPath(write.path);
-  const uniqueReads = new Map(reads.map(item => [item.path, item]));
-  return {
-    id: randomUUID(),
-    generation: 0,
-    projectId: context.reader.snapshot.projectId,
-    baseProjectVersion: context.reader.snapshot.projectVersion,
-    effect,
-    reads: [...uniqueReads.values()].sort((a, b) => a.path.localeCompare(b.path)),
-    writes,
-    message,
-  };
-}
-
 function evidence(context: ModuleActionContext, kind: string, paths: FileRevision[], details: RecordValue) {
   return [{ id: randomUUID(), snapshot: context.reader.snapshot, module: 'assistant' as const, kind, paths, details }];
 }
@@ -780,18 +758,15 @@ async function proposeRewrite(context: ModuleActionContext, input: ReturnType<ty
     { path: source.scene.filePath, revision: sourceFile(story, source.scene.filePath).revision },
     { path: source.manuscript.path, revision: source.manuscript.revision },
   ];
-  const operation = makeOperation(context, 'manuscript', `Propose author-selected Assistant rewrite for ${source.scene.id}`, reads, [
-    { path: source.manuscript.path, revision: source.manuscript.revision, content: updatedContent },
-  ]);
-  const proposal = await context.propose(
-    [operation],
-    evidence(context, 'assistant.rewrite.choice', reads, {
+  const changeSet = await registerChangeSet(context, {
+    operations: [{ type: 'manuscript.save', effect: 'manuscript', path: source.manuscript.path, content: updatedContent }],
+    evidence: evidence(context, 'assistant.rewrite.choice', reads, {
       sceneId: source.scene.id,
       selectedTextHash: sha256(input.selectedText),
       replacementTextHash: sha256(input.replacementText),
     }),
-  );
-  return { sceneId: source.scene.id, selectedText: input.selectedText, replacementText: input.replacementText, proposal };
+  });
+  return { sceneId: source.scene.id, selectedText: input.selectedText, replacementText: input.replacementText, changeSet };
 }
 
 function readYamlObject(content: string): RecordValue | null {

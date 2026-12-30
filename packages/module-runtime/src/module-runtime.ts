@@ -3,8 +3,6 @@ import {
   type ActionDescriptor,
   type ActionResult,
   type CapabilityDefinition,
-  type ChangeOperation,
-  type ChangeProposal,
   type HttpContribution,
   isModuleIdentifier,
   type JobOutcome,
@@ -16,6 +14,7 @@ import {
   type ModuleAction,
   type ModuleActionContext,
   type ModuleAvailability,
+  type ModuleChangeSetProposal,
   type ModuleContext,
   type ModuleDefinition,
   type ModuleId,
@@ -24,6 +23,7 @@ import {
   type NativeChangeSetReference,
   type OwnModuleRecord,
   type OwnModuleRecordProposal,
+  type RegisteredModuleChangeSet,
   type SnapshotId,
   type SpeakerStatePort,
   snapshotKey,
@@ -104,7 +104,8 @@ export interface ActionHostContext {
   projectSelectionRequired?: boolean;
   mcpDelegations?: ModuleActionContext['mcpDelegations'];
   /** Host policies receive the executing module and the snapshot already admitted by the API. */
-  findProposal?(proposalId: string): Promise<ChangeProposal | undefined>;
+  findChangeSet?(moduleId: ModuleId, proposalId: string): Promise<RegisteredModuleChangeSet | undefined>;
+  proposeChangeSet?(moduleId: ModuleId, input: ModuleChangeSetProposal, signal: AbortSignal): Promise<NativeChangeSetReference>;
   readOwnModuleRecord?(scope: OwnModuleRecordScope, key: string, signal: AbortSignal): Promise<OwnModuleRecord | undefined>;
   proposeOwnModuleRecord?(
     scope: OwnModuleRecordScope,
@@ -118,12 +119,6 @@ export interface ActionHostContext {
     signal: AbortSignal,
     execute: DomainJobActionExecutor,
   ): Promise<ActionResult>;
-  propose(
-    operations: ChangeOperation[],
-    evidence?: Parameters<ModuleActionContext['propose']>[1],
-    proposalId?: Parameters<ModuleActionContext['propose']>[2],
-    signal?: Parameters<ModuleActionContext['propose']>[3],
-  ): Promise<ChangeProposal>;
 }
 
 export type HttpContributionDescriptor = Omit<HttpContribution, 'handle'>;
@@ -367,10 +362,17 @@ export function discloseResult(
     ok: true,
     snapshot: result.snapshot,
     data: {
-      proposalIds: result.proposals?.map(proposal => proposal.id) ?? (typeof registered === 'string' ? [registered] : []),
+      proposalIds: typeof registered === 'string' ? [registered] : [],
+      ...(result.changeSets ? { changeSetIds: result.changeSets.map(reference => reference.id) } : {}),
       ...(typeof changeSetId === 'string' ? { changeSetId, replayed: native?.replayed === true } : {}),
     },
   };
+}
+
+/** Attach what an action registered for author review to its successful result. */
+function withRegistrations(result: ActionResult, changeSets: NativeChangeSetReference[]): ActionResult {
+  if (!result.ok || !changeSets.length) return result;
+  return { ...result, changeSets };
 }
 
 /** Marks a composition made by a proposing action, which may read what it needs to register the proposal. */
@@ -726,7 +728,7 @@ export class ModuleRuntime {
     };
     const requestController = new AbortController();
     const signal = AbortSignal.any([session.controller.signal, host.signal, request.signal, requestController.signal]);
-    const proposals: ChangeProposal[] = [];
+    const changeSets: NativeChangeSetReference[] = [];
     try {
       const relay = moduleId === 'mcp' && contributionId === 'streamable' && host.access === 'owner' ? localInference : undefined;
       const httpHost = relay ? { ...host, [mcpPromptPreview]: true } : host;
@@ -736,7 +738,7 @@ export class ModuleRuntime {
         contribution.effect,
         httpHost,
         signal,
-        proposals,
+        changeSets,
         0,
         false,
         undefined,
@@ -872,14 +874,14 @@ export class ModuleRuntime {
       const executeAction = async (actionProgressSink?: DomainJobProgressSink): Promise<ActionResult> => {
         try {
           if (actionSignal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
-          const proposals: ChangeProposal[] = [];
+          const changeSets: NativeChangeSetReference[] = [];
           const context = this.createActionContext(
             manifest.id,
             action.effect,
             policy,
             host,
             actionSignal,
-            proposals,
+            changeSets,
             depth,
             trackingActive,
             actionProgressSink,
@@ -887,7 +889,7 @@ export class ModuleRuntime {
           const result = await action.invoke(parsed, context);
           if (actionSignal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
           const validated = this.validateActionResult(action, result, host.reader.snapshot);
-          return validated.ok && proposals.length > 0 ? { ...validated, proposals } : validated;
+          return withRegistrations(validated, changeSets);
         } catch (error) {
           return actionFailure(host.reader.snapshot, toMachineError(error));
         }
@@ -976,14 +978,14 @@ export class ModuleRuntime {
       admit?.(action.effect);
       const parsed = action.inputSchema.parse(input);
       const signal = AbortSignal.any([host.signal, parentSignal]);
-      const proposals: ChangeProposal[] = [];
+      const changeSets: NativeChangeSetReference[] = [];
       const context = this.createActionContext(
         'core',
         action.effect,
         policy,
         host,
         signal,
-        proposals,
+        changeSets,
         depth,
         domainJobTracked,
         progressSink,
@@ -991,7 +993,7 @@ export class ModuleRuntime {
       const result = await action.invoke(parsed, context);
       if (signal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
       const validated = this.validateActionResult(action, result, snapshot);
-      return validated.ok && proposals.length > 0 ? { ...validated, proposals } : validated;
+      return withRegistrations(validated, changeSets);
     } catch (error) {
       return actionFailure(snapshot, toMachineError(error));
     }
@@ -1086,7 +1088,7 @@ export class ModuleRuntime {
     inheritedEffect: ModuleAction['effect'],
     host: ActionHostContext,
     signal: AbortSignal,
-    proposals: ChangeProposal[],
+    changeSets: NativeChangeSetReference[],
     depth: number,
     domainJobTracked: boolean,
     progressSink?: DomainJobProgressSink,
@@ -1136,7 +1138,7 @@ export class ModuleRuntime {
           );
           if (invocationSignal.aborted)
             return actionFailure(host.reader.snapshot, machineError('action_cancelled', 'Action was cancelled'));
-          if (composed.ok && composed.proposals?.length) proposals.push(...composed.proposals);
+          if (composed.ok && composed.changeSets?.length) changeSets.push(...composed.changeSets);
           return composed;
         };
         return servesClient ? this.answerClient(host, compose) : compose();
@@ -1155,33 +1157,37 @@ export class ModuleRuntime {
         if (signal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
         return reader;
       },
-      ...(effect === 'propose' && inheritedEffect === 'propose' && host.access !== 'public' && host.findProposal
+      ...(effect === 'propose' && inheritedEffect === 'propose' && host.access !== 'public' && moduleId !== 'core' && host.findChangeSet
         ? {
-            // A module reads back only the proposals that carry its own evidence.
-            findProposal: async (proposalId: string) => {
-              const proposal = await host.findProposal?.(proposalId);
-              if (!proposal?.evidence?.some(item => item.module === moduleId)) return undefined;
-              // A replay answers with the registered proposal just as the first call did.
-              proposals.push(proposal);
-              return proposal;
+            findChangeSet: async (proposalId: string) => {
+              const found = await host.findChangeSet?.(moduleId, proposalId);
+              if (!found) return undefined;
+              if (found.reference.projectId !== host.reader.snapshot.projectId)
+                throw new ModuleRuntimeError('action_snapshot_mismatch', 'Proposal coordinator returned another project');
+              // A replay answers with the registered ChangeSet just as the first call did.
+              changeSets.push(found.reference);
+              return found;
             },
           }
         : {}),
-      propose: async (operations, evidence, proposalId, callSignal) => {
-        const proposalSignal = callSignal ? AbortSignal.any([signal, callSignal]) : signal;
-        if (proposalSignal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
-        if (host.allowedEffects && !host.allowedEffects.includes('propose'))
-          throw new ModuleRuntimeError('action_effect_denied', "The host's allowed effect scope does not include proposals");
-        if (effect !== 'propose' || inheritedEffect !== 'propose')
-          throw new ModuleRuntimeError('action_effect_denied', `Action ${moduleId} is not allowed to propose changes`);
-        for (const operation of operations) this.assertOperationSnapshot(operation, host.reader.snapshot);
-        const proposal = await host.propose(operations, evidence, proposalId, proposalSignal);
-        if (proposalSignal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
-        if (!sameSnapshot(proposal.snapshot, host.reader.snapshot))
-          throw new ModuleRuntimeError('action_snapshot_mismatch', 'Proposal coordinator returned a different snapshot');
-        proposals.push(proposal);
-        return proposal;
-      },
+      ...(moduleId !== 'core' && host.proposeChangeSet
+        ? {
+            proposeChangeSet: async (input, callSignal) => {
+              const proposalSignal = callSignal ? AbortSignal.any([signal, callSignal]) : signal;
+              if (proposalSignal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
+              if (host.access === 'public' || (host.allowedEffects && !host.allowedEffects.includes('propose')))
+                throw new ModuleRuntimeError('action_effect_denied', "The host's allowed effect scope does not include proposals");
+              if (effect !== 'propose' || inheritedEffect !== 'propose')
+                throw new ModuleRuntimeError('action_effect_denied', `Action ${moduleId} is not allowed to propose changes`);
+              const reference = await host.proposeChangeSet?.(moduleId, input, proposalSignal);
+              if (proposalSignal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
+              if (!reference || reference.projectId !== host.reader.snapshot.projectId)
+                throw new ModuleRuntimeError('action_snapshot_mismatch', 'Proposal coordinator returned another project');
+              changeSets.push(reference);
+              return reference;
+            },
+          }
+        : {}),
       runJob: async <T>(request: JobRequest, requestSignal?: AbortSignal): Promise<JobOutcome<T>> => {
         if (effect === 'read' || inheritedEffect === 'read')
           return {
@@ -1486,12 +1492,6 @@ export class ModuleRuntime {
     if (!manifest.workerEntry) return undefined;
     const root = this.moduleDirectories[manifest.id] ?? process.cwd();
     return path.resolve(root, manifest.workerEntry);
-  }
-
-  private assertOperationSnapshot(operation: ChangeOperation, snapshot: SnapshotId): void {
-    if (!operation || operation.baseProjectVersion !== snapshot.projectVersion || operation.projectId !== snapshot.projectId) {
-      throw new ModuleRuntimeError('action_snapshot_mismatch', 'Proposed operation does not belong to the action snapshot');
-    }
   }
 
   private validateActionResult(action: ModuleAction, value: unknown, snapshot: SnapshotId): ActionResult {
