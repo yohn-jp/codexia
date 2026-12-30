@@ -5,7 +5,7 @@ import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import { type AuthorizeAuthor, type AuthorSession, test as base, expect } from './author-oauth-fixture';
@@ -759,6 +759,11 @@ async function readWorkspace(page: Page): Promise<WorkspaceState> {
   return parseStoredWorkspace(storage.raw).layout;
 }
 
+/** Connection settings are folded away from the everyday request surface. */
+async function openConnectionSettings(panel: Locator) {
+  await panel.getByText('接続設定（外部AI・このPCのモデル）', { exact: true }).click();
+}
+
 async function panelAction(page: Page, name: string) {
   await openPanelMenu(page);
   await workspaceToolbar(page).getByRole('button', { name, exact: true }).click();
@@ -953,7 +958,7 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   await once(modelApi, 'listening');
   const modelAddress = modelApi.address();
   assert.ok(modelAddress && typeof modelAddress !== 'string');
-  const entry = page.getByRole('button', { name: 'AI連携', exact: true });
+  const entry = page.getByRole('button', { name: 'AIに依頼', exact: true });
   const panel = page.locator('[data-workspace-panel="module:assistant.context"]');
   const layout = page.getByRole('button', { name: workspaceLabels.layout, exact: true });
   await panelAction(page, '知識と根拠を表示');
@@ -964,7 +969,9 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   await expect(panel).toBeFocused();
   await expect(page.locator('.st-workspace-panel.is-maximized')).toHaveCount(0);
   await layout.click();
-  await expect(page.getByRole('tab', { name: 'AI連携', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'AIに依頼', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('heading', { name: 'このPCのモデルを使う', exact: true })).toBeHidden();
+  await openConnectionSettings(panel);
   await expect(panel.getByRole('heading', { name: 'このPCのモデルを使う', exact: true })).toBeVisible();
   await expect(panel.getByRole('heading', { name: '外部AIをこの作品につなぐ', exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'URLをコピー' })).toBeHidden();
@@ -985,15 +992,144 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   await expect.poll(() => frames).toEqual([JSON.stringify({ type: 'ready' })]);
   expect(sockets.map(url => new URL(url).pathname)).toEqual([`/api/projects/${project.id}/local-inference`]);
   expect(closed).toEqual([]);
-  await panelAction(page, 'AI連携を隠す');
+  await panelAction(page, 'AIに依頼を隠す');
   await expect(panel).toHaveCount(0);
   await expect.poll(() => closed).toEqual(sockets);
   await entry.click();
   await expect(panel).toBeFocused();
+  await openConnectionSettings(panel);
   await expect(allow).toBeDisabled();
   await expect(allow).not.toBeChecked();
   expect(sockets).toHaveLength(1);
   expect(requests).toEqual(['/v1/models']);
+});
+
+test('AI request previews saved context and hands off without sending or applying anything', async ({ page, authorizeAuthor }) => {
+  // biome-ignore lint/suspicious/noSkippedTests: only Full installs the Assistant contribution.
+  test.skip(profile !== 'full', 'Requires the Assistant contribution.');
+  const { project, scene, author } = await openFixtureScene(page, authorizeAuthor);
+  const saved = await readPersistedDocument(author, project.id, scene.document.id);
+  const origin = new URL(page.url()).origin;
+  const prompts: string[] = [];
+  let hold = false;
+  let fail = false;
+  await using modelApi = createHttpServer(async (request, response) => {
+    const cors = { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'content-type' };
+    if (request.method === 'OPTIONS') response.writeHead(204, cors).end();
+    else if (request.url === '/v1/models')
+      response.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'request-model' }] }));
+    else {
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      prompts.push(body);
+      response.writeHead(200, { ...cors, 'content-type': 'text/event-stream' });
+      response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: '生成した続き' } }] })}\n\n`);
+      // Ending without the terminator is a stream that failed after some text arrived.
+      if (fail) response.end();
+      else if (!hold) response.end('data: [DONE]\n\n');
+    }
+  });
+  modelApi.listen(0, '127.0.0.1');
+  await once(modelApi, 'listening');
+  const address = modelApi.address();
+  assert.ok(address && typeof address !== 'string');
+
+  await page.getByRole('button', { name: 'AIに依頼', exact: true }).click();
+  const panel = page.locator('[data-workspace-panel="module:assistant.context"]');
+  const instruction = panel.getByLabel('依頼内容', { exact: true });
+  for (const name of ['続きを書く', '文章を推敲', '設定を確認', '展開を相談', '読者の反応', '自由に依頼'])
+    await expect(panel.getByRole('button', { name, exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: '続きを書く', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await instruction.fill('雨の描写を足してください。');
+  await panel.getByRole('button', { name: '文章を推敲', exact: true }).click();
+  await expect(instruction).toHaveValue('雨の描写を足してください。');
+  await panel.getByRole('button', { name: '目的の初期文に戻す' }).click();
+  await panel.getByRole('button', { name: '続きを書く', exact: true }).click();
+  await expect(instruction).toHaveValue(/続き/u);
+
+  await panel.getByRole('button', { name: '文脈を確認' }).click();
+  await expect(panel.getByText('対象の原稿（1件）', { exact: true })).toBeVisible();
+  await expect(
+    panel
+      .getByText('次の場面がありません', { exact: true })
+      .or(panel.getByText('前の場面がありません', { exact: true }))
+      .first(),
+  ).toBeVisible();
+
+  await panel.getByRole('button', { name: '依頼文を作成' }).click();
+  const request = panel.locator('pre').filter({ hasText: 'get_writing_context' });
+  await expect(request).toContainText(`"scene_id": "${scene.document.id}"`);
+  await expect(request).toContainText('"purpose": "continuation"');
+  await expect(request).not.toContainText(saved.markdown.trim());
+
+  await panel.getByRole('button', { name: 'ローカルAI', exact: true }).click();
+  const generate = panel.getByRole('button', { name: 'ローカル生成' });
+  await expect(generate).toBeDisabled();
+  await openConnectionSettings(panel);
+  await panel.getByLabel('ポート番号（127.0.0.1に固定）').fill(String(address.port));
+  await panel.getByRole('button', { name: '接続を診断してモデルを取得' }).click();
+  await expect(panel.getByRole('combobox', { name: 'モデル', exact: true })).toHaveValue('request-model');
+  await generate.click();
+  await expect(panel.getByText('生成が完了しました。', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: '結果をコピー' })).toBeVisible();
+  hold = true;
+  await generate.click();
+  await expect.poll(() => prompts.length).toBe(2);
+  await panel.getByRole('button', { name: '生成をキャンセル' }).click();
+  await expect(panel.getByText('生成をキャンセルしました。', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: '結果をコピー' })).toBeHidden();
+  hold = false;
+  fail = true;
+  await generate.click();
+  await expect(panel.getByText('生成が完了する前に接続が切れました。', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: '結果をコピー' })).toBeHidden();
+  assert.match(prompts[0] ?? '', /continuation/u);
+  expect((await readPersistedDocument(author, project.id, scene.document.id)).markdown).toBe(saved.markdown);
+
+  // Withdrawing consent while the request is being written leaves no passage behind.
+  const actionRoute = '**/actions/assistant.context.preview';
+  let release = () => {};
+  const released = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(actionRoute, async route => {
+    await released;
+    await route.continue();
+  });
+  await manuscriptEditor(page).press('ControlOrMeta+a');
+  await panel.getByRole('button', { name: '外部AI（MCP）', exact: true }).click();
+  await panel.getByRole('button', { name: '文章を推敲', exact: true }).click();
+  await panel.getByRole('button', { name: '選択範囲', exact: true }).click();
+  const include = panel.getByLabel('依頼文に選択範囲の本文を含める');
+  await include.check();
+  const held = page.waitForRequest(actionRoute);
+  await panel.getByRole('button', { name: '依頼文を作成' }).click();
+  await held;
+  await include.uncheck();
+  const answered = page.waitForResponse(actionRoute);
+  release();
+  await answered;
+  await expect(panel.getByRole('button', { name: '依頼文を作成' })).toBeEnabled();
+  await expect(panel.locator('pre').filter({ hasText: '選択範囲' })).toHaveCount(0);
+  await page.unroute(actionRoute);
+  await include.check();
+  await panel.getByRole('button', { name: '依頼文を作成' }).click();
+  await expect(panel.locator('pre').filter({ hasText: '対象は場面全体ではなく' })).toBeVisible();
+
+  // A passage that exists only in the unsaved draft never reaches an external request.
+  await page.route('**/api/v1/persistence/projects/*/documents/*', route =>
+    route.request().method() === 'PATCH' ? route.abort('failed') : route.continue(),
+  );
+  await replaceManuscript(page, 'まだ保存していない一文。');
+  await manuscriptEditor(page).press('ControlOrMeta+a');
+  await panel.getByRole('button', { name: '外部AI（MCP）', exact: true }).click();
+  await panel.getByRole('button', { name: '文章を推敲', exact: true }).click();
+  await panel.getByRole('button', { name: '選択範囲', exact: true }).click();
+  await panel.getByLabel('保存済みの版で依頼する').check();
+  await include.check();
+  await panel.getByRole('button', { name: '依頼文を作成' }).click();
+  await expect(panel.getByText('選択範囲が保存済みの本文にありません。', { exact: false })).toBeVisible();
+  await expect(panel.locator('pre').filter({ hasText: 'まだ保存していない一文' })).toHaveCount(0);
 });
 
 test('desktop workspace presets, arbitrary docking, panel visibility and layout persistence preserve drafts', async ({
@@ -1520,7 +1656,7 @@ coreOnlyTest(
     const contributionIds = ((await contributions.json()) as Array<{ id: string }>).map(item => item.id);
     expect(contributionIds.some(id => id.startsWith('search.'))).toBe(false);
     expect(contributionIds).not.toContain('assistant.context');
-    await expect(page.getByRole('button', { name: 'AI連携', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'AIに依頼', exact: true })).toHaveCount(0);
     await openPanelMenu(page);
     await expect(workspaceToolbar(page).getByRole('button', { name: '全文検索を表示', exact: true })).toHaveCount(0);
     await expect(workspaceToolbar(page).getByRole('button', { name: '用語辞典を表示', exact: true })).toHaveCount(0);
@@ -1828,6 +1964,7 @@ test('the placed local inference panel survives tab and saved revision changes, 
     await closePanelMenu(page);
   };
   await show();
+  await openConnectionSettings(panel);
   await panel.getByLabel('任意のAPIキー（この画面を閉じると破棄）').fill('browser-test-key');
   await panel.getByRole('button', { name: /接続を診断/ }).click();
   await expect(panel.getByRole('combobox', { name: 'モデル', exact: true })).toHaveValue('workspace-model');

@@ -10,6 +10,6 @@ export function profileLabel(modules: readonly ModuleStatus[]): 'Core' | 'Full' 
 }
 
 export const PROFILE_DESCRIPTION = {
-  Core: 'Core構成です。AI連携とMCPの入口はFull構成で利用できます。',
+  Core: 'Core構成です。AIへの依頼とMCPの入口はFull構成で利用できます。',
   Full: '追加モジュールを含むFull構成です。',
 } as const;

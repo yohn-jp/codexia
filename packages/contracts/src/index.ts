@@ -987,6 +987,10 @@ export interface BrowserEditorDocument {
   baseSnapshot: SnapshotId;
   /** Exact scene metadata file revision in that remote baseline. */
   baseSceneRevision: string | null;
+  /** True while `text` differs from the saved Revision that actions read. */
+  unsaved?: boolean;
+  /** The author's current non-empty selection in the editor, as it was when this was read. */
+  selectedText?: string;
 }
 
 /** The open manuscript as it is on screen, including input not yet saved. Offsets are UTF-16 positions in `text`. */

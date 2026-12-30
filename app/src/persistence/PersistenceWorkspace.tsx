@@ -1132,7 +1132,10 @@ export function PersistenceWorkspace({
       return null;
     const documentPath = `documents/${current.document.id}.md`;
     if (read.document?.path !== documentPath || read.document.revision !== current.revision.sha256) return null;
+    const selectedText = editorRef.current?.getSelection()?.text;
     return {
+      unsaved: current.markdown !== current.revision.markdown,
+      ...(selectedText ? { selectedText } : {}),
       sceneId: current.document.id,
       documentPath,
       documentRevision: current.revision.id,
@@ -1307,14 +1310,14 @@ export function PersistenceWorkspace({
                 disabled={!projectId || !moduleSnapshot}
                 title={
                   !projectId
-                    ? '作品を選択するとAI連携を開けます'
+                    ? '作品を選択するとAIに依頼できます'
                     : !moduleSnapshot
                       ? '作品情報を準備しています'
-                      : 'ローカルLLMと外部MCPの接続設定を開く'
+                      : '開いている原稿についてAIへの依頼を組み立てる'
                 }
                 onClick={() => requestPanel({ id: assistantPanel.id, getFocusTarget: panel => panel })}
               >
-                AI連携
+                AIに依頼
               </Button>
             )}
             <JobInbox sessionBlocked={sessionBlocked} />

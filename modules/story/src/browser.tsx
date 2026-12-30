@@ -2131,7 +2131,7 @@ function SharedContextExecution({
   };
   return (
     <Group title="AIに渡す内容の確認" label="AIに渡す内容の確認">
-      <Help>推論は実行せず、渡す内容だけを確認します。ローカル推論を使うときはAI連携のパネルを開いてください。</Help>
+      <Help>推論は実行せず、渡す内容だけを確認します。ローカル推論を使うときはAIに依頼のパネルを開いてください。</Help>
       <ChoiceField label="視点" value={scope} onChange={e => setScope(e.target.value as typeof scope)}>
         {(Object.keys(SCOPE_LABELS) as Array<keyof typeof SCOPE_LABELS>).map(key => (
           <option key={key} value={key}>
