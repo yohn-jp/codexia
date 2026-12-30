@@ -16,6 +16,7 @@ import { oauthGrantId } from '../src/auth-credentials.js';
 import { withMemberMutationLock } from '../src/better-auth/mutation-lock.js';
 import { createBetterAuthRuntime } from '../src/better-auth.js';
 import { type MemberAccessStore, PostgresMemberAccessStore } from '../src/member-access.js';
+import { recordOwnerPasskeySession } from '../src/owner-security.js';
 import { createServer } from '../src/server.js';
 import { assertDisposableAuthFixtureDatabaseUrl } from './fixtures/better-auth-server.js';
 import { startOidcProvider } from './fixtures/oidc-provider.js';
@@ -456,6 +457,12 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   assert.deepEqual(await listed(b), [workB.id]);
 
   // A member's external AI reaches only what both the member and its own delegation allow.
+  // OIDC linking replaced the initial Owner session. Model a new Passkey authentication for MCP management.
+  const passkeySession = await context.internalAdapter.createSession(OWNER_ID);
+  await recordOwnerPasskeySession(context.internalAdapter, passkeySession);
+  const passkeySignature = createHmac('sha256', AUTH_SECRET).update(passkeySession.token).digest('base64');
+  owner.jar.clear();
+  owner.jar.set(context.authCookies.sessionToken.name, encodeURIComponent(`${passkeySession.token}.${passkeySignature}`));
   const mcpClients = '/api/auth/codexia/owner-security/mcp-clients';
   const { revision } = (await expectStatus(await owner.send(mcpClients), 200)) as unknown as { revision: number };
   await expectStatus(

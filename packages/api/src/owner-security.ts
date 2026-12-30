@@ -67,6 +67,22 @@ export function reject(
   throw new APIError(status, { code, message: code }, NO_STORE);
 }
 
+function ownerPasskeySessionId(sessionId: string): string {
+  return `codexia:owner-passkey-session:v1:${sessionId}`;
+}
+
+/** The successful Passkey ceremony is tied to the new authoritative Session, not to the user's last login. */
+export async function recordOwnerPasskeySession(
+  internalAdapter: GenericEndpointContext['context']['internalAdapter'],
+  session: { id: string; userId: string; createdAt: Date },
+): Promise<void> {
+  await internalAdapter.createVerificationValue({
+    identifier: ownerPasskeySessionId(session.id),
+    value: session.userId,
+    expiresAt: new Date(session.createdAt.getTime() + OWNER_FRESH_AGE_MS),
+  });
+}
+
 /** The single owner re-authentication window. A future-dated session is never fresh. */
 export function isOwnerSessionFresh(createdAt: Date | string | number, now = Date.now()): boolean {
   const age = now - new Date(createdAt).getTime();
@@ -93,7 +109,7 @@ export function consentRevision(consent: OAuthConsent): string {
 export async function requireOwner(
   ctx: GenericEndpointContext,
   options: OwnerSecurityPolicyOptions,
-  { write = false, fresh = false } = {},
+  { write = false, fresh = false }: { write?: boolean; fresh?: boolean | 'passkey' } = {},
 ) {
   ctx.setHeader('cache-control', 'no-store');
   const origin = ctx.headers?.get('origin');
@@ -111,6 +127,11 @@ export async function requireOwner(
   if (!result) reject('UNAUTHORIZED', 'OWNER_SECURITY_SESSION_REQUIRED');
   if (result.user.id !== options.ownerId) reject('FORBIDDEN', 'OWNER_SECURITY_OWNER_REQUIRED');
   if (fresh && !isOwnerSessionFresh(result.session.createdAt)) reject('FORBIDDEN', 'OWNER_SECURITY_REAUTH_REQUIRED');
+  if (fresh === 'passkey') {
+    const proof = await ctx.context.internalAdapter.findVerificationValue(ownerPasskeySessionId(result.session.id));
+    if (!proof || proof.value !== result.user.id || proof.expiresAt.getTime() <= Date.now())
+      reject('FORBIDDEN', 'OWNER_SECURITY_REAUTH_REQUIRED');
+  }
   return result;
 }
 

@@ -177,7 +177,7 @@ function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
         }),
       },
       async ctx => {
-        await requireOwner(ctx, policy, { write: true, fresh: true });
+        await requireOwner(ctx, policy, { write: true, fresh: 'passkey' });
         const { body } = ctx;
         await assertExpected(ctx, body.revision);
         assertPermittableClientId(body.clientId, options.reservedClientIds);
@@ -206,7 +206,7 @@ function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
       `${MCP_CLIENTS_PATH}/remove`,
       { ...mutation, body: z.strictObject({ clientId, revision }) },
       async ctx => {
-        await requireOwner(ctx, policy, { write: true, fresh: true });
+        await requireOwner(ctx, policy, { write: true, fresh: 'passkey' });
         const { body } = ctx;
         await assertExpected(ctx, body.revision);
         const previous = await findGrant(ctx.context.adapter, body.clientId);
