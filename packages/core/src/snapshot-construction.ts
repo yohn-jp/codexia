@@ -1,5 +1,12 @@
 import { isPrivatePublishingPath, MAX_ACTIVE_DOCUMENTS_PER_PROJECT, PUBLISHING_RECORD_KEYS, type SnapshotId } from '@codexia/contracts';
-import { type Document, CORE_DOCUMENT_PATHS as PATHS, type PersistenceReader, type Project } from '@codexia/persistence-contracts';
+import {
+  type Document,
+  CORE_DOCUMENT_PATHS as PATHS,
+  type PersistenceReader,
+  type Project,
+  storyDocumentId,
+  storyMetadata,
+} from '@codexia/persistence-contracts';
 import YAML from 'yaml';
 import {
   ARTIFACTS,
@@ -10,8 +17,6 @@ import {
   RETIRED_NLP_FEATURE_SETTINGS_PATH,
   RETIRED_PROJECT_SETTINGS_PATH,
   safePath,
-  storyDocumentId,
-  storyMetadata,
 } from './core-primitives.js';
 import { makeKnowledgeProjection, projectKnowledgeContext } from './knowledge-context.js';
 import type { Manifest, StoredFile } from './snapshot-manifest.js';

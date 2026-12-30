@@ -25,6 +25,7 @@ import {
   type CreateChangeSetCommand,
   type CreateDocumentCommand,
   type CreateProjectCommand,
+  claimedHierarchyPaths,
   type DeleteDocumentCommand,
   type Document,
   type DocumentHeadRevisionHash,
@@ -46,7 +47,9 @@ import {
   HIERARCHY_REORDER_SOURCE,
   HIERARCHY_UPDATE_SOURCE,
   type HierarchyDocumentCreate,
+  type HierarchyPathMapping,
   hierarchyDocumentPaths,
+  hierarchyPathConflict,
   type IdempotencyKey,
   type JsonObject,
   type KnowledgeAlias,
@@ -81,11 +84,14 @@ import {
   type SaveAssertionCommand,
   type SaveDocumentCommand,
   type SaveEvidenceAnchorCommand,
+  type SaveHierarchyPathMappingCommand,
   type SaveKnowledgeAliasCommand,
   type SaveKnowledgeNodeCommand,
   type SaveKnowledgeRelationCommand,
   type SaveMentionLinkCommand,
   type SaveModuleRecordCommand,
+  storyDocumentId,
+  storyMetadata,
   type TextChange,
   textReplacementChanges,
   type UpdateDocumentCommand,
@@ -2481,6 +2487,65 @@ export class PostgresTransaction implements PersistenceTransaction {
     return [...resolved.values()];
   }
 
+  private async assertHierarchyPathsAvailable(
+    projectId: ProjectId,
+    paths: HierarchyPathMapping,
+    claimed: readonly string[],
+    mappings: readonly ModuleRecord[],
+    documentId?: DocumentId,
+  ): Promise<void> {
+    if (claimed.length && paths.metadataPath === paths.manuscriptPath) {
+      throw new PersistenceError('conflict', 'The hierarchy paths must be distinct', {
+        resource: 'hierarchy_path_exists',
+        id: paths.metadataPath,
+      });
+    }
+    const conflict = hierarchyPathConflict(mappings, claimed, documentId);
+    if (conflict) {
+      const active = await this.getDocument(projectId, conflict.mapping.key as DocumentId);
+      throw new PersistenceError(
+        'conflict',
+        active ? 'The hierarchy path already exists' : 'The hierarchy path is reserved by retained document history',
+        { resource: active ? 'hierarchy_path_exists' : 'hierarchy_path_reserved', id: conflict.path },
+      );
+    }
+    for (const path of claimed) {
+      const artifact = await this.getModuleRecord(projectId, 'core.artifacts', path);
+      if (artifact && artifact.value.deleted !== true) {
+        throw new PersistenceError('conflict', 'The hierarchy path already exists', { resource: 'hierarchy_path_exists', id: path });
+      }
+    }
+  }
+
+  async saveHierarchyPathMapping(command: SaveHierarchyPathMappingCommand): Promise<ModuleRecord> {
+    this.ensureWritable();
+    await this.lockProject(command.projectId);
+    const { projectId, documentId } = command;
+    const previous = await this.getModuleRecord(projectId, CORE_DOCUMENT_PATHS, documentId);
+    const claimed = claimedHierarchyPaths(command, previous?.value);
+    if (claimed.length) {
+      await this.assertHierarchyPathsAvailable(
+        projectId,
+        command,
+        claimed,
+        await this.listModuleRecords(projectId, CORE_DOCUMENT_PATHS),
+        documentId,
+      );
+    }
+    return this.writeHierarchyPathMapping(command, previous?.version ?? null);
+  }
+
+  private writeHierarchyPathMapping(command: SaveHierarchyPathMappingCommand, expectedVersion: number | null): Promise<ModuleRecord> {
+    const { projectId, documentId, metadata, ...paths } = command;
+    return this.saveModuleRecord({
+      projectId,
+      moduleId: CORE_DOCUMENT_PATHS,
+      key: documentId,
+      value: { ...paths, metadata },
+      expectedVersion,
+    });
+  }
+
   private async checkHierarchyCreate(command: CreateDocumentCommand, hierarchy: HierarchyDocumentCreate, pendingChapterId?: DocumentId) {
     const { projectId, documentId } = command;
     const { kind, logicalId } = hierarchy;
@@ -2511,17 +2576,12 @@ export class PostgresTransaction implements PersistenceTransaction {
     } catch {
       throw validationError('A hierarchy creation requires path-safe identities');
     }
-    const { metadataPath, manuscriptPath } = paths;
-    const reservedPaths = manuscriptPath ? [metadataPath, manuscriptPath] : [metadataPath];
     const documents = await this.listDocuments(projectId, undefined, MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1);
     const mappingRows = await this.listModuleRecords(projectId, CORE_DOCUMENT_PATHS);
     const documentById = new Map(documents.map(document => [document.id, document]));
     const mappingById = new Map(mappingRows.map(record => [record.key, record.value]));
     function matchesLookup(document: Document, lookupId: string): boolean {
-      const metadata = mappingById.get(document.id)?.metadata;
-      const logicalId =
-        metadata && typeof metadata === 'object' && !Array.isArray(metadata) && typeof metadata.id === 'string' ? metadata.id : document.id;
-      return lookupId === document.id || lookupId === logicalId;
+      return lookupId === document.id || lookupId === storyDocumentId(document, storyMetadata(mappingById.get(document.id)));
     }
     const currentVolume = volume && documentById.get(volume.documentId);
     const currentChapter = chapter && documentById.get(chapter.documentId);
@@ -2541,27 +2601,8 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (documents.some(document => matchesLookup(document, logicalId))) {
       throw new PersistenceError('conflict', 'The hierarchy identity already exists', { resource: 'hierarchy_id_exists', id: logicalId });
     }
-    for (const mapping of mappingRows) {
-      const path = reservedPaths.find(path => mapping.value.metadataPath === path || mapping.value.manuscriptPath === path);
-      if (path) {
-        const active = documentById.has(mapping.key as DocumentId);
-        throw new PersistenceError(
-          'conflict',
-          active ? 'The hierarchy path already exists' : 'The hierarchy path is reserved by retained document history',
-          {
-            resource: active ? 'hierarchy_path_exists' : 'hierarchy_path_reserved',
-            id: path,
-          },
-        );
-      }
-    }
-    for (const path of reservedPaths) {
-      const artifact = await this.getModuleRecord(projectId, 'core.artifacts', path);
-      if (artifact && artifact.value.deleted !== true) {
-        throw new PersistenceError('conflict', 'The hierarchy path already exists', { resource: 'hierarchy_path_exists', id: path });
-      }
-    }
-    return { paths };
+    await this.assertHierarchyPathsAvailable(projectId, paths, claimedHierarchyPaths(paths), mappingRows);
+    return paths;
   }
 
   private async createHierarchyDocument(
@@ -2569,15 +2610,17 @@ export class PostgresTransaction implements PersistenceTransaction {
     hierarchy: HierarchyDocumentCreate,
     authorId: string,
   ): Promise<DocumentWriteResult> {
-    const { paths } = await this.checkHierarchyCreate(command, hierarchy);
+    const paths = await this.checkHierarchyCreate(command, hierarchy);
     const created = await this.createDocument({ ...command, appendToEnd: true, authorId });
-    await this.saveModuleRecord({
-      projectId: command.projectId,
-      moduleId: CORE_DOCUMENT_PATHS,
-      key: created.document.id,
-      expectedVersion: null,
-      value: { ...paths, metadata: { id: hierarchy.logicalId, title: created.document.title, order: created.document.orderKey } },
-    });
+    await this.writeHierarchyPathMapping(
+      {
+        projectId: command.projectId,
+        documentId: created.document.id,
+        ...paths,
+        metadata: { id: hierarchy.logicalId, title: created.document.title, order: created.document.orderKey },
+      },
+      null,
+    );
     return created;
   }
 

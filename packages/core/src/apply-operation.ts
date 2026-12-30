@@ -8,10 +8,12 @@ import {
 } from '@codexia/contracts';
 import { isStoryMetadataPath } from '@codexia/contracts/story-notes';
 import {
+  claimedHierarchyPaths,
   type Document,
   type DocumentId,
+  hierarchyPathConflict,
   type JsonObject,
-  CORE_DOCUMENT_PATHS as PATHS,
+  type ModuleRecord,
   PersistenceError,
   type PersistenceTransaction,
   type ProjectId,
@@ -179,13 +181,6 @@ export function isVersionIndependentMetadataWrite(manifest: Manifest, write: Cha
   );
 }
 
-/** Retained mappings reserve their old hierarchy path even under imported UUIDs. */
-function assertHierarchyPathAvailable(mappings: readonly { value: JsonObject }[], path: string): void {
-  if (mappings.some(record => record.value.metadataPath === path)) {
-    fail(409, 'hierarchy_path_reserved', 'The hierarchy path is reserved by retained document history');
-  }
-}
-
 function assertTextChangesTarget(manifest: Manifest, operation: ChangeOperation, path: string): void {
   const currentFile = manifest.files[path];
   if (operation.effect !== 'manuscript' || !currentFile?.documentId || currentFile.metadata) {
@@ -229,7 +224,7 @@ export async function assertStaticallyApplicable(
   projectId: string,
   manifest: Manifest,
   operation: ChangeOperation,
-  hierarchyMappings: () => Promise<readonly { value: JsonObject }[]>,
+  hierarchyMappings: () => Promise<readonly ModuleRecord[]>,
 ): Promise<void> {
   const matchesBase = ({ path, revision }: ChangeOperation['writes'][number]) =>
     revision === (snapshotFile(manifest, path)?.revision ?? null);
@@ -247,7 +242,16 @@ export async function assertStaticallyApplicable(
     if (!matchesBase(write)) continue;
     readHierarchyTitle(data, existing);
     if (existing) continue;
-    if (write.revision === null) assertHierarchyPathAvailable(await hierarchyMappings(), write.path);
+    if (write.revision === null) {
+      const conflict = hierarchyPathConflict(
+        await hierarchyMappings(),
+        claimedHierarchyPaths({ metadataPath: write.path, manuscriptPath }),
+      );
+      if (conflict) {
+        const active = manifest.documents.some(document => document.id === conflict.mapping.key);
+        fail(409, active ? 'hierarchy_path_exists' : 'hierarchy_path_reserved', 'The hierarchy path is already claimed');
+      }
+    }
     const manuscript = operation.writes.find(candidate => candidate.path === manuscriptPath);
     if (manuscript && manuscript.content !== null) assertUtf8Manuscript(manuscript);
   }
@@ -353,10 +357,8 @@ export class ApplyOperation {
     authorId: string,
     projectId: ProjectId,
     state: ApplyWritesState,
-    write: ChangeOperation['writes'][number],
     context: HierarchyWriteContext,
   ): Promise<void> {
-    assertHierarchyPathAvailable(await tx.listModuleRecords(projectId, PATHS), write.path);
     const logicalId = typeof context.data.id === 'string' ? context.data.id : context.id;
     this.assertHierarchyIdAvailable(state, logicalId, context.id);
     this.assertHierarchyIdAvailable(state, context.id, context.id);
@@ -413,18 +415,20 @@ export class ApplyOperation {
     write: ChangeOperation['writes'][number],
     context: HierarchyWriteContext,
   ): Promise<void> {
-    const mapping = await tx.getModuleRecord(projectId, PATHS, context.id);
-    await tx.saveModuleRecord({
-      projectId,
-      moduleId: PATHS,
-      key: context.id,
-      value: {
+    try {
+      await tx.saveHierarchyPathMapping({
+        projectId,
+        documentId: context.id,
         metadataPath: write.path,
         ...(context.manuscriptPath ? { manuscriptPath: context.manuscriptPath } : {}),
         metadata: context.data,
-      },
-      expectedVersion: mapping?.version ?? null,
-    });
+      });
+    } catch (error) {
+      if (error instanceof PersistenceError && error.details?.resource?.startsWith('hierarchy_path_')) {
+        fail(409, error.details.resource, error.message);
+      }
+      throw error;
+    }
   }
 
   private async applyHierarchyWrite(
@@ -441,6 +445,7 @@ export class ApplyOperation {
       return;
     }
     const context = this.resolveHierarchyWriteContext(operation, state, write, target, write.content);
+    await this.saveHierarchyPathMapping(tx, projectId, write, context);
     if (context.existing) {
       // Omitting the ID, or giving a non-string one, falls back to the document ID.
       const logicalId = typeof context.data.id === 'string' ? context.data.id : context.id;
@@ -451,10 +456,9 @@ export class ApplyOperation {
         state.lookup.set(logicalId, context.existing);
       }
       await this.updateHierarchyDocument(tx, projectId, context, context.existing);
-    } else await this.createHierarchyDocument(tx, operation, authorId, projectId, state, write, context);
+    } else await this.createHierarchyDocument(tx, operation, authorId, projectId, state, context);
 
     state.paths.set(write.path, context.id);
-    await this.saveHierarchyPathMapping(tx, projectId, write, context);
   }
 
   private async applyManuscriptWrite(

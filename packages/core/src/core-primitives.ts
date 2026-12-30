@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { assertProjectPath, codePointLength, DOCUMENT_TITLE_MAX_LENGTH } from '@codexia/contracts';
-import type { Document, DocumentId, JsonObject, ProjectId } from '@codexia/persistence-contracts';
+import type { DocumentId, ProjectId } from '@codexia/persistence-contracts';
 
 export class CoreError extends Error {
   constructor(
@@ -42,13 +42,6 @@ export function canonicalJson(value: unknown): string {
       .join(',')}}`;
   }
   return JSON.stringify(value) ?? 'null';
-}
-export function storyMetadata(mapping: JsonObject | undefined): JsonObject {
-  const metadata = mapping?.metadata;
-  return metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
-}
-export function storyDocumentId(document: Document, metadata: JsonObject): string {
-  return typeof metadata.id === 'string' ? metadata.id : document.id;
 }
 export function stableId(projectId: string, key: string): DocumentId {
   const value = hash(`${projectId}\0${key}`);

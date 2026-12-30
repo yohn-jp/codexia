@@ -36,9 +36,11 @@ import {
   type RestoreDocumentRevisionCommand,
   replayDocumentTextChanges,
   type SaveDocumentCommand,
+  storyDocumentId,
+  storyMetadata,
   type UpdateDocumentCommand,
 } from '@codexia/persistence-contracts';
-import { assertDocumentTitle, canonicalJson, fail, hash, pid, stableId, storyDocumentId, storyMetadata } from './core-primitives.js';
+import { assertDocumentTitle, canonicalJson, fail, hash, pid, stableId } from './core-primitives.js';
 import { isJsonValue } from './operation-records.js';
 import type { SnapshotLifecycle } from './snapshot-lifecycle.js';
 
