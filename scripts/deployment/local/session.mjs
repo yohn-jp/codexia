@@ -236,7 +236,9 @@ export function describePlan(plan, planSha256, { timeZone, interactive = false, 
               ? [
                   ...(changes.frontend ? ['Frontend を認定済みの版へ更新する'] : []),
                   ...(changes.backend ? ['Backend を認定済みの版へ更新する'] : []),
-                  ...(changes.backend && plan.observation.changeAxes.includes('database-schema') ? ['承認対象のDBスキーマ差分を適用する'] : []),
+                  ...(changes.backend && plan.observation.changeAxes.includes('database-schema')
+                    ? ['承認対象のDBスキーマ差分を適用する']
+                    : []),
                 ]
               : route.impact
           ).map(operation => `・${operation}`),

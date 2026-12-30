@@ -201,10 +201,7 @@ test('fails closed on API epoch, persistence format, migration, profile, or plat
 
 test('a candidate schema identity is admitted for direct database-plan review while other compatibility limits remain', () => {
   const changed = certificate({ identity: identity(sha('d'), { migrationFingerprint: digest('9') }) });
-  assert.equal(
-    assertPushDeploymentAdmission(changed, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1 }).unchanged,
-    false,
-  );
+  assert.equal(assertPushDeploymentAdmission(changed, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1 }).unchanged, false);
   const both = certificate({ identity: identity(sha('d'), { migrationFingerprint: digest('9'), persistenceFormat: 2 }) });
   assert.throws(
     () => assertPushDeploymentAdmission(both, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1 }),

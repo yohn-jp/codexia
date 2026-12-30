@@ -396,11 +396,7 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   assert.equal(omittedRelease.backupOmitted, true);
   assert.equal(omittedRelease.backupRunId, undefined);
   await db(ctx, `UPDATE codexia_backup.state SET active_revision = ${revision} WHERE singleton`);
-  await ctx.setState(
-    'schema_change_held_resume',
-    'PASS',
-    'explicit backup omission, live catalog replan and reapproved forward resume',
-  );
+  await ctx.setState('schema_change_held_resume', 'PASS', 'explicit backup omission, live catalog replan and reapproved forward resume');
 
   const upgraded = await runEpochUpgrade(ctx, 'schema-resumed', replacement);
 

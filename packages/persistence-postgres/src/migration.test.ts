@@ -7,12 +7,7 @@ import { after, type TestContext, test } from 'node:test';
 import { delegationPreset } from '@codexia/contracts';
 import { Pool } from 'pg';
 import { packagedSchemaTemplate } from '../tests/schema-template.js';
-import {
-  applyPostgresMigration,
-  assertPostgresSchemaConverged,
-  convergeApplication,
-  planPostgresMigration,
-} from './schema.js';
+import { applyPostgresMigration, assertPostgresSchemaConverged, convergeApplication, planPostgresMigration } from './schema.js';
 import { schemaDirectory } from './schema-source.js';
 
 function requiredDatabaseUrl(): string {

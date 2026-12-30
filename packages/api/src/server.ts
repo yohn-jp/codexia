@@ -7,11 +7,7 @@ import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import { ModuleRuntime, type ModuleRuntimeOptions, type WorkerJobLifecycleSnapshot } from '@codexia/module-runtime';
 import { type Persistence, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
-import {
-  createHostDatabasePool,
-  createPostgresPersistence,
-  type PostgresPersistence,
-} from '@codexia/persistence-postgres';
+import { createHostDatabasePool, createPostgresPersistence, type PostgresPersistence } from '@codexia/persistence-postgres';
 import Fastify, { type FastifyError, type FastifyInstance, type HTTPMethods } from 'fastify';
 import type { Pool } from 'pg';
 import { WebSocketServer } from 'ws';

@@ -1213,15 +1213,9 @@ async function heldJournal(cfg, staged) {
     v.phase === 'pending' &&
       v.hadUnit &&
       (v.schemaChange
-        ? Boolean(
-            cfg.schemaChange &&
-              held.from === v.schemaChange.from &&
-              held.target === v.schemaChange.target,
-          )
+        ? Boolean(cfg.schemaChange && held.from === v.schemaChange.from && held.target === v.schemaChange.target)
         : // Without SQL in the journal a later migration could not be recorded before it commits, so none is admitted.
-          v.apiEpochUpgrade?.frontendPending === true &&
-          held.from === undefined &&
-          !cfg.schemaChange) &&
+          v.apiEpochUpgrade?.frontendPending === true && held.from === undefined && !cfg.schemaChange) &&
       v.backupRunId === held.backupRunId &&
       v.backupOmitted === held.backupOmitted &&
       (!v.backupOmitted || cfg.backupOmissionApproved === true) &&
@@ -1656,12 +1650,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     const applied = await checkpoint.measure('schema_maintenance', () =>
       command(
         path.join(HOME, '.local/bin/codexia-auth-runtime-bootstrap'),
-        [
-          'apply-maintenance',
-          lock,
-          cfg.image,
-          cfg.schemaChange.planDigest,
-        ],
+        ['apply-maintenance', lock, cfg.image, cfg.schemaChange.planDigest],
         { inheritLock: true, timeout: 600000, env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo } },
       ),
     );
@@ -1692,11 +1681,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     // Confirm the completed application and Auth catalog against the current declarations before first publication.
     const auth = [installedHelper(authHelper)];
     const plan = await candidateSchema(auth, cfg.image, 'plan-maintenance');
-    if (
-      plan?.steps !== 0 ||
-      plan.target !== cfg.identity.migrationFingerprint ||
-      !/^sha256:[a-f0-9]{64}$/u.test(plan.digest ?? '')
-    )
+    if (plan?.steps !== 0 || plan.target !== cfg.identity.migrationFingerprint || !/^sha256:[a-f0-9]{64}$/u.test(plan.digest ?? ''))
       return fail('Fresh application and Auth catalogs do not match current declarations', 'approved schema maintenance');
   }
   checkpoint('auth_schema');

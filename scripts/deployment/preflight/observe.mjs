@@ -170,11 +170,7 @@ export function installedBackend(host) {
   if (backend?.state === 'running') return backend.writer;
   if (backend?.state !== 'held' || host.transaction?.phase !== 'pending') return null;
   const held = heldChange(host.transaction);
-  if (
-    held?.priorImage !== backend.priorImage ||
-    !backend.identity
-  )
-    return null;
+  if (held?.priorImage !== backend.priorImage || !backend.identity) return null;
   // The live DB plan decides remaining work, but the interrupted schema journal must still belong to this writer.
   if (host.transaction.schemaChange && host.transaction.schemaChange.from !== backend.identity.migrationFingerprint) return null;
   return { image: backend.priorImage, identity: backend.identity, authMode: 'better-auth' };
@@ -261,13 +257,10 @@ function deriveDatabaseAndAuth(host, target, ctx) {
   const verifiedSchemaPlan =
     database?.state === 'initialized' && Number.isSafeInteger(database.schemaPlan?.steps) && database.schemaPlan.steps >= 0;
   const heldSchemaChange =
-    host.backend?.state === 'held' &&
-    host.transaction?.phase === 'pending' &&
-    Boolean(host.transaction.schemaChange);
+    host.backend?.state === 'held' && host.transaction?.phase === 'pending' && Boolean(host.transaction.schemaChange);
   // A held schema journal still represents an approved DDL operation to finish, even after its live residual diff
   // reaches zero. API epoch journals do not add this axis; they need schema approval only when live DDL remains.
-  if (verifiedSchemaPlan && (database.schemaPlan.steps > 0 || heldSchemaChange))
-    changeAxes.push('database-schema');
+  if (verifiedSchemaPlan && (database.schemaPlan.steps > 0 || heldSchemaChange)) changeAxes.push('database-schema');
   // Every observed owner state, including recovery, must still match a certified auth catalog.
   const activeSettings = host.backend?.writer?.settingsSha256;
   if (

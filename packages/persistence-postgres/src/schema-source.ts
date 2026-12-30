@@ -41,7 +41,8 @@ export async function readMigrationSteps(
   if (!Array.isArray(definitions)) throw new Error('Invalid migration step list');
   const entries = definitions.map(value => {
     if (
-      !value || typeof value !== 'object' ||
+      !value ||
+      typeof value !== 'object' ||
       Object.keys(value).sort().join(',') !== 'destructive,id' ||
       typeof value.id !== 'string' ||
       !stepName.test(value.id) ||
@@ -83,14 +84,7 @@ export async function releaseSchemaIdentity(read: Parameters<typeof readMigratio
     ]),
     ...(steps.length === 0
       ? []
-      : [
-          [
-            migrationListName,
-            JSON.stringify(
-              steps.map(step => ({ id: step.name, destructive: step.destructive ?? false })),
-            ),
-          ] as const,
-        ]),
+      : [[migrationListName, JSON.stringify(steps.map(step => ({ id: step.name, destructive: step.destructive ?? false })))] as const]),
   ]);
   return { fingerprint, steps, legacy: authCatalog === undefined };
 }

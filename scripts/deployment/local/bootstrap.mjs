@@ -916,10 +916,7 @@ export async function buildDeps(
     if (backend?.state === 'absent' && gate === 'closed') return false;
     if (backend?.state !== 'setup' || !['closed', 'open'].includes(gate)) return null;
     const candidate = state.release?.admission.certificate;
-    const certificate =
-      candidate?.image === database?.setupImage && database?.schemaPlan?.steps === 0
-        ? candidate
-        : null;
+    const certificate = candidate?.image === database?.setupImage && database?.schemaPlan?.steps === 0 ? candidate : null;
     const checkpoint = database?.ownerSetupCheckpoint;
     if (
       !certificate ||

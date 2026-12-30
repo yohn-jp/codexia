@@ -6,12 +6,7 @@ import path from 'node:path';
 import { after, type TestContext, test } from 'node:test';
 import { Pool } from 'pg';
 import { packagedSchemaTemplate } from '../tests/schema-template.js';
-import {
-  assertPostgresSchemaConverged,
-  convergeBackupSchema,
-  initializeFreshPostgresSchema,
-  inspectPostgresSchema,
-} from './schema.js';
+import { assertPostgresSchemaConverged, convergeBackupSchema, initializeFreshPostgresSchema, inspectPostgresSchema } from './schema.js';
 import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
 
 function requiredDatabaseUrl(): string {

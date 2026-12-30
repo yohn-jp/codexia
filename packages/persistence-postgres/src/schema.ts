@@ -169,7 +169,8 @@ async function requireNoForeignObjects(client: PoolClient, managedOnly = false):
 
 /** Check actual rows without retaining release or receipt state. */
 async function hasApplicationData(client: PoolClient, schemas: readonly string[] = applicationSchemas): Promise<boolean> {
-  const relations = await client.query<{ schema: string; relation: string }>(`
+  const relations = await client.query<{ schema: string; relation: string }>(
+    `
     SELECT n.nspname AS schema, c.relname AS relation
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = ANY($1) AND c.relkind IN ('r','p')
@@ -187,8 +188,7 @@ async function hasApplicationData(client: PoolClient, schemas: readonly string[]
 
 /** Fresh initialization may resume a partial empty database; once application rows exist, updates use migration approval. */
 async function requireNoApplicationData(client: PoolClient): Promise<void> {
-  if (await hasApplicationData(client))
-    throw new Error('Fresh initialization refuses application data; use the approved migration path');
+  if (await hasApplicationData(client)) throw new Error('Fresh initialization refuses application data; use the approved migration path');
 }
 
 /** pgschema inspects as the owner role and cannot see objects owned by anyone else, so require a single owner. */
@@ -593,8 +593,7 @@ async function completedTransforms(client: PoolClient, release: MigrationRelease
     throw new Error('Unrecognized MCP delegation data shape');
   if (!shapes.some(shape => shape.old && !shape.coauthor)) completed.push('mcp-coauthor-mode');
   if (!shapes.some(shape => shape.old)) completed.push('mcp-project-delegation');
-  if (shapes.some(shape => shape.new) && shapes.some(shape => shape.old))
-    throw new Error('Interrupted MCP delegation data shape');
+  if (shapes.some(shape => shape.new) && shapes.some(shape => shape.old)) throw new Error('Interrupted MCP delegation data shape');
   const resource = await client.query<{ present: boolean; legacy: boolean }>(`SELECT
       to_regclass('codexia_auth."oauthResource"') IS NOT NULL AS present,
       CASE WHEN to_regclass('codexia_auth."oauthResource"') IS NULL THEN false ELSE EXISTS (
@@ -784,9 +783,7 @@ async function planMigration(
   const createsRelationOrColumn = operations.some(
     operation => operation.operation === 'create' && ['table', 'table.column'].includes(operation.type),
   );
-  const dataBearingCatalog = createsRelationOrColumn
-    ? await hasApplicationData(client, [...applicationSchemas, 'codexia_auth'])
-    : false;
+  const dataBearingCatalog = createsRelationOrColumn ? await hasApplicationData(client, [...applicationSchemas, 'codexia_auth']) : false;
   const destructive = pending.some(step => step.destructive === true) || (createsRelationOrColumn && dataBearingCatalog);
   const catalog = await dataCatalog(client, options.materializeAuth ? 'full' : 'app');
   return {
@@ -798,15 +795,7 @@ async function planMigration(
     operations,
     auth: parts.some(part => part.schema === 'codexia_auth'),
     destructive,
-    digest: sha256([
-      from,
-      release.target,
-      observations,
-      parts,
-      destructive,
-      completed,
-      catalog,
-    ]),
+    digest: sha256([from, release.target, observations, parts, destructive, completed, catalog]),
     stepsDigest,
   };
 }
@@ -907,25 +896,25 @@ export type SchemaObservation = 'pristine' | 'unconverged' | 'converged';
 export async function inspectPostgresSchema(config: PoolConfig | string): Promise<{ state: SchemaObservation; fingerprint: string }> {
   const fingerprint = await packagedSchemaFingerprint();
   return withSchemaSession(config, async (client, temporary) => {
-      const present = await client.query<{ present: boolean }>(
-        `SELECT EXISTS (
+    const present = await client.query<{ present: boolean }>(
+      `SELECT EXISTS (
            SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ANY ($1)
            UNION ALL SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = ANY ($1)
            UNION ALL SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = ANY ($1) AND t.typelem = 0
            UNION ALL SELECT 1 FROM pg_namespace WHERE nspname = ANY ($2)
          ) AS present`,
-        [applicationSchemas, applicationSchemas.slice(1)],
+      [applicationSchemas, applicationSchemas.slice(1)],
+    );
+    if (!present.rows[0]?.present) return { state: 'pristine', fingerprint };
+    const database = await observeDatabase(client);
+    try {
+      await withScratchDatabase(client, database, undefined, scratch =>
+        requireZeroDiff({ client, database, scratch, directory: schemaDirectory }, temporary),
       );
-      if (!present.rows[0]?.present) return { state: 'pristine', fingerprint };
-      const database = await observeDatabase(client);
-      try {
-        await withScratchDatabase(client, database, undefined, scratch =>
-          requireZeroDiff({ client, database, scratch, directory: schemaDirectory }, temporary),
-        );
-        return { state: 'converged', fingerprint };
-      } catch {
-        return { state: 'unconverged', fingerprint };
-      }
+      return { state: 'converged', fingerprint };
+    } catch {
+      return { state: 'unconverged', fingerprint };
+    }
   });
 }
 

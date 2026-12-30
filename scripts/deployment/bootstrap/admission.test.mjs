@@ -316,7 +316,12 @@ test('R4 resumes an empty-auth checkpoint before connector installation, only if
   });
   const incomplete = observedSetup(database, undefined, 'install', false, { H: 'partial', hostReadyExceptConnector: false });
   assert.equal(incomplete.plan.route, 'R0');
-  const dirty = observedSetup({ ...databaseWithoutAuthSchema, emptyAuthSchema: false, authState: 'unknown', bootstrapIntent: installation });
+  const dirty = observedSetup({
+    ...databaseWithoutAuthSchema,
+    emptyAuthSchema: false,
+    authState: 'unknown',
+    bootstrapIntent: installation,
+  });
   assert.equal(dirty.plan.route, 'R0');
 });
 

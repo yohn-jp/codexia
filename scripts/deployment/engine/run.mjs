@@ -406,12 +406,7 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     const verdict = phaseState(phase, fresh);
     // The preliminary look deliberately skips native planning. Do not skip an approved
     // same-image physical change: the locked preflight will regenerate its exact Plan.
-    if (
-      phase === 'backend' &&
-      checkpoint === null &&
-      verdict === 'converged' &&
-      first.observation.changeAxes.includes('database-schema')
-    )
+    if (phase === 'backend' && checkpoint === null && verdict === 'converged' && first.observation.changeAxes.includes('database-schema'))
       return 'pending';
     return verdict;
   };
