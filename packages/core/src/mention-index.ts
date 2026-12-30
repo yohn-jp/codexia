@@ -102,6 +102,8 @@ export function findMentionCandidates(dictionary: MentionDictionary, text: strin
   const normalized = normalizeText(text);
   const found: MentionCandidate[] = [];
   for (let start = 0; start < normalized.characters.length; start++) {
+    // A source grapheme can expand to several characters under NFKC.
+    if (start > 0 && normalized.sourceStarts[start] === normalized.sourceStarts[start - 1]) continue;
     let node = dictionary.root;
     let lastMatchIds: string[] | null = null;
     let lastMatchEnd = -1;
@@ -110,7 +112,7 @@ export function findMentionCandidates(dictionary: MentionDictionary, text: strin
       const next = character === undefined ? undefined : node.children.get(character);
       if (!next) break;
       node = next;
-      if (node.nodeIds) {
+      if (node.nodeIds && normalized.sourceEnds[index] !== normalized.sourceEnds[index + 1]) {
         lastMatchIds = node.nodeIds;
         lastMatchEnd = index;
       }

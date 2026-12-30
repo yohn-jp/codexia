@@ -46,3 +46,12 @@ test('Greek final sigma matches across dictionary and manuscript casing without 
     ],
   );
 });
+
+test('a compatibility character only matches a name covering its whole expansion', () => {
+  const parts = [authorNode('first', '株式'), authorNode('last', '会社')];
+  assert.deepEqual(findMentionCandidates(buildMentionDictionary(parts), '㍿'), []);
+  const dictionary = buildMentionDictionary([...parts, authorNode('full', '株式会社')]);
+  assert.deepEqual(findMentionCandidates(dictionary, '㍿'), [
+    { fromUtf16: 0, toUtf16: 1, surface: '㍿', nodeIds: ['full'], status: 'candidate' },
+  ]);
+});
