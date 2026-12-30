@@ -336,18 +336,21 @@ jobs:
               GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 GIT_PAGER=cat CI=true "$cli" "$@"
           }
           cd "$root/work"
-          # plugin登録は認証情報を復元する前に行う。
-          devin 60s plugins install -y "$root/ce" > "$root/plugin.log" 2>&1
+          # 公式plugin管理はログイン必須。固定済みローカルpathだけを使用し、
+          # --localでアカウントのCloud manifestに登録・同期しない。
           sudo install -m 600 -o codexia-review -g codexia-review /dev/null "$state/data/devin/credentials.toml"
           printf '%s' "$DEVIN_CLI_CREDENTIALS" | sudo -u codexia-review tee "$state/data/devin/credentials.toml" >/dev/null
           unset DEVIN_CLI_CREDENTIALS
           devin 60s auth status </dev/null > "$root/auth.log" 2>&1
+          devin 60s plugins install --local -y "$root/ce" </dev/null > "$root/plugin.log" 2>&1
+          devin 60s plugins info compound-engineering </dev/null > "$root/plugin-info.log" 2>&1
           devin 60s models list --format json > "$root/models.json" 2>"$root/models.log"
           # 未確認の別名やfallbackでの実行を認めない。モデル一覧に完全一致がなければ停止。
           jq -e --arg model "$model" 'any(.. | strings; . == $model)' "$root/models.json" >/dev/null 2>&1
           # 認証・設定領域をモデルから保護する。設定の自動書き換えは不可。
           sudo chown -R root:root "$state/config"
           sudo chmod -R a+rX,go-w "$state/config"
+          [[ "$(sudo stat -c '%a' "$state/data/devin/credentials.toml")" == 600 ]]
           # CE公式branch-remote入口。候補headはcheckoutしない。
           if ! devin 480s --sandbox --permission-mode normal --model "$model" --config "$config" --respect-workspace-trust false \
             --print '/compound-engineering:ce-code-review review-head mode:agent depth:full' \
