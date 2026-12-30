@@ -1,4 +1,4 @@
-import type { BrowserEditorDocument, BrowserModuleContext } from '@codexia/contracts';
+import type { BrowserEditorDocument, BrowserModuleContext, SubjectReference } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
 import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
 import type { ChangeSet, DocumentRevisionSummary, Document as ProjectDocument } from '@codexia/persistence-contracts';
@@ -62,7 +62,7 @@ import { ConflictPanel } from './panels/ConflictPanel';
 import { EditorActions } from './panels/EditorActions';
 import { EditorColumn, ManuscriptSection } from './panels/EditorColumn';
 import { EditorNotices } from './panels/EditorNotices';
-import { EvidenceSection, KnowledgePanel, KnowledgeSection, type NodeEvidenceTarget } from './panels/KnowledgePanel';
+import { EvidenceSection, KnowledgePanel, KnowledgeSection, type NodeEvidenceTarget, type StorySurface } from './panels/KnowledgePanel';
 import { LibraryPanel, type LibraryPanelHandle } from './panels/LibraryPanel';
 import { type EvidenceJump, ManuscriptView } from './panels/ManuscriptView';
 import { type OutlinePanelHandle, OutlinePanelSection } from './panels/OutlinePanelSection';
@@ -72,6 +72,7 @@ import { VocabularyPanel } from './panels/VocabularyPanel';
 import { PROFILE_DESCRIPTION, profileLabel } from './profile-label';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage } from './saveMessages';
+import { useSubjectHub } from './subject/useSubjectHub';
 import { useWorkspaceJournal } from './use-workspace-journal';
 import { useWorkspaceSelection } from './use-workspace-selection';
 import {
@@ -307,6 +308,11 @@ export function PersistenceWorkspace({
     knowledgeBrowse,
   );
   const { selectedNode } = knowledge;
+  const hub = useSubjectHub(projectId, knowledge);
+  // The Story entity the author asked to edit; a new object is a new request.
+  const [entityRequest, setEntityRequest] = useState<{ projectId: string; entityId: string }>();
+  // The reference document of the manuscript term that opened the subject, kept for that subject only.
+  const [termTarget, setTermTarget] = useState<{ projectId: string; nodeId: string; path: string }>();
   const selectedNodeEvidence =
     selectedNode && knowledge.linkedEvidence ? visibleNodeEvidence(knowledge.linkedEvidence, selectedNode.id) : null;
   const selectedDocument = documents.find(candidate => candidate.id === documentId) ?? null;
@@ -796,6 +802,21 @@ export function PersistenceWorkspace({
     },
     [navigateReference],
   );
+  const openSubject = (subject: SubjectReference): void => {
+    if (coordinator.isSessionBlocked() || !subject.id || (subject.kind !== 'knowledge' && subject.kind !== 'story')) return;
+    hub.open(subject);
+    requestPanel({ id: 'inspector' });
+  };
+  // A manuscript term of a Knowledge node shows that subject beside the manuscript; its document stays one step away.
+  const openManuscriptTerm = (path: string, termId?: string): void => {
+    const knowledgeId = termId?.startsWith('knowledge-') ? termId.slice('knowledge-'.length) : '';
+    if (!knowledgeId) {
+      handleTermNavigate(path);
+      return;
+    }
+    setTermTarget({ projectId, nodeId: knowledgeId, path });
+    openSubject({ kind: 'knowledge', id: knowledgeId });
+  };
   const openTermCandidate = (text: string): void => {
     const current = coordinator.readSession();
     if (!project || current?.document.projectId !== project.id || coordinator.isSessionBlocked()) return;
@@ -983,7 +1004,7 @@ export function PersistenceWorkspace({
             readingRef={readingRef}
             resolveTerms={moduleFeature.resolveTerms}
             moduleSnapshot={moduleSnapshot}
-            onTermNavigate={handleTermNavigate}
+            onTermNavigate={openManuscriptTerm}
             onRegisterTerm={openTermCandidate}
             onSaveExpression={openVocabulary}
             onCursorPositionChange={reportCursorPosition}
@@ -1048,6 +1069,21 @@ export function PersistenceWorkspace({
           focusTarget: () => (reading ? readingRef.current : editorRef.current) ?? undefined,
         }
       : undefined;
+  const storyAvailable = workspaceContributions(contributions, modules).some(item => item.id === 'story.inspector');
+  const storySurface: StorySurface | null = storyAvailable
+    ? {
+        snapshot: moduleSnapshot,
+        sceneOpener: scene => {
+          const manuscript = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
+          const path = manuscript ?? (documentsById.has(scene.id) ? `documents/${scene.id}.md` : undefined);
+          return path ? () => handleTermNavigate(path) : null;
+        },
+        onEdit: entityId => {
+          setEntityRequest({ projectId, entityId });
+          requestPanel({ id: 'module:story.inspector' });
+        },
+      }
+    : null;
   const knowledgePanel = (
     <KnowledgePanel>
       <KnowledgeSection
@@ -1066,6 +1102,11 @@ export function PersistenceWorkspace({
         documentEvidence={documentEvidence}
         onReturnToManuscript={manuscriptDestination ? () => workspaceCommands.current?.focusDestination('editor') : undefined}
         openNodeEvidence={openNodeEvidence}
+        hub={hub}
+        story={storySurface}
+        termReference={
+          termTarget?.projectId === projectId && termTarget.nodeId === knowledge.nodeId ? () => handleTermNavigate(termTarget.path) : null
+        }
       />
       <EvidenceSection
         coordinator={coordinator}
@@ -1204,6 +1245,8 @@ export function PersistenceWorkspace({
       return target ? target.title : target;
     },
     navigateDocument: navigateReference,
+    openSubject,
+    entityRequest: entityRequest?.projectId === projectId ? entityRequest : undefined,
     listDocuments: () => documentScopeOptions([...documentsById.values()]),
     resolveDocumentPath: async documentId => {
       if (!documentsById.has(documentId) || !moduleSnapshot) throw new Error('この作品の文書が見つかりません。');

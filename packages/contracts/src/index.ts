@@ -1032,6 +1032,12 @@ export type BrowserPanelFormPart =
   | 'item';
 
 /** Browser modules mount real domain UI into shared slots without author approval authority. */
+/** A subject of the work the host can show: a Knowledge node or a Story entity, by its canonical ID. */
+export interface SubjectReference {
+  readonly kind: 'knowledge' | 'story';
+  readonly id: string;
+}
+
 export interface BrowserModuleContext {
   projectId: string;
   snapshot: SnapshotId;
@@ -1055,6 +1061,10 @@ export interface BrowserModuleContext {
   readDocumentTitle?(path: string): string | null | undefined;
   /** Host-validated navigation within the bound project/snapshot. */
   navigateDocument?(path: string): Promise<void>;
+  /** Shows a subject of the bound project in the host's reference surface. The manuscript stays open. */
+  openSubject?(subject: SubjectReference): void;
+  /** The Story entity the host asks this panel to open for editing. Replays the pending request on subscribe. */
+  subscribeEntityRequest?(listener: (entityId: string) => void): () => void;
   /** The project's loaded documents in outline order, with labels that tell same-titled documents apart. Never performs I/O. */
   listDocuments?(): ReadonlyArray<{ id: string; label: string }>;
   /** Values that outlive a panel's mount, in memory only, for one project and author. Never persisted. */

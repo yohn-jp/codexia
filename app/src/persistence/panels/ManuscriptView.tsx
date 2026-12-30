@@ -61,7 +61,7 @@ export function ManuscriptView({
   readingRef: RefObject<HTMLElement | null>;
   resolveTerms: (text: string, signal: AbortSignal) => Promise<readonly EditorTermSpan[]>;
   moduleSnapshot: Parameters<typeof snapshotKey>[0] | null;
-  onTermNavigate: (path: string) => void;
+  onTermNavigate: (path: string, termId?: string) => void;
   onRegisterTerm: (text: string) => void;
   onSaveExpression: () => void;
   onCursorPositionChange: (documentId: string, read: () => ManuscriptCaret) => void;

@@ -6,6 +6,7 @@ import {
   type ModuleStatus,
   normalizedProposal,
   type SnapshotId,
+  type SubjectReference,
   snapshotKey,
   type UiContribution,
 } from '@codexia/contracts';
@@ -38,6 +39,8 @@ export function MountedContribution({
   navigateDocument,
   listDocuments,
   resolveDocumentPath,
+  openSubject,
+  entityRequest,
   keepAcrossSnapshots = false,
   flagStaleResults = false,
   writesFromRead = false,
@@ -58,6 +61,9 @@ export function MountedContribution({
   navigateDocument?: (path: string) => Promise<void>;
   listDocuments?: BrowserModuleContext['listDocuments'];
   resolveDocumentPath?: BrowserModuleContext['resolveDocumentPath'];
+  openSubject?: (subject: SubjectReference) => void;
+  /** A new object is a new request, also for the same entity. */
+  entityRequest?: { readonly entityId: string };
   keepAcrossSnapshots?: boolean;
   /** The panel keeps showing what it read; say so once the work has moved past the version of its last request. */
   flagStaleResults?: boolean;
@@ -96,6 +102,12 @@ export function MountedContribution({
   const snapshotRef = useRef(snapshot);
   const snapshotControllerRef = useRef<AbortController | null>(null);
   const editorListeners = useRef(new Set<() => void>());
+  const entityListeners = useRef(new Set<(entityId: string) => void>());
+  const entityRequestRef = useRef(entityRequest);
+  useLayoutEffect(() => {
+    entityRequestRef.current = entityRequest;
+    if (entityRequest) for (const listener of entityListeners.current) listener(entityRequest.entityId);
+  }, [entityRequest]);
   useLayoutEffect(() => {
     snapshotRef.current = snapshot;
     // Keep touched inputs mounted, but retire reads tied to the old version.
@@ -142,6 +154,7 @@ export function MountedContribution({
     navigateDocument,
     listDocuments,
     resolveDocumentPath,
+    openSubject,
     onProposalStored,
     onNativeChangeSetProposed,
     refresh,
@@ -155,6 +168,7 @@ export function MountedContribution({
       navigateDocument,
       listDocuments,
       resolveDocumentPath,
+      openSubject,
       onProposalStored,
       onNativeChangeSetProposed,
       refresh,
@@ -167,6 +181,7 @@ export function MountedContribution({
     navigateDocument,
     listDocuments,
     resolveDocumentPath,
+    openSubject,
     onProposalStored,
     onNativeChangeSetProposed,
     refresh,
@@ -233,6 +248,17 @@ export function MountedContribution({
             const resolve = hostCallbacksRef.current.resolveDocumentPath;
             if (!resolve) throw new Error('この表示では文書を範囲に指定できません。');
             return resolve(documentId);
+          },
+          openSubject: openSubject
+            ? subject => {
+                if (!controller.signal.aborted) hostCallbacksRef.current.openSubject?.(subject);
+              }
+            : undefined,
+          subscribeEntityRequest: listener => {
+            const listeners = entityListeners.current;
+            listeners.add(listener);
+            if (entityRequestRef.current) listener(entityRequestRef.current.entityId);
+            return () => listeners.delete(listener);
           },
           navigateDocument: navigateDocument
             ? async path => {

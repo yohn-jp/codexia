@@ -349,6 +349,35 @@ async function invoke<T>(id: string, input: unknown, context: ModuleActionContex
   return result as Extract<ActionResult<T>, { ok: true }>;
 }
 
+test('reference reads can leave the manuscript text unread', async () => {
+  const base = makeReader(fixtureFiles());
+  const listed: string[] = [];
+  const context = makeActionContext({
+    ...base,
+    list: async prefix => {
+      listed.push(prefix);
+      return base.list(prefix);
+    },
+  });
+  const entities = await invoke<{ entities: Array<{ id: string; type: string }> }>(
+    'story.entities.list',
+    { detail: true, includeManuscripts: false },
+    context,
+  );
+  assert.equal(
+    entities.data.entities.some(entity => entity.type === 'manuscript'),
+    false,
+  );
+  const [first] = entities.data.entities;
+  assert.ok(first);
+  await invoke('story.entities.backlinks', { id: first.id, includeManuscripts: false }, context);
+  await invoke('story.entities.appearances', { id: first.id }, context);
+  assert.deepEqual(
+    listed.filter(prefix => prefix === 'manuscript' || prefix === 'documents'),
+    [],
+  );
+});
+
 test('scenario save reuses proposal and operation identities for the same operation ID', async () => {
   const reader = makeReader(fixtureFiles());
   const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
