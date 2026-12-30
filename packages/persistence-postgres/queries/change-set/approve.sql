@@ -1,0 +1,2 @@
+UPDATE change_set SET status = 'approved', version = version + 1, approved_at = clock_timestamp(), approved_by = $4
+         WHERE project_id = $1 AND id = $2 AND version = $3 AND status = 'proposed' RETURNING *

@@ -1,0 +1,1 @@
+UPDATE change_set SET application_result = $3::jsonb WHERE project_id = $1 AND id = $2

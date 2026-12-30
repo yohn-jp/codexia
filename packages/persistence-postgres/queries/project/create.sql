@@ -1,0 +1,1 @@
+INSERT INTO project(id, title, settings) VALUES ($1, $2, $3::jsonb) RETURNING *

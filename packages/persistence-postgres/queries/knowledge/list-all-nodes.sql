@@ -1,0 +1,1 @@
+SELECT * FROM knowledge_node WHERE project_id = $1 ORDER BY id LIMIT $2

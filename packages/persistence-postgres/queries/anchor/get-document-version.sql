@@ -1,0 +1,1 @@
+SELECT document_id, version FROM text_anchor WHERE project_id = $1 AND id = $2
