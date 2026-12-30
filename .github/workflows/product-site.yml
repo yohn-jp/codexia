@@ -60,6 +60,7 @@ jobs:
       - name: Install locked isolated browser toolchain
         run: pnpm --dir edge/product-site install --frozen-lockfile --ignore-scripts
       - name: Verify and mount read-only Chromium SquashFS
+        id: chromium-input
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/browser/squashfs.sh mount
@@ -69,7 +70,7 @@ jobs:
           PRODUCT_SITE_EVIDENCE: ${{ runner.temp }}/product-site-evidence
         run: node edge/product-site/browser-smoke.mjs
       - name: Unmount Chromium SquashFS
-        if: always()
+        if: always() && steps.chromium-input.outcome == 'success'
         run: bash scripts/ci/browser/squashfs.sh unmount
       - uses: actions/upload-artifact@v7.0.2
         if: always()

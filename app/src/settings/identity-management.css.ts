@@ -1,6 +1,7 @@
 import { createVar, fallbackVar, style } from '@vanilla-extract/css';
 import { recipe } from '@vanilla-extract/recipes';
 import { themeVars } from '../theme.css';
+import { selectedSurface } from '../ui/selection.css';
 import { statusMarginBlock } from '../ui/status.css';
 
 /** Section rhythm is a typed variable so the desktop dialog can tighten it without restyling sections from an ancestor. */
@@ -161,48 +162,38 @@ export const unavailableInline = style({
   lineHeight: '1.4',
 });
 
+/** The security sections sit closer together inside the desktop modal. */
 export const dialog = style({
   vars: {
     [sectionSpacing]: '1.25rem',
     [sectionPadding]: '1.15rem',
   },
-  boxSizing: 'border-box',
-  width: 'min(48rem, calc(100vw - 2rem))',
-  maxWidth: 'calc(100vw - 2rem)',
-  maxHeight: 'min(88dvh, 54rem)',
-  padding: '1.4rem clamp(1rem, 3vw, 1.8rem) 1.6rem',
-  border: `1px solid ${themeVars.line}`,
-  borderRadius: '0.8rem',
-  color: themeVars.ink,
-  background: themeVars.paper,
-  boxShadow: `0 12px 38px ${themeVars.focusShadow}`,
-  overscrollBehavior: 'contain',
-  selectors: {
-    '&::backdrop': {
-      overflow: 'hidden',
-      background: themeVars.focusShadow,
-      overscrollBehavior: 'contain',
-    },
-  },
-  '@media': {
-    '(max-width: 640px)': {
-      width: 'calc(100vw - 1rem)',
-      maxWidth: 'calc(100vw - 1rem)',
-      maxHeight: '92dvh',
-      padding: '1rem',
-    },
-  },
 });
 
-export const dialogHeader = style({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '1rem',
-  marginBlockEnd: '1rem',
-  paddingBlockEnd: '0.9rem',
-  borderBlockEnd: `1px solid ${themeVars.line}`,
-  '@media': {
-    '(max-width: 640px)': { alignItems: 'flex-start' },
-  },
+export const copyValue = style([formGrid, { marginBlockStart: '0.7rem', justifyItems: 'start' }]);
+
+/** Client choice tiles: a native radio group in two columns that wraps to one when narrow. */
+export const tiles = style({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 14rem), 1fr))',
+  gap: '0.6rem',
+  margin: '0',
+  padding: '0',
+  border: '0',
 });
+export const tile = style({
+  display: 'grid',
+  gridTemplateColumns: 'auto minmax(0, 1fr)',
+  alignItems: 'start',
+  gap: '0.2rem 0.55rem',
+  padding: '0.7rem 0.8rem',
+  border: `1px solid ${themeVars.line}`,
+  borderRadius: '0.55rem',
+  cursor: 'pointer',
+  selectors: { '&:has(:checked)': selectedSurface },
+});
+export const tileText = style({ gridColumn: '2' });
+export const steps = style({ display: 'flex', flexWrap: 'wrap', gap: '0.3rem 2.2rem', margin: '0 0 0.8rem', paddingInlineStart: '1.2rem' });
+export const currentStep = style({ fontWeight: '700' });
+export const stepHeading = style([plainText, { fontWeight: '600', marginBlockEnd: '0.6rem' }]);
+export const titleRow = style({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem' });

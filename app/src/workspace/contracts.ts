@@ -7,6 +7,9 @@ type PanelFocusTarget = (panel: HTMLElement) => Pick<HTMLElement, 'focus'> | und
 export interface WorkspacePanel {
   id: string;
   title: string;
+  /** Heading the panel list files this panel under, and its one-line description there. */
+  group?: string;
+  summary?: string;
   /** Optional in-place writing destination; its host owns which content should receive focus. */
   destination?: { label: string; focusTarget: PanelFocusTarget };
   /** Keep the panel mounted while placed, including when parked behind another tab. */

@@ -9,6 +9,7 @@ import type {
 import { WorkspaceContribution } from '../contributions/ContributionHost';
 import type { BrowserJournal } from '../storage/journal';
 import type { WorkspacePanel } from '../workspace/contracts';
+import { panelGroupLabels } from '../workspace/labels';
 
 export function availableModulePanels({
   items,
@@ -61,6 +62,8 @@ export function availableModulePanels({
     return {
       id: `module:${item.id}`,
       title: item.title,
+      group: panelGroupLabels[item.category],
+      summary: item.summary,
       // A panel that was opened keeps its inputs and results while another tab is in front.
       get keepMountedWhilePlaced() {
         return keepAcrossSnapshots || memory.has(openedKey);

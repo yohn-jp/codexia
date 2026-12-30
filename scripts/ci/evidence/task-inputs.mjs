@@ -327,7 +327,7 @@ function taskProducerRecipe(task, swiftToolchain, postgresImage) {
   }
   if (task.startsWith('oci-')) external.push('podman:ubuntu-26.04-host');
   if (task === 'architecture-g5') external.push(THREAGILE_IMAGE);
-  if (swiftToolchain) external.push(`${swiftToolchain.url}#sha256=${swiftToolchain.sha256}`);
+  if (swiftToolchain) external.push(`${swiftToolchain.squashfs.reference}#sha256=${swiftToolchain.squashfs.sha256}`);
   return {
     group,
     task,

@@ -12,6 +12,9 @@ concurrency:
 jobs:
   generate:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
     # Shared generation plus the longest macOS lane is capped at ten runner minutes.
     timeout-minutes: 2
     outputs:
