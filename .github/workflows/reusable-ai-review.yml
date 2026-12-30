@@ -1,0 +1,85 @@
+name: Reusable AI review preparation
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        required: true
+        type: string
+      head_sha:
+        required: true
+        type: string
+    outputs:
+      base_sha:
+        value: ${{ jobs.prepare.outputs.base_sha }}
+      head_sha:
+        value: ${{ jobs.prepare.outputs.head_sha }}
+      merge_base_sha:
+        value: ${{ jobs.prepare.outputs.merge_base_sha }}
+permissions: {}
+jobs:
+  prepare:
+    name: 固定レビュー対象の受付（推論・投稿なし）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      base_sha: ${{ steps.identity.outputs.base_sha }}
+      head_sha: ${{ steps.identity.outputs.head_sha }}
+      merge_base_sha: ${{ steps.identity.outputs.merge_base_sha }}
+    steps:
+      - name: 信頼済み受付元の確認
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == 'yohn-jp/codexia' ]]
+          [[ "$GITHUB_REF" == 'refs/heads/main' ]]
+          [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]
+          [[ "$GITHUB_WORKFLOW_REF" == 'yohn-jp/codexia/.github/workflows/ai-review.yml@refs/heads/main' ]]
+      - name: GitHub APIから固定対象を解決
+        id: identity
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]]
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          pr_path="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          pr="$(gh api "$pr_path")"
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg head "$HEAD_SHA" --argjson number "$PR_NUMBER" '
+            .number == $number and .state == "open" and .draft == false
+            and .base.repo.full_name == $repo and .base.ref == "main"
+            and .head.repo.full_name == $repo and .head.sha == $head
+          ' <<< "$pr" > /dev/null
+
+          base="$(jq -er '.base.sha' <<< "$pr")"
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          [[ "$base" == "$main" ]]
+          merge_base="$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$HEAD_SHA" --jq '.merge_base_commit.sha')"
+          [[ "$merge_base" =~ ^[0-9a-f]{40}$ ]]
+
+          # 比較中に対象が変更されていないことを再照合する。
+          gh api "$pr_path" | jq -e --arg repo "$GITHUB_REPOSITORY" --arg base "$base" --arg head "$HEAD_SHA" '
+            .state == "open" and .draft == false
+            and .base.repo.full_name == $repo and .base.ref == "main" and .base.sha == $base
+            and .head.repo.full_name == $repo and .head.sha == $head
+          ' > /dev/null
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" == "$base" ]]
+
+          {
+            printf 'base_sha=%s\n' "$base"
+            printf 'head_sha=%s\n' "$HEAD_SHA"
+            printf 'merge_base_sha=%s\n' "$merge_base"
+          } >> "$GITHUB_OUTPUT"
+          {
+            printf '## AIレビュー対象の受付結果\n\n'
+            printf 'PR: #%s\n\n' "$PR_NUMBER"
+            printf 'base: `%s`\n\nhead: `%s`\n\nmerge-base: `%s`\n\n' "$base" "$HEAD_SHA" "$merge_base"
+            printf '受付のみ。AIレビュー、推論、判定、投稿は実施していない。\n'
+          } >> "$GITHUB_STEP_SUMMARY"
