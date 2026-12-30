@@ -244,6 +244,8 @@ async function bootstrap(ctx) {
 
 async function mirror(ctx) {
   const { state: s, tmp, fixtureUser: user, fixtureHome: home } = ctx;
+  s.buildContext = join(home, '.local/state/codexia-lifecycle-build');
+  await ctx.rootless('mkdir', ['-p', s.buildContext]);
   const lifecycle = join(ctx.repoRoot, 'scripts/deployment/lifecycle/app.mjs');
   const candidateStarted = ctx.now();
   await ctx.run(process.execPath, [lifecycle, 'prepare']);
@@ -400,13 +402,7 @@ export async function cleanupHost(ctx) {
   });
   if (s.runtimeReady && (await run('getent', ['passwd', user])) === 0) {
     await attempt(() => ctx.systemctl(['stop', 'codexia-api.service', 'codexia-db.service'], best));
-    const containers = [
-      'codexia-api',
-      'codexia-db',
-      'codexia-lifecycle-registry',
-      'codexia-auth-registration',
-      'codexia-lifecycle-proxy',
-    ];
+    const containers = ['codexia-api', 'codexia-db', 'codexia-lifecycle-registry', 'codexia-auth-registration', 'codexia-lifecycle-proxy'];
     await attempt(() => podman(['rm', '--force', '--ignore', ...containers]));
     for (const name of containers)
       await check(`${name} container absence verification`, async () => (await podman(['container', 'exists', name])) === 1);

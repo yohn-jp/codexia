@@ -71,8 +71,10 @@ function normalizedGoogleDeviceResponse(response: Response) {
 }
 
 function validToken(value: unknown): value is string {
-  return typeof value === 'string' && value.length >= 8 && value.length <= 16_384 && !/[\s\u0000-\u001f\u007f]/u.test(value);
+  return typeof value === 'string' && value.length >= 8 && value.length <= 16_384 && !/[^!-~]/u.test(value);
 }
+
+export class GoogleDevicePendingError extends Error {}
 
 export class GoogleDriveDeviceFlow {
   private readonly sessions = new Map<string, DeviceSession>();
@@ -107,7 +109,7 @@ export class GoogleDriveDeviceFlow {
       throw new TypeError('Google Drive folder ID is invalid');
     }
     const startKey = `${ownerBinding}:${revision}`;
-    if (this.starting.has(startKey)) throw new Error('Google Drive authorization is already pending');
+    if (this.starting.has(startKey)) throw new GoogleDevicePendingError('Google Drive authorization is already pending');
     this.prune();
     const replacing = [...this.sessions.values()].some(session => session.ownerBinding === ownerBinding && session.revision === revision);
     if (this.sessions.size >= 128 && !replacing) throw new Error('Too many Google Drive authorization attempts are active');

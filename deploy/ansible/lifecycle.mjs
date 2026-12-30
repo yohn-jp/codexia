@@ -1646,8 +1646,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       ['repositoryId', 'snapshotId', 'databaseFingerprint', 'dumpSha256'].every(
         key => typeof receipt[key] === 'string' && /^[a-f0-9]{64}$/u.test(receipt[key]),
       );
-    if (!validReceipt)
-      return fail('Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);
+    if (!validReceipt) return fail('Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);
   }
   checkpoint('backup');
   if (hasSchemaChange) {

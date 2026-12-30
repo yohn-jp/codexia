@@ -5,14 +5,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Pool, type PoolClient } from 'pg';
 import { promisify } from 'node:util';
+import { Pool, type PoolClient } from 'pg';
 import { z } from 'zod';
-import {
-  backupExecutorLock,
-  readPrivateBackupFile,
-  restoredBackupUnknownReason,
-} from './backup-console-executor.js';
+import { backupExecutorLock, readPrivateBackupFile, restoredBackupUnknownReason } from './backup-console-executor.js';
 import { allowedBackupDestination, allowedBackupMaintenanceWindow, backupPolicySchema } from './backup-console-routes.js';
 import { backupTransaction, readBackupRevision } from './backup-console-store.js';
 import { readCodexiaEnvironment } from './environment.js';
@@ -37,7 +33,6 @@ const SQL_MANUAL_START_UPDATE_RUNS = readQueryAsset('backup-console-control/manu
 const SQL_MANUAL_START_SELECT_STATE = readQueryAsset('backup-console-control/manual-start-select-state');
 const SQL_MANUAL_START_MARK_RUN_QUIESCING = readQueryAsset('backup-console-control/manual-start-mark-run-quiescing');
 const SQL_TERMINATE_UPDATE_RUNS = readQueryAsset('backup-console-control/terminate-update-runs');
-const SQL_DEPLOY_FINISHED_SELECT_RUNS = readQueryAsset('backup-console-control/deploy-finished-select-runs');
 const SQL_RECORD_RESTORE_SELECT_RUNS = readQueryAsset('backup-console-control/record-restore-select-runs');
 const SQL_RECORD_RESTORE_INSERT_RESTORE_DRILLS = readQueryAsset('backup-console-control/record-restore-insert-restore-drills');
 const SQL_RECONCILE_RESTORED_JOURNAL_SELECT_RUNS = readQueryAsset('backup-console-control/reconcile-restored-journal-select-runs');
@@ -83,10 +78,7 @@ const missingTransferEvidenceSchema = z.strictObject({
   conclusion: z.literal('no_verified_transfer'),
 });
 
-function scheduledBackupSlot(
-  window: z.infer<typeof backupPolicySchema>['maintenanceWindows'][number],
-  at: Date,
-) {
+function scheduledBackupSlot(window: z.infer<typeof backupPolicySchema>['maintenanceWindows'][number], at: Date) {
   const now = Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(window.timeZone);
   for (const daysAgo of [0, 1]) {
     const date = now.toPlainDate().subtract({ days: daysAgo });
@@ -102,7 +94,6 @@ function scheduledBackupSlot(
 class TerminalControlError extends Error {
   readonly code = 1;
 }
-
 
 export class BackupConsoleControl {
   constructor(
@@ -150,9 +141,7 @@ export class BackupConsoleControl {
         throw new Error('Active off-VM backup destination is unavailable');
       if (revision.destination.offVmPolicy === 'required' && (!state.active_usable || state.active_health !== 'ready'))
         throw new Error('Required off-VM backup destination is unavailable');
-      const { rowCount: operationCount } = await client.query(
-        SQL_DEPLOY_START_SELECT_OPERATIONS,
-      );
+      const { rowCount: operationCount } = await client.query(SQL_DEPLOY_START_SELECT_OPERATIONS);
       if (operationCount) throw new Error('Backup configuration operation is in progress');
       const { rowCount } = await client.query(SQL_DEPLOY_START_CHECK_BLOCKING_RUNS, [restoredBackupUnknownReason]);
       if (rowCount) throw new Error('Another backup run requires recovery');
@@ -191,22 +180,17 @@ export class BackupConsoleControl {
     if (!uuid.safeParse(runId).success) throw new Error('Deployment backup run identity is invalid');
     const {
       rows: [run],
-    } = await this.options.pool.query<{ revision: number | null; state: string }>(
-      SQL_DEPLOY_REVISION_READ_RUN,
-      [runId],
-    );
+    } = await this.options.pool.query<{ revision: number | null; state: string }>(SQL_DEPLOY_REVISION_READ_RUN, [runId]);
     const {
       rows: [state],
-    } = await this.options.pool.query<{ active_revision: number | null }>(
-      SQL_MANUAL_START_SELECT_STATE,
-    );
+    } = await this.options.pool.query<{ active_revision: number | null }>(SQL_MANUAL_START_SELECT_STATE);
     if (!run?.revision || run.revision !== state?.active_revision || !['RUNNING', 'REMOTE_VERIFIED'].includes(run.state)) {
       throw new Error('Deployment backup revision is unavailable');
     }
     return String(run.revision);
   }
 
-  async deployResticReceipt(runId: string) {
+  private async readDeployResticReceipt(runId: string) {
     if (!uuid.safeParse(runId).success) throw new Error('Deployment backup run identity is invalid');
     const {
       rows: [run],
@@ -223,7 +207,11 @@ export class BackupConsoleControl {
       databaseFingerprint: run.evidence.databaseFingerprint,
       dumpSha256: run.evidence.dumpSha256,
     });
-    return JSON.stringify({ revision: run.revision, ...receipt });
+    return { revision: run.revision, ...receipt };
+  }
+
+  async deployResticReceipt(runId: string) {
+    return JSON.stringify(await this.readDeployResticReceipt(runId));
   }
 
   async manualStart(runId: string, sourceSha: string, imageDigest: string) {
@@ -259,10 +247,7 @@ export class BackupConsoleControl {
         if (state?.active_revision !== run.revision) throw new Error('Active backup revision changed');
         if (run.source_sha && (run.source_sha !== sourceSha || run.image_digest !== imageDigest))
           throw new Error('Manual run source identity changed');
-        await client.query(
-          SQL_MANUAL_START_MARK_RUN_QUIESCING,
-          [runId, sourceSha, imageDigest],
-        );
+        await client.query(SQL_MANUAL_START_MARK_RUN_QUIESCING, [runId, sourceSha, imageDigest]);
         return run.revision;
       });
       if (!admitted) throw new TerminalControlError('Maintenance window is closed');
@@ -297,14 +282,14 @@ export class BackupConsoleControl {
         throw new TerminalControlError('Active backup destination is unavailable');
       }
       const revision = await readBackupRevision(client, revisionNumber);
-      if (!revision || revision.destination.schedule !== 'maintenance-window' ||
-          !allowedBackupDestination(revision.destination, this.options.policy)) {
+      if (
+        !revision ||
+        revision.destination.schedule !== 'maintenance-window' ||
+        !allowedBackupDestination(revision.destination, this.options.policy)
+      ) {
         throw new TerminalControlError('Scheduled backup configuration is unavailable');
       }
-      const existing = await client.query<{ id: string }>(
-        SQL_SCHEDULED_READ_SLOT,
-        [slotKey],
-      );
+      const existing = await client.query<{ id: string }>(SQL_SCHEDULED_READ_SLOT, [slotKey]);
       if (existing.rowCount) {
         await client.query('COMMIT');
         return 'already';
@@ -312,10 +297,15 @@ export class BackupConsoleControl {
       const operation = await client.query(SQL_DEPLOY_START_SELECT_OPERATIONS);
       const run = await client.query(SQL_HAS_PENDING_RUNS);
       if (operation.rowCount || run.rowCount) throw new TerminalControlError('Another backup operation is in progress');
-      await client.query(
-        SQL_SCHEDULED_INSERT_RUN,
-        [runId, `schedule:${slotKey}`, revisionNumber, window.id, slotKey, sourceSha, imageDigest],
-      );
+      await client.query(SQL_SCHEDULED_INSERT_RUN, [
+        runId,
+        `schedule:${slotKey}`,
+        revisionNumber,
+        window.id,
+        slotKey,
+        sourceSha,
+        imageDigest,
+      ]);
       await client.query('COMMIT');
       return String(revisionNumber);
     } catch (error) {
@@ -323,6 +313,35 @@ export class BackupConsoleControl {
       throw error;
     } finally {
       client.release();
+    }
+  }
+
+  private async verifyResticRun(runId: string, revisionNumber: number, receipt: z.infer<typeof resticReceiptSchema>) {
+    const { stdout } = await execute(this.options.backupScript, ['restic-verify-run', String(revisionNumber), runId], {
+      timeout: 10 * 60_000,
+      maxBuffer: 4096,
+      killSignal: 'SIGKILL',
+      env: {
+        HOME: process.env.HOME ?? '/home/codexia',
+        PATH: '/home/codexia/.local/bin:/usr/local/bin:/usr/bin:/bin',
+        LANG: 'C.UTF-8',
+        XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 1000}`,
+      },
+    });
+    const observed = z
+      .union([
+        z.strictObject({ repositoryId: manifestSchema, found: z.literal(false) }),
+        resticReceiptSchema.extend({ found: z.literal(true) }),
+      ])
+      .parse(JSON.parse(stdout));
+    if (
+      !observed.found ||
+      observed.repositoryId !== receipt.repositoryId ||
+      observed.snapshotId !== receipt.snapshotId ||
+      observed.databaseFingerprint !== receipt.databaseFingerprint ||
+      observed.dumpSha256 !== receipt.dumpSha256
+    ) {
+      throw new Error('Restic backup receipt does not match the repository snapshot');
     }
   }
 
@@ -340,29 +359,7 @@ export class BackupConsoleControl {
     if (!uuid.safeParse(runId).success || !Number.isSafeInteger(revisionNumber) || revisionNumber < 1) {
       throw new Error('Restic backup receipt input is invalid');
     }
-    const { stdout } = await execute(
-      this.options.backupScript,
-      ['restic-verify-run', String(revisionNumber), runId],
-      {
-        timeout: 10 * 60_000,
-        maxBuffer: 4096,
-        killSignal: 'SIGKILL',
-        env: {
-          HOME: process.env.HOME ?? '/home/codexia',
-          PATH: '/home/codexia/.local/bin:/usr/local/bin:/usr/bin:/bin',
-          LANG: 'C.UTF-8',
-          XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 1000}`,
-        },
-      },
-    );
-    const observed = z.union([
-      z.strictObject({ repositoryId: manifestSchema, found: z.literal(false) }),
-      resticReceiptSchema.extend({ found: z.literal(true) }),
-    ]).parse(JSON.parse(stdout));
-    if (!observed.found || observed.repositoryId !== receipt.repositoryId || observed.snapshotId !== receipt.snapshotId ||
-        observed.databaseFingerprint !== receipt.databaseFingerprint || observed.dumpSha256 !== receipt.dumpSha256) {
-      throw new Error('Restic backup receipt does not match the repository snapshot');
-    }
+    await this.verifyResticRun(runId, revisionNumber, receipt);
 
     const client = await this.options.pool.connect();
     try {
@@ -375,24 +372,22 @@ export class BackupConsoleControl {
         state: string;
         reason_code: string | null;
         evidence: Record<string, unknown> | null;
-      }>(
-        SQL_FINISH_RESTIC_READ_RUN,
-        [runId, kind],
-      );
+      }>(SQL_FINISH_RESTIC_READ_RUN, [runId, kind]);
       if (!run || run.revision !== revisionNumber) throw new Error('Restic receipt identifies a different backup revision');
       if (run.reason_code === restoredBackupUnknownReason) throw new Error('Restored run needs independent reconciliation');
-      if (run.state === 'REMOTE_VERIFIED' && run.evidence?.offVmMethod === 'restic' &&
-          run.evidence.repositoryId === receipt.repositoryId && run.evidence.snapshotId === receipt.snapshotId &&
-          run.evidence.dumpSha256 === receipt.dumpSha256) {
+      if (
+        run.state === 'REMOTE_VERIFIED' &&
+        run.evidence?.offVmMethod === 'restic' &&
+        run.evidence.repositoryId === receipt.repositoryId &&
+        run.evidence.snapshotId === receipt.snapshotId &&
+        run.evidence.dumpSha256 === receipt.dumpSha256
+      ) {
         await client.query('COMMIT');
         return;
       }
       if (run.state !== 'RUNNING' && run.state !== 'UNKNOWN') throw new Error('Backup run is not eligible to finish');
       const evidence = { offVmMethod: 'restic', ...receipt, verifiedAt: new Date().toISOString() };
-      const { rowCount } = await client.query(
-        SQL_FINISH_RESTIC_WRITE_RUN,
-        [runId, receipt.dumpSha256, evidence, revisionNumber],
-      );
+      const { rowCount } = await client.query(SQL_FINISH_RESTIC_WRITE_RUN, [runId, receipt.dumpSha256, evidence, revisionNumber]);
       if (rowCount !== 1) throw new Error('Restic backup receipt could not be committed');
       await client.query('COMMIT');
     } catch (error) {
@@ -418,16 +413,9 @@ export class BackupConsoleControl {
    * A resumed schema change may reuse it only while the run itself says so; it never creates or alters a run.
    */
   async deployFinished(runId: string): Promise<string> {
-    if (!uuid.safeParse(runId).success) throw new Error('Backup run input is invalid');
-    const {
-      rows: [row],
-    } = await this.options.pool.query<{ state: string; manifest_sha256: string | null; evidence: Record<string, unknown> | null }>(
-      SQL_DEPLOY_FINISHED_SELECT_RUNS,
-      [runId],
-    );
-    const verified = row?.state === 'REMOTE_VERIFIED' || (row?.state === 'FAILED' && row.evidence?.offVmMethod === 'independent_mount');
-    if (!row || !verified || !row.manifest_sha256) throw new Error('Pre-change backup has no verified durable evidence');
-    return row.manifest_sha256;
+    const { revision, ...receipt } = await this.readDeployResticReceipt(runId);
+    await this.verifyResticRun(runId, revision, receipt);
+    return receipt.dumpSha256;
   }
   async manualInterrupted(runId: string) {
     await this.terminate(runId, 'manual', 'UNKNOWN', 'manual_interrupted');
@@ -472,10 +460,7 @@ export class BackupConsoleControl {
       manifest_sha256: string | null;
       state: string;
       evidence: Record<string, unknown> | null;
-    }>(
-      SQL_RECORD_RESTORE_SELECT_RUNS,
-      [runId],
-    );
+    }>(SQL_RECORD_RESTORE_SELECT_RUNS, [runId]);
     const resticMatches =
       receipt.format !== 'codexia-restore-receipt/v2' ||
       (run?.evidence?.offVmMethod === 'restic' &&
@@ -488,23 +473,21 @@ export class BackupConsoleControl {
       receipt.format === 'codexia-restore-receipt/v2'
         ? run?.manifest_sha256 === receipt.dumpSha256
         : run?.manifest_sha256 === receipt.checksumManifestSha256;
-    if (
-      !run?.source_sha ||
-      !run.manifest_sha256 ||
-      !sourceDigestMatches ||
-      !resticMatches ||
-      run.state !== 'REMOTE_VERIFIED'
-    ) {
+    if (!run?.source_sha || !run.manifest_sha256 || !sourceDigestMatches || !resticMatches || run.state !== 'REMOTE_VERIFIED') {
       throw new Error('Restore receipt does not match a remotely verified source run');
     }
     if (receipt.readyImageDigest && receipt.readyImageDigest !== run.image_digest) {
       throw new Error('Restore readiness receipt identifies a different backup source image');
     }
     const receiptSha = createHash('sha256').update(receiptBytes).digest('hex');
-    await this.options.pool.query(
-      SQL_RECORD_RESTORE_INSERT_RESTORE_DRILLS,
-      [randomUUID(), runId, run.source_sha, run.manifest_sha256, receiptSha, Boolean(receipt.readyImageDigest)],
-    );
+    await this.options.pool.query(SQL_RECORD_RESTORE_INSERT_RESTORE_DRILLS, [
+      randomUUID(),
+      runId,
+      run.source_sha,
+      run.manifest_sha256,
+      receiptSha,
+      Boolean(receipt.readyImageDigest),
+    ]);
   }
 
   async reconcileRestoredJournal(receiptPath: string, approvedReceiptSha: string, executorFenceSha: string): Promise<void> {
@@ -613,20 +596,13 @@ export class BackupConsoleControl {
     )
       throw new Error('Backup run identity is invalid');
   }
-
-
 }
 
 async function main(argv: string[]) {
   const databaseUrl = readCodexiaEnvironment('BACKUP_EXECUTOR_DATABASE_URL');
   const policyPath = readCodexiaEnvironment('BACKUP_POLICY_FILE');
   const backupScript = readCodexiaEnvironment('BACKUP_SCRIPT') ?? '/home/codexia/.local/bin/codexia-backup';
-  if (
-    !databaseUrl ||
-    !policyPath ||
-    !isAbsolute(backupScript)
-  )
-    throw new Error('Backup control settings are incomplete');
+  if (!databaseUrl || !policyPath || !isAbsolute(backupScript)) throw new Error('Backup control settings are incomplete');
   const policy = backupPolicySchema.parse(JSON.parse(await readFile(policyPath, 'utf8')));
   const pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 5_000, statement_timeout: 8_000 });
   const control = new BackupConsoleControl({
@@ -649,8 +625,7 @@ async function main(argv: string[]) {
     else if (command === 'deploy-finished' && args.length === 1) output = await control.deployFinished(arg0);
     else if (command === 'deploy-fail' && args.length === 2) await control.deployFail(arg0, arg1);
     else if (command === 'manual-start' && args.length === 3) output = await control.manualStart(arg0, arg1, arg2);
-    else if (command === 'scheduled-start' && args.length === 4)
-      output = await control.scheduledStart(arg0, arg1, arg2, arg3);
+    else if (command === 'scheduled-start' && args.length === 4) output = await control.scheduledStart(arg0, arg1, arg2, arg3);
     else if (command === 'manual-restic-finish' && args.length === 6)
       await control.finishRestic(arg0, arg1, arg2, arg3, arg4, arg5, 'manual');
     else if (command === 'manual-interrupted' && args.length === 1) await control.manualInterrupted(arg0);

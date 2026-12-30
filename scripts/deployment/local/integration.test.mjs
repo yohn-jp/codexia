@@ -167,7 +167,9 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       );
       assert.deepEqual(
         approvals,
-        blocker === 'backup' ? ['public-protocol'] : ['public-protocol', ['changed', 'destructive'].includes(blocker) ? 'r8-without-backup' : 'r8'],
+        blocker === 'backup'
+          ? ['public-protocol']
+          : ['public-protocol', ['changed', 'destructive'].includes(blocker) ? 'r8-without-backup' : 'r8'],
       );
       if (blocker === 'destructive') {
         assert.equal(s.calls()[0].vars.codexia_backup_omission_approved, true);

@@ -32,7 +32,7 @@ interface BackupDestinationBase {
 }
 
 export interface S3BackupDestination extends BackupDestinationBase {
-  provider: 'aws-s3' | 's3-compatible';
+  provider: 's3-compatible';
   endpoint: string;
   region: string;
   bucket: string;
@@ -216,7 +216,7 @@ function viewRevision(row: BackupRevision | null, state: State) {
   const { endpoint, bucket, ...destination } = row.destination;
   return {
     ...destination,
-    endpoint: row.destination.provider === 'aws-s3' ? endpoint : `${new URL(endpoint).protocol}//[redacted]`,
+    endpoint: `${new URL(endpoint).protocol}//[redacted]`,
     bucket: `${bucket.slice(0, 2)}…`,
     revision: row.revision,
     credentialConfigured:
@@ -297,7 +297,7 @@ export class BackupConsoleStore {
         backupCredentialTarget(previous.destination) === backupCredentialTarget(destination);
       let operatorCredentialChanged = false;
       if (destination.credentialMode === 'operator-role') {
-        if (!previous || (previous.destination.provider !== 'aws-s3' && previous.destination.provider !== 's3-compatible')) {
+        if (previous?.destination.provider !== 's3-compatible') {
           operatorCredentialChanged = true;
         } else {
           operatorCredentialChanged =

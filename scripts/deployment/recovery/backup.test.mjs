@@ -139,11 +139,17 @@ test('Restic probe initializes once, binds a recoverable repository identity, an
   await writeFile(path.join(revision, 'repository'), 's3:https://storage.example.test/codexia/backups\n', { mode: 0o600 });
   await writeFile(path.join(revision, 'password'), `${'p'.repeat(32)}\n`, { mode: 0o600 });
   await writeFile(path.join(revision, 'retention.json'), '{"days":30,"generations":7}\n', { mode: 0o600 });
-  await writeFile(path.join(revision, 'aws-credentials'), '[default]\naws_access_key_id = fixture-key\naws_secret_access_key = fixture-secret\n', { mode: 0o600 });
+  await writeFile(
+    path.join(revision, 'aws-credentials'),
+    '[default]\naws_access_key_id = fixture-key\naws_secret_access_key = fixture-secret\n',
+    { mode: 0o600 },
+  );
   await writeFile(path.join(revision, 'aws-region'), 'auto\n', { mode: 0o600 });
   const marker = path.join(fixture.directory, 'remote-initialized');
   const calls = path.join(fixture.directory, 'restic-calls');
-  await writeFile(path.join(localBin, 'restic'), `#!/usr/bin/env bash
+  await writeFile(
+    path.join(localBin, 'restic'),
+    `#!/usr/bin/env bash
 set -eu
 [[ "$AWS_ACCESS_KEY_ID" == fixture-key && "$AWS_SECRET_ACCESS_KEY" == fixture-secret && "$AWS_DEFAULT_REGION" == auto ]]
 [[ -z "\${HTTPS_PROXY:-}" && -z "\${RESTIC_AWS_ASSUME_ROLE_ARN:-}" ]]
@@ -160,7 +166,9 @@ case "$1 $2" in
   'init --repository-version') touch ${shellQuote(marker)};;
   *) exit 2;;
 esac
-`, { mode: 0o700 });
+`,
+    { mode: 0o700 },
+  );
   const invoke = () => {
     const command = `exec 9>${shellQuote(fixture.lockFile)}; flock --exclusive --nonblock 9; exec ${shellQuote(backupProgram)} restic-probe-locked 7 --approved --lock-file ${shellQuote(fixture.lockFile)} --lock-fd 9 9>&9`;
     return spawnSync('bash', ['-c', command], {
@@ -182,10 +190,7 @@ esac
   const trace = await readFile(calls, 'utf8');
   assert.equal(trace.split('\n').filter(line => line.includes('init --repository-version')).length, 1);
   assert.equal(trace.split('\n').filter(line => line.endsWith('check')).length, 2);
-  assert.equal(
-    trace.split('\n').filter(line => line.includes('forget --tag codexia --keep-within 30d --keep-last 7 --dry-run')).length,
-    2,
-  );
+  assert.equal(trace.split('\n').filter(line => line.includes('forget --tag codexia --keep-within 30d --keep-last 7 --dry-run')).length, 2);
 });
 
 test('Restic run recovery verifies a real snapshot payload and applies the approved retention', async t => {
@@ -469,14 +474,13 @@ test('update backup uses the pinned Restic revision and inherited deployment loc
   await writeFile(
     entrypoint,
     "if (['deploy-active-revision', 'deploy-revision'].includes(process.argv[2])) process.stdout.write('7\\n'); " +
-      "else if (process.argv[2] === 'deploy-restic-receipt') process.stdout.write(" + JSON.stringify(receiptJson + '\n') +
+      "else if (process.argv[2] === 'deploy-restic-receipt') process.stdout.write(" +
+      JSON.stringify(receiptJson + '\n') +
       "); else if (process.argv[2] !== 'deploy-restic-finish') process.exit(2);\n",
   );
-  await writeFile(
-    settings,
-    ['CODEXIA_BACKUP_DESTINATION=/untrusted', 'CODEXIA_BACKUP_AGE_RECIPIENT=age1private'].join('\n') + '\n',
-    { mode: 0o600 },
-  );
+  await writeFile(settings, ['CODEXIA_BACKUP_DESTINATION=/untrusted', 'CODEXIA_BACKUP_AGE_RECIPIENT=age1private'].join('\n') + '\n', {
+    mode: 0o600,
+  });
   await writeFile(
     path.join(localBin, 'codexia-backup'),
     [
@@ -487,15 +491,22 @@ test('update backup uses the pinned Restic revision and inherited deployment loc
       '    [[ "$2 $3 $4 $5 $6 $7" == ' + shellQuote('7 --approved --lock-file ' + fixture.lockFile + ' --lock-fd 9') + ' ]]',
       '    test -e /proc/self/fd/9 || exit 1',
       '    flock --exclusive --nonblock 9',
-      "    echo '{\"repositoryId\":\"" + repositoryId + "\",\"checked\":true}'",
+      '    echo \'{"repositoryId":"' + repositoryId + '","checked":true}\'',
       '    ;;',
       '  restic-backup-locked)',
       '    [[ "$2 $4 $5 $6 $7 $8" == ' + shellQuote('7 --approved --lock-file ' + fixture.lockFile + ' --lock-fd 9') + ' ]]',
       '    [[ "$3" == ' + runId + ' ]]',
       '    test -e /proc/self/fd/9 || exit 1',
       '    flock --exclusive --nonblock 9',
-      "    echo '{\"repositoryId\":\"" + repositoryId + "\",\"snapshotId\":\"" + snapshotId +
-        "\",\"databaseFingerprint\":\"" + fingerprint + "\",\"dumpSha256\":\"" + digest + "\"}'",
+      '    echo \'{"repositoryId":"' +
+        repositoryId +
+        '","snapshotId":"' +
+        snapshotId +
+        '","databaseFingerprint":"' +
+        fingerprint +
+        '","dumpSha256":"' +
+        digest +
+        '"}\'',
       '    ;;',
       '  *) exit 2;;',
       'esac',

@@ -283,15 +283,13 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               {googleFlow ? (
                 <>
                   <p>Google の画面で次のコードを入力してください。</p>
-                  <p className={styles.hint} aria-label="Google 認証コード">
-                    {googleFlow.userCode}
-                  </p>
+                  <p className={styles.hint}>{googleFlow.userCode}</p>
                   <p>
                     <a href={googleFlow.verificationUrl} target="_blank" rel="noreferrer noopener">
                       Google の認証画面を開く
                     </a>
                   </p>
-                  <p>有効期限: {new Date(googleFlow.expiresAt).toLocaleString('ja-JP')}</p>
+                  <p>有効期限: {backupTime(googleFlow.expiresAt)}</p>
                   <p role="status">
                     {googleState === 'pending' && 'Google 認証を待っています。認可後に状態を確認してください。'}
                     {googleState === 'authorized' && 'Google Drive に接続しました。設定案を保存できます。'}
@@ -318,7 +316,9 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
                   パスキーで再認証して Google Drive に接続
                 </Button>
               )}
-              {googleError && <p role="alert">Google Drive の認証を完了できませんでした。接続状態を確認して再試行してください。</p>}
+              {Boolean(googleError) && (
+                <p role="alert">Google Drive の認証を完了できませんでした。接続状態を確認して再試行してください。</p>
+              )}
             </div>
           ) : provider === 'sftp' ? (
             <>

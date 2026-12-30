@@ -240,8 +240,7 @@ export function createDeploymentPlan({
     observation.changeAxes.includes('frontend') &&
     !observation.changeAxes.some(axis => frontendDeferralBlockedAxes.includes(axis)) &&
     evidenceBlockers.some(mustDeferBackend);
-  const backupOmission =
-    candidateRoute === 'R8' && !frontendOnly && evidenceBlockers.includes('missing-backup-destination');
+  const backupOmission = candidateRoute === 'R8' && !frontendOnly && evidenceBlockers.includes('missing-backup-destination');
   const blockers = evidenceBlockers
     .filter(reason => !(backupOmission && reason === 'missing-backup-destination') && !(frontendOnly && backendOnlyBlockers.has(reason)))
     .sort();

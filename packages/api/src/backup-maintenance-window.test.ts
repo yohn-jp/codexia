@@ -3,7 +3,14 @@ import test from 'node:test';
 import { allowedBackupDestination, allowedBackupMaintenanceWindow, backupPolicySchema } from './backup-console-routes.js';
 
 const destinations = [
-  { provider: 'aws-s3', region: 'us-east-1', bucket: 'codexia-fixture', prefix: 'backup', credentialModes: ['operator-role'] },
+  {
+    provider: 's3-compatible',
+    endpoint: 'https://backup.example.test',
+    region: 'us-east-1',
+    bucket: 'codexia-fixture',
+    prefix: 'backup',
+    credentialModes: ['operator-role'],
+  },
 ];
 
 function allowed(timeZone: string, day: number, start: string, at: string): boolean {

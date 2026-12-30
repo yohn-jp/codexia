@@ -288,7 +288,7 @@ case "$1" in
     [ "$CODEXIA_TEST_KILL_ON_CHECK" != true ] || kill -9 "$PPID"
     [ "$CODEXIA_TEST_DEPLOY_CHECK_FAIL" != true ] || { sabotage; exit 1; } ;;
   deploy-start) [ "$CODEXIA_TEST_DEPLOY_START_FAIL" != true ] || { sabotage; exit 1; }; printf "%s" "$2" ;;
-  deploy-backup) [ "$CODEXIA_TEST_DEPLOY_BACKUP_FAIL" != true ] || { sabotage; exit 1; }; printf "artifact\\ndigest\\n" ;;
+  deploy-backup) [ "$CODEXIA_TEST_DEPLOY_BACKUP_FAIL" != true ] || { sabotage; exit 1; }; printf '%s\\n' '${JSON.stringify({ revision: 7, repositoryId: 'a'.repeat(64), snapshotId: 'b'.repeat(64), databaseFingerprint: 'c'.repeat(64), dumpSha256: 'd'.repeat(64) })}' ;;
   apply-maintenance) [ "$CODEXIA_TEST_APPLY_FAIL" != true ] || { sabotage; exit 1; } ;;
   verify-clients) printf "auth %s %s\\n" "$3" "$5" >> "$CODEXIA_TEST_LOG"; [ "$CODEXIA_TEST_AUTH_PROOF" != false ] ;;
   plan-maintenance) printf "%s\\n" "$CODEXIA_TEST_NATIVE_PLAN" ;;

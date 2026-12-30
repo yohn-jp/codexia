@@ -221,11 +221,6 @@ if ! close_gate ||
 fi
 result="$("$backup_program" restic-backup-locked "$revision" "$run_id" --approved \
   --lock-file "$lock_file" --lock-fd 9)" || result=
-if [[ -z "$result" ]]; then
-  result="$("$backup_program" restic-verify-run "$revision" "$run_id")" ||
-    die 'Restic backup outcome cannot be observed; preserve the intent and recover later'
-  jq -e '.found == true' <<< "$result" >/dev/null || result=
-fi
 resume_services "$image" "$previous_gate" || die 'Backup service recovery is pending'
 if [[ -z "$result" ]]; then
   "$control" manual-fail "$run_id" backup_failed

@@ -1779,7 +1779,7 @@ model DocumentRevisionPageResponse {
 }
 
 model BackupDestinationView {
-  provider: "aws-s3" | "s3-compatible" | "sftp" | "google-drive";
+  provider: "s3-compatible" | "sftp" | "google-drive";
   endpoint: string | null;
   region: string | null;
   bucket: string | null;
@@ -1800,7 +1800,7 @@ model BackupDestinationView {
 }
 
 model BackupConfigView {
-  provider: "aws-s3" | "s3-compatible" | "sftp" | "google-drive" | null;
+  provider: "s3-compatible" | "sftp" | "google-drive" | null;
   endpoint: string | null;
   region: string | null;
   bucket: string | null;
@@ -1830,10 +1830,6 @@ scalar BackupBucket extends string;
 @pattern("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
 scalar BackupResourceId extends string;
 
-// AWS virtual-hosted-style addressing cannot use dotted bucket names.
-@pattern("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
-scalar AwsS3BackupBucket extends string;
-
 @maxLength(900) @pattern("^(?!.*\\.\\.)(?!(?:.*/)?\\.(?:/|$))(?!(?:.*/)?\\.codexia-probes(?:/|$))[A-Za-z0-9._-]{1,128}(?:/[A-Za-z0-9._-]{1,128})*$")
 scalar BackupPrefix extends string;
 
@@ -1843,35 +1839,6 @@ scalar BackupEndpointOrigin extends string;
 model BackupRetentionRequest {
   @minValue(1) @maxValue(3650) days?: int32;
   @minValue(1) @maxValue(10000) generations?: int32;
-  ...Record<never>;
-}
-
-model AwsS3BackupConfigDraft {
-  provider: "aws-s3";
-  region: BackupRegion;
-  bucket: AwsS3BackupBucket;
-  prefix: BackupPrefix;
-  credentialMode: "operator-role" | "sealed-access-key";
-  addressing?: "virtual-hosted-style";
-  schedule?: "disabled" | "maintenance-window";
-  @extension("writeOnly", true)
-  @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
-  @minLength(1) @maxLength(128) @pattern("^[\\x21-\\x7e]+$")
-  accessKeyId?: string;
-  @extension("writeOnly", true)
-  @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
-  @minLength(1) @maxLength(256) @pattern("^[\\x21-\\x7e]+$")
-  secretAccessKey?: string;
-  @extension("writeOnly", true)
-  @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
-  @minLength(1) @maxLength(4096) @pattern("^[\\x21-\\x7e]+$")
-  sessionToken?: string;
-  @extension("writeOnly", true)
-  @extension("x-codexia-sensitive", "write-only; store outside this VM for independent restore; never return, persist in browser storage, or include in logs")
-  @minLength(32) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
-  resticPassword: string;
-  offVmPolicy: "required" | "secondary";
-  retentionRequest?: BackupRetentionRequest;
   ...Record<never>;
 }
 
@@ -1958,7 +1925,6 @@ model GoogleDriveBackupConfigDraft {
 
 @oneOf
 union BackupConfigDraftRequest {
-  AwsS3: AwsS3BackupConfigDraft,
   CompatibleS3: CompatibleS3BackupConfigDraft,
   Sftp: SftpBackupConfigDraft,
   GoogleDrive: GoogleDriveBackupConfigDraft,

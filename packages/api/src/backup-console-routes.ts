@@ -1,17 +1,18 @@
 /// <reference lib="esnext.temporal" />
-import { readFileSync } from 'node:fs';
+
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Pool } from 'pg';
 import { z } from 'zod';
 import { BackupConsoleError, BackupConsoleStore, type BackupDestination } from './backup-console-store.js';
-import { GoogleDriveDeviceFlow, ownerDeviceBinding } from './backup-google-device-flow.js';
 import {
   backupCredentialBinding,
   backupCredentialKeyId,
   type SealedBackupCredential,
   sealBackupCredential,
 } from './backup-credential-envelope.js';
+import { GoogleDevicePendingError, GoogleDriveDeviceFlow, ownerDeviceBinding } from './backup-google-device-flow.js';
 import type { createBetterAuthRuntime } from './better-auth.js';
 import { readCodexiaEnvironment } from './environment.js';
 import { type ContractAdmission, httpContract, httpContractLiteralHeader } from './http-contract.js';
@@ -60,8 +61,8 @@ const sftpHost = z
   .regex(/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u);
 const sftpHostKey = z.string().regex(/^ssh-(?:ed25519|rsa|ecdsa-sha2-nistp256) [A-Za-z0-9+/]{32,}={0,2}$/u);
 const s3AllowedDestination = z.strictObject({
-  provider: z.enum(['aws-s3', 's3-compatible']),
-  endpoint: origin.optional(),
+  provider: z.literal('s3-compatible'),
+  endpoint: origin,
   region,
   bucket,
   prefix,
@@ -165,7 +166,7 @@ export function allowedBackupDestination(destination: BackupDestination, policy:
       rule.provider === destination.provider &&
       rule.region === destination.region &&
       rule.bucket === destination.bucket &&
-      rule.endpoint === (destination.provider === 's3-compatible' ? destination.endpoint : undefined) &&
+      rule.endpoint === destination.endpoint &&
       prefixAllowed(rule.prefix) &&
       rule.credentialModes.includes(destination.credentialMode),
   );
@@ -216,7 +217,7 @@ type DraftCommon = {
   resticPassword: string;
 };
 type S3DraftBody = DraftCommon & {
-  provider: 'aws-s3' | 's3-compatible';
+  provider: 's3-compatible';
   endpoint?: string;
   region?: string;
   bucket: string;
@@ -356,7 +357,7 @@ export function registerBackupConsole(
         );
         if (!prefixRule) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
         await requireCurrentRevision(expected);
-        let googleCredential;
+        let googleCredential: ReturnType<typeof flow.consume>;
         try {
           googleCredential = flow.consume(ownerDeviceBinding(request.headers.cookie), expected, googleFlowId);
         } catch {
@@ -381,12 +382,11 @@ export function registerBackupConsole(
         };
       } else {
         const { accessKeyId, secretAccessKey, sessionToken, resticPassword, endpoint, region: inputRegion, ...fields } = request.body;
-        const aws = fields.provider === 'aws-s3';
         const destinationRegion = inputRegion ?? 'us-east-1';
         destination = {
           ...fields,
           region: destinationRegion,
-          endpoint: aws ? `https://s3.${destinationRegion}.amazonaws.com` : (endpoint ?? invalid()),
+          endpoint: endpoint ?? invalid(),
           addressing: 'path-style',
           schedule: fields.schedule ?? 'disabled',
         };
@@ -427,7 +427,7 @@ export function registerBackupConsole(
               : { folderName: `codexia-${randomUUID()}` };
           created = await flow.start(ownerBinding, request.body.revision, folder);
         } catch (error) {
-          if (error instanceof Error && error.message.includes('already pending')) return reject(409, 'BACKUP_GOOGLE_FLOW_IN_PROGRESS');
+          if (error instanceof GoogleDevicePendingError) return reject(409, 'BACKUP_GOOGLE_FLOW_IN_PROGRESS');
           return reject(503, 'BACKUP_GOOGLE_AUTHORIZATION_UNAVAILABLE');
         }
         try {

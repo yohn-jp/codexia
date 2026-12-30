@@ -71,7 +71,7 @@ STATEMENT: >>>
 | フィールド | 入力・制約 |
 | --- | --- |
 | provider | `s3-compatible`（R2を含む固定HTTPS Origin。AWS自動endpoint構成は別途検証するまで対象外） |
-| endpoint | AWS選択時はregionから固定の公式endpointを導出する。互換先は運用者が承認した**正規HTTPS Origin**のみ。URLのuserinfo、query、fragment、リダイレクトを拒否する。宛先と送信経路の拘束は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-decision-and-trust-boundaries, 通信・信頼の境界]に従う |
+| endpoint | S3互換先は運用者が承認した**正規HTTPS Origin**のみ。URLのuserinfo、query、fragment、リダイレクトを拒否する。宛先と送信経路の拘束は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-decision-and-trust-boundaries, 通信・信頼の境界]に従う |
 | region / bucket / prefix | 非空の正規化値。bucket/prefixは固定したallowlist・権限境界を越えない。prefixに `..`、先頭 `/`、制御文字、別環境の領域を含めない |
 | addressing | path-style / virtual-hosted-style。providerとTLSホスト名に適合する組合せのみ |
 | credentialMode | `operator-role` または `sealed-access-key`。前者はoperatorが明示的にpreprovisionしたservice identityのみ。後者は画面から**一回だけwrite-only**で資格情報を提出する |

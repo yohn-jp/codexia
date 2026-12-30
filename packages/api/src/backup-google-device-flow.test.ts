@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GoogleDriveDeviceFlow, googleDriveFileScope, ownerDeviceBinding } from './backup-google-device-flow.js';
+import { GoogleDevicePendingError, GoogleDriveDeviceFlow, googleDriveFileScope, ownerDeviceBinding } from './backup-google-device-flow.js';
 
 const clientId = 'fixture-google-client.apps.googleusercontent.com';
 const clientSecret = 'fixture-google-client-secret';
@@ -235,8 +235,12 @@ test('Google device flow serializes polls and cancellation invalidates an in-fli
   let folderCalls = 0;
   let enterToken!: () => void;
   let resolveToken!: (value: Response) => void;
-  const tokenEntered = new Promise<void>(resolve => (enterToken = resolve));
-  const tokenWait = new Promise<Response>(resolve => (resolveToken = resolve));
+  const tokenEntered = new Promise<void>(resolve => {
+    enterToken = resolve;
+  });
+  const tokenWait = new Promise<Response>(resolve => {
+    resolveToken = resolve;
+  });
   const flow = new GoogleDriveDeviceFlow(
     clientId,
     clientSecret,
@@ -285,8 +289,12 @@ test('Google device flow rechecks expiry after token and folder I/O and at consu
   let now = 0;
   let resolveFolder!: (value: Response) => void;
   let enterFolder!: () => void;
-  const folderEntered = new Promise<void>(resolve => (enterFolder = resolve));
-  const folderWait = new Promise<Response>(resolve => (resolveFolder = resolve));
+  const folderEntered = new Promise<void>(resolve => {
+    enterFolder = resolve;
+  });
+  const folderWait = new Promise<Response>(resolve => {
+    resolveFolder = resolve;
+  });
   const flow = new GoogleDriveDeviceFlow(
     clientId,
     clientSecret,
@@ -329,8 +337,12 @@ test('Google device flow expires a delayed token response before any Drive folde
   let resolveToken!: (value: Response) => void;
   let enterToken!: () => void;
   let folderCalls = 0;
-  const tokenEntered = new Promise<void>(resolve => (enterToken = resolve));
-  const tokenWait = new Promise<Response>(resolve => (resolveToken = resolve));
+  const tokenEntered = new Promise<void>(resolve => {
+    enterToken = resolve;
+  });
+  const tokenWait = new Promise<Response>(resolve => {
+    resolveToken = resolve;
+  });
   const flow = new GoogleDriveDeviceFlow(
     clientId,
     clientSecret,
@@ -410,8 +422,12 @@ test('Google device flow rejects concurrent starts for the same owner and revisi
   let releaseDevice!: (value: Response) => void;
   let enterDevice!: () => void;
   let calls = 0;
-  const deviceEntered = new Promise<void>(resolve => (enterDevice = resolve));
-  const deviceWait = new Promise<Response>(resolve => (releaseDevice = resolve));
+  const deviceEntered = new Promise<void>(resolve => {
+    enterDevice = resolve;
+  });
+  const deviceWait = new Promise<Response>(resolve => {
+    releaseDevice = resolve;
+  });
   const flow = new GoogleDriveDeviceFlow(clientId, clientSecret, async url => {
     if (new URL(String(url)).pathname !== '/device/code') throw new Error('unexpected token request');
     calls += 1;
@@ -420,7 +436,7 @@ test('Google device flow rejects concurrent starts for the same owner and revisi
   });
   const firstStart = flow.start(owner, 13, { folderName });
   await deviceEntered;
-  await assert.rejects(flow.start(owner, 13, { folderName }), /already pending/u);
+  await assert.rejects(flow.start(owner, 13, { folderName }), GoogleDevicePendingError);
   releaseDevice(
     response({
       device_code: 'private-device-code',

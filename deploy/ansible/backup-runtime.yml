@@ -1,4 +1,48 @@
 ---
+- name: Observe the protected VM policy without transferring its contents
+  ansible.builtin.stat:
+    path: "{{ backup_config }}/policy.json"
+    checksum_algorithm: sha256
+    follow: false
+  register: backup_policy_file
+
+- name: Require the approved provider boundaries and public recovery recipient
+  ansible.builtin.assert:
+    that:
+      - codexia_stage == 'base'
+      - backup_policy_file.stat.isreg | default(false) and backup_policy_file.stat.pw_name == codexia_service_user
+      - not ansible_check_mode
+    fail_msg: Supply the protected operator policy after activation.
+
+# enable-backup は承認した値を渡す。承認後に入力が変わった場合は、何も変更せずに停止する。
+- name: Require the inputs to be the ones the operator approved
+  ansible.builtin.assert:
+    that:
+      - codexia_backup_expected_policy_sha256 is not defined or backup_policy_file.stat.checksum == codexia_backup_expected_policy_sha256
+    fail_msg: The backup inputs changed after approval. Review them and approve again.
+
+- name: Recover an interrupted backup attachment before observing the API
+  ansible.builtin.script: "{{ repo_root }}/deploy/ansible/lifecycle.mjs recover-backup"
+  register: backup_attachment_recovery
+  changed_when: "'RECOVERED_PREVIOUS_RELEASE' in backup_attachment_recovery.stdout"
+
+- name: Select the admitted executor from the running Full image
+  ansible.builtin.include_tasks: backup-release.yml
+
+- name: Validate the policy with the selected API schema
+  ansible.builtin.command:
+    argv:
+      - "{{ backup_root }}/current/bin/node"
+      - --input-type=module
+      - -e
+      - |
+        import { readFileSync } from 'node:fs';
+        import { backupPolicySchema } from './node_modules/@codexia/api/dist/backup-console-routes.js';
+        backupPolicySchema.parse(JSON.parse(readFileSync(process.argv[1])));
+      - "{{ backup_config }}/policy.json"
+    chdir: "{{ backup_root }}/current/app"
+  changed_when: false
+
 - name: Create the private directory for fixed backup tools
   ansible.builtin.file:
     path: "{{ backup_root }}"
@@ -74,50 +118,6 @@
     [[ "$("{{ home }}/.local/bin/rclone" version | head -1)" == 'rclone v1.76.1' ]]
   args:
     executable: /bin/bash
-  changed_when: false
-
-- name: Observe the protected VM policy without transferring its contents
-  ansible.builtin.stat:
-    path: "{{ backup_config }}/policy.json"
-    checksum_algorithm: sha256
-    follow: false
-  register: backup_policy_file
-
-- name: Require the approved provider boundaries and public recovery recipient
-  ansible.builtin.assert:
-    that:
-      - codexia_stage == 'base'
-      - backup_policy_file.stat.isreg | default(false) and backup_policy_file.stat.pw_name == codexia_service_user
-      - not ansible_check_mode
-    fail_msg: Supply the protected operator policy after activation.
-
-# enable-backup は承認した値を渡す。承認後に入力が変わった場合は、何も変更せずに停止する。
-- name: Require the inputs to be the ones the operator approved
-  ansible.builtin.assert:
-    that:
-      - codexia_backup_expected_policy_sha256 is not defined or backup_policy_file.stat.checksum == codexia_backup_expected_policy_sha256
-    fail_msg: The backup inputs changed after approval. Review them and approve again.
-
-- name: Recover an interrupted backup attachment before observing the API
-  ansible.builtin.script: "{{ repo_root }}/deploy/ansible/lifecycle.mjs recover-backup"
-  register: backup_attachment_recovery
-  changed_when: "'RECOVERED_PREVIOUS_RELEASE' in backup_attachment_recovery.stdout"
-
-- name: Select the admitted executor from the running Full image
-  ansible.builtin.include_tasks: backup-release.yml
-
-- name: Validate the policy with the selected API schema
-  ansible.builtin.command:
-    argv:
-      - "{{ backup_root }}/current/bin/node"
-      - --input-type=module
-      - -e
-      - |
-        import { readFileSync } from 'node:fs';
-        import { backupPolicySchema } from './node_modules/@codexia/api/dist/backup-console-routes.js';
-        backupPolicySchema.parse(JSON.parse(readFileSync(process.argv[1])));
-      - "{{ backup_config }}/policy.json"
-    chdir: "{{ backup_root }}/current/app"
   changed_when: false
 
 - name: Create private settings, staging and transfer receipt directories

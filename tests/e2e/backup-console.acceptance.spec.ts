@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -8,6 +9,7 @@ import { signInLabels } from '../../app/src/sign-in-labels.js';
 import { BackupConsoleExecutor } from '../../packages/api/src/backup-console-executor.js';
 import type { BackupPolicy } from '../../packages/api/src/backup-console-routes.js';
 import { BackupConsoleStore } from '../../packages/api/src/backup-console-store.js';
+import { backupCredentialKeyId } from '../../packages/api/src/backup-credential-envelope.js';
 import { createServer as createApiServer } from '../../packages/api/src/server.js';
 import {
   assertDisposableAuthFixtureDatabaseUrl,
@@ -60,22 +62,22 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     if (!address || typeof address === 'string') throw new Error('Fixture listener unavailable');
     const origin = `http://127.0.0.1:${address.port}`;
     const config = {
-      provider: 'aws-s3' as const,
-      endpoint: 'https://s3.us-east-1.amazonaws.com',
+      provider: 's3-compatible' as const,
+      endpoint: 'https://backup.example.test',
       region: 'us-east-1',
       bucket: 'co…',
       prefix: 'testing',
       credentialConfigured: true,
       revision,
       draft: {
-        provider: 'aws-s3',
-        endpoint: 'https://s3.us-east-1.amazonaws.com',
+        provider: 's3-compatible',
+        endpoint: 'https://backup.example.test',
         region: 'us-east-1',
         bucket: 'co…',
         prefix: 'testing',
         credentialConfigured: true,
         revision,
-        addressing: 'virtual-hosted-style',
+        addressing: 'path-style',
         retentionRequest: { days: 14 },
         credentialMode: 'sealed-access-key',
         offVmPolicy: 'required',
@@ -154,7 +156,7 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
           await route.fulfill({ status: 412, json: { error: 'BACKUP_REVISION_CHANGED', code: 'BACKUP_REVISION_CHANGED' } });
         } else {
           expect(request.headers()['if-match']).toBe('"8"');
-          expect(body.secretAccessKey).toBeUndefined();
+          expect(body.secretAccessKey).toBe('fixture-new-key');
           await route.fulfill({ status: 403, json: { error: 'BACKUP_OWNER_SESSION_REQUIRED', code: 'BACKUP_OWNER_SESSION_REQUIRED' } });
         }
       } else if (path === '/api/console/backups/status') {
@@ -282,6 +284,8 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     await expect(page.getByText('この設定を適用済み', { exact: true })).toHaveCount(0);
 
     await nav.getByRole('link', { name: '保存先設定' }).click();
+    await page.getByLabel('許可された HTTPS オリジン（必須）').fill('https://backup.example.test');
+    await page.getByLabel('Restic 復旧パスワード（必須）').fill('R'.repeat(43));
     await page.getByLabel('バケット（必須）').fill('codexia-fixture');
     await page.getByLabel('アクセスキー ID').fill('fixture-input-id');
     await page.getByLabel('シークレットアクセスキー').fill('fixture-input-key');
@@ -296,6 +300,9 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     await expect(page.getByText('最新の設定案はリビジョン 8 です。入力内容を保持しています。')).toBeVisible();
     await expect(save).toBeDisabled();
     await page.getByRole('button', { name: 'このリビジョンに対して入力を使う' }).click();
+    await page.getByLabel('アクセスキー ID').fill('fixture-new-id');
+    await page.getByLabel('シークレットアクセスキー').fill('fixture-new-key');
+    await page.getByLabel('Restic 復旧パスワード（必須）').fill('R'.repeat(43));
     await save.click();
     await expect(page.getByRole('alert')).toHaveText('所有者セッションまたは操作の権限を確認できませんでした。');
     expect(draftWrites).toBe(2);
@@ -345,10 +352,15 @@ const realBackupTest = test.extend<{
       prefix: 'install/backup',
     } as const;
     const policy: BackupPolicy = { destinations: [{ ...destination, credentialModes: ['operator-role'] }], maintenanceWindows: [] };
+    const keys = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
     const executor = new BackupConsoleExecutor({
       pool: executorPool,
       policy,
-      privateKeys: new Map(),
+      privateKeys: new Map([[backupCredentialKeyId(keys.publicKey), keys.privateKey]]),
       operatorCredential: { origin: destination.endpoint, credential: { accessKeyId: 'fixture-key-id', secretAccessKey: 'fixture-key' } },
       async probe() {
         return { state: 'PASSED', reason: null };
@@ -365,7 +377,7 @@ const realBackupTest = test.extend<{
         databaseUrl,
         usePostgresPersistence: true,
         staticDirectory: resolve('app/dist'),
-        createApiServer: options => createApiServer({ ...options, backupConsole: { store, policy } }),
+        createApiServer: options => createApiServer({ ...options, backupConsole: { store, policy, publicKeyPem: keys.publicKey } }),
         observeApiServer: server => {
           // Model the Workers Static Assets rewrite for direct and redirected Console navigation.
           server.prependListener('request', request => {
@@ -390,7 +402,7 @@ const realBackupTest = test.extend<{
       );
       const draft = await page.request.put(`${origin + scope}/config/draft`, {
         headers: { Origin: origin, 'If-Match': '"0"', 'X-Codexia-CSRF': '1' },
-        data: { ...destination, credentialMode: 'operator-role', offVmPolicy: 'secondary' },
+        data: { ...destination, credentialMode: 'operator-role', offVmPolicy: 'secondary', resticPassword: 'R'.repeat(43) },
       });
       expect(draft.status(), await draft.text()).toBe(200);
 
@@ -522,7 +534,7 @@ realBackupTest(
     expect(keyboardTarget.textContrast).toBeGreaterThanOrEqual(4.5);
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(`${origin + root}/destination`);
-    await expect(page.getByRole('form', { name: 'S3 設定案' }).getByLabel('バケット（必須）')).toBeVisible();
+    await expect(page.getByRole('form', { name: 'バックアップ保存先設定案' }).getByLabel('バケット（必須）')).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(origin + root);
     await expect(nav.getByRole('link', { name: '保全状況', exact: true })).toHaveAttribute('aria-current', 'page');

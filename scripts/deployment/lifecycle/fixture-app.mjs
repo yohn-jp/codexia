@@ -144,7 +144,11 @@ const jsonRootless = async (ctx, path) => JSON.parse(await output(ctx.rootless('
 const gate = ctx => output(ctx.rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status']));
 const inspectApi = (ctx, format) => output(ctx.podman(['inspect', '--format', format, 'codexia-api']));
 
-async function expectDeployFailure(ctx, key, { stage, message, varsFile, faultPath, sourceDirectory, omitSchemaPlan = false, omitBackup = false }) {
+async function expectDeployFailure(
+  ctx,
+  key,
+  { stage, message, varsFile, faultPath, sourceDirectory, omitSchemaPlan = false, omitBackup = false },
+) {
   const result = await ctx.runDeploy(key, { stage, varsFile, faultPath, allowFailure: true, sourceDirectory, omitSchemaPlan, omitBackup });
   assert.ok(
     !result.error && ((Number.isInteger(result.code) && result.code > 0) || result.signal),
