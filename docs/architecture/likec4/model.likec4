@@ -27,11 +27,11 @@ model {
     #data
     metadata { trustBoundary 'client' }
   }
-  ios = system 'iOSネイティブ（SwiftUI・TextKit 2）' {
+  ios = system 'iOSネイティブ（SwiftUI・TextKit 2・端末内推論）' {
     #client
     metadata { trustBoundary 'client' }
   }
-  iosJournal = database 'iOSの保護された下書き記録' {
+  iosJournal = database 'iOSの保護された端末内永続化' {
     #data
     metadata { trustBoundary 'client' }
   }
@@ -173,7 +173,7 @@ model {
 
   author -> web '執筆UIから原稿を更新'
   web -> indexedDb '復元可能なローカル下書きだけを保管'
-  ios -> iosJournal '保護された復元可能な下書きだけを保管'
+  ios -> iosJournal '取得済み作品・未確定原稿・操作記録を保管'
   web -> edge.workers 'Access保護下の静的UIを取得'
   web -> edge.tunnel '認証済みAPIを呼び出す'
   ios -> edge.tunnel '認証済みAPIを呼び出す'
