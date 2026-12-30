@@ -1,6 +1,6 @@
 {
   "version": "6.5.x-DEVELOPMENT-SNAPSHOT-2026-12-11-a",
   "url": "https://download.swift.org/swift-6.5.x-branch/ubuntu2404/swift-6.5.x-DEVELOPMENT-SNAPSHOT-2026-12-11-a/swift-6.5.x-DEVELOPMENT-SNAPSHOT-2026-12-11-a-ubuntu24.04.tar.gz",
-  "signingKeyUrl": "https://swift.org/keys/automatic-signing-key-4.asc",
-  "signingKeyFingerprint": "E813C892820A6FA13755B268F167DF1ACF9CE069"
+  "sha256": "ba24fe26d40d809a36dc6ae2a045cb2f1774262c0d0ce7a882edec8a00f536ad",
+  "versionLine": "Swift version 6.5-dev (LLVM a100509213461dd, Swift 76453fdde1c598a)"
 }
