@@ -1,10 +1,10 @@
-import { isDialogue } from "../textAnalysis.js";
-import { splitIntoSentences } from "@codexia/module-nlp";
-import type { Token } from "@codexia/module-nlp";
-import { isAdjective, isAdverb, isVerb } from "@codexia/module-nlp";
+import { codePointLength } from '@codexia/contracts';
+import type { Token } from '@codexia/module-nlp';
+import { isAdjective, isAdverb, isVerb, splitIntoSentences } from '@codexia/module-nlp';
+import { isDialogue } from '../textAnalysis.js';
 
 export interface ProseBalanceWarning {
-  metric: "dialogue-ratio" | "narration-ratio" | "adjective-density" | "adverb-density";
+  metric: 'dialogue-ratio' | 'narration-ratio' | 'adjective-density' | 'adverb-density';
   value: number;
   threshold: number;
   message: string;
@@ -33,13 +33,14 @@ export function computeProseBalance(text: string, tokens: Token[]): ProseBalance
   let dialogueChars = 0;
   let narrationChars = 0;
   for (const s of sentences) {
-    const len = s.length;
+    const len = codePointLength(s);
     if (isDialogue(s)) dialogueChars += len;
     else narrationChars += len;
   }
-  const charCount = text.length || 1;
-  const dialogueRatio = dialogueChars / charCount;
-  const narrationRatio = narrationChars / charCount;
+  const charCount = codePointLength(text);
+  const charDenom = charCount || 1;
+  const dialogueRatio = dialogueChars / charDenom;
+  const narrationRatio = narrationChars / charDenom;
 
   let adjCount = 0;
   let advCount = 0;
@@ -59,7 +60,7 @@ export function computeProseBalance(text: string, tokens: Token[]): ProseBalance
   const warnings: ProseBalanceWarning[] = [];
   if (dialogueRatio > DIALOGUE_RATIO_HIGH) {
     warnings.push({
-      metric: "dialogue-ratio",
+      metric: 'dialogue-ratio',
       value: dialogueRatio,
       threshold: DIALOGUE_RATIO_HIGH,
       message: `セリフ比率が高い（${(dialogueRatio * 100).toFixed(0)}%）。地の文の描写を増やすとバランスが良くなります。`,
@@ -67,7 +68,7 @@ export function computeProseBalance(text: string, tokens: Token[]): ProseBalance
   }
   if (dialogueRatio < DIALOGUE_RATIO_LOW && charCount > 100) {
     warnings.push({
-      metric: "narration-ratio",
+      metric: 'narration-ratio',
       value: narrationRatio,
       threshold: 1 - DIALOGUE_RATIO_LOW,
       message: `地の文が多い（${(narrationRatio * 100).toFixed(0)}%）。会話を挟むとテンポが改善します。`,
@@ -75,7 +76,7 @@ export function computeProseBalance(text: string, tokens: Token[]): ProseBalance
   }
   if (adjectiveRatio > ADJECTIVE_DENSITY_HIGH) {
     warnings.push({
-      metric: "adjective-density",
+      metric: 'adjective-density',
       value: adjectiveRatio,
       threshold: ADJECTIVE_DENSITY_HIGH,
       message: `形容詞密度が高い（${(adjectiveRatio * 100).toFixed(0)}%）。描写の簡潔化を検討してください。`,
@@ -83,7 +84,7 @@ export function computeProseBalance(text: string, tokens: Token[]): ProseBalance
   }
   if (adverbRatio > ADVERB_DENSITY_HIGH) {
     warnings.push({
-      metric: "adverb-density",
+      metric: 'adverb-density',
       value: adverbRatio,
       threshold: ADVERB_DENSITY_HIGH,
       message: `副詞密度が高い（${(adverbRatio * 100).toFixed(0)}%）。修飾語の削減を検討してください。`,

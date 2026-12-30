@@ -9,6 +9,7 @@ import { ModuleRuntime } from '@codexia/module-runtime';
 import YAML from 'yaml';
 import { createModule as createDiagnosticsModule } from './index.js';
 import { evaluateLintRules } from './linter/rulesEvaluator.js';
+import { computeProseBalance } from './proseBalance/index.js';
 import { analyzeText, detectRhythmWarnings, splitIntoSentenceOffsets } from './textAnalysis.js';
 
 function present<T>(value: T | null | undefined): T {
@@ -829,20 +830,33 @@ test('rhythm and lint compare full supplementary characters at sentence endings'
   assert.equal(warnings[0]?.length, repeated.length);
   // These three different characters share the same low surrogate.
   assert.deepEqual(evaluateLintRules('語尾は𠀀。語尾は𠐀。語尾は𠠀。', [rule]), []);
+  const lengthRule = { id: 'length', kind: 'sentence_length' as const, maxLength: 2 };
+  assert.deepEqual(evaluateLintRules('𠮷。', [lengthRule]), []);
+  const [lengthWarning] = evaluateLintRules('𠮷。', [{ ...lengthRule, maxLength: 1 }]);
+  assert.equal(lengthWarning?.kind, 'sentence_length');
+  assert.equal(lengthWarning?.offset, 0);
+  assert.equal(lengthWarning?.length, 3);
+  const prose = computeProseBalance('𠮷。', []);
+  assert.equal(prose.charCount, 2);
+  assert.equal(prose.narrationCharCount, 2);
+  assert.equal(prose.narrationRatio, 1);
+  assert.equal(computeProseBalance('', []).charCount, 0);
 });
 
 test('sentence count uses nonblank canonical morphology spans without renumbering the sentiment arc', async () => {
-  for (const [text, expected] of [
-    ['', 0],
-    ['句点のない本文', 1],
-    ['一文！？二文。', 2],
-    ['一文。\n\n二文。', 2],
+  for (const [text, expected, charCount] of [
+    ['', 0, 0],
+    ['句点のない本文', 1, 7],
+    ['一文！？二文。', 2, 7],
+    ['一文。\n\n二文。', 2, 8],
+    ['𠮷。', 1, 2],
   ] as const) {
     const sentences = splitIntoSentenceOffsets(text).map(({ start, end }) => ({ start, end, text: text.slice(start, end), tokens: [] }));
     const analysis = await analyzeText(text, new Set(), [], undefined, {
       precomputed: { text, tokens: [], sentences },
     });
     assert.equal(analysis.sentenceCount, expected, text);
+    assert.equal(analysis.charCount, charCount);
     assert.equal(analysis.sentimentArc.points.filter(({ text }) => text.trim()).length, expected);
     assert.deepEqual(
       analysis.sentimentArc.points.map(({ text }) => text),
