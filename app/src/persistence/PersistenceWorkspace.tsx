@@ -1,4 +1,4 @@
-import type { BrowserEditorDocument } from '@codexia/contracts';
+import type { BrowserEditorDocument, BrowserModuleContext } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
 import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
 import type { ChangeSet, DocumentRevisionSummary, Document as ProjectDocument } from '@codexia/persistence-contracts';
@@ -1142,6 +1142,25 @@ export function PersistenceWorkspace({
       baseSceneRevision: current.revision.id,
     };
   };
+  const readManuscript: NonNullable<BrowserModuleContext['readManuscript']> = () => {
+    const current = coordinator.readSession();
+    const editor = editorRef.current;
+    if (!current || !editor || editor.isComposing() || coordinator.isSessionBlocked()) return null;
+    if (current.document.projectId !== projectIdRef.current) return null;
+    const selection = editor.getSelection();
+    return {
+      sceneId: current.document.id,
+      documentPath: `documents/${current.document.id}.md`,
+      text: editor.readForNavigation(),
+      selection: selection && { start: selection.from, end: selection.to },
+    };
+  };
+  const revealManuscript: NonNullable<BrowserModuleContext['revealManuscript']> = range => {
+    const current = readManuscript();
+    if (current?.documentPath !== range.documentPath || current.text !== range.text) return false;
+    requestPanel({ id: 'editor' });
+    return editorRef.current?.revealRange(range.text, range.start, range.end) ?? false;
+  };
   const modulePanels = availableModulePanels({
     items: workspaceContributions(contributions, modules),
     contributions,
@@ -1156,6 +1175,8 @@ export function PersistenceWorkspace({
       void refreshModules();
     },
     readCurrentEditor,
+    readManuscript,
+    revealManuscript,
     onNativeChangeSetProposed: (proposedProjectId, changeSetId) => {
       if (projectIdRef.current === proposedProjectId && !coordinator.isSessionBlocked()) {
         setNativeReviewRequest({ projectId: proposedProjectId, changeSetId });

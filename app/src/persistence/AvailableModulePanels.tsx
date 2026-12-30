@@ -16,6 +16,8 @@ export function availableModulePanels({
   onProposalStored,
   onNativeChangeSetProposed,
   readCurrentEditor,
+  readManuscript,
+  revealManuscript,
   readDocumentTitle,
   navigateDocument,
   listDocuments,
@@ -34,6 +36,8 @@ export function availableModulePanels({
   onProposalStored: () => void;
   onNativeChangeSetProposed: (projectId: string, changeSetId: string) => void;
   readCurrentEditor: () => BrowserEditorDocument | null;
+  readManuscript: BrowserModuleContext['readManuscript'];
+  revealManuscript: BrowserModuleContext['revealManuscript'];
   readDocumentTitle?: BrowserModuleContext['readDocumentTitle'];
   navigateDocument: (path: string) => Promise<void>;
   listDocuments?: BrowserModuleContext['listDocuments'];
@@ -74,6 +78,8 @@ export function availableModulePanels({
             onProposalStored={onProposalStored}
             onNativeChangeSetProposed={onNativeChangeSetProposed}
             readCurrentEditor={readCurrentEditor}
+            readManuscript={readManuscript}
+            revealManuscript={revealManuscript}
             readDocumentTitle={readDocumentTitle}
             navigateDocument={navigateDocument}
             listDocuments={listDocuments}

@@ -49,6 +49,8 @@ test('an available panel keeps its workspace identity and explains a missing pro
     onProposalStored: () => undefined,
     onNativeChangeSetProposed: () => undefined,
     readCurrentEditor: () => null,
+    readManuscript: () => null,
+    revealManuscript: () => false,
     navigateDocument: async () => undefined,
   });
   assert.deepEqual(
