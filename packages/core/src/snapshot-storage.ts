@@ -1,4 +1,4 @@
-import type { JsonObject, PersistenceReader, PersistenceTransaction, ProjectId } from '@codexia/persistence-contracts';
+import type { JsonObject, ModuleRecord, PersistenceReader, PersistenceTransaction, ProjectId } from '@codexia/persistence-contracts';
 import { canonicalJson, fail, hash } from './core-primitives.js';
 import type { Manifest } from './snapshot-manifest.js';
 
@@ -65,18 +65,25 @@ export function splitManifest(manifest: Manifest): { head: JsonObject; parts: Ma
 }
 
 /** Add the parts no earlier version stored. The caller's transaction already holds the project lock. */
-export async function saveParts(tx: PersistenceTransaction, projectId: ProjectId, parts: ReadonlyMap<string, unknown[]>): Promise<void> {
-  const stored = new Set((await tx.getModuleRecords(projectId, SNAPSHOT_MODULE, [...parts.keys()])).map(record => record.key));
+export async function saveParts(
+  tx: PersistenceTransaction,
+  projectId: ProjectId,
+  parts: ReadonlyMap<string, unknown[]>,
+): Promise<ModuleRecord[]> {
+  const records = [...(await tx.getModuleRecords(projectId, SNAPSHOT_MODULE, [...parts.keys()]))];
+  const stored = new Set(records.map(record => record.key));
   for (const [key, items] of parts) {
     if (stored.has(key)) continue;
-    await tx.saveModuleRecord({
+    const record = await tx.saveModuleRecord({
       projectId,
       moduleId: SNAPSHOT_MODULE,
       key,
       value: { items } as unknown as JsonObject,
       expectedVersion: null,
     });
+    records.push(record);
   }
+  return records;
 }
 
 // An empty collection has an explicit empty list. A missing list is a damaged snapshot.
@@ -88,7 +95,12 @@ function partReferences(value: unknown): string[] {
 }
 
 /** Reassemble a stored record into the manifest value. A missing or altered part makes the snapshot unavailable. */
-export async function joinManifest(reader: PersistenceReader, projectId: ProjectId, value: unknown): Promise<unknown> {
+export async function joinManifest(
+  reader: PersistenceReader,
+  projectId: ProjectId,
+  value: unknown,
+  savedParts?: readonly ModuleRecord[],
+): Promise<unknown> {
   if (!value || typeof value !== 'object' || !('parts' in value)) return value;
   const { parts, knowledge, ...rest } = value as Omit<Manifest, 'files' | 'documents'> & { parts: Parts };
   const files = partReferences(parts?.files);
@@ -99,8 +111,9 @@ export async function joinManifest(reader: PersistenceReader, projectId: Project
   }
   const mappings = partReferences(parts.documentMappings);
   const entries = partReferences(parts.entries);
-  const keys = [...new Set([...files, ...documents, ...mappings, ...entries])];
-  const records = await reader.getModuleRecords(projectId, SNAPSHOT_MODULE, keys);
+  const records =
+    savedParts ??
+    (await reader.getModuleRecords(projectId, SNAPSHOT_MODULE, [...new Set([...files, ...documents, ...mappings, ...entries])]));
   const stored = new Map(
     records.flatMap(({ key, value: { items } }) =>
       Array.isArray(items) && partKey(items) === key ? [[key, items as unknown[]] as const] : [],
