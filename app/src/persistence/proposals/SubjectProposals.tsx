@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { Button } from '../../ui/Button';
 import { StatusMessage } from '../../ui/StatusMessage';
 import { changeActor, OperationDiff, operationIdentity, operationLabel, operationTarget, statusLabel } from '../change-set-operation-view';
+import { reviewNeedsRefresh } from '../native-review-machine';
 import type { NativeReviewActor } from '../useNativeReview';
 import { ChangeSetDecision } from './ChangeSetDecision';
 import { decidableNearSubject, indexBySubject, otherOperationCount, type ProposalSubject, subjectKey } from './change-set-subjects';
@@ -225,13 +226,7 @@ function ProposalCard({
   const snapshot = useSelector(review, state => state);
   const { detail, selectedId } = snapshot.context;
   const busy = snapshot.matches('working') || snapshot.matches('loading') || snapshot.matches('inspecting');
-  // 結果不明のdetailは旧versionの可能性があるため、再取得で確定するまで採否・適用を止める。
-  const needsRefresh =
-    snapshot.matches('unknown') ||
-    snapshot.matches('readFailed') ||
-    snapshot.matches('conflict') ||
-    snapshot.matches('unauthorized') ||
-    snapshot.matches('forbidden');
+  const needsRefresh = reviewNeedsRefresh(snapshot);
   const id = target.ids[index] ?? '';
   const current = detail?.changeSet.id === id ? detail.changeSet : undefined;
   const message = selectedId === id ? snapshot.context.message : '';

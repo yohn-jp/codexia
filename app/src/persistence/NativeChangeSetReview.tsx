@@ -25,6 +25,7 @@ import {
 import { knowledgeStatusLabel } from './knowledge-status-label';
 import { persistenceLabels } from './labels';
 import * as styles from './NativeChangeSetReview.css';
+import { reviewNeedsRefresh } from './native-review-machine';
 import { ProjectAuditPanel } from './ProjectAuditPanel';
 import { ChangeSetDecision } from './proposals/ChangeSetDecision';
 import type { NativeReviewActor } from './useNativeReview';
@@ -76,11 +77,7 @@ export function NativeChangeSetReview({
   const reviewBusy = reviewSnapshot.matches('working');
   const loading = reviewSnapshot.matches('loading') || reviewSnapshot.matches('inspecting');
   const busy = reviewBusy || loading;
-  const reviewNeedsRefresh =
-    reviewSnapshot.matches('readFailed') ||
-    reviewSnapshot.matches('conflict') ||
-    reviewSnapshot.matches('unauthorized') ||
-    reviewSnapshot.matches('forbidden');
+  const needsRefresh = reviewNeedsRefresh(reviewSnapshot);
   const changeSets = reviewSnapshot.context.changeSets;
   const coreReviews = reviewSnapshot.context.coreReviews;
   const selectedId = reviewSnapshot.context.selectedId;
@@ -571,7 +568,7 @@ export function NativeChangeSetReview({
                   status={current.status}
                   canWrite={canWrite}
                   busy={busy}
-                  needsRefresh={reviewNeedsRefresh}
+                  needsRefresh={needsRefresh}
                   onAction={action => void updateAfterAction(current.id, action)}
                 />
               </article>

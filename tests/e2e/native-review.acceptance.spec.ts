@@ -196,6 +196,9 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   await page.getByRole('button', { name: persistenceLabels.applyApproved }).click();
   await expect(review.getByRole('alert')).toContainText('適用receiptはまだ確認できません。再試行は同じChangeSet versionで行います。');
   await expect(confirmed).toBeEmpty();
+  // The unknown outcome is read again before the same version can be retried.
+  await expect(page.getByRole('button', { name: persistenceLabels.applyApproved })).toBeDisabled();
+  await review.getByRole('button', { name: '最新状態を再確認' }).click();
   await page.getByRole('button', { name: persistenceLabels.applyApproved }).click();
   await expect(page.getByRole('region', { name: persistenceLabels.applyReceipt })).toBeVisible();
   const audit = review.getByRole('region', { name: '変更操作の記録' });

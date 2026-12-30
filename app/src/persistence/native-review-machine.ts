@@ -97,6 +97,13 @@ function errorTextForRead(error: unknown): string {
   return '提案の最新状態を読み込めませんでした。「最新状態を再確認」で読み込み直してください。';
 }
 
+/** 結果不明や読取失敗のdetailは旧versionの可能性があるため、再取得で確定するまで採否・適用しない。 */
+export function reviewNeedsRefresh(snapshot: {
+  matches(state: 'unknown' | 'readFailed' | 'conflict' | 'unauthorized' | 'forbidden'): boolean;
+}): boolean {
+  return (['unknown', 'readFailed', 'conflict', 'unauthorized', 'forbidden'] as const).some(state => snapshot.matches(state));
+}
+
 export function createNativeReviewMachine(services: NativeReviewServices) {
   return setup({
     types: {
