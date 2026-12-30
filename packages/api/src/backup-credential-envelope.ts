@@ -7,6 +7,11 @@ export interface BackupCredential {
   sessionToken?: string;
   sftpPrivateKey?: string;
   sftpKeyPassphrase?: string;
+  googleClientId?: string;
+  googleClientSecret?: string;
+  googleAccessToken?: string;
+  googleRefreshToken?: string;
+  googleTokenExpiry?: string;
   resticPassword?: string;
 }
 
@@ -45,6 +50,8 @@ export function backupCredentialBinding(destination: {
   port?: number;
   username?: string;
   hostKey?: string;
+  folderId?: string;
+  folderName?: string;
 }): string {
   if (destination.provider === 'sftp') {
     return JSON.stringify([
@@ -55,6 +62,9 @@ export function backupCredentialBinding(destination: {
       destination.hostKey,
       destination.prefix,
     ]);
+  }
+  if (destination.provider === 'google-drive') {
+    return JSON.stringify([destination.provider, destination.folderId, destination.folderName, destination.prefix]);
   }
   const { provider, endpoint, region, bucket, prefix, addressing } = destination;
   return JSON.stringify([provider, endpoint, region, bucket, prefix, addressing]);
@@ -88,19 +98,52 @@ export function validateBackupCredential(value: BackupCredential): void {
     value.sftpPrivateKey.length <= 16_384 &&
     /^-----BEGIN (?:OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----/mu.test(value.sftpPrivateKey);
   const sftpPassphraseValid = typeof value?.sftpKeyPassphrase === 'string' && /^[\x20-\x7e]{1,1024}$/u.test(value.sftpKeyPassphrase);
+  const googleFields = [
+    value?.googleClientId,
+    value?.googleClientSecret,
+    value?.googleAccessToken,
+    value?.googleRefreshToken,
+    value?.googleTokenExpiry,
+  ];
+  const googleConfigured = googleFields.every(field => field !== undefined);
+  const googleAbsent = googleFields.every(field => field === undefined);
+  const googleCredentialsValid =
+    googleConfigured &&
+    /^[\x21-\x7e]{8,512}$/u.test(value.googleClientId ?? '') &&
+    /^[\x21-\x7e]{8,512}$/u.test(value.googleClientSecret ?? '') &&
+    /^[\x21-\x7e]{8,16384}$/u.test(value.googleAccessToken ?? '') &&
+    /^[\x21-\x7e]{8,16384}$/u.test(value.googleRefreshToken ?? '') &&
+    typeof value.googleTokenExpiry === 'string' &&
+    Number.isFinite(Date.parse(value.googleTokenExpiry)) &&
+    new Date(value.googleTokenExpiry).toISOString() === value.googleTokenExpiry;
   if (
     !value ||
     accessKeyIdValid !== secretAccessKeyValid ||
     (!resticPasswordValid && !accessKeyIdValid) ||
     (value.sessionToken !== undefined && (!accessKeyIdValid || !/^[\x21-\x7e]{1,4096}$/u.test(value.sessionToken))) ||
     (value.sftpPrivateKey !== undefined && !sftpPrivateKeyValid) ||
-    (value.sftpKeyPassphrase !== undefined && (!sftpPrivateKeyValid || !sftpPassphraseValid))
+    (value.sftpKeyPassphrase !== undefined && (!sftpPrivateKeyValid || !sftpPassphraseValid)) ||
+    (!googleAbsent && !googleCredentialsValid) ||
+    (googleConfigured && (accessKeyIdValid || value.sftpPrivateKey !== undefined))
   ) {
     throw new TypeError('Invalid backup secret input');
   }
   if (
     Object.keys(value).some(
-      key => !['accessKeyId', 'secretAccessKey', 'sessionToken', 'sftpPrivateKey', 'sftpKeyPassphrase', 'resticPassword'].includes(key),
+      key =>
+        ![
+          'accessKeyId',
+          'secretAccessKey',
+          'sessionToken',
+          'sftpPrivateKey',
+          'sftpKeyPassphrase',
+          'googleClientId',
+          'googleClientSecret',
+          'googleAccessToken',
+          'googleRefreshToken',
+          'googleTokenExpiry',
+          'resticPassword',
+        ].includes(key),
     )
   ) {
     throw new TypeError('Unsupported backup secret field');

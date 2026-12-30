@@ -326,7 +326,7 @@
 - name: Require the approved schema plan to match the live catalog and candidate schema
   ansible.builtin.assert:
     that:
-      - codexia_expected_schema_change is mapping
+      - (codexia_expected_schema_change | default(none)) is mapping
       - codexia_expected_schema_change.steps is integer
       - codexia_expected_schema_change.destructive is boolean
       # DDL is applied only under explicit approval. A zero-step plan still binds the observed catalog.

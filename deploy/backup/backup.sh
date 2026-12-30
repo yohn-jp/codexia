@@ -281,8 +281,8 @@ restic_revision(){
              "$(stat -c %a -- "$directory/$file")" == 600 && -s "$directory/$file" ]] ||
             die 'Pinned SFTP key material is missing or unsafe'
         done
-      else
-        die 'Only SFTP may use the protected rclone backend'
+      elif ! grep -Fxq 'type = drive' "$directory/rclone.conf"; then
+        die 'Only SFTP and Google Drive may use the protected rclone backend'
       fi
       require_commands rclone
       restic_env=(RCLONE_CONFIG="$directory/rclone.conf")

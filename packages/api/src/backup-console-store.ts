@@ -49,7 +49,14 @@ export interface SftpBackupDestination extends BackupDestinationBase {
   credentialMode: 'sealed-sftp-key';
 }
 
-export type BackupDestination = S3BackupDestination | SftpBackupDestination;
+export interface GoogleDriveBackupDestination extends BackupDestinationBase {
+  provider: 'google-drive';
+  folderId: string;
+  folderName: string;
+  credentialMode: 'google-device';
+}
+
+export type BackupDestination = S3BackupDestination | SftpBackupDestination | GoogleDriveBackupDestination;
 
 type Kind = 'probe' | 'activate' | 'disable';
 type Phase = 'QUEUED' | 'RUNNING' | 'PASSED' | 'FAILED' | 'BLOCKED' | 'APPLIED';
@@ -195,6 +202,17 @@ function viewRevision(row: BackupRevision | null, state: State) {
       credentialConfigured: Boolean(row.key_id && state.executor_key_ids.includes(row.key_id)),
     };
   }
+  if (row.destination.provider === 'google-drive') {
+    return {
+      ...row.destination,
+      endpoint: null,
+      region: null,
+      bucket: null,
+      addressing: null,
+      revision: row.revision,
+      credentialConfigured: Boolean(row.key_id && state.executor_key_ids.includes(row.key_id)),
+    };
+  }
   const { endpoint, bucket, ...destination } = row.destination;
   return {
     ...destination,
@@ -220,7 +238,7 @@ export class BackupConsoleStore {
     const draft = viewRevision(await readBackupRevision(client, state.draft_revision), state);
     const active = viewRevision(await readBackupRevision(client, state.active_revision), state);
     const current = draft ?? active;
-    const s3 = current && current.provider !== 'sftp' ? current : null;
+    const s3 = current && current.provider !== 'sftp' && current.provider !== 'google-drive' ? current : null;
     return {
       provider: current?.provider ?? null,
       endpoint: s3?.endpoint ?? null,
@@ -487,14 +505,16 @@ function backupCredentialTarget(destination: BackupDestination) {
         destination.hostKey,
         destination.prefix,
       ])
-    : JSON.stringify([
-        destination.provider,
-        destination.endpoint,
-        destination.region,
-        destination.bucket,
-        destination.prefix,
-        destination.addressing,
-      ]);
+    : destination.provider === 'google-drive'
+      ? JSON.stringify([destination.provider, destination.folderId, destination.folderName, destination.prefix])
+      : JSON.stringify([
+          destination.provider,
+          destination.endpoint,
+          destination.region,
+          destination.bucket,
+          destination.prefix,
+          destination.addressing,
+        ]);
 }
 
 function viewRun(run: BackupRun) {

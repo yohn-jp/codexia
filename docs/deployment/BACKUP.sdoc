@@ -16,7 +16,7 @@ STATEMENT: >>>
 
 OpenTofu State専用DBは製品DBの保全・復元から除外する。State喪失は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, 宣言構成の収束] に従う。新規R4〜R6に初回バックアップを要求しない。
 
-唯一のproducerは `deploy/backup/backup.sh`。実PostgreSQLの製品DB（Authを含む）をpg_dump custom formatで取得し、Resticに暗号化・保存・重複排除を委ねる。手動・定期・R8は同じhost lockとwriter静止・復帰の境界を共有する。保存先はR2/S3互換、SFTP。保存先未設定を実観測し、具体的なDB差分と復元不能リスクを提示して明示承認されたR8だけがバックアップを省略できる。設定済み失敗・不明は停止する。
+唯一のproducerは `deploy/backup/backup.sh`。実PostgreSQLの製品DB（Authを含む）をpg_dump custom formatで取得し、Resticに暗号化・保存・重複排除を委ねる。手動・定期・R8は同じhost lockとwriter静止・復帰の境界を共有する。保存先はR2/S3互換、Google Drive、SFTP。保存先未設定を実観測し、具体的なDB差分と復元不能リスクを提示して明示承認されたR8だけがバックアップを省略できる。設定済み失敗・不明は停止する。
 
 Restic snapshotは復旧点の正本、systemd service/timer/journalは実行と結果の正本。独立ホストでsnapshotを取得し、論理fingerprint、role、Auth、最新宣言への直接DB planとAPI readinessを検証する。独立復旧資料の保全と実行環境の運用受入は別責務である。
 <<<
@@ -57,7 +57,7 @@ TITLE: 採用済み目標: S3互換オブジェクトストレージへの暗号
 [TEXT]
 MID: 1b059c8067ed7125f4ca65990edb0fa5
 STATEMENT: >>>
-固定HTTPS OriginのR2/S3互換はRestic native S3（SDKがregionから接続先を再生成するAWS特有の経路は別途検証するまで対象外）、SFTPはrclone backendを利用する。SFTPはhost keyを固定する。復元先でもrepository IDを照合し、別repoへの暗黙再初期化を禁止する。保存先・資格・scheduleは [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, Console運用] に従う。
+固定HTTPS OriginのR2/S3互換はRestic native S3（SDKがregionから接続先を再生成するAWS特有の経路は別途検証するまで対象外）、Google DriveとSFTPはrclone backendを利用する。SFTPはhost keyを固定する。Google Driveは公式TLS APIの応答を信頼し、標準OAuth通信をrcloneに委ね、drive.file権限と専用folder IDに限定する。独自DNS・リダイレクト制御は導入しない。復元先でもrepository IDを照合し、別repoへの暗黙再初期化を禁止する。保存先・資格・scheduleは [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, Console運用] に従う。
 <<<
 
 [[SECTION]]
@@ -84,7 +84,7 @@ TITLE: OPS-01転送adapter
 [TEXT]
 MID: 6b494cad562fb08baece11366e18386b
 STATEMENT: >>>
-転送、暗号化、snapshot列挙・検査・保持はResticの標準backend、`snapshots`、`check`、`forget`、`prune` を使う。rcloneはSFTPに限定する。対象repo以外の読み書き、削除、bucket管理資格は与えない。R2/S3の通常資格は既設bucketの専用prefixに制限し、CreateBucket権限を与えない。個別packをprovider lifecycleで削除しない。保持の実効性と削除耐性はproviderの能力と独立保全を照合し、未確認を保護済みとしない。
+転送、暗号化、snapshot列挙・検査・保持はResticの標準backend、`snapshots`、`check`、`forget`、`prune` を使う。rcloneはDrive/SFTPに限定する。対象repo以外の読み書き、削除、bucket管理資格は与えない。R2/S3の通常資格は既設bucketの専用prefixに制限し、CreateBucket権限を与えない。個別packをprovider lifecycleで削除しない。保持の実効性と削除耐性はproviderの能力と独立保全を照合し、未確認を保護済みとしない。
 <<<
 
 [[/SECTION]]
@@ -163,7 +163,7 @@ MID: ef380146e3d61ef77f11afd9f5a16762
 STATEMENT: >>>
 | ID | 検証内容 |
 | --- | --- |
-| BACKUP-S3-001 | R2/S3互換、SFTPで実snapshot取得、増分と読み戻し |
+| BACKUP-S3-001 | R2/S3互換、Google Drive、SFTPで実snapshot取得、増分と読み戻し |
 | BACKUP-S3-002 | dump異常、通信断・再実行で部分成功を採用しない |
 | BACKUP-S3-003 | 未承認Origin・資格失効・権限不足・TLS失敗・redirectを拒否 |
 | BACKUP-S3-004 | 保持、prune、削除耐性のprovider実能力を区別 |

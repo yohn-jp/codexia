@@ -7,6 +7,9 @@ import {
   backupConsoleConfigGet,
   backupConsoleConfigProbeGet,
   backupConsoleConfigProbesPost,
+  backupConsoleGoogleDeviceCancelPost,
+  backupConsoleGoogleDevicePollPost,
+  backupConsoleGoogleDevicePost,
   backupConsoleRecoveryGet,
   backupConsoleRunGet,
   backupConsoleRunsGet,
@@ -121,6 +124,18 @@ const status = z.object({
 });
 
 const runPage = z.object({ runs: z.array(run), nextCursor: backupId.nullable() });
+const googleDevice = z.object({
+  flowId: backupId,
+  verificationUrl: z.literal('https://www.google.com/device'),
+  userCode: z.string().regex(/^[A-Za-z0-9-]{4,32}$/u),
+  expiresAt: observedAt,
+  intervalSeconds: z.number().int().min(1).max(60),
+});
+const googleDevicePoll = z.object({
+  state: z.enum(['pending', 'authorized', 'denied', 'failed', 'expired']),
+  retryAfterSeconds: z.number().int().min(1).max(60).optional(),
+});
+
 export type BackupDraftInput = Parameters<typeof backupConsoleConfigDraftPut>[0];
 export type BackupConfiguration = Awaited<ReturnType<typeof backupConsoleConfigGet>>;
 export type BackupOperation = z.infer<typeof operation>;
@@ -153,6 +168,13 @@ export function createBackupConsoleClient(fetcher: typeof fetch = fetch) {
     },
     config: (signal?: AbortSignal) => backupConsoleConfigGet(options(signal)),
     saveDraft: (body: BackupDraftInput, revision: number) => backupConsoleConfigDraftPut(body, write({ 'If-Match': `"${revision}"` })),
+    async startGoogleDevice(revision: number) {
+      return displayData(googleDevice, await backupConsoleGoogleDevicePost({ revision }, write({})));
+    },
+    async pollGoogleDevice(flowId: string, revision: number) {
+      return displayData(googleDevicePoll, await backupConsoleGoogleDevicePollPost(flowId, { revision }, write({})));
+    },
+    cancelGoogleDevice: (flowId: string, revision: number) => backupConsoleGoogleDeviceCancelPost(flowId, { revision }, write({})),
     probeRequest: (revision: number, requestId: string) => backupConsoleConfigProbesPost({ revision }, idempotent(requestId)),
     async probe(probeId: string, signal?: AbortSignal) {
       return displayData(operation, await backupConsoleConfigProbeGet(probeId, options(signal)));

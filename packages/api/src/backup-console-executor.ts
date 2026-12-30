@@ -109,6 +109,31 @@ async function installResticFile(path: string, value: string) {
   }
 }
 
+async function installRefreshableRcloneFile(path: string, value: string) {
+  try {
+    const existing = await readPrivateBackupFile(path);
+    const replaceToken = (input: string) => input.replace(/^token\s*=\s*.*$/mu, 'token = <rclone-managed-token>');
+    if (replaceToken(existing) !== replaceToken(value))
+      throw new Error('Existing rclone Drive configuration does not match the approved revision');
+    const tokenLine = existing.split('\n').find(line => /^token\s*=/u.test(line));
+    if (!tokenLine) throw new Error('rclone Drive token is unavailable');
+    const token = JSON.parse(tokenLine.slice(tokenLine.indexOf('=') + 1).trim()) as Record<string, unknown>;
+    if (
+      typeof token.access_token !== 'string' ||
+      typeof token.refresh_token !== 'string' ||
+      token.token_type !== 'Bearer' ||
+      typeof token.expiry !== 'string' ||
+      !Number.isFinite(Date.parse(token.expiry))
+    ) {
+      throw new Error('rclone Drive token configuration is invalid');
+    }
+    return;
+  } catch (error) {
+    if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') throw error;
+  }
+  await installResticFile(path, value);
+}
+
 function obscureRclonePassword(value: string) {
   return new Promise<string>((resolveResult, rejectResult) => {
     const child = execFile(
@@ -323,7 +348,11 @@ export class BackupConsoleExecutor {
   private async runProbe(client: PoolClient, revision: BackupRevision): Promise<ProbeResult> {
     const { operatorCredential, privateKeys } = this.options;
     let credential: BackupCredential | undefined;
-    if (revision.destination.provider !== 'sftp' && operatorCredential?.origin === revision.destination.endpoint)
+    if (
+      revision.destination.provider !== 'sftp' &&
+      revision.destination.provider !== 'google-drive' &&
+      operatorCredential?.origin === revision.destination.endpoint
+    )
       credential = operatorCredential.credential;
     if (revision.destination.credentialMode !== 'operator-role') {
       try {
@@ -333,12 +362,26 @@ export class BackupConsoleExecutor {
         if (revision.destination.credentialMode === 'sealed-sftp-key' && !sealed?.sftpPrivateKey) {
           return { state: 'BLOCKED', reason: 'credential_unavailable' };
         }
+        if (
+          revision.destination.credentialMode === 'google-device' &&
+          (!sealed?.googleClientId ||
+            !sealed.googleClientSecret ||
+            !sealed.googleAccessToken ||
+            !sealed.googleRefreshToken ||
+            !sealed.googleTokenExpiry)
+        )
+          return { state: 'BLOCKED', reason: 'credential_unavailable' };
         credential = {
           ...(sealed?.accessKeyId && sealed.secretAccessKey
             ? { accessKeyId: sealed.accessKeyId, secretAccessKey: sealed.secretAccessKey }
             : {}),
           ...(sealed?.sessionToken ? { sessionToken: sealed.sessionToken } : {}),
           ...(sealed?.sftpPrivateKey ? { sftpPrivateKey: sealed.sftpPrivateKey } : {}),
+          ...(sealed?.googleClientId ? { googleClientId: sealed.googleClientId } : {}),
+          ...(sealed?.googleClientSecret ? { googleClientSecret: sealed.googleClientSecret } : {}),
+          ...(sealed?.googleAccessToken ? { googleAccessToken: sealed.googleAccessToken } : {}),
+          ...(sealed?.googleRefreshToken ? { googleRefreshToken: sealed.googleRefreshToken } : {}),
+          ...(sealed?.googleTokenExpiry ? { googleTokenExpiry: sealed.googleTokenExpiry } : {}),
         };
       } catch {
         return { state: 'BLOCKED', reason: 'credential_unavailable' };
@@ -402,6 +445,47 @@ export class BackupConsoleExecutor {
       await installResticFile(keyFile, sealed.sftpPrivateKey);
       await installResticFile(knownHostsFile, knownHosts);
       await installResticFile(join(directory, 'rclone.conf'), configFile);
+      return;
+    }
+    if (destination.provider === 'google-drive') {
+      if (
+        destination.credentialMode !== 'google-device' ||
+        !/^[A-Za-z0-9_-]{10,256}$/u.test(destination.folderId) ||
+        !/^codexia-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(destination.folderName) ||
+        !sealed.googleClientId ||
+        !sealed.googleClientSecret ||
+        !sealed.googleAccessToken ||
+        !sealed.googleRefreshToken ||
+        !sealed.googleTokenExpiry
+      ) {
+        throw new Error('Google Drive credentials are unavailable');
+      }
+      const token = JSON.stringify({
+        access_token: sealed.googleAccessToken,
+        token_type: 'Bearer',
+        refresh_token: sealed.googleRefreshToken,
+        expiry: sealed.googleTokenExpiry,
+      });
+      const configFile =
+        '[codexia]\ntype = drive\nclient_id = ' +
+        sealed.googleClientId +
+        '\nclient_secret = ' +
+        sealed.googleClientSecret +
+        '\nscope = drive.file\nroot_folder_id = ' +
+        destination.folderId +
+        '\ntoken = ' +
+        token +
+        '\n';
+      await installResticFile(join(directory, 'repository'), `rclone:codexia:${destination.prefix}`);
+      await installResticFile(join(directory, 'password'), sealed.resticPassword);
+      await installResticFile(
+        join(directory, 'retention.json'),
+        JSON.stringify({
+          days: destination.retentionRequest?.days ?? 0,
+          generations: destination.retentionRequest?.generations ?? 0,
+        }) + '\n',
+      );
+      await installRefreshableRcloneFile(join(directory, 'rclone.conf'), configFile);
       return;
     }
     const activeOperator =
