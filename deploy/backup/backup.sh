@@ -320,7 +320,7 @@ restic_revision(){
 restic_command(){
   # Never inherit user-controlled Restic, AWS, rclone, proxy or SSH overrides.
   # Error output can contain provider configuration or OAuth response bodies.
-  env -i HOME="$HOME" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
+  env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 \
     XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
     DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}" \
     "${restic_env[@]}" restic --no-cache "$@" 2>/dev/null
