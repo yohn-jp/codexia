@@ -1398,6 +1398,8 @@ export async function createModule(_moduleContext: ModuleContext): Promise<Modul
         contexts: ['workspace'],
         multipleInstances: false,
         title: '話者帰属',
+        category: 'speaker',
+        summary: '台詞の話者を推定して直す',
         action: 'speaker.attribute',
       },
       {
@@ -1408,6 +1410,8 @@ export async function createModule(_moduleContext: ModuleContext): Promise<Modul
         contexts: ['workspace'],
         multipleInstances: false,
         title: '話者確認キュー',
+        category: 'speaker',
+        summary: '話者があいまいな台詞を確認する',
         action: 'speaker.review.queue',
       },
       {
@@ -1418,6 +1422,8 @@ export async function createModule(_moduleContext: ModuleContext): Promise<Modul
         contexts: ['workspace'],
         multipleInstances: false,
         title: 'キャラクター別セリフ',
+        category: 'speaker',
+        summary: '人物ごとの台詞を一覧する',
         action: 'speaker.dialogue.list',
       },
       {
@@ -1428,6 +1434,8 @@ export async function createModule(_moduleContext: ModuleContext): Promise<Modul
         contexts: ['workspace'],
         multipleInstances: false,
         title: 'キャラクター声紋',
+        category: 'speaker',
+        summary: '人物の口調の特徴を見る',
         action: 'speaker.voice.profiles',
       },
       {
@@ -1438,6 +1446,8 @@ export async function createModule(_moduleContext: ModuleContext): Promise<Modul
         contexts: ['workspace'],
         multipleInstances: false,
         title: '話者評価・モデル',
+        category: 'speaker',
+        summary: '話者推定の精度を確かめて学習する',
         action: 'speaker.evaluation.run',
       },
     ],

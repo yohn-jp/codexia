@@ -29,6 +29,7 @@ import {
   type SnapshotId,
   type SpeakerStatePort,
   snapshotKey,
+  UI_CONTRIBUTION_CATEGORIES,
   UI_CONTRIBUTION_CONTEXTS,
   UI_CONTRIBUTION_KINDS,
   type WorkerService,
@@ -43,7 +44,18 @@ export type ModuleLoader = (context: ModuleContext) => Promise<ModuleDefinition>
 export type DomainJobProgressSink = (progress: number) => Promise<void>;
 export type DomainJobActionExecutor = (reportProgress?: DomainJobProgressSink) => Promise<ActionResult>;
 
-const UI_CONTRIBUTION_FIELDS = new Set(['contractVersion', 'kind', 'contexts', 'multipleInstances', 'id', 'module', 'title', 'action']);
+const UI_CONTRIBUTION_FIELDS = new Set([
+  'contractVersion',
+  'kind',
+  'contexts',
+  'multipleInstances',
+  'id',
+  'module',
+  'title',
+  'category',
+  'summary',
+  'action',
+]);
 
 export interface ModuleRuntimeOptions {
   manifests: readonly ModuleManifest[];
@@ -304,6 +316,9 @@ function validateDefinition(expected: ModuleManifest, definition: ModuleDefiniti
       typeof contribution.multipleInstances !== 'boolean' ||
       typeof contribution.title !== 'string' ||
       contribution.title.length > 256 ||
+      !(UI_CONTRIBUTION_CATEGORIES as readonly string[]).includes(contribution.category) ||
+      typeof contribution.summary !== 'string' ||
+      contribution.summary.length > 256 ||
       (!actionIds.has(contribution.action) && !actionNames.has(actionIdFor(expected.id, { id: contribution.action } as ModuleAction))) ||
       contributionIds.has(contribution.id)
     ) {

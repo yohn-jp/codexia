@@ -116,3 +116,21 @@ export function DelegationEditor({
     </fieldset>
   );
 }
+
+/** What is about to be saved, shown by title before the owner or an additional user confirms it. */
+export function DelegationReview({ delegations, titleOf }: { delegations: ProjectDelegations; titleOf: (projectId: string) => string }) {
+  return (
+    <>
+      <ul>
+        {Object.entries(delegations).map(([projectId, delegation]) => (
+          <li key={projectId}>
+            {titleOf(projectId)}（{delegationSummary(delegation)}）
+          </li>
+        ))}
+      </ul>
+      {Object.values(delegations).some(delegation => Object.values(delegation.effects).includes('apply')) && (
+        <p className={styles.confirmText}>直接反映を許可した操作は、外部AIが個別承認なしで変更できます。</p>
+      )}
+    </>
+  );
+}

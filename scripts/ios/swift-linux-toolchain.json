@@ -2,5 +2,10 @@
   "version": "6.5.x-DEVELOPMENT-SNAPSHOT-2026-12-11-a",
   "url": "https://download.swift.org/swift-6.5.x-branch/ubuntu2404/swift-6.5.x-DEVELOPMENT-SNAPSHOT-2026-12-11-a/swift-6.5.x-DEVELOPMENT-SNAPSHOT-2026-12-11-a-ubuntu24.04.tar.gz",
   "sha256": "ba24fe26d40d809a36dc6ae2a045cb2f1774262c0d0ce7a882edec8a00f536ad",
-  "versionLine": "Swift version 6.5-dev (LLVM a100509213461dd, Swift 76453fdde1c598a)"
+  "versionLine": "Swift version 6.5-dev (LLVM a100509213461dd, Swift 76453fdde1c598a)",
+  "squashfs": {
+    "reference": "ghcr.io/yohn-jp/codexia/swift-squashfs@sha256:0e024b4b6fba2dcb9efc943ca8a0db7de8c52095fda58191e32119b9a918135b",
+    "sha256": "7775dfec85cc5d763ab3a3cc7d418fcda0a2e0c0181f911d40793ca765d86a17",
+    "bytes": 1628962816
+  }
 }

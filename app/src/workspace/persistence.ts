@@ -77,6 +77,38 @@ export function saveWorkspaceSnapshot(storage: WorkspaceStorage, scope: string, 
   }
 }
 
+function recentPanelsStorageKey(scope: string, mode: 'desktop'): string {
+  return `scriptorium:workspace-recent:v1:${encodeURIComponent(scope)}:${mode}`;
+}
+
+/** Most recently opened first, for this author and device. */
+export function loadRecentPanelIds(storage: WorkspaceStorage | null, scope: string, mode: 'desktop'): string[] {
+  try {
+    const stored: unknown = JSON.parse(storage?.getItem(recentPanelsStorageKey(scope, mode)) ?? '[]');
+    return Array.isArray(stored) ? stored.filter(id => typeof id === 'string').slice(0, 4) : [];
+  } catch {
+    // Without readable storage the list simply has no recent group.
+    return [];
+  }
+}
+
+/** `current` is the list the page holds, so the order survives a storage that cannot be read or written. */
+export function recordRecentPanel(
+  storage: WorkspaceStorage | null,
+  scope: string,
+  mode: 'desktop',
+  current: readonly string[],
+  panelId: string,
+): string[] {
+  const next = [panelId, ...current.filter(id => id !== panelId)].slice(0, 4);
+  try {
+    storage?.setItem(recentPanelsStorageKey(scope, mode), JSON.stringify(next));
+  } catch {
+    // The order is only a convenience.
+  }
+  return next;
+}
+
 export function presetTitle(preset: WorkspacePreset): string {
   switch (preset) {
     case 'writing':

@@ -3,7 +3,14 @@ import test from 'node:test';
 import type { ModuleStatus, UiContribution } from '@codexia/contracts';
 import { workspaceContributions } from './contributions/catalog';
 
-const base = { contractVersion: 1, kind: 'panel', contexts: ['workspace'], multipleInstances: false } satisfies Partial<UiContribution>;
+const base = {
+  contractVersion: 1,
+  kind: 'panel',
+  contexts: ['workspace'],
+  multipleInstances: false,
+  category: 'story',
+  summary: '',
+} satisfies Partial<UiContribution>;
 const navigator: UiContribution = {
   ...base,
   id: 'story.navigator',

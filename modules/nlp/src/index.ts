@@ -470,6 +470,8 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
         contexts: ['workspace'],
         multipleInstances: false,
         title: '日本語解析',
+        category: 'proofreading',
+        summary: '本文を語に分けて読みと品詞を見る',
         action: 'nlp.analyze',
       },
       {
@@ -480,6 +482,8 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
         contexts: ['workspace'],
         multipleInstances: false,
         title: '語句候補',
+        category: 'research',
+        summary: '本文から用語の候補を探す',
         action: 'nlp.discoverCandidates',
       },
       {
@@ -490,6 +494,8 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
         contexts: ['workspace'],
         multipleInstances: false,
         title: '同義語辞書',
+        category: 'proofreading',
+        summary: '言い換えに使う語の組を登録する',
         action: 'nlp.dictionary',
       },
     ],

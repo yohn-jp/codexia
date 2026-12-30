@@ -990,6 +990,8 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
         contexts: ['workspace'],
         multipleInstances: false,
         title: '設定整合性',
+        category: 'story',
+        summary: '作品の設定と参照の食い違いを調べる',
         action: 'diagnostics.checkConsistency',
       },
       {
@@ -1000,6 +1002,8 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
         contexts: ['workspace'],
         multipleInstances: false,
         title: '連続性チェック',
+        category: 'story',
+        summary: '時間・移動などの前後関係を調べる',
         action: 'diagnostics.checkContinuity',
       },
       {
@@ -1010,6 +1014,8 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
         contexts: ['workspace'],
         multipleInstances: false,
         title: '文章診断',
+        category: 'proofreading',
+        summary: '文末のリズムや言い回しを診断する',
         action: 'diagnostics.analyze',
       },
       {
@@ -1020,6 +1026,8 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
         contexts: ['workspace'],
         multipleInstances: false,
         title: 'シーン統合診断',
+        category: 'proofreading',
+        summary: '開いている場面を話者と文体を含めて診断する',
         action: 'diagnostics.scene',
       },
       {
@@ -1030,6 +1038,8 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
         contexts: ['workspace'],
         multipleInstances: false,
         title: '組版チェック',
+        category: 'proofreading',
+        summary: '組版の決まりに合っているか確認する',
         action: 'diagnostics.lint',
       },
       {
@@ -1040,6 +1050,8 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
         contexts: ['workspace'],
         multipleInstances: false,
         title: '文体プロファイル',
+        category: 'speaker',
+        summary: '話者ごとの文体の特徴を比べる',
         action: 'diagnostics.voiceProfiles',
       },
     ],
