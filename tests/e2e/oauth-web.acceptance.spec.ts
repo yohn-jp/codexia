@@ -273,17 +273,40 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     const permitted = page.getByRole('list', { name: '許可した外部AI' }).getByRole('listitem').filter({ hasText: host });
 
     await page.goto(`${origin}/console/identity`);
-    await page.getByRole('button', { name: 'クライアントを追加', exact: true }).click();
-    await page.getByRole('button', { name: 'ChatGPT', exact: true }).click();
-    await expect(page.getByLabel('クライアントURL')).toHaveValue('https://chatgpt.com/oauth/client.json');
-    await page.getByLabel('クライアントURL').fill(clientId);
+    const dialog = page.getByRole('dialog');
+    const add = page.getByRole('button', { name: '外部AIを追加', exact: true });
+    const identifier = dialog.getByLabel('クライアントの識別URL');
+    const next = dialog.getByRole('button', { name: '次へ', exact: true });
+    const save = dialog.getByRole('button', { name: 'パスキーで認証して保存', exact: true });
+    const close = dialog.getByRole('button', { name: '閉じる', exact: true });
+    // Keyboard only: open, choose, correct the URL, then leave without saving. Focus returns to the invoker.
+    await add.focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveAccessibleName('外部AIを追加');
+    await expect(next).toBeDisabled();
+    await dialog.getByRole('radio', { name: 'Gemini Business' }).check();
+    await expect(dialog).toContainText('現行方式では接続未確認です。');
+    await expect(next).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(add).toBeFocused();
+    await expect(page.getByRole('list', { name: '許可した外部AI' }).filter({ hasText: host })).toHaveCount(0);
+    await add.click();
+    await dialog.getByRole('radio', { name: 'ChatGPT' }).check();
+    await dialog.getByText('識別URLを確認・修正', { exact: true }).click();
+    await expect(identifier).toHaveValue('https://chatgpt.com/oauth/client.json');
+    await identifier.fill(clientId);
+    await next.click();
+    await expect(dialog.getByRole('heading', { name: '作品ごとの許可を設定してください' })).toBeFocused();
     await page.getByLabel(first, { exact: true }).selectOption('propose');
     await expect(page.getByLabel(first, { exact: true })).toHaveValue('propose');
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
-    await expect(page.getByText(`${host} に次の作品を許可します:`, { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: `${host} に次の作品を許可します`, exact: true })).toBeFocused();
     await expect(page.getByText(`${first}（提案 /`, { exact: false })).toBeVisible();
-    await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
-    await expect(page.getByText('許可を保存しました。', { exact: true })).toBeVisible();
+    await save.click();
+    await expect(dialog.getByRole('heading', { name: 'Codexiaでの許可が保存されました', exact: true })).toBeVisible();
+    await expect(dialog.getByLabel('接続先URL', { exact: true })).toHaveValue(`${origin}/mcp`);
+    await close.click();
 
     await page.reload();
     await expect(permitted).toContainText(`作品: ${first}（提案 /`);
@@ -292,8 +315,10 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
     await expect(page.getByText(`${second}（共同執筆 /`, { exact: false })).toBeVisible();
     await expect(page.getByText('権限の変更により既存の接続は失効します。外部AIで再接続してください。', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
-    await expect(page.getByText('許可を保存しました。', { exact: true })).toBeVisible();
+    await save.click();
+    await expect(dialog.getByRole('heading', { name: 'Codexiaでの許可が保存されました', exact: true })).toBeVisible();
+    await expect(dialog.getByLabel('接続先URL', { exact: true })).toHaveValue(`${origin}/mcp`);
+    await close.click();
     await page.reload();
     await expect(permitted).toContainText(`作品: ${first}（提案 /`);
     await expect(permitted).toContainText(`作品: ${second}（共同執筆 /`);
@@ -346,20 +371,44 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     await expect(page.getByRole('button', { name: 'パスキーで認証して保存', exact: true })).toHaveCount(0);
     await expect(permitted).toContainText(`作品: ${first}（提案 /`);
     await expect(permitted).toContainText(`作品: ${second}（提案 /`);
+    await expect(dialog).toHaveCount(0);
 
     await permitted.getByRole('button', { name: '作品・権限を変更', exact: true }).click();
     await expect(page.getByLabel(second, { exact: true })).toHaveValue('propose');
     await page.getByLabel(first, { exact: true }).selectOption('none');
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
-    await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
-    await expect(page.getByText('許可を保存しました。', { exact: true })).toBeVisible();
+    await save.click();
+    await expect(dialog.getByRole('heading', { name: 'Codexiaでの許可が保存されました', exact: true })).toBeVisible();
+    await expect(dialog.getByLabel('接続先URL', { exact: true })).toHaveValue(`${origin}/mcp`);
+    await close.click();
     await page.reload();
     await expect(permitted).toContainText(`作品: ${second}（提案 /`);
     await expect(permitted).not.toContainText(first);
 
+    // The guide reopens from the list without saving anything.
+    await permitted.getByRole('button', { name: '接続方法を表示', exact: true }).click();
+    await expect(dialog.getByLabel('接続先URL', { exact: true })).toHaveValue(`${origin}/mcp`);
+    await close.click();
+
+    // A lost response is never reported as saved: the confirmation is dropped and the list is read again.
+    const setPath = '**/api/auth/codexia/owner-security/mcp-clients/set';
+    await page.route(setPath, async route => {
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.abort('connectionreset');
+    });
+    await permitted.getByRole('button', { name: '作品・権限を変更', exact: true }).click();
+    await page.getByLabel(second, { exact: true }).selectOption('read');
+    await page.getByRole('button', { name: '内容を確認', exact: true }).click();
+    await save.click();
+    await expect(page.getByText('操作結果を確認できませんでした。再取得した一覧を確認してください。', { exact: true })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await expect(permitted).toContainText(`作品: ${second}（閲覧・分析 /`);
+    await page.unroute(setPath);
+
     await permitted.getByRole('button', { name: '許可を削除', exact: true }).click();
-    await page.getByRole('button', { name: 'パスキーで認証して削除', exact: true }).click();
+    await dialog.getByRole('button', { name: 'パスキーで認証して削除', exact: true }).click();
     await expect(page.getByText('許可を削除し、接続と同意を失効しました。', { exact: true })).toBeVisible();
+    await expect(add).toBeFocused();
     await page.reload();
     await expect(page.getByRole('heading', { name: '外部AI（MCP）', exact: true })).toBeVisible();
     await expect(permitted).toHaveCount(0);

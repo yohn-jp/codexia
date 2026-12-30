@@ -1,9 +1,9 @@
 import { DOCUMENT_TITLE_MAX_LENGTH } from '@codexia/contracts';
 import type { Document } from '@codexia/persistence-contracts';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { Button } from '../ui/Button';
-import * as modal from '../ui/dialog.css';
 import { Select, TextInput } from '../ui/Field';
+import { Modal, useShownModal } from '../ui/Modal';
 import { documentMoveTargets, documentPlaceNames } from './outline-projection';
 import * as library from './PersistenceLibrary.css';
 import type { DocumentStructureUpdate } from './useDocumentStructure';
@@ -17,7 +17,7 @@ interface Props {
 }
 
 export function OutlineActions({ documents, target, busy, onClose, onApply }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useShownModal();
   const id = useId();
   const [original] = useState(target);
   const [shown] = useState(documents);
@@ -54,16 +54,24 @@ export function OutlineActions({ documents, target, busy, onClose, onApply }: Pr
         }に移動します。`
       : '';
 
-  useLayoutEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-
   return (
-    <dialog ref={dialog} className={modal.dialog} aria-labelledby={id} onClose={onClose}>
-      <h2 id={id} className={modal.dialogTitle}>
-        文書の名前と位置
-      </h2>
+    <Modal
+      ref={dialog}
+      title="文書の名前と位置"
+      onClose={onClose}
+      footer={
+        <>
+          <Button type="button" tone="outline" onClick={() => dialog.current?.close()}>
+            キャンセル
+          </Button>
+          <Button type="submit" form={`${id}-form`} disabled={disabled}>
+            変更を適用
+          </Button>
+        </>
+      }
+    >
       <form
+        id={`${id}-form`}
         className={library.form}
         data-ux-control="OUT-01.D"
         onSubmit={event => {
@@ -118,15 +126,7 @@ export function OutlineActions({ documents, target, busy, onClose, onApply }: Pr
           {movement}
         </p>
         {stale ? <p role="alert">構成が変わりました。閉じて対象を選び直してください。</p> : null}
-        <div className={modal.dialogActions}>
-          <Button type="button" tone="outline" onClick={() => dialog.current?.close()}>
-            キャンセル
-          </Button>
-          <Button type="submit" disabled={disabled}>
-            変更を適用
-          </Button>
-        </div>
       </form>
-    </dialog>
+    </Modal>
   );
 }

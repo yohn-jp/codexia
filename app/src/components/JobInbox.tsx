@@ -3,15 +3,13 @@ import { ApiError, api, type InboxItem, type JobEvent, type PublicJob } from '..
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
+import { Modal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
 import {
   detail,
   detailSize,
-  dialog,
   entry,
   eyebrowText,
-  footer,
-  header,
   jobProgress,
   list,
   listMeta,
@@ -24,7 +22,6 @@ import {
   notificationRow,
   panel,
   resultContent,
-  title,
   unreadCountBadge,
 } from './JobInbox.css';
 
@@ -168,7 +165,6 @@ async function readJobEventStream(
 /** Owner-only job completion inbox and bounded host job history. */
 /** `sessionBlocked` is the Composition Root's single notice that the session is invalid; reads and the stream stop until it clears. */
 export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite?: boolean; sessionBlocked?: boolean }) {
-  const dialogTitleId = useId();
   const historyTitleId = useId();
   const notificationsTitleId = useId();
   const [open, setOpen] = useState(false);
@@ -382,15 +378,33 @@ export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite
           </Badge>
         ) : null}
       </Button>
-      <dialog ref={dialogRef} aria-labelledby={dialogTitleId} onClose={() => setOpen(false)} className={dialog}>
-        <div className={header}>
-          <h2 className={title} id={dialogTitleId}>
-            受信箱とジョブ履歴
-          </h2>
+      <Modal
+        ref={dialogRef}
+        size="settings"
+        title="受信箱とジョブ履歴"
+        onClose={() => setOpen(false)}
+        headerActions={
           <Button type="button" data-ux-control="JOB-01.A" tone="quiet" size="compact" onClick={() => void refresh()} disabled={loading}>
             更新
           </Button>
-        </div>
+        }
+        footer={
+          <>
+            <Button
+              type="button"
+              tone="quiet"
+              size="compact"
+              onClick={() => void markAllRead()}
+              disabled={!canWrite || unreadCount === 0 || busyInboxAction !== null}
+            >
+              すべて既読
+            </Button>
+            <Button type="button" size="compact" onClick={() => dialogRef.current?.close()}>
+              閉じる
+            </Button>
+          </>
+        }
+      >
         <p className={`eyebrow ${eyebrowText}`} role="status" aria-live="polite">
           {streamState === 'connected'
             ? '進行状況をリアルタイムで受信しています。'
@@ -461,22 +475,7 @@ export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite
             </ul>
           )}
         </section>
-
-        <div className={footer}>
-          <Button
-            type="button"
-            tone="quiet"
-            size="compact"
-            onClick={() => void markAllRead()}
-            disabled={!canWrite || unreadCount === 0 || busyInboxAction !== null}
-          >
-            すべて既読
-          </Button>
-          <Button type="button" size="compact" onClick={() => dialogRef.current?.close()}>
-            閉じる
-          </Button>
-        </div>
-      </dialog>
+      </Modal>
     </>
   );
 }

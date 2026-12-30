@@ -5,6 +5,7 @@ import { fetchAuthMethodAvailability } from '../oauth-login';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
 import { TextInput } from '../ui/Field';
+import { Modal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
 import { OwnerIdentityPanel } from './OwnerIdentityPanel';
@@ -545,17 +546,20 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
       <Button tone="chrome" size="dense" type="button" onClick={openDialog}>
         認証・セキュリティ
       </Button>
-      <dialog ref={dialogRef} className={styles.dialog} aria-labelledby={`${panelId}-title`} onClose={() => setDialogOpen(false)}>
-        <div className={styles.dialogHeader}>
-          <h2 className={styles.heading({ level: 'h2' })} id={`${panelId}-title`}>
-            認証とセキュリティ
-          </h2>
+      <Modal
+        ref={dialogRef}
+        className={styles.dialog}
+        size="settings"
+        title="認証とセキュリティ"
+        onClose={() => setDialogOpen(false)}
+        headerActions={
           <Button tone="quiet" type="button" autoFocus onClick={() => dialogRef.current?.close()}>
             閉じる
           </Button>
-        </div>
+        }
+      >
         {content}
-      </dialog>
+      </Modal>
     </div>
   );
 }
