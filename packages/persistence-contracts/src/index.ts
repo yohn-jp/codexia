@@ -559,6 +559,11 @@ export interface SaveStoryArtifactCommand {
   expectedVersion: number | null;
 }
 
+/** One UTF-8 state file owned by an optional module. `content: null` removes it. */
+export interface SaveModuleArtifactCommand extends SaveStoryArtifactCommand {
+  moduleId: string;
+}
+
 /** Story attributes of one hierarchy document. Its title, parent, order and revision stay on the document. */
 export interface SaveStoryHierarchyMetadataCommand extends SaveHierarchyPathMappingCommand {
   expectedVersion: number | null;
@@ -616,6 +621,7 @@ export type ChangeSetOperation =
   | { type: 'document.delete'; command: DeleteDocumentCommand }
   | { type: 'module.record.save'; command: SaveModuleRecordCommand }
   | { type: 'story.artifact.save'; command: SaveStoryArtifactCommand }
+  | { type: 'module.artifact.save'; command: SaveModuleArtifactCommand }
   | { type: 'story.hierarchy.save'; command: SaveStoryHierarchyMetadataCommand }
   | { type: 'document.create'; command: CreateDocumentCommand; hierarchy?: HierarchyDocumentCreate }
   | { type: 'document.save'; command: SaveDocumentCommand }

@@ -142,6 +142,15 @@ async function createRuntime(cacheDirectory) {
     manifests: [nlpManifest, storyManifest, diagnosticsManifest, speakerManifest],
     enabled: ['diagnostics', 'speaker', 'story'],
     cacheDirectory,
+    speakerState: {
+      rows: new Map(),
+      async get(...k) {
+        return this.rows.get(JSON.stringify(k));
+      },
+      async put(kind, snapshot, digest, identity, value) {
+        this.rows.set(JSON.stringify([kind, snapshot, digest]), { identity, value });
+      },
+    },
     workerEntries: { nlp: nlpWorker, diagnostics: diagnosticsWorker, speaker: speakerWorker },
     loaders: {
       nlp: async context => (await import(nlpEntry)).createModule(context),
@@ -192,6 +201,9 @@ function actionHost(store, projectId, reader) {
         ...(evidence ? { evidence } : {}),
       });
     },
+    async proposeChangeSet(moduleId, input) {
+      return store.proposeModuleChange(moduleId, reader.snapshot, input, { actorId: 'p06-synthetic-owner' });
+    },
   };
 }
 
@@ -214,6 +226,24 @@ async function approveAndApply(store, projectId, proposal) {
   const receipts = [];
   for (const operation of proposal.operations) receipts.push(await store.apply(projectId, operation));
   return receipts;
+}
+
+/** The single Native ChangeSet an action registered, with its planned operations. */
+async function changeSetFor(persistence, projectId, result, name) {
+  assert.equal(result.changeSets?.length, 1, `${name} did not register one Native ChangeSet`);
+  return persistence.read(reader => reader.getChangeSet(projectId, result.changeSets[0].id));
+}
+
+async function approveAndApplyChangeSet(persistence, projectId, changeSet) {
+  return persistence.transaction(async transaction => {
+    const approved = await transaction.approveChangeSet({
+      projectId,
+      changeSetId: changeSet.id,
+      expectedVersion: changeSet.version,
+      approvedBy: 'p06-synthetic-owner',
+    });
+    return transaction.applyChangeSet({ projectId, changeSetId: approved.id, expectedVersion: approved.version });
+  });
 }
 
 async function currentReader(store, projectId) {
@@ -434,6 +464,7 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     );
 
     const proposals = [];
+    const changes = [];
     const appliedReceipts = [];
     const assertCurrentUnchanged = async (paths, beforeReader) => {
       const unchangedReader = await currentReader(store, project.id);
@@ -465,12 +496,14 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     const lint = actionData(lintResult, 'diagnostics.proposeLintFix', reader);
     assert.equal(lint.fixed, true);
     assert.ok(lint.body.includes('……'));
-    const lintProposal = proposalFor(lintResult, 'diagnostics.proposeLintFix');
-    assert.equal(lintProposal.operations[0].writes[0].path, firstScenePath);
-    assert.equal(lintProposal.operations[0].reads[0].revision, manuscript.revision);
+    const lintChange = await changeSetFor(fixture.persistence, project.id, lintResult, 'diagnostics.proposeLintFix');
+    assert.deepEqual(
+      lintChange.operations.map(operation => operation.type),
+      ['document.save'],
+    );
     await assertCurrentUnchanged([firstScenePath], reader);
-    proposals.push(lintProposal);
-    appliedReceipts.push(...(await approveAndApply(store, project.id, lintProposal)));
+    changes.push(lintChange);
+    await approveAndApplyChangeSet(fixture.persistence, project.id, lintChange);
     reader = await currentReader(store, project.id);
     host = actionHost(store, project.id, reader);
 
@@ -479,13 +512,11 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     assert.equal(formatted.actionId, 'format-manuscript');
     assert.equal(formatted.formattedText, '前日、星野は青い彗星を見上げた……。\n\n「俺は行く。」');
     assert.match(formatted.resultId, /^na-[a-f0-9]{64}$/u);
-    const formatProposal = proposalFor(formatResult, 'diagnostics.formatManuscript');
-    assert.equal(formatProposal.id, formatted.proposalId);
-    assert.equal(formatProposal.operations[0].id, `${formatted.proposalId}-replace`);
-    assert.equal(formatProposal.operations[0].writes[0].path, 'manuscript/vol-one/ch-one/sc-two.md');
+    const formatChange = await changeSetFor(fixture.persistence, project.id, formatResult, 'diagnostics.formatManuscript');
+    assert.equal(formatted.changeSet.id, formatChange.id);
     await assertCurrentUnchanged(['manuscript/vol-one/ch-one/sc-two.md'], reader);
-    proposals.push(formatProposal);
-    appliedReceipts.push(...(await approveAndApply(store, project.id, formatProposal)));
+    changes.push(formatChange);
+    await approveAndApplyChangeSet(fixture.persistence, project.id, formatChange);
     reader = await currentReader(store, project.id);
     host = actionHost(store, project.id, reader);
 
@@ -522,7 +553,7 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     assert.equal(repeatedSourceFormat.resultId, sourceFormatted.resultId);
     assert.equal(repeatedSourceFormat.proposalId, sourceFormatted.proposalId);
     assert.equal(sourceFormatted.proposalId, sourceFormatted.sourceProposal.id);
-    assert.equal(sourceFormatted.proposal, null, 'registerProposal:false does not create a canonical Core proposal');
+    assert.equal(sourceFormatted.changeSet, null, 'registerProposal:false registers no ChangeSet');
     assert.equal(sourceFormatResult.proposals, undefined, 'the adapter leaves source submission to the author-facing Story route');
     const sourceNcs = sourceFormatted.sourceProposal;
     assert.equal(sourceNcs.schemaVersion, 1);
@@ -588,26 +619,27 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     const synonymResult = await runtime.invokeAction('nlp', 'nlp.saveSynonymGroup', { words: ['剛健'], mergeGroupIndex: 0 }, host);
     const synonymData = actionData(synonymResult, 'nlp.saveSynonymGroup', reader);
     assert.ok(synonymData.groups[0].words.includes('剛健'));
-    const synonymProposal = proposalFor(synonymResult, 'nlp.saveSynonymGroup');
+    const synonymChange = await changeSetFor(fixture.persistence, project.id, synonymResult, 'nlp.saveSynonymGroup');
     await assertCurrentUnchanged([synonymsPath], reader);
-    proposals.push(synonymProposal);
-    appliedReceipts.push(...(await approveAndApply(store, project.id, synonymProposal)));
+    changes.push(synonymChange);
+    await approveAndApplyChangeSet(fixture.persistence, project.id, synonymChange);
     reader = await currentReader(store, project.id);
     host = actionHost(store, project.id, reader);
 
     const ignoredResult = await runtime.invokeAction('nlp', 'nlp.ignoreCandidates', { terms: [ignoredTerm] }, host);
     actionData(ignoredResult, 'nlp.ignoreCandidates', reader);
-    const ignoredProposal = proposalFor(ignoredResult, 'nlp.ignoreCandidates');
+    const ignoredChange = await changeSetFor(fixture.persistence, project.id, ignoredResult, 'nlp.ignoreCandidates');
     await assertCurrentUnchanged([ignoredPath], reader);
-    proposals.push(ignoredProposal);
-    appliedReceipts.push(...(await approveAndApply(store, project.id, ignoredProposal)));
+    changes.push(ignoredChange);
+    await approveAndApplyChangeSet(fixture.persistence, project.id, ignoredChange);
     reader = await currentReader(store, project.id);
     host = actionHost(store, project.id, reader);
 
-    assert.equal(proposals.length, 5);
-    assert.equal(appliedReceipts.length, 5);
-    const proposalStatuses = await store.listProposals(project.id);
-    for (const proposal of proposals) assert.equal(proposalStatuses.find(status => status.proposal.id === proposal.id)?.state, 'applied');
+    assert.equal(changes.length, 4);
+    for (const change of changes)
+      assert.equal((await fixture.persistence.read(r => r.getChangeSet(project.id, change.id))).status, 'applied');
+    for (const proposal of proposals)
+      assert.equal((await store.listProposals(project.id)).find(status => status.proposal.id === proposal.id)?.state, 'applied');
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'all NLP and diagnostics workers have exited before Core reconnect');
     await runtime.disable('speaker');
     await runtime.disable('story');
@@ -653,6 +685,12 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
       'a new Core instance reconnects to the same durable PostgreSQL project revision',
     );
     const rebuiltStatuses = await store.listProposals(project.id);
+    for (const change of changes)
+      assert.equal(
+        (await persistence.read(r => r.getChangeSet(project.id, change.id))).status,
+        'applied',
+        `applied ChangeSet ${change.id} remains durable after Core reconnect`,
+      );
     for (const proposal of proposals) {
       const rebuilt = rebuiltStatuses.find(status => status.proposal.id === proposal.id);
       assert.ok(rebuilt, `applied proposal ${proposal.id} remains durable after Core reconnect`);
@@ -699,7 +737,7 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     );
     assert.equal(rebuiltNoOp.sourceProposal, null);
     assert.equal(rebuiltNoOp.proposalId, null);
-    assert.equal(rebuiltNoOp.proposal, null);
+    assert.equal(rebuiltNoOp.changeSet, null);
 
     const rebuiltCandidatesResult = await restartedRuntime.invokeAction('nlp', 'nlp.discoverCandidates', {}, host);
     const rebuiltCandidates = actionData(rebuiltCandidatesResult, 'reconnected nlp.discoverCandidates', rebuiltReader);
@@ -977,11 +1015,13 @@ test('native PostgreSQL scene body diagnostics and revision-bound proposals', { 
       host,
     );
     const lint = actionData(lintResult, 'diagnostics.proposeLintFix native body', reader);
-    const lintProposal = proposalFor(lintResult, 'diagnostics.proposeLintFix native body');
+    const lintChange = await changeSetFor(fixture.persistence, project.id, lintResult, 'diagnostics.proposeLintFix native body');
     assert.equal(lint.fixed, true);
-    assert.equal(lintProposal.operations[0].reads[0].revision, nativeFile.revision);
-    assert.equal(lintProposal.operations[0].writes[0].path, nativeScenePath);
-    assert.equal((await store.listProposals(project.id)).find(item => item.proposal.id === lintProposal.id)?.state, 'proposed');
+    assert.deepEqual(
+      lintChange.operations.map(operation => operation.type),
+      ['document.save'],
+    );
+    assert.equal(lintChange.status, 'proposed');
     assert.equal(
       (await currentReader(store, project.id)).snapshot.projectVersion,
       reader.snapshot.projectVersion,
@@ -992,7 +1032,7 @@ test('native PostgreSQL scene body diagnostics and revision-bound proposals', { 
     const foreignLint = await runtime.invokeAction('diagnostics', 'diagnostics.proposeLintFix', { path: foreignPath }, host);
     assert.equal(foreignLint.ok, false, 'a foreign-project document cannot be resolved through this project action context');
 
-    await approveAndApply(store, project.id, lintProposal);
+    await approveAndApplyChangeSet(fixture.persistence, project.id, lintChange);
     let appliedReader = await currentReader(store, project.id);
     host = actionHost(store, project.id, appliedReader);
     assert.notEqual((await appliedReader.read(nativeScenePath)).revision, nativeFile.revision);
@@ -1016,12 +1056,10 @@ test('native PostgreSQL scene body diagnostics and revision-bound proposals', { 
     const formatResult = await runtime.invokeAction('diagnostics', 'diagnostics.formatManuscript', { sceneId }, host);
     const formatted = actionData(formatResult, 'diagnostics.formatManuscript native body', appliedReader);
     assert.equal(formatted.formattedText, '星野は夜明けを待った……。\n\n「もう大丈夫だ。」');
-    const formatProposal = proposalFor(formatResult, 'diagnostics.formatManuscript native body');
-    assert.equal(formatProposal.operations[0].reads[0].revision, (await appliedReader.read(nativeScenePath)).revision);
-    assert.equal(formatProposal.operations[0].writes[0].path, nativeScenePath);
+    const formatChange = await changeSetFor(fixture.persistence, project.id, formatResult, 'diagnostics.formatManuscript native body');
+    assert.equal(formatChange.status, 'proposed');
     assert.equal(formatted.sourceProposal.operations[0].target.manuscriptId, storyContext.manuscript.id);
     assert.equal(formatted.sourceProposal.operations[0].precondition.value, storyContext.manuscriptRevision);
-    assert.equal((await store.listProposals(project.id)).find(item => item.proposal.id === formatProposal.id)?.state, 'proposed');
     assert.equal(
       (await currentReader(store, project.id)).snapshot.projectVersion,
       appliedReader.snapshot.projectVersion,
@@ -1029,7 +1067,7 @@ test('native PostgreSQL scene body diagnostics and revision-bound proposals', { 
     );
     assert.equal((await appliedReader.read(nativeScenePath)).content, '星野は夜明けを待った……。\n\n\t「もう大丈夫だ。」');
 
-    await approveAndApply(store, project.id, formatProposal);
+    await approveAndApplyChangeSet(fixture.persistence, project.id, formatChange);
     appliedReader = await currentReader(store, project.id);
     assert.equal((await appliedReader.read(nativeScenePath)).content, formatted.formattedText);
     assert.equal((await appliedReader.read(nativeNotePath)).content, noteBody);

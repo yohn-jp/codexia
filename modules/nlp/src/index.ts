@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
   ActionResult,
-  ChangeOperation,
   JobRequest,
   ModuleAction,
   ModuleActionContext,
@@ -10,6 +9,7 @@ import type {
   ModuleManifest,
   WorkerService,
 } from '@codexia/contracts';
+import { type ModuleChangeOperation, registerChangeSet } from '@codexia/contracts';
 import {
   declaredInput,
   defineModuleAction,
@@ -285,17 +285,8 @@ export function parseSynonymGroups(
   });
 }
 
-function operation(context: ModuleActionContext, path: string, revision: string | null, content: string, message: string): ChangeOperation {
-  return {
-    id: randomUUID(),
-    generation: 0,
-    projectId: context.reader.snapshot.projectId,
-    baseProjectVersion: context.reader.snapshot.projectVersion,
-    effect: 'metadata',
-    reads: [{ path, revision }],
-    writes: [{ path, revision, content }],
-    message,
-  };
+function stateSave(path: string, content: string): ModuleChangeOperation {
+  return { type: 'module.artifact.save', effect: 'metadata', path, content };
 }
 
 function makeActions(moduleContext: ModuleContext): ModuleAction[] {
@@ -399,9 +390,9 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         groups.push({ words: input.words, ...(input.context ? { context: input.context } : {}) });
       }
       const content = YAML.stringify({ ...current, groups });
-      const proposal = await context.propose(
-        [operation(context, NLP_SYNONYM_DICTIONARY_PATH, revision, content, 'Update the NLP synonym dictionary')],
-        [
+      const changeSet = await registerChangeSet(context, {
+        operations: [stateSave(NLP_SYNONYM_DICTIONARY_PATH, content)],
+        evidence: [
           {
             id: randomUUID(),
             snapshot: context.reader.snapshot,
@@ -411,8 +402,8 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
             details: { words: input.words },
           },
         ],
-      );
-      return { ok: true, snapshot: context.reader.snapshot, data: { groups, proposal } } as ActionResult;
+      });
+      return { ok: true, snapshot: context.reader.snapshot, data: { groups, changeSet } } as ActionResult;
     }),
     defineModuleAction('nlp.ignoreCandidates', 'propose', ignoreCandidatesInput, async (value, context) => {
       const { terms } = value as { terms: string[] };
@@ -420,9 +411,9 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       const ignored = parseIgnored(current);
       for (const term of terms) ignored.add(term);
       const content = YAML.stringify({ ...current, ignored: [...ignored].sort() });
-      const proposal = await context.propose(
-        [operation(context, IGNORED_PATH, revision, content, 'Ignore NLP candidate terms')],
-        [
+      const changeSet = await registerChangeSet(context, {
+        operations: [stateSave(IGNORED_PATH, content)],
+        evidence: [
           {
             id: randomUUID(),
             snapshot: context.reader.snapshot,
@@ -432,8 +423,8 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
             details: { terms },
           },
         ],
-      );
-      return { ok: true, snapshot: context.reader.snapshot, data: { ignored: [...ignored].sort(), proposal } } as ActionResult;
+      });
+      return { ok: true, snapshot: context.reader.snapshot, data: { ignored: [...ignored].sort(), changeSet } } as ActionResult;
     }),
   ];
 }
@@ -479,6 +470,8 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
         contexts: ['workspace'],
         multipleInstances: false,
         title: '日本語解析',
+        category: 'proofreading',
+        summary: '本文を語に分けて読みと品詞を見る',
         action: 'nlp.analyze',
       },
       {
@@ -489,6 +482,8 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
         contexts: ['workspace'],
         multipleInstances: false,
         title: '語句候補',
+        category: 'research',
+        summary: '本文から用語の候補を探す',
         action: 'nlp.discoverCandidates',
       },
       {
@@ -499,6 +494,8 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
         contexts: ['workspace'],
         multipleInstances: false,
         title: '同義語辞書',
+        category: 'proofreading',
+        summary: '言い換えに使う語の組を登録する',
         action: 'nlp.dictionary',
       },
     ],

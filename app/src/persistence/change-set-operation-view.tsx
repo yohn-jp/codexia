@@ -215,6 +215,11 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
     target: operation => operation.command.path,
     fields: operation => [{ label: '変更後', value: operation.command.content ?? '削除' }],
   },
+  'module.artifact.save': {
+    label: 'モジュールの資料',
+    target: operation => operation.command.path,
+    fields: operation => [{ label: '変更後', value: operation.command.content ?? '削除' }],
+  },
   'story.hierarchy.save': {
     label: '目次の設定',
     target: operation => operation.command.documentId,

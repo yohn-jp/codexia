@@ -475,13 +475,26 @@ export interface NativeChangeSetReference {
   id: string;
   projectId: string;
 }
+export interface RegisteredModuleChangeSet {
+  reference: NativeChangeSetReference;
+  /** The evidence registered with it, by which the caller tells a retry from a reused identity. */
+  evidence: readonly ProposalEvidence[];
+}
 /**
  * One typed write a module asks Core to register. Observed record versions are resolved by Core against the
  * action's snapshot; `effect` selects the delegation the write needs.
  */
 export type ModuleChangeOperation = { effect: EffectClass } & (
   | { type: 'story.artifact.save'; path: string; content: string | null }
-  | { type: 'story.hierarchy.save'; documentId: string; metadata: Record<string, unknown> }
+  /** One of the module's own state files under `meta/scriptorium/modules/<moduleId>/`. `content: null` removes it. */
+  | { type: 'module.artifact.save'; path: string; content: string | null }
+  /** The whole new text of an existing manuscript, addressed by its snapshot path. */
+  | { type: 'manuscript.save'; path: string; content: string }
+  /**
+   * The whole metadata file of an existing hierarchy document. Identity, parent and manuscript stay as they are;
+   * only Story may change the title and order.
+   */
+  | { type: 'story.metadata.save'; path: string; content: string }
   /**
    * A new volume, chapter or scene with its Story attributes. Parents are named by their author-facing ID and
    * may be created earlier in the same proposal.
@@ -504,6 +517,16 @@ export type ModuleChangeOperation = { effect: EffectClass } & (
     }
   | { type: 'module.record.save'; key: string; value: Record<string, unknown>; expectedVersion: number | null }
 );
+/** Register a module proposal on a host that admits Native ChangeSets. */
+export function registerChangeSet(
+  context: Pick<ModuleActionContext, 'proposeChangeSet'>,
+  input: ModuleChangeSetProposal,
+  signal?: AbortSignal,
+): Promise<NativeChangeSetReference> {
+  if (!context.proposeChangeSet)
+    throw Object.assign(new Error('This host cannot register change proposals'), { code: 'proposal_unavailable' });
+  return context.proposeChangeSet(input, signal);
+}
 /** One indivisible module proposal: it is approved, rejected and applied as a whole. */
 export interface ModuleChangeSetProposal {
   /** Retry identity; the same identity with a different payload is rejected. */
@@ -551,6 +574,8 @@ export interface ModuleActionContext {
   propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string, signal?: AbortSignal): Promise<ChangeProposal>;
   /** The proposal already registered under this identity, so a retry can return it. Propose actions only. */
   findProposal?(proposalId: string): Promise<ChangeProposal | undefined>;
+  /** The calling module's ChangeSet already registered under this identity. Propose actions only. */
+  findChangeSet?(proposalId: string): Promise<RegisteredModuleChangeSet | undefined>;
   /** Register one Native ChangeSet for author review; delegated writers may apply it in the same transaction. */
   proposeChangeSet?(input: ModuleChangeSetProposal, signal?: AbortSignal): Promise<NativeChangeSetReference>;
   /** Read a record owned by this module at the enclosing snapshot. */
@@ -567,6 +592,8 @@ export const MODULE_EFFECTS = ['read', 'propose', 'compute'] as const;
 export type ModuleEffect = (typeof MODULE_EFFECTS)[number];
 export const UI_CONTRIBUTION_KINDS = ['panel', 'editor-adornment', 'context-action'] as const;
 export const UI_CONTRIBUTION_CONTEXTS = ['workspace', 'editor', 'reading'] as const;
+/** What the author wants to do with a contribution; the host groups its list of panels by this. */
+export const UI_CONTRIBUTION_CATEGORIES = ['research', 'story', 'proofreading', 'speaker', 'publishing', 'assistant'] as const;
 export interface ModuleAction {
   id: string;
   effect: ModuleEffect;
@@ -588,6 +615,9 @@ export interface UiContribution {
   id: string;
   module: ModuleId;
   title: string;
+  category: (typeof UI_CONTRIBUTION_CATEGORIES)[number];
+  /** One line saying what the author can do there. */
+  summary: string;
   action: string;
 }
 export interface ModuleManifest {

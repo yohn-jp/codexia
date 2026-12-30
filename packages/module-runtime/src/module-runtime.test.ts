@@ -2481,6 +2481,8 @@ test('composition contributions validate kind and host contexts independently of
               kind: 'editor-adornment',
               contexts: ['editor', 'reading'],
               multipleInstances: false,
+              category: 'story',
+              summary: '',
               ...(invalid ?? {}),
             } as never,
           ],

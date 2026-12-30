@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   assertProjectPath,
+  isModulePreservationArchivePath,
   isPublishingRecordKey,
   NATIVE_CHANGE_SET_LIMITS,
   PUBLISHING_EPISODES_KEY,
@@ -23,6 +24,7 @@ import {
   hierarchyDocumentPaths,
   type JsonObject,
   type KnowledgeMergeChangeCommand,
+  MODULE_CHANGESET_SOURCE,
   type ProjectId,
   PUBLISHING_CHANGESET_SOURCE,
   STORY_ARTIFACTS,
@@ -77,6 +79,7 @@ export function operationWriteTargets(operation: ChangeSetOperation): readonly C
     case 'module.record.save':
       return [{ resource: 'module_record', id: JSON.stringify([operation.command.moduleId, operation.command.key]) }];
     case 'story.artifact.save':
+    case 'module.artifact.save':
       return [{ resource: 'module_record', id: JSON.stringify([STORY_ARTIFACTS, operation.command.path]) }];
     case 'story.hierarchy.save':
       return [{ resource: 'module_record', id: JSON.stringify([CORE_DOCUMENT_PATHS, operation.command.documentId]) }];
@@ -112,6 +115,17 @@ export function operationWriteTargets(operation: ChangeSetOperation): readonly C
       const exhaustive: never = operation;
       throw validationError(`Unsupported ChangeSet operation: ${String(exhaustive)}`);
     }
+  }
+}
+
+/** A state file under the module's own root. */
+function isModuleArtifactPath(moduleId: string, path: string): boolean {
+  if (!path.startsWith(`meta/scriptorium/modules/${moduleId}/`) || isModulePreservationArchivePath(path)) return false;
+  try {
+    assertProjectPath(path);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -307,9 +321,18 @@ export function validateChangeSetOperations(
           throw validationError('Attributes of a new hierarchy document must keep its identity and paths');
       }
     }
-    if (operation.type === 'story.artifact.save' || operation.type === 'story.hierarchy.save') {
-      if (provenance.source !== STORY_CHANGESET_SOURCE || !provenance.actorId?.trim())
-        throw validationError('Story source operations require a Story ChangeSet');
+    if (
+      operation.type === 'story.artifact.save' ||
+      operation.type === 'story.hierarchy.save' ||
+      operation.type === 'module.artifact.save'
+    ) {
+      const admitted =
+        operation.type === 'module.artifact.save'
+          ? (provenance.source === STORY_CHANGESET_SOURCE || provenance.source === MODULE_CHANGESET_SOURCE) &&
+            provenance.details.moduleId === operation.command.moduleId &&
+            isModuleArtifactPath(operation.command.moduleId, operation.command.path)
+          : provenance.source === STORY_CHANGESET_SOURCE;
+      if (!admitted || !provenance.actorId?.trim()) throw validationError('Source file operations require their owning module ChangeSet');
       const [target] = operationWriteTargets(operation);
       if (
         !readSet.some(
@@ -317,7 +340,7 @@ export function validateChangeSetOperations(
             entry.resource === 'module_record' && entry.id === target?.id && entry.expectedVersion === operation.command.expectedVersion,
         )
       )
-        throw validationError('Story source operations must declare their observed record version');
+        throw validationError('Source file operations must declare their observed record version');
       if (operation.type === 'story.artifact.save' && !isStoryArtifactPath(operation.command.path))
         throw validationError('A Story source file must be Story metadata');
     }

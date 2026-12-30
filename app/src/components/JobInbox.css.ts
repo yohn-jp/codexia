@@ -17,20 +17,6 @@ export const resultContent = style({
 export const jobProgress = style({ display: 'flex', alignItems: 'center', gap: '0.5rem' });
 export const unreadCountBadge = style({ marginInlineStart: '0.35rem' });
 
-export const dialog = style({
-  width: 'min(54rem, calc(100vw - 2rem))',
-  maxHeight: 'min(84vh, 52rem)',
-  margin: 'auto',
-  padding: '1rem',
-  overflow: 'auto',
-  border: `1px solid ${themeVars.line}`,
-  borderRadius: '0.6rem',
-  color: themeVars.ink,
-  background: themeVars.paper,
-});
-
-export const header = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' });
-export const title = style({ margin: '0' });
 export const notificationHeader = style({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '1rem' });
 export const notificationItem = recipe({
   variants: {
@@ -44,7 +30,6 @@ export const notificationItem = recipe({
 export const notificationRow = style({ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.75rem' });
 export const notificationContent = style({ minWidth: '0', overflowWrap: 'anywhere' });
 export const notificationBody = style({ marginBlock: '0.35rem', whiteSpace: 'pre-wrap' });
-export const footer = style({ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', marginBlockStart: '1rem' });
 
 export const panel = style({ marginTop: '1rem', paddingTop: '1rem', borderTop: `1px solid ${themeVars.line}` });
 /** Panel body text: loading, empty and list detail copy share one size and line height. */

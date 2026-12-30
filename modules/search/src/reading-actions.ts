@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { ActionResult, ChangeOperation, ModuleAction, ModuleActionContext, SnapshotReader } from '@codexia/contracts';
+import type { ActionResult, ModuleAction, ModuleActionContext, SnapshotReader } from '@codexia/contracts';
+import { registerChangeSet } from '@codexia/contracts';
 import { declaredInput, defineModuleAction, moduleActionInputError } from '@codexia/module-runtime/module-actions';
 import { z } from 'zod/v4';
 import { MAX_READING_KIND_LENGTH, MAX_READINGS_PER_ENTRY, MAX_STATE_FILE_BYTES, MAX_TERM_LENGTH } from './limits.js';
@@ -57,28 +58,20 @@ async function readDictionary(reader: SnapshotReader) {
   return { dictionary: parseReadingDictionary(parsed), revision: file.revision, bytes: byteLength(file.content) };
 }
 
-/** Proposes the whole replaced file against the revision it was read at; the author approves it through Core. */
+/** Proposes the whole replaced file; the author approves it through Core. */
 async function proposeDictionary(
   context: ModuleActionContext,
   revision: string | null,
   content: string,
-  change: { kind: string; message: string; details: Record<string, unknown> },
+  change: { kind: string; details: Record<string, unknown> },
 ) {
   const file = { path: READING_DICTIONARY_PATH, revision };
-  const operation: ChangeOperation = {
-    id: `search-${randomUUID()}`,
-    generation: 0,
-    projectId: context.reader.snapshot.projectId,
-    baseProjectVersion: context.reader.snapshot.projectVersion,
-    effect: 'metadata',
-    reads: [file],
-    writes: [{ ...file, content }],
-    message: change.message,
-  };
-  return context.propose(
-    [operation],
-    [{ id: randomUUID(), snapshot: context.reader.snapshot, module: 'search', kind: change.kind, paths: [file], details: change.details }],
-  );
+  return registerChangeSet(context, {
+    operations: [{ type: 'module.artifact.save', effect: 'metadata', path: READING_DICTIONARY_PATH, content }],
+    evidence: [
+      { id: randomUUID(), snapshot: context.reader.snapshot, module: 'search', kind: change.kind, paths: [file], details: change.details },
+    ],
+  });
 }
 
 export function createReadingActions(): ModuleAction[] {
@@ -111,12 +104,11 @@ export function createReadingActions(): ModuleAction[] {
       if (byteLength(content) > MAX_STATE_FILE_BYTES)
         throw moduleActionInputError('Reading dictionary would exceed its 1 MiB limit; remove entries first');
       const entry = next.entries.find(candidate => candidate.id === id) as ReadingEntry;
-      const proposal = await proposeDictionary(context, revision, content, {
+      const changeSet = await proposeDictionary(context, revision, content, {
         kind: 'reading_dictionary_update',
-        message: `Update reading entry: ${entry.surface}`,
         details: { entryId: id, surface: entry.surface, readings: entry.readings, ...(entry.kind ? { kind: entry.kind } : {}) },
       });
-      return { ok: true, snapshot: context.reader.snapshot, data: { entry, proposal } } as ActionResult;
+      return { ok: true, snapshot: context.reader.snapshot, data: { entry, changeSet } } as ActionResult;
     }),
     defineModuleAction('search.readings.remove', 'propose', removalInput, async (raw, context) => {
       const { id } = raw as ReturnType<typeof removalInput.parse>;
@@ -124,12 +116,11 @@ export function createReadingActions(): ModuleAction[] {
       const existing = dictionary.entries.find(entry => entry.id === id);
       if (!existing) throw Object.assign(new Error('Reading entry was not found'), { code: 'reading_not_found' });
       const content = `${JSON.stringify({ schemaVersion: 1, entries: dictionary.entries.filter(entry => entry !== existing) })}\n`;
-      const proposal = await proposeDictionary(context, revision, content, {
+      const changeSet = await proposeDictionary(context, revision, content, {
         kind: 'reading_dictionary_remove',
-        message: `Remove reading entry: ${existing.surface}`,
         details: { entryId: id, surface: existing.surface },
       });
-      return { ok: true, snapshot: context.reader.snapshot, data: { removed: id, proposal } } as ActionResult;
+      return { ok: true, snapshot: context.reader.snapshot, data: { removed: id, changeSet } } as ActionResult;
     }),
   ];
 }

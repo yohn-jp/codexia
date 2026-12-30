@@ -194,6 +194,11 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
       access,
     };
     if (access !== 'public') {
+      const author = source === 'mcp' && receiptReader ? `mcp:${receiptReader.clientId}:${receiptReader.userId}` : actorId;
+      host.findChangeSet = async (moduleId, proposalId) => {
+        if (source === 'mcp' && authorizeProposal) await authorizeProposal();
+        return store.findModuleChange(moduleId, projectId, proposalId, author);
+      };
       host.proposeChangeSet = async (moduleId, input, proposalSignal) => {
         if (source === 'mcp' && authorizeProposal) await authorizeProposal();
         if (input.proposalId !== undefined && !/^[A-Za-z0-9_-]{1,128}$/u.test(input.proposalId))
@@ -202,7 +207,6 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
           if (signal.aborted || proposalSignal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
         };
         assertActive();
-        const author = source === 'mcp' && receiptReader ? `mcp:${receiptReader.clientId}:${receiptReader.userId}` : actorId;
         const register = (grant?: CoauthorGrant) =>
           store.proposeModuleChange(moduleId, reader.snapshot, input, { actorId: author, ...(grant ? { coauthor: grant } : {}) });
         const reference =

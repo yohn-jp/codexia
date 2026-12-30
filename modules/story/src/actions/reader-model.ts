@@ -1,6 +1,6 @@
-import type { ModuleActionContext } from '@codexia/contracts';
 import { declaredInput } from '@codexia/module-runtime/module-actions';
 import { z } from 'zod/v4';
+import type { StoryContext } from '../changes.js';
 import {
   analyzeThreadLifecycles,
   collectSceneTextInputs,
@@ -15,7 +15,7 @@ import { requiredText } from './support.js';
 
 export const readerModelInput = declaredInput(z.looseObject({ chapterId: requiredText.describe('Chapter ID') }));
 
-export async function buildReaderModel(input: ReturnType<typeof readerModelInput.parse>, context: ModuleActionContext): Promise<unknown> {
+export async function buildReaderModel(input: ReturnType<typeof readerModelInput.parse>, context: StoryContext): Promise<unknown> {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const { chapterId } = input;
   const chapter = story.entities.get(chapterId);

@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { FileRevision, ModuleActionContext, ProposalStatus } from '@codexia/contracts';
-import { snapshotKey } from '@codexia/contracts';
 import { assertStoryNotes } from '@codexia/contracts/story-notes';
 import { declaredInput, moduleActionInputError } from '@codexia/module-runtime/module-actions';
 import { z } from 'zod/v4';
+import type { ProposedWrite, StoryContext } from '../changes.js';
 import type { StoryEntity } from '../domain/index.js';
 import { appendProposedTextToNotes, readStoryNotes } from '../notes.js';
-import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, readTextFile } from '../operations.js';
+import { isRecord, type ObjectValue, readTextFile } from '../operations.js';
 import { findSceneManuscript, type LoadedStorySnapshot, readStorySnapshot } from '../snapshot.js';
 import { canonical, requestedOperationId, retryFields } from './support.js';
 
@@ -235,7 +234,7 @@ function normalizeZukanSuggestion(value: ObjectValue): StoredZukanSuggestion {
   };
 }
 
-async function readZukanSuggestions(context: ModuleActionContext): Promise<{
+async function readZukanSuggestions(context: StoryContext): Promise<{
   rows: StoredZukanSuggestion[];
   revision: string | null;
 }> {
@@ -286,25 +285,22 @@ function changedNotesBlockPaths(beforeValue: unknown, afterValue: unknown): stri
 }
 
 export async function staleSuggestionsForNotesEdit(
-  context: ModuleActionContext,
+  context: StoryContext,
   entityId: string,
   beforeNotes: unknown,
   afterNotes: unknown,
-): Promise<{ reads: FileRevision[]; writes: ProposedWrite[] }> {
+): Promise<ProposedWrite[]> {
   const changed = new Set(changedNotesBlockPaths(beforeNotes, afterNotes));
-  if (changed.size === 0) return { reads: [], writes: [] };
-  const { rows, revision } = await readZukanSuggestions(context);
+  if (changed.size === 0) return [];
+  const { rows } = await readZukanSuggestions(context);
   let staleCount = 0;
   const updated = rows.map(row => {
     if (row.entityId !== entityId || row.status !== 'pending' || !changed.has(row.blockPath)) return row;
     staleCount++;
     return suggestionForWrite(row, 'stale');
   });
-  if (staleCount === 0) return { reads: [], writes: [] };
-  return {
-    reads: [{ path: ZUKAN_SUGGESTIONS_PATH, revision }],
-    writes: [{ path: ZUKAN_SUGGESTIONS_PATH, revision, content: zukanSuggestionFile(updated) }],
-  };
+  if (staleCount === 0) return [];
+  return [{ path: ZUKAN_SUGGESTIONS_PATH, content: zukanSuggestionFile(updated) }];
 }
 
 function zukanSuggestionFile(rows: readonly StoredZukanSuggestion[]): string {
@@ -443,53 +439,38 @@ function zukanSourceError(message: string, code = 'operation_precondition_confli
   return Object.assign(new Error(message), { code });
 }
 
-async function existingZukanCreateProposal(
-  context: ModuleActionContext,
+/** The suggestion an earlier call registered under this identity, so a retry does not register another. */
+async function registeredZukanSuggestion(
+  context: StoryContext,
   proposalId: string,
   identityHash: string,
-): Promise<{ suggestion: StoredZukanSuggestion; proposalStatus: ProposalStatus } | null> {
-  const available = await context.listActions();
-  if (!available.some(candidate => candidate.id === 'core.proposals.get')) return null;
-  const result = await context.invoke('core.proposals.get', { proposalId });
-  if (!result.ok) {
-    if (new Set(['PROPOSAL_NOT_FOUND', 'proposal_not_found']).has(result.error.code)) return null;
-    throw Object.assign(new Error(result.error.message), { code: result.error.code });
-  }
-  const data = result.data as { proposal: ProposalStatus };
-  const status = data.proposal;
-  if (status.payloadComplete === false) {
-    throw Object.assign(new Error('The original complete Zukan proposal payload is unavailable for recovery'), {
-      code: 'proposal_payload_unavailable',
-    });
-  }
-  const storedEvidence = status.proposal.evidence?.find(item => item.kind === 'story.zukan-suggestion.create.v1');
+): Promise<StoredZukanSuggestion | null> {
+  const existing = await context.findChangeSet?.(proposalId);
+  if (!existing) return null;
+  const storedEvidence = existing.evidence.find(item => item.kind === 'story.zukan-suggestion.create.v1');
   const details = isRecord(storedEvidence?.details) ? storedEvidence.details : null;
   if (!details || details.identityHash !== identityHash || !isRecord(details.suggestion)) {
     throw Object.assign(new Error('The stable Zukan proposal ID is already bound to different evidence'), {
       code: 'suggestion_identity_conflict',
     });
   }
-  const suggestion = normalizeZukanSuggestion(details.suggestion);
-  if (snapshotKey(status.proposal.snapshot) === snapshotKey(context.reader.snapshot)) {
-    await context.propose(status.proposal.operations, status.proposal.evidence, status.proposal.id);
-  }
-  return { suggestion, proposalStatus: status };
+  context.reuse(existing.reference);
+  return normalizeZukanSuggestion(details.suggestion);
 }
 
 type ZukanHandlerDependencies = {
   sourceEntityRevision: (entity: StoryEntity) => string;
   prepareEntityUpdate: (input: {
     story: LoadedStorySnapshot;
-    context: ModuleActionContext;
+    context: StoryContext;
     id: string;
     patch: ObjectValue;
-    effect?: 'structure' | 'metadata';
-  }) => Promise<{ entity: StoryEntity; raw: ObjectValue; content: string; path: string; revision: string; reads: FileRevision[] }>;
+  }) => Promise<{ entity: StoryEntity; raw: ObjectValue; content: string; path: string }>;
 };
 
 export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
   const { sourceEntityRevision, prepareEntityUpdate } = dependencies;
-  type ZukanActionHandler<T> = (input: T, context: ModuleActionContext) => Promise<unknown>;
+  type ZukanActionHandler<T> = (input: T, context: StoryContext) => Promise<unknown>;
   const list: ZukanActionHandler<ReturnType<typeof zukanListInput.parse>> = async (input, context) => {
     const { rows } = await readZukanSuggestions(context);
     const story = await readStorySnapshot(context.reader);
@@ -557,20 +538,13 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
     >;
     const requestedId = requestedOperationId(input);
     const operationDigest = requestedId ? createHash('sha256').update(requestedId).digest('hex') : undefined;
-    const operationId = operationDigest ? `story-zukan-create-${operationDigest}` : undefined;
     const identityHash = zukanDigest({ identity, sourceHash, ...(requestedId ? { operationId: requestedId } : {}) });
     const id = `zukan-${identityHash}`;
     const { rows, revision } = await readZukanSuggestions(context);
     const proposalId = operationDigest ? `story-zukan-op-${operationDigest}` : `story-zukan-${identityHash}`;
     if (requestedId) {
-      const replay = await existingZukanCreateProposal(context, proposalId, identityHash);
-      if (replay)
-        return {
-          suggestion: { ...replay.suggestion, ...(entity.name ? { entityName: entity.name } : {}) },
-          created: false,
-          replayed: true,
-          proposalStatus: replay.proposalStatus,
-        };
+      const replay = await registeredZukanSuggestion(context, proposalId, identityHash);
+      if (replay) return { suggestion: { ...replay, ...(entity.name ? { entityName: entity.name } : {}) }, created: false, replayed: true };
     }
     const duplicate = rows.find(
       row =>
@@ -581,14 +555,8 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
     if (duplicate) return { suggestion: { ...duplicate, ...(entity.name ? { entityName: entity.name } : {}) }, created: false };
 
     if (!requestedId) {
-      const replay = await existingZukanCreateProposal(context, proposalId, identityHash);
-      if (replay)
-        return {
-          suggestion: { ...replay.suggestion, ...(entity.name ? { entityName: entity.name } : {}) },
-          created: false,
-          replayed: true,
-          proposalStatus: replay.proposalStatus,
-        };
+      const replay = await registeredZukanSuggestion(context, proposalId, identityHash);
+      if (replay) return { suggestion: { ...replay, ...(entity.name ? { entityName: entity.name } : {}) }, created: false, replayed: true };
     }
 
     const now = new Date().toISOString();
@@ -624,15 +592,7 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
       paths: reads,
       details: { identityHash, sourceHash, suggestion },
     };
-    const operation = buildOperation({
-      reader: context.reader,
-      reads,
-      writes: [{ path: ZUKAN_SUGGESTIONS_PATH, revision, content: zukanSuggestionFile(allRows) }],
-      message: `Create pending Zukan suggestion ${id}`,
-      effect: 'metadata',
-      operationId: operationId ?? `zukan-create-${id}`,
-    });
-    await context.propose([operation], [evidenceRecord], proposalId);
+    await context.propose([{ path: ZUKAN_SUGGESTIONS_PATH, content: zukanSuggestionFile(allRows) }], [evidenceRecord], proposalId);
     return {
       suggestion: { ...suggestion, ...(entity.name ? { entityName: entity.name } : {}) },
       created: true,
@@ -641,7 +601,7 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
   };
   const approve: ZukanActionHandler<ReturnType<typeof zukanApproveInput.parse>> = async (input, context) => {
     const story = await readStorySnapshot(context.reader);
-    const { rows, revision } = await readZukanSuggestions(context);
+    const { rows } = await readZukanSuggestions(context);
     const index = rows.findIndex(row => row.id === input.id);
     if (index < 0) throw moduleActionInputError(`Zukan suggestion not found: ${input.id}`);
     const prior = rows[index] as StoredZukanSuggestion;
@@ -658,7 +618,7 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
     const previousNotes = entity.raw.notes;
     assertStoryNotes(previousNotes);
     const notes = appendProposedTextToNotes(previousNotes, prior.blockPath, prior.proposedText);
-    const update = await prepareEntityUpdate({ story, context, id: entity.id, patch: { notes }, effect: 'metadata' });
+    const update = await prepareEntityUpdate({ story, context, id: entity.id, patch: { notes } });
     const changedBlocks = new Set(changedNotesBlockPaths(entity.raw.notes, notes));
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
       if (rowIndex === index) continue;
@@ -669,18 +629,10 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
     }
     const updated = suggestionForWrite(prior, 'approved');
     rows[index] = updated;
-    const operation = buildOperation({
-      reader: context.reader,
-      reads: [...update.reads, { path: ZUKAN_SUGGESTIONS_PATH, revision }],
-      writes: [
-        { path: update.path, revision: update.revision, content: update.content },
-        { path: ZUKAN_SUGGESTIONS_PATH, revision, content: zukanSuggestionFile(rows) },
-      ],
-      message: `Approve Zukan suggestion ${prior.id}`,
-      effect: 'metadata',
-      operationId: requestedOperationId(input),
-    });
-    await context.propose([operation]);
+    await context.propose([
+      { path: update.path, content: update.content },
+      { path: ZUKAN_SUGGESTIONS_PATH, content: zukanSuggestionFile(rows) },
+    ]);
     const nextEntity = { ...entity, raw: update.raw };
     return {
       suggestion: { ...updated, ...(entity.name ? { entityName: entity.name } : {}) },
@@ -688,22 +640,14 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
     };
   };
   const reject: ZukanActionHandler<ReturnType<typeof zukanRejectInput.parse>> = async (input, context) => {
-    const { rows, revision } = await readZukanSuggestions(context);
+    const { rows } = await readZukanSuggestions(context);
     const index = rows.findIndex(row => row.id === input.id);
     if (index < 0) throw moduleActionInputError(`Zukan suggestion not found: ${input.id}`);
     const prior = rows[index] as StoredZukanSuggestion;
     if (prior.status !== 'pending') throw moduleActionInputError(`Zukan suggestion is not pending: ${prior.id}`);
     const updated = suggestionForWrite(prior, 'rejected');
     rows[index] = updated;
-    const operation = buildOperation({
-      reader: context.reader,
-      reads: [{ path: ZUKAN_SUGGESTIONS_PATH, revision }],
-      writes: [{ path: ZUKAN_SUGGESTIONS_PATH, revision, content: zukanSuggestionFile(rows) }],
-      message: `Reject Zukan suggestion ${prior.id}`,
-      effect: 'metadata',
-      operationId: requestedOperationId(input),
-    });
-    await context.propose([operation]);
+    await context.propose([{ path: ZUKAN_SUGGESTIONS_PATH, content: zukanSuggestionFile(rows) }]);
     return { suggestion: updated };
   };
   return { list, create, approve, reject };

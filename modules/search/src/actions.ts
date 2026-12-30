@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 import {
   type ActionResult,
   assertProjectPath,
-  type ChangeOperation,
   MODULE_SEARCH_QUERY_MAX_LENGTH,
   type ModuleAction,
   type ModuleActionContext,
   type ModuleContext,
   type ModuleDefinition,
   type ModuleManifest,
+  registerChangeSet,
   type SnapshotReader,
   snapshotKey,
 } from '@codexia/contracts';
@@ -375,22 +375,9 @@ export function createSearchActions(
       const content = boundedRegistryContent(next);
       const term = next.terms.find(candidate => candidate.id === id);
       if (!term) throw new Error('Term was not retained in the normalized registry');
-      const operation: ChangeOperation = {
-        id: `search-${randomUUID()}`,
-        generation: 0,
-        projectId: context.reader.snapshot.projectId,
-        baseProjectVersion: context.reader.snapshot.projectVersion,
-        effect: 'metadata',
-        reads: [
-          { path: TERM_REGISTRY_PATH, revision },
-          { path: input.targetPath, revision: target.revision },
-        ],
-        writes: [{ path: TERM_REGISTRY_PATH, revision, content }],
-        message: `Update terminology entry: ${term.canonical}`,
-      };
-      const proposal = await context.propose(
-        [operation],
-        [
+      const changeSet = await registerChangeSet(context, {
+        operations: [{ type: 'module.artifact.save', effect: 'metadata', path: TERM_REGISTRY_PATH, content: content }],
+        evidence: [
           {
             id: randomUUID(),
             snapshot: context.reader.snapshot,
@@ -403,9 +390,9 @@ export function createSearchActions(
             details: { termId: id, canonical: term.canonical, aliases: term.aliases, targetPath: term.targetPath },
           },
         ],
-      );
+      });
       registries.delete(snapshotKey(context.reader.snapshot));
-      return { ok: true, snapshot: context.reader.snapshot, data: { term, proposal } } as ActionResult;
+      return { ok: true, snapshot: context.reader.snapshot, data: { term, changeSet } } as ActionResult;
     }),
     defineModuleAction('search.terms.linkKnowledge', 'propose', knowledgeLinkInput, async (raw, context) => {
       const input = raw as { knowledgeId: string; targetPath: string };
@@ -420,7 +407,7 @@ export function createSearchActions(
           },
         };
       }
-      const { registry, revision } = await readRegistry(context.reader);
+      const { registry } = await readRegistry(context.reader);
       const native = await nativeTerms(context.reader, registry);
       if (!native.revision || native.nodeTruncated || !native.terms.some(term => term.knowledgeId === input.knowledgeId))
         throw moduleActionInputError('Confirmed Knowledge unavailable');
@@ -432,23 +419,10 @@ export function createSearchActions(
         ...registry,
         knowledgeReferences: [...(registry.knowledgeReferences ?? []).filter(ref => ref.knowledgeId !== input.knowledgeId), input],
       });
-      const reads = [
-        { path: TERM_REGISTRY_PATH, revision },
-        { path: input.targetPath, revision: target.revision },
-      ];
-      const operation: ChangeOperation = {
-        id: `search-${randomUUID()}`,
-        generation: 0,
-        projectId: context.reader.snapshot.projectId,
-        baseProjectVersion: context.reader.snapshot.projectVersion,
-        effect: 'metadata',
-        reads,
-        readKnowledgeRevision: native.revision,
-        writes: [{ path: TERM_REGISTRY_PATH, revision, content: boundedRegistryContent(next) }],
-        message: 'Link Knowledge terminology to document',
-      };
-      const proposal = await context.propose([operation]);
-      return { ok: true, snapshot: context.reader.snapshot, data: { reference: input, proposal } } as ActionResult;
+      const changeSet = await registerChangeSet(context, {
+        operations: [{ type: 'module.artifact.save', effect: 'metadata', path: TERM_REGISTRY_PATH, content: boundedRegistryContent(next) }],
+      });
+      return { ok: true, snapshot: context.reader.snapshot, data: { reference: input, changeSet } } as ActionResult;
     }),
     defineModuleAction('search.terms.remove', 'propose', termRemovalInput, async (raw, context) => {
       const input = raw as ReturnType<typeof termRemovalInput.parse>;
@@ -463,19 +437,9 @@ export function createSearchActions(
         knowledgeReferences: (registry.knowledgeReferences ?? []).filter(item => item !== ref),
       });
       const content = removalRegistryContent(next);
-      const operation: ChangeOperation = {
-        id: `search-${randomUUID()}`,
-        generation: 0,
-        projectId: context.reader.snapshot.projectId,
-        baseProjectVersion: context.reader.snapshot.projectVersion,
-        effect: 'metadata',
-        reads: [{ path: TERM_REGISTRY_PATH, revision }],
-        writes: [{ path: TERM_REGISTRY_PATH, revision, content }],
-        message: `Remove terminology entry: ${canonical}`,
-      };
-      const proposal = await context.propose(
-        [operation],
-        [
+      const changeSet = await registerChangeSet(context, {
+        operations: [{ type: 'module.artifact.save', effect: 'metadata', path: TERM_REGISTRY_PATH, content: content }],
+        evidence: [
           {
             id: randomUUID(),
             snapshot: context.reader.snapshot,
@@ -485,9 +449,9 @@ export function createSearchActions(
             details: { termId: input.id, canonical },
           },
         ],
-      );
+      });
       registries.delete(snapshotKey(context.reader.snapshot));
-      return { ok: true, snapshot: context.reader.snapshot, data: { removed: input.id, proposal } } as ActionResult;
+      return { ok: true, snapshot: context.reader.snapshot, data: { removed: input.id, changeSet } } as ActionResult;
     }),
   ];
 }
@@ -517,6 +481,8 @@ export function createSearchDefinition(context: ModuleContext): ModuleDefinition
         id: 'search.panel',
         module: 'search',
         title: '全文検索',
+        category: 'research',
+        summary: '作品全体の本文を検索する',
         action: 'search.query',
         contractVersion: 1,
         kind: 'panel',
@@ -527,6 +493,8 @@ export function createSearchDefinition(context: ModuleContext): ModuleDefinition
         id: 'search.terms',
         module: 'search',
         title: '用語辞典',
+        category: 'research',
+        summary: '用語と別名、読みを管理する',
         action: 'search.terms.list',
         contractVersion: 1,
         kind: 'panel',
@@ -537,6 +505,8 @@ export function createSearchDefinition(context: ModuleContext): ModuleDefinition
         id: 'search.terms.adornment',
         module: 'search',
         title: '用語リンク',
+        category: 'research',
+        summary: '本文の用語に参照を付ける',
         action: 'search.terms.resolve',
         contractVersion: 1,
         kind: 'editor-adornment',

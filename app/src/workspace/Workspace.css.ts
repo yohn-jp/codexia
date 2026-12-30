@@ -235,6 +235,16 @@ export const panelMenuSearchInput = style({
   background: themeVars.paper,
 });
 
+export const panelMenuGroup = style({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: '0' });
+
+export const panelMenuHeading = style({
+  margin: '0',
+  paddingBlock: '0.75rem 0.25rem',
+  fontSize: '0.75rem',
+  fontWeight: '600',
+  color: themeVars.muted,
+});
+
 export const panelMenuItem = style({
   display: 'flex',
   flexWrap: 'wrap',
@@ -343,16 +353,34 @@ export const stack = style({
   background: themeVars.folio,
 });
 
+export const tabBar = style({
+  display: 'flex',
+  alignItems: 'center',
+  flex: '0 0 auto',
+  minWidth: '0',
+  borderBottom: `1px solid ${themeVars.line}`,
+  background: themeVars.toolbarBg,
+});
+
+export const tabPicker = style({
+  flex: '0 0 auto',
+  width: '4.5rem',
+  minHeight: '2rem',
+  marginInlineEnd: '0.5rem',
+  border: `1px solid ${themeVars.inputBorder}`,
+  borderRadius: '0.3rem',
+  color: themeVars.ink,
+  background: themeVars.paper,
+});
+
 export const tabs = style({
   display: 'flex',
   minWidth: '0',
-  flex: '0 0 auto',
+  flex: '1 1 auto',
   gap: '0.2rem',
   padding: '5px 0.5rem',
   scrollPaddingInline: '5px',
   overflowX: 'auto',
-  borderBottom: `1px solid ${themeVars.line}`,
-  background: themeVars.toolbarBg,
 });
 
 export const tab = style({

@@ -21,7 +21,7 @@ test('entity update requires a source revision before proposing a patch', async 
   const context = {
     reader,
     signal: new AbortController().signal,
-    async propose() {
+    async proposeChangeSet() {
       proposed = true;
       throw new Error('an update without a source revision must be rejected before proposal');
     },

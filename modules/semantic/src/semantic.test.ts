@@ -5,7 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { ChangeOperation, ModuleActionContext, ModuleContext, SnapshotId } from '@codexia/contracts';
+import type {
+  ModuleActionContext,
+  ModuleChangeOperation,
+  ModuleChangeSetProposal,
+  ModuleContext,
+  ProposalEvidence,
+  SnapshotId,
+} from '@codexia/contracts';
 import type { CandidateTerm, CanonicalSnapshotEntity } from '@codexia/module-nlp';
 import { buildEmbeddablePassages } from '@codexia/module-nlp';
 import { WorkerSupervisor } from '@codexia/module-runtime';
@@ -698,7 +705,8 @@ test('snapshot lexical notes follow source normalization and do not index malfor
 });
 
 test('semantic reranker setting is returned as a revision-guarded author proposal', async () => {
-  let proposed: ChangeOperation[] = [];
+  let proposed: ModuleChangeOperation[] = [];
+  let evidence: ProposalEvidence[] = [];
   let proposalSignal: AbortSignal | undefined;
   const controller = new AbortController();
   const context = {
@@ -715,10 +723,11 @@ test('semantic reranker setting is returned as a revision-guarded author proposa
       },
     },
     signal: controller.signal,
-    async propose(operations: ChangeOperation[], _evidence: unknown, _proposalId?: string, signal?: AbortSignal) {
-      proposed = operations;
+    async proposeChangeSet(input: ModuleChangeSetProposal, signal?: AbortSignal) {
+      proposed = [...input.operations];
+      evidence = [...(input.evidence ?? [])];
       proposalSignal = signal;
-      return { id: 'proposal-semantic-1', snapshot, operations, source: 'module' as const };
+      return { id: 'change-semantic-1', projectId: snapshot.projectId };
     },
   } as unknown as ModuleActionContext;
   const actions = createSemanticActions({} as ModuleContext);
@@ -729,12 +738,11 @@ test('semantic reranker setting is returned as a revision-guarded author proposa
   assert.equal(result.ok, true);
   assert.equal(proposed.length, 1);
   assert.equal(proposed[0]?.effect, 'project-settings');
-  assert.deepEqual(proposed[0]?.reads, [{ path: 'meta/scriptorium/modules/semantic/settings.json', revision: 'settings-rev-1' }]);
-  assert.equal(proposed[0]?.writes[0]?.path, 'meta/scriptorium/modules/semantic/settings.json');
-  assert.equal(proposed[0]?.writes[0]?.revision, 'settings-rev-1');
-  const written = proposed[0]?.writes[0]?.content;
-  assert.ok(written);
-  assert.equal(JSON.parse(written).rerankerEnabled, true);
+  assert.deepEqual(evidence[0]?.paths, [{ path: 'meta/scriptorium/modules/semantic/settings.json', revision: 'settings-rev-1' }]);
+  const [saved] = proposed;
+  assert.ok(saved?.type === 'module.artifact.save' && saved.content !== null);
+  assert.equal(saved.path, 'meta/scriptorium/modules/semantic/settings.json');
+  assert.equal(JSON.parse(saved.content).rerankerEnabled, true);
   assert.equal(proposalSignal, controller.signal);
 });
 

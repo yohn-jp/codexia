@@ -278,6 +278,8 @@ model DesktopContributionResponseItem {
   id: string;
   module: "story" | "diagnostics" | "nlp" | "semantic" | "speaker" | "assistant" | "publishing" | "mcp" | "search";
   title: string;
+  category: "research" | "story" | "proofreading" | "speaker" | "publishing" | "assistant";
+  summary: string;
   action: string;
   ...Record<never>;
 }
@@ -580,6 +582,11 @@ model PersistenceChangeSetDesktopStoryArtifactSave {
   command: { projectId: string; path: string; content: string | null; expectedVersion: int32 | null; };
 }
 
+model PersistenceChangeSetDesktopModuleArtifactSave {
+  type: "module.artifact.save";
+  command: { projectId: string; moduleId: string; path: string; content: string | null; expectedVersion: int32 | null; };
+}
+
 model PersistenceChangeSetDesktopStoryHierarchySave {
   type: "story.hierarchy.save";
   command: {
@@ -673,6 +680,7 @@ union PersistenceChangeSetDesktopOperation {
   moduleRecordSave: PersistenceChangeSetDesktopModuleRecordSave,
   storyArtifactSave: PersistenceChangeSetDesktopStoryArtifactSave,
   storyHierarchySave: PersistenceChangeSetDesktopStoryHierarchySave,
+  moduleArtifactSave: PersistenceChangeSetDesktopModuleArtifactSave,
   knowledgeNodeSave: PersistenceChangeSetDesktopKnowledgeNodeSave,
   knowledgeAliasSave: PersistenceChangeSetDesktopKnowledgeAliasSave,
   knowledgeRelationSave: PersistenceChangeSetDesktopKnowledgeRelationSave,
