@@ -24,6 +24,44 @@ import {
 import { openBackupCredential } from './backup-credential-worker.js';
 import { readCodexiaEnvironment } from './environment.js';
 
+import { readQueryAsset } from './query-assets.js';
+
+const SQL_DEPLOY_START_SELECT_STATEMENT = readQueryAsset('backup-console/lock-mutation');
+const SQL_DEPLOY_START_SELECT_RUNS = readQueryAsset('backup-console-control/deploy-start-select-runs');
+const SQL_DEPLOY_START_SELECT_STATE = readQueryAsset('backup-console-control/deploy-start-select-state');
+const SQL_DEPLOY_START_SELECT_OPERATIONS = readQueryAsset('backup-console/has-pending-operations');
+const SQL_DEPLOY_START_SELECT_RUNS_2 = readQueryAsset('backup-console-control/deploy-start-select-runs-2');
+const SQL_DEPLOY_START_INSERT_RUNS = readQueryAsset('backup-console-control/deploy-start-insert-runs');
+const SQL_MANUAL_START_SELECT_RUNS = readQueryAsset('backup-console-control/manual-start-select-runs');
+const SQL_MANUAL_START_UPDATE_RUNS = readQueryAsset('backup-console-control/manual-start-update-runs');
+const SQL_MANUAL_START_SELECT_STATE = readQueryAsset('backup-console-control/manual-start-select-state');
+const SQL_MANUAL_START_UPDATE_RUNS_2 = readQueryAsset('backup-console-control/manual-start-update-runs-2');
+const SQL_FINISH_UPDATE_RUNS = readQueryAsset('backup-console-control/finish-update-runs');
+const SQL_FINISH_UPDATE_RUNS_2 = readQueryAsset('backup-console-control/finish-update-runs-2');
+const SQL_FINISH_UPDATE_RUNS_3 = readQueryAsset('backup-console-control/finish-update-runs-3');
+const SQL_FINISH_UPDATE_RUNS_4 = readQueryAsset('backup-console-control/finish-update-runs-4');
+const SQL_FINISH_UPDATE_RUNS_5 = readQueryAsset('backup-console-control/finish-update-runs-5');
+const SQL_TERMINATE_UPDATE_RUNS = readQueryAsset('backup-console-control/terminate-update-runs');
+const SQL_DEPLOY_FINISHED_SELECT_RUNS = readQueryAsset('backup-console-control/deploy-finished-select-runs');
+const SQL_RECORD_RESTORE_SELECT_RUNS = readQueryAsset('backup-console-control/record-restore-select-runs');
+const SQL_RECORD_RESTORE_INSERT_RESTORE_DRILLS = readQueryAsset('backup-console-control/record-restore-insert-restore-drills');
+const SQL_RECONCILE_RESTORED_JOURNAL_SELECT_RUNS = readQueryAsset('backup-console-control/reconcile-restored-journal-select-runs');
+const SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS = readQueryAsset('backup-console-control/reconcile-restored-journal-update-runs');
+const SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS_2 = readQueryAsset('backup-console-control/reconcile-restored-journal-update-runs-2');
+const SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS_3 = readQueryAsset('backup-console-control/reconcile-restored-journal-update-runs-3');
+const SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_OPERATIONS = readQueryAsset(
+  'backup-console-control/reconcile-restored-journal-update-operations',
+);
+const SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_STATE = readQueryAsset('backup-console-control/reconcile-restored-journal-update-state');
+const SQL_RECONCILE_RESTORED_ABSENCE_UPDATE_RUNS = readQueryAsset('backup-console-control/reconcile-restored-absence-update-runs');
+const SQL_RECONCILE_RESTORED_ABSENCE_SELECT_RUNS = readQueryAsset('backup-console-control/reconcile-restored-absence-select-runs');
+const SQL_WITH_RESTORED_JOURNAL_SELECT_STATEMENT = readQueryAsset('backup-console-control/with-restored-journal-select-statement');
+const SQL_CREDENTIAL_SELECT_CREDENTIALS = readQueryAsset('backup-console-control/credential-select-credentials');
+const SQL_MAIN_SELECT_RUNS = readQueryAsset('backup-console-control/main-select-runs');
+const SQL_MAIN_SELECT_RUNS_2 = readQueryAsset('backup-console-control/main-select-runs-2');
+const SQL_FINISH_MANUAL_RUN = readQueryAsset('backup-console-control/finish-manual-run');
+const SQL_FINISH_DEPLOY_RUN = readQueryAsset('backup-console-control/finish-deploy-run');
+
 const execute = promisify(execFile);
 const uuid = z.uuid();
 const sourceShaSchema = z.string().regex(/^[a-f0-9]{40}$/u);
@@ -80,7 +118,7 @@ export class BackupConsoleControl {
     const client = await this.options.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(66501)');
+      await client.query(SQL_DEPLOY_START_SELECT_STATEMENT);
       const {
         rows: [existing],
       } = await client.query<{
@@ -89,10 +127,7 @@ export class BackupConsoleControl {
         image_digest: string | null;
         candidate_source_sha: string;
         candidate_image_digest: string;
-      }>(
-        "SELECT id, source_sha, image_digest, candidate_source_sha, candidate_image_digest FROM codexia_backup.runs WHERE id = $1 AND kind = 'deploy'",
-        [runId],
-      );
+      }>(SQL_DEPLOY_START_SELECT_RUNS, [runId]);
       if (existing) {
         if (
           existing.source_sha !== sourceSha ||
@@ -107,7 +142,7 @@ export class BackupConsoleControl {
       const {
         rows: [state],
       } = await client.query<{ active_revision: number | null; active_usable: boolean; active_health: string }>(
-        'SELECT active_revision, active_usable, active_health FROM codexia_backup.state',
+        SQL_DEPLOY_START_SELECT_STATE,
       );
       if (!state?.active_revision) throw new Error('Active off-VM backup destination is unavailable');
       const revision = await readBackupRevision(client, state.active_revision);
@@ -118,20 +153,19 @@ export class BackupConsoleControl {
       const credential = await this.credential(client, revision);
       if (!credential && revision.destination.offVmPolicy === 'required')
         throw new Error('Required off-VM backup credential is unavailable');
-      const { rowCount: operationCount } = await client.query(
-        "SELECT 1 FROM codexia_backup.operations WHERE state IN ('QUEUED', 'RUNNING')",
-      );
+      const { rowCount: operationCount } = await client.query(SQL_DEPLOY_START_SELECT_OPERATIONS);
       if (operationCount) throw new Error('Backup configuration operation is in progress');
-      const { rowCount } = await client.query(
-        "SELECT 1 FROM codexia_backup.runs WHERE state IN ('QUEUED', 'RUNNING') OR (state = 'UNKNOWN' AND reason_code = $1)",
-        [restoredBackupUnknownReason],
-      );
+      const { rowCount } = await client.query(SQL_DEPLOY_START_SELECT_RUNS_2, [restoredBackupUnknownReason]);
       if (rowCount) throw new Error('Another backup run requires recovery');
-      await client.query(
-        `INSERT INTO codexia_backup.runs (id, request_id, kind, revision, source_sha, image_digest, candidate_source_sha, candidate_image_digest, state, phase)
-         VALUES ($1, $2, 'deploy', $3, $4, $5, $6, $7, 'RUNNING', 'admission')`,
-        [runId, `deploy:${runId}`, revision.revision, sourceSha, imageDigest, candidateSha, candidateDigest],
-      );
+      await client.query(SQL_DEPLOY_START_INSERT_RUNS, [
+        runId,
+        `deploy:${runId}`,
+        revision.revision,
+        sourceSha,
+        imageDigest,
+        candidateSha,
+        candidateDigest,
+      ]);
       await client.query('COMMIT');
       return runId;
     } catch (error) {
@@ -161,30 +195,21 @@ export class BackupConsoleControl {
           phase: string;
           source_sha: string | null;
           image_digest: string | null;
-        }>(
-          "SELECT revision, maintenance_window_id, state, phase, source_sha, image_digest FROM codexia_backup.runs WHERE id = $1 AND kind = 'manual' FOR UPDATE",
-          [runId],
-        );
+        }>(SQL_MANUAL_START_SELECT_RUNS, [runId]);
         if (!run || !['QUEUED', 'RUNNING'].includes(run.state)) throw new Error('Manual run is not claimable');
         if (!allowedBackupMaintenanceWindow(this.options.policy, run.maintenance_window_id)) {
           if (run.state === 'RUNNING' && run.phase === 'starting' && run.source_sha === null) {
-            await client.query(
-              "UPDATE codexia_backup.runs SET state = 'BLOCKED', phase = 'blocked', reason_code = 'maintenance_window_closed', observed_at = clock_timestamp() WHERE id = $1",
-              [runId],
-            );
+            await client.query(SQL_MANUAL_START_UPDATE_RUNS, [runId]);
           }
           return false;
         }
         const {
           rows: [state],
-        } = await client.query<{ active_revision: number | null }>('SELECT active_revision FROM codexia_backup.state');
+        } = await client.query<{ active_revision: number | null }>(SQL_MANUAL_START_SELECT_STATE);
         if (state?.active_revision !== run.revision) throw new Error('Active backup revision changed');
         if (run.source_sha && (run.source_sha !== sourceSha || run.image_digest !== imageDigest))
           throw new Error('Manual run source identity changed');
-        await client.query(
-          "UPDATE codexia_backup.runs SET state = 'RUNNING', phase = 'quiescing', source_sha = $2, image_digest = $3, reason_code = NULL, observed_at = clock_timestamp() WHERE id = $1",
-          [runId, sourceSha, imageDigest],
-        );
+        await client.query(SQL_MANUAL_START_UPDATE_RUNS_2, [runId, sourceSha, imageDigest]);
         return true;
       });
       if (!admitted) throw new TerminalControlError('Maintenance window is closed');
@@ -198,7 +223,6 @@ export class BackupConsoleControl {
       throw new Error('Backup receipt input is invalid');
     const client = await this.options.pool.connect();
     try {
-      const kindClause = kind === 'manual' || kind === 'scheduled' ? "kind IN ('manual', 'scheduled')" : "kind = 'deploy'";
       const {
         rows: [run],
       } = await client.query<{
@@ -208,10 +232,7 @@ export class BackupConsoleControl {
         source_sha: string | null;
         manifest_sha256: string | null;
         evidence: Record<string, unknown> | null;
-      }>(
-        `SELECT revision, state, reason_code, source_sha, manifest_sha256, evidence FROM codexia_backup.runs WHERE id = $1 AND ${kindClause}`,
-        [runId],
-      );
+      }>(kind === 'manual' || kind === 'scheduled' ? SQL_FINISH_MANUAL_RUN : SQL_FINISH_DEPLOY_RUN, [runId]);
       if (!run?.revision || !run.source_sha) throw new Error('Backup run is not eligible to finish');
       if (run.reason_code === restoredBackupUnknownReason) throw new Error('Restored run needs independent reconciliation');
       if (
@@ -227,16 +248,10 @@ export class BackupConsoleControl {
       const sums = await readFile(join(artifactDirectory, 'SHA256SUMS'));
       const sumsSha = createHash('sha256').update(sums).digest('hex');
       if (sumsSha !== expectedManifestSha || (run.manifest_sha256 !== null && run.manifest_sha256 !== sumsSha)) {
-        await client.query(
-          "UPDATE codexia_backup.runs SET state = 'FAILED', phase = 'failed', reason_code = 'manifest_digest_mismatch', observed_at = clock_timestamp() WHERE id = $1 AND state IN ('RUNNING', 'UNKNOWN')",
-          [runId],
-        );
+        await client.query(SQL_FINISH_UPDATE_RUNS, [runId]);
         throw new Error('Backup manifest digest differs from the runner receipt');
       }
-      const { rowCount: pinned } = await client.query(
-        "UPDATE codexia_backup.runs SET manifest_sha256 = $2, phase = 'transferring', observed_at = clock_timestamp() WHERE id = $1 AND state IN ('RUNNING', 'UNKNOWN') AND (manifest_sha256 IS NULL OR manifest_sha256 = $2)",
-        [runId, sumsSha],
-      );
+      const { rowCount: pinned } = await client.query(SQL_FINISH_UPDATE_RUNS_2, [runId, sumsSha]);
       if (pinned !== 1) throw new Error('Backup manifest digest could not be pinned');
       let evidence: Record<string, unknown>;
       let finalState: 'REMOTE_VERIFIED' | 'FAILED' = 'REMOTE_VERIFIED';
@@ -259,10 +274,7 @@ export class BackupConsoleControl {
         // A retry of an UNKNOWN run can already have an unresolved remote outcome.
         // Credential failure is definitive only before the first transfer.
         if (run.state === 'UNKNOWN' && !transferAttempted) {
-          await client.query(
-            "UPDATE codexia_backup.runs SET phase = 'recovery_required', observed_at = clock_timestamp() WHERE id = $1 AND state = 'UNKNOWN'",
-            [runId],
-          );
+          await client.query(SQL_FINISH_UPDATE_RUNS_3, [runId]);
           throw new RetryableControlError(run.reason_code ?? 'transfer_failed');
         }
         const s3Failure =
@@ -274,10 +286,7 @@ export class BackupConsoleControl {
         if (!independentVerified) {
           const failedState = s3Failure.retryable ? 'UNKNOWN' : 'FAILED';
           const reason = secondaryMount && !s3Failure.retryable ? 'independent_artifact_invalid' : s3Failure.reasonCode;
-          await client.query(
-            "UPDATE codexia_backup.runs SET state = $2, phase = $3, reason_code = $4, observed_at = clock_timestamp() WHERE id = $1 AND state IN ('RUNNING', 'UNKNOWN')",
-            [runId, failedState, s3Failure.retryable ? 'recovery_required' : 'failed', reason],
-          );
+          await client.query(SQL_FINISH_UPDATE_RUNS_4, [runId, failedState, s3Failure.retryable ? 'recovery_required' : 'failed', reason]);
           if (s3Failure.retryable) throw new RetryableControlError(reason);
           throw new Error(
             secondaryMount
@@ -297,11 +306,8 @@ export class BackupConsoleControl {
         };
       }
       await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(66501)');
-      const { rowCount } = await client.query(
-        "UPDATE codexia_backup.runs SET state = $5, phase = 'complete', reason_code = $6, manifest_sha256 = $2, evidence = $3, observed_at = clock_timestamp() WHERE id = $1 AND state IN ('RUNNING', 'UNKNOWN') AND (($4 = 'deploy' AND kind = 'deploy') OR ($4 <> 'deploy' AND kind IN ('manual', 'scheduled')))",
-        [runId, sumsSha, evidence, kind, finalState, reasonCode],
-      );
+      await client.query(SQL_DEPLOY_START_SELECT_STATEMENT);
+      const { rowCount } = await client.query(SQL_FINISH_UPDATE_RUNS_5, [runId, sumsSha, evidence, kind, finalState, reasonCode]);
       if (rowCount !== 1) throw new Error('Backup receipt could not be committed');
       await client.query('COMMIT');
     } catch (error) {
@@ -332,11 +338,7 @@ export class BackupConsoleControl {
   async terminate(runId: string, kind: 'manual' | 'deploy', state: 'FAILED' | 'UNKNOWN', reasonCode: string) {
     if (!uuid.safeParse(runId).success || !/^[a-z][a-z0-9_]{1,63}$/u.test(reasonCode))
       throw new Error('Backup run termination input is invalid');
-    await this.options.pool.query(
-      `UPDATE codexia_backup.runs SET state = $3, phase = CASE WHEN $3 = 'UNKNOWN' THEN 'recovery_required' ELSE 'failed' END,
-       reason_code = $4, observed_at = clock_timestamp() WHERE id = $1 AND (($2 = 'deploy' AND kind = 'deploy') OR ($2 <> 'deploy' AND kind IN ('manual', 'scheduled'))) AND state IN ('QUEUED', 'RUNNING', 'UNKNOWN') AND reason_code IS DISTINCT FROM $5`,
-      [runId, kind, state, reasonCode, restoredBackupUnknownReason],
-    );
+    await this.options.pool.query(SQL_TERMINATE_UPDATE_RUNS, [runId, kind, state, reasonCode, restoredBackupUnknownReason]);
   }
 
   async deployInterrupted(runId: string) {
@@ -352,7 +354,7 @@ export class BackupConsoleControl {
     const {
       rows: [row],
     } = await this.options.pool.query<{ state: string; manifest_sha256: string | null; evidence: Record<string, unknown> | null }>(
-      "SELECT state, manifest_sha256, evidence FROM codexia_backup.runs WHERE id = $1 AND kind = 'deploy'",
+      SQL_DEPLOY_FINISHED_SELECT_RUNS,
       [runId],
     );
     const verified = row?.state === 'REMOTE_VERIFIED' || (row?.state === 'FAILED' && row.evidence?.offVmMethod === 'independent_mount');
@@ -389,10 +391,7 @@ export class BackupConsoleControl {
       image_digest: string | null;
       manifest_sha256: string | null;
       state: string;
-    }>(
-      'SELECT source_sha, COALESCE(image_digest, candidate_image_digest) AS image_digest, manifest_sha256, state FROM codexia_backup.runs WHERE id = $1',
-      [runId],
-    );
+    }>(SQL_RECORD_RESTORE_SELECT_RUNS, [runId]);
     if (
       !run?.source_sha ||
       !run.manifest_sha256 ||
@@ -405,11 +404,14 @@ export class BackupConsoleControl {
       throw new Error('Restore readiness receipt identifies a different backup source image');
     }
     const receiptSha = createHash('sha256').update(receiptBytes).digest('hex');
-    await this.options.pool.query(
-      `INSERT INTO codexia_backup.restore_drills (id, run_id, source_sha, manifest_sha256, receipt_sha256, api_ready)
-       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (run_id, receipt_sha256) DO NOTHING`,
-      [randomUUID(), runId, run.source_sha, receipt.checksumManifestSha256, receiptSha, Boolean(receipt.readyImageDigest)],
-    );
+    await this.options.pool.query(SQL_RECORD_RESTORE_INSERT_RESTORE_DRILLS, [
+      randomUUID(),
+      runId,
+      run.source_sha,
+      receipt.checksumManifestSha256,
+      receiptSha,
+      Boolean(receipt.readyImageDigest),
+    ]);
   }
 
   async reconcileRestoredJournal(receiptPath: string, approvedReceiptSha: string, executorFenceSha: string): Promise<void> {
@@ -424,9 +426,7 @@ export class BackupConsoleControl {
         source_sha: string | null;
         manifest_sha256: string | null;
         evidence: Record<string, unknown> | null;
-      }>('SELECT state, reason_code, source_sha, manifest_sha256, evidence FROM codexia_backup.runs WHERE id = $1 FOR UPDATE', [
-        receipt.backupId,
-      ]);
+      }>(SQL_RECONCILE_RESTORED_JOURNAL_SELECT_RUNS, [receipt.backupId]);
       if (
         !selected ||
         selected.source_sha !== receipt.sourceIdentity ||
@@ -444,61 +444,43 @@ export class BackupConsoleControl {
       const alreadyQuarantined = selected.reason_code === restoredBackupUnknownReason;
       if (alreadyQuarantined && selected.evidence?.executorFenceSha256 !== executorFenceSha)
         throw new Error('Restored journal run was fenced against different evidence');
-      await client.query(
-        `UPDATE codexia_backup.runs SET state = 'REMOTE_VERIFIED', phase = 'complete', reason_code = NULL,
-             manifest_sha256 = $2, evidence = COALESCE(evidence, '{}'::jsonb) || $3::jsonb, observed_at = clock_timestamp() WHERE id = $1`,
-        [
-          receipt.backupId,
-          receipt.sha256sumsSha256,
-          {
-            offVmMethod: 's3',
-            backupId: receipt.backupId,
-            markerSha256: receipt.markerSha256,
-            manifestSha256: receipt.sha256sumsSha256,
-            receiptSha256: approvedReceiptSha,
-            verifiedAt: receipt.verifiedAt,
-            executorFenceSha256: executorFenceSha,
-          },
-        ],
-      );
+      await client.query(SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS, [
+        receipt.backupId,
+        receipt.sha256sumsSha256,
+        {
+          offVmMethod: 's3',
+          backupId: receipt.backupId,
+          markerSha256: receipt.markerSha256,
+          manifestSha256: receipt.sha256sumsSha256,
+          receiptSha256: approvedReceiptSha,
+          verifiedAt: receipt.verifiedAt,
+          executorFenceSha256: executorFenceSha,
+        },
+      ]);
       if (alreadyQuarantined) return;
       const fenceEvidence = { executorFenceSha256: executorFenceSha, restoreTransferReceiptSha256: approvedReceiptSha };
-      await client.query(
-        `UPDATE codexia_backup.runs SET state = 'BLOCKED', phase = 'blocked',
-             reason_code = 'restored_request_not_replayed', evidence = COALESCE(evidence, '{}'::jsonb) || $1::jsonb,
-             observed_at = clock_timestamp() WHERE state = 'QUEUED'`,
-        [fenceEvidence],
-      );
-      await client.query(
-        `UPDATE codexia_backup.runs SET state = 'UNKNOWN', phase = 'recovery_required', reason_code = $1,
-             evidence = COALESCE(evidence, '{}'::jsonb) || $2::jsonb || jsonb_build_object('restoredReasonCode', reason_code),
-             observed_at = clock_timestamp() WHERE state IN ('RUNNING', 'UNKNOWN') AND reason_code IS DISTINCT FROM $1`,
-        [restoredBackupUnknownReason, fenceEvidence],
-      );
-      await client.query(
-        `UPDATE codexia_backup.operations SET state = 'BLOCKED', reason_code = 'restored_request_not_replayed',
-             evidence = COALESCE(evidence, '{}'::jsonb) || $1::jsonb, observed_at = clock_timestamp() WHERE state IN ('QUEUED', 'RUNNING')`,
-        [fenceEvidence],
-      );
-      await client.query('UPDATE codexia_backup.state SET active_usable = false, run_executor_enabled = false, executor_seen_at = NULL');
+      await client.query(SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS_2, [fenceEvidence]);
+      await client.query(SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS_3, [restoredBackupUnknownReason, fenceEvidence]);
+      await client.query(SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_OPERATIONS, [fenceEvidence]);
+      await client.query(SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_STATE);
     });
   }
 
   async reconcileRestoredAbsence(evidencePath: string, approvedEvidenceSha: string): Promise<void> {
     const evidence = missingTransferEvidenceSchema.parse(await this.readApprovedRestoreEvidence(evidencePath, approvedEvidenceSha));
     await this.withRestoredJournal(async client => {
-      const { rowCount } = await client.query(
-        `UPDATE codexia_backup.runs SET state = 'FAILED', phase = 'failed', reason_code = 'restored_no_verified_transfer',
-           evidence = evidence || jsonb_build_object('dispositionSha256', $3::text), observed_at = clock_timestamp()
-         WHERE id = $1 AND state = 'UNKNOWN' AND reason_code = $2 AND evidence ->> 'executorFenceSha256' = $4`,
-        [evidence.backupId, restoredBackupUnknownReason, approvedEvidenceSha, evidence.executorFenceSha256],
-      );
+      const { rowCount } = await client.query(SQL_RECONCILE_RESTORED_ABSENCE_UPDATE_RUNS, [
+        evidence.backupId,
+        restoredBackupUnknownReason,
+        approvedEvidenceSha,
+        evidence.executorFenceSha256,
+      ]);
       if (rowCount === 1) return;
-      const { rowCount: existing } = await client.query(
-        `SELECT 1 FROM codexia_backup.runs WHERE id = $1 AND state = 'FAILED' AND reason_code = 'restored_no_verified_transfer'
-           AND evidence ->> 'executorFenceSha256' = $2 AND evidence ->> 'dispositionSha256' = $3`,
-        [evidence.backupId, evidence.executorFenceSha256, approvedEvidenceSha],
-      );
+      const { rowCount: existing } = await client.query(SQL_RECONCILE_RESTORED_ABSENCE_SELECT_RUNS, [
+        evidence.backupId,
+        evidence.executorFenceSha256,
+        approvedEvidenceSha,
+      ]);
       if (existing !== 1) throw new Error('No matching restored journal run exists for the approved disposition');
     });
   }
@@ -509,7 +491,7 @@ export class BackupConsoleControl {
       await backupTransaction(client, async () => {
         const {
           rows: [lock],
-        } = await client.query<{ locked: boolean }>('SELECT pg_try_advisory_xact_lock($1) AS locked', [backupExecutorLock]);
+        } = await client.query<{ locked: boolean }>(SQL_WITH_RESTORED_JOURNAL_SELECT_STATEMENT, [backupExecutorLock]);
         if (!lock?.locked) throw new Error('Backup executor must stop before restoring the journal');
         await operation(client);
       });
@@ -553,9 +535,7 @@ export class BackupConsoleControl {
     if (!revision.key_id || !revision.credential_id) return null;
     const {
       rows: [record],
-    } = await client.query<{ envelope: SealedBackupCredential }>('SELECT envelope FROM codexia_backup.credentials WHERE id = $1', [
-      revision.credential_id,
-    ]);
+    } = await client.query<{ envelope: SealedBackupCredential }>(SQL_CREDENTIAL_SELECT_CREDENTIALS, [revision.credential_id]);
     if (!record) return null;
     for (const file of this.options.config.privateKeyFiles) {
       try {
@@ -736,7 +716,7 @@ async function main(argv: string[]) {
           const {
             rows: [row],
           } = await pool.query<{ state: string; manifest_sha256: string | null; evidence: Record<string, unknown> | null }>(
-            "SELECT state, manifest_sha256, evidence FROM codexia_backup.runs WHERE id = $1 AND kind IN ('manual', 'scheduled')",
+            SQL_MAIN_SELECT_RUNS,
             [arg0],
           );
           current = row;
@@ -759,7 +739,7 @@ async function main(argv: string[]) {
     } else if (command === 'recover' && args.length === 0) {
       // The host runner owns durable intent replay and service restoration. Unknown rows are
       // not rewritten here: recovery must attach a validated receipt or remain visibly unknown.
-      await pool.query("SELECT 1 FROM codexia_backup.runs WHERE state = 'UNKNOWN' LIMIT 1");
+      await pool.query(SQL_MAIN_SELECT_RUNS_2);
     } else throw new Error('Unsupported backup control command');
     if (output) process.stdout.write(`${output}\n`);
   } finally {

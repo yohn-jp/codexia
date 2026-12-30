@@ -27,6 +27,28 @@ import {
 import { openBackupCredential } from './backup-credential-worker.js';
 import { readCodexiaEnvironment } from './environment.js';
 
+import { readQueryAsset } from './query-assets.js';
+
+const SQL_PROCESS_NEXT_SELECT_STATEMENT = readQueryAsset('backup-console-executor/process-next-select-statement');
+const SQL_PROCESS_NEXT_SELECT_RUNS = readQueryAsset('backup-console-executor/process-next-select-runs');
+const SQL_PROCESS_NEXT_UPDATE_STATE = readQueryAsset('backup-console-executor/process-next-update-state');
+const SQL_PROCESS_NEXT_UPDATE_OPERATIONS = readQueryAsset('backup-console-executor/process-next-update-operations');
+const SQL_PROCESS_NEXT_SELECT_OPERATIONS = readQueryAsset('backup-console-executor/process-next-select-operations');
+const SQL_GET_RUN_STATE = readQueryAsset('backup-console-executor/get-run-state');
+const SQL_PROCESS_NEXT_UPDATE_RUNS = readQueryAsset('backup-console-executor/process-next-update-runs');
+const SQL_PROCESS_NEXT_UPDATE_RUNS_2 = readQueryAsset('backup-console-executor/process-next-update-runs-2');
+const SQL_PROCESS_NEXT_SELECT_RUNS_2 = readQueryAsset('backup-console-executor/process-next-select-runs-2');
+const SQL_PROCESS_NEXT_UPDATE_RUNS_3 = readQueryAsset('backup-console-executor/process-next-update-runs-3');
+const SQL_PROCESS_NEXT_UPDATE_RUNS_4 = readQueryAsset('backup-console-executor/process-next-update-runs-4');
+const SQL_PROCESS_NEXT_UPDATE_RUNS_5 = readQueryAsset('backup-console-executor/process-next-update-runs-5');
+const SQL_PROCESS_NEXT_UPDATE_RUNS_6 = readQueryAsset('backup-console-executor/process-next-update-runs-6');
+const SQL_PROCESS_NEXT_UPDATE_RUNS_7 = readQueryAsset('backup-console-executor/process-next-update-runs-7');
+const SQL_PROCESS_NEXT_UPDATE_STATE_2 = readQueryAsset('backup-console-executor/process-next-update-state-2');
+const SQL_PROCESS_NEXT_UPDATE_STATE_3 = readQueryAsset('backup-console-executor/process-next-update-state-3');
+const SQL_PROCESS_NEXT_SELECT_STATEMENT_2 = readQueryAsset('backup-console-executor/process-next-select-statement-2');
+const SQL_RUN_PROBE_SELECT_CREDENTIALS = readQueryAsset('backup-console-executor/run-probe-select-credentials');
+const SQL_RECORD_UPDATE_OPERATIONS = readQueryAsset('backup-console-executor/record-update-operations');
+
 interface ProbeEvidence {
   bucketVersioning?: 'enabled' | 'disabled' | 'suspended' | 'unknown';
   objectLock?: 'enabled' | 'disabled' | 'unknown';
@@ -55,12 +77,10 @@ export class BackupConsoleExecutor {
     const client = await pool.connect();
     let locked = false;
     try {
-      const { rows } = await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1) AS locked', [backupExecutorLock]);
+      const { rows } = await client.query<{ locked: boolean }>(SQL_PROCESS_NEXT_SELECT_STATEMENT, [backupExecutorLock]);
       locked = rows[0]?.locked ?? false;
       if (!locked) return false;
-      const unresolved = await client.query("SELECT 1 FROM codexia_backup.runs WHERE state = 'UNKNOWN' AND reason_code = $1 LIMIT 1", [
-        restoredBackupUnknownReason,
-      ]);
+      const unresolved = await client.query(SQL_PROCESS_NEXT_SELECT_RUNS, [restoredBackupUnknownReason]);
       if (unresolved.rowCount) return false;
       const operation = await backupTransaction(client, async () => {
         const { active_revision } = await readBackupState(client);
@@ -71,21 +91,17 @@ export class BackupConsoleExecutor {
           (active.destination.credentialMode === 'sealed-access-key'
             ? Boolean(active.key_id && privateKeys.has(active.key_id))
             : this.options.operatorCredential?.origin === active.destination.endpoint);
-        await client.query(
-          `UPDATE codexia_backup.state
-           SET executor_seen_at = clock_timestamp(), executor_key_ids = $1, active_usable = $2, executor_operator_origin = $3, run_executor_enabled = $4`,
-          [[...privateKeys.keys()], Boolean(usable), this.options.operatorCredential?.origin ?? null, Boolean(this.options.run)],
-        );
+        await client.query(SQL_PROCESS_NEXT_UPDATE_STATE, [
+          [...privateKeys.keys()],
+          Boolean(usable),
+          this.options.operatorCredential?.origin ?? null,
+          Boolean(this.options.run),
+        ]);
         // A surviving RUNNING row is from an interrupted worker. Never infer success.
-        await client.query(
-          `UPDATE codexia_backup.operations SET state = 'BLOCKED', reason_code = 'executor_interrupted',
-           observed_at = clock_timestamp() WHERE state = 'RUNNING'`,
-        );
+        await client.query(SQL_PROCESS_NEXT_UPDATE_OPERATIONS);
         const {
           rows: [queued],
-        } = await client.query<BackupOperation>(
-          "SELECT * FROM codexia_backup.operations WHERE state = 'QUEUED' ORDER BY created_at, id LIMIT 1",
-        );
+        } = await client.query<BackupOperation>(SQL_PROCESS_NEXT_SELECT_OPERATIONS);
         if (queued) await this.record(client, queued.id, 'RUNNING', null);
         return queued;
       });
@@ -96,12 +112,8 @@ export class BackupConsoleExecutor {
           // The fixed host runner acquires the host lock and repairs its durable intent first.
           // Only after it reports idle can an unjournaled worker claim be retired safely.
           await backupTransaction(client, async () => {
-            await client.query(
-              "UPDATE codexia_backup.runs SET state = 'FAILED', phase = 'failed', reason_code = 'runner_not_started', observed_at = clock_timestamp() WHERE kind IN ('manual', 'scheduled') AND state = 'RUNNING' AND phase = 'starting'",
-            );
-            await client.query(
-              "UPDATE codexia_backup.runs SET state = 'UNKNOWN', phase = 'recovery_required', reason_code = 'runner_recovery_unresolved', observed_at = clock_timestamp() WHERE kind IN ('manual', 'scheduled') AND state = 'RUNNING' AND phase <> 'starting'",
-            );
+            await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS);
+            await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS_2);
           });
         } catch {
           return false;
@@ -109,22 +121,14 @@ export class BackupConsoleExecutor {
         const run = await backupTransaction(client, async () => {
           const {
             rows: [queued],
-          } = await client.query<BackupRun>(
-            "SELECT * FROM codexia_backup.runs WHERE state = 'QUEUED' ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
-          );
+          } = await client.query<BackupRun>(SQL_PROCESS_NEXT_SELECT_RUNS_2);
           if (!queued) return null;
           if (queued.kind === 'scheduled') {
             // Existing revisions only authorize manual runs. Keep a disposition for older queued slots.
-            await client.query(
-              "UPDATE codexia_backup.runs SET state = 'BLOCKED', phase = 'blocked', reason_code = 'schedule_disabled', observed_at = clock_timestamp() WHERE id = $1",
-              [queued.id],
-            );
+            await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS_3, [queued.id]);
             return null;
           }
-          await client.query(
-            "UPDATE codexia_backup.runs SET state = 'RUNNING', phase = 'starting', reason_code = NULL, observed_at = clock_timestamp() WHERE id = $1",
-            [queued.id],
-          );
+          await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS_4, [queued.id]);
           return queued;
         });
         if (!run) return false;
@@ -136,35 +140,21 @@ export class BackupConsoleExecutor {
             if (code === 75 || code === '75') {
               const {
                 rows: [current],
-              } = await client.query<{ state: string }>('SELECT state FROM codexia_backup.runs WHERE id = $1', [run.id]);
-              if (current?.state === 'RUNNING')
-                await client.query(
-                  "UPDATE codexia_backup.runs SET state = 'QUEUED', phase = 'queued', reason_code = 'host_lock_busy', observed_at = clock_timestamp() WHERE id = $1 AND state = 'RUNNING'",
-                  [run.id],
-                );
+              } = await client.query<{ state: string }>(SQL_GET_RUN_STATE, [run.id]);
+              if (current?.state === 'RUNNING') await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS_5, [run.id]);
             } else {
               // manualStart leaves the 'starting' phase before any writer is quiesced, so a failure still in
               // 'starting' proves no side effect began and is a definitive failure, not an unknown outcome.
-              await client.query(
-                `UPDATE codexia_backup.runs SET observed_at = clock_timestamp(),
-                   state = CASE WHEN phase = 'starting' THEN 'FAILED' ELSE 'UNKNOWN' END,
-                   phase = CASE WHEN phase = 'starting' THEN 'failed' ELSE 'recovery_required' END,
-                   reason_code = CASE WHEN phase = 'starting' THEN 'runner_not_started' ELSE 'runner_interrupted' END
-                 WHERE id = $1 AND state = 'RUNNING'`,
-                [run.id],
-              );
+              await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS_6, [run.id]);
             }
           });
           return true;
         }
         const {
           rows: [result],
-        } = await client.query<{ state: string }>('SELECT state FROM codexia_backup.runs WHERE id = $1', [run.id]);
+        } = await client.query<{ state: string }>(SQL_GET_RUN_STATE, [run.id]);
         if (result?.state === 'RUNNING') {
-          await client.query(
-            "UPDATE codexia_backup.runs SET state = 'UNKNOWN', phase = 'recovery_required', reason_code = 'receipt_missing', observed_at = clock_timestamp() WHERE id = $1 AND state = 'RUNNING'",
-            [run.id],
-          );
+          await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS_7, [run.id]);
         }
         return true;
       }
@@ -184,18 +174,14 @@ export class BackupConsoleExecutor {
           after ?? (operation.kind === 'activate' && !retentionProven && verdict.state === 'PASSED' ? 'retention_unverified' : null);
         if (blocked || verdict.state !== 'PASSED' || operation.kind === 'probe') {
           if (!blocked && operation.kind === 'probe') {
-            await client.query('UPDATE codexia_backup.state SET active_health = $1 WHERE active_revision = $2', [
-              verdict.state === 'PASSED' ? 'ready' : 'degraded',
-              operation.revision,
-            ]);
+            await client.query(SQL_PROCESS_NEXT_UPDATE_STATE_2, [verdict.state === 'PASSED' ? 'ready' : 'degraded', operation.revision]);
           }
           await this.record(client, operation.id, blocked ? 'BLOCKED' : verdict.state, blocked ?? verdict.reason, evidence);
           return;
         }
         // The executor owns the applied pointer. Commit the result and the pointer together.
         await client.query(
-          `UPDATE codexia_backup.state SET active_revision = $1, applied_at = clock_timestamp(),
-           active_health = $2, active_usable = ($1::integer IS NOT NULL)`,
+          SQL_PROCESS_NEXT_UPDATE_STATE_3,
           operation.kind === 'activate' ? [operation.revision, 'ready'] : [null, 'unknown'],
         );
         await this.record(client, operation.id, 'APPLIED', null, evidence);
@@ -205,7 +191,7 @@ export class BackupConsoleExecutor {
       let discard = false;
       if (locked) {
         try {
-          await client.query('SELECT pg_advisory_unlock($1)', [backupExecutorLock]);
+          await client.query(SQL_PROCESS_NEXT_SELECT_STATEMENT_2, [backupExecutorLock]);
         } catch {
           discard = true;
         }
@@ -244,9 +230,7 @@ export class BackupConsoleExecutor {
       if (!key || !revision.credential_id) return { state: 'BLOCKED', reason: 'worker_key_unavailable' };
       const {
         rows: [record],
-      } = await client.query<{ envelope: SealedBackupCredential }>('SELECT envelope FROM codexia_backup.credentials WHERE id = $1', [
-        revision.credential_id,
-      ]);
+      } = await client.query<{ envelope: SealedBackupCredential }>(SQL_RUN_PROBE_SELECT_CREDENTIALS, [revision.credential_id]);
       try {
         if (!record || record.envelope.keyId !== revision.key_id) return { state: 'BLOCKED', reason: 'credential_unavailable' };
         credential = openBackupCredential(key, record.envelope, backupCredentialBinding(revision.destination));
@@ -259,10 +243,7 @@ export class BackupConsoleExecutor {
   }
 
   private record(client: PoolClient, id: string, state: BackupOperation['state'], reason: string | null, evidence?: ProbeEvidence) {
-    return client.query(
-      'UPDATE codexia_backup.operations SET state = $2, reason_code = $3, evidence = $4, observed_at = clock_timestamp() WHERE id = $1',
-      [id, state, reason, evidence ?? null],
-    );
+    return client.query(SQL_RECORD_UPDATE_OPERATIONS, [id, state, reason, evidence ?? null]);
   }
 }
 
