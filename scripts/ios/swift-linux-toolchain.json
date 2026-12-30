@@ -1,5 +1,6 @@
 {
-  "version": "6.3.2",
-  "url": "https://download.swift.org/swift-6.3.2-release/ubuntu2404/swift-6.3.2-RELEASE/swift-6.3.2-RELEASE-ubuntu24.04.tar.gz",
-  "sha256": "827b2e935b52425068729d277148f286b37886231299d71f9136bcffd7084339"
+  "version": "6.5.x-DEVELOPMENT-SNAPSHOT-2026-12-11-a",
+  "url": "https://download.swift.org/swift-6.5.x-branch/ubuntu2404/swift-6.5.x-DEVELOPMENT-SNAPSHOT-2026-12-11-a/swift-6.5.x-DEVELOPMENT-SNAPSHOT-2026-12-11-a-ubuntu24.04.tar.gz",
+  "signingKeyUrl": "https://swift.org/keys/automatic-signing-key-4.asc",
+  "signingKeyFingerprint": "E813C892820A6FA13755B268F167DF1ACF9CE069"
 }

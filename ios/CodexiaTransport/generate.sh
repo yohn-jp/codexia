@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-case "${1:-}" in ""|--check) ;; *) exit 2 ;; esac
+mode=${1:-}
+case "$mode" in ""|--check) ;; *) exit 2 ;; esac
+if [[ $# -gt 0 ]]; then shift; fi
 package=$(cd "$(dirname "$0")" && pwd)
 workspace=$(cd "$package/../.." && pwd)
 contract="$workspace/packages/http-contract/openapi/codexia.openapi.yaml"
@@ -11,7 +13,7 @@ scratch=$(mktemp -d "$package/.build/codexia-generate.XXXXXXXX")
 trap 'wait; rm -rf "$scratch"' EXIT
 
 # Build the locked executable while TypeSpec prepares its input.
-swift build --package-path "$package" --force-resolved-versions --jobs 4 --product swift-openapi-generator &
+swift build --package-path "$package" --force-resolved-versions --jobs 4 --product swift-openapi-generator "$@" &
 generator_pid=$!
 
 (cd "$workspace" && pnpm --filter @codexia/http-contract generate:openapi)
@@ -27,12 +29,12 @@ generate() {
     "$1/Types+Operations.swift" "$1/Client.swift"
 }
 
-if [[ "${1:-}" == --check ]]; then
+if [[ "$mode" == --check ]]; then
   generate "$scratch/repeat" &
   repeat_pid=$!
 fi
 generate "$scratch/source"
-if [[ "${1:-}" == --check ]]; then
+if [[ "$mode" == --check ]]; then
   wait "$repeat_pid"
   diff -ru "$scratch/source" "$scratch/repeat"
 fi
