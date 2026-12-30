@@ -17,6 +17,7 @@ import { findStateEventIdentityConflict } from './domain/index.js';
 import type { StoryEntity, StoryEntityType } from './domain/types.js';
 import {
   applyEntityPatch,
+  bindSceneManuscript,
   containsEntityLink,
   isRecord,
   makeStoryRelation,
@@ -28,8 +29,6 @@ import {
   relationDirectionAllowed,
   STORY_ENTITY_TYPES,
   sanitizeEntityLabels,
-  sceneManuscriptPath,
-  sceneManuscriptStub,
   serializeEntityYaml,
   storyEntityScopes,
   validateEntityReferences,
@@ -522,6 +521,7 @@ export async function buildNarrativeChangeProposal(
       if ((type === 'chapter' || type === 'scene') && (raw.order === undefined || raw.order === null)) {
         raw.order = nextSiblingOrder(entities.values(), type, type === 'chapter' ? raw.volume : raw.chapter);
       }
+      const manuscript = op.kind === 'scene.create' ? bindSceneManuscript(id, raw) : undefined;
       const entity: WorkEntity = {
         id,
         type: type as StoryEntityType,
@@ -531,12 +531,9 @@ export async function buildNarrativeChangeProposal(
       };
       setFileWrite(files, reads, writes, path, serializeEntityYaml(raw));
       entities.set(id, entity);
-      if (op.kind === 'scene.create') {
-        const manuscriptPath = sceneManuscriptPath(String(raw.volume), String(raw.chapter), id);
-        if (files.has(manuscriptPath)) fail(`Manuscript file already exists: ${manuscriptPath}`, 'operation_precondition_conflict');
-        raw.manuscript = manuscriptPath;
-        setFileWrite(files, reads, writes, path, serializeEntityYaml(raw));
-        setFileWrite(files, reads, writes, manuscriptPath, sceneManuscriptStub(id, raw.title));
+      if (manuscript) {
+        if (files.has(manuscript.path)) fail(`Manuscript file already exists: ${manuscript.path}`, 'operation_precondition_conflict');
+        setFileWrite(files, reads, writes, manuscript.path, manuscript.content);
         createdScenes.set(id, op.id);
       }
     } else if (op.kind === 'entity.update' || op.kind === 'scene.update') {

@@ -13,7 +13,7 @@ import {
   type Assertion,
   type AssertionEvidence,
   type AssertionId,
-  assertRevisionUtf16Boundary,
+  assertHierarchyPathReservations,
   type ChangeSet,
   type ChangeSetApplicationResult,
   type ChangeSetId,
@@ -25,6 +25,7 @@ import {
   type CreateChangeSetCommand,
   type CreateDocumentCommand,
   type CreateProjectCommand,
+  claimedHierarchyPaths,
   type DeleteDocumentCommand,
   type Document,
   type DocumentHeadRevisionHash,
@@ -81,11 +82,14 @@ import {
   type SaveAssertionCommand,
   type SaveDocumentCommand,
   type SaveEvidenceAnchorCommand,
+  type SaveHierarchyPathMappingCommand,
   type SaveKnowledgeAliasCommand,
   type SaveKnowledgeNodeCommand,
   type SaveKnowledgeRelationCommand,
   type SaveMentionLinkCommand,
   type SaveModuleRecordCommand,
+  storyDocumentId,
+  storyMetadata,
   type TextChange,
   textReplacementChanges,
   type UpdateDocumentCommand,
@@ -103,7 +107,7 @@ import {
   validateChangeSetOperations,
 } from './change-set-validation.js';
 import { saveFactReviewRecord } from './fact-reviews.js';
-import { assertKnowledgeConfirmation } from './knowledge-confirmation.js';
+import { assertKnowledgeConfirmation, isCurrentConfirmedAnchor, KnowledgeConfirmationError } from './knowledge-confirmation.js';
 import { applyKnowledgeMerge, knowledgeMergeOperation, planKnowledgeMerge } from './knowledge-merge.js';
 import {
   assertConfidence,
@@ -1598,6 +1602,51 @@ export class PostgresTransaction implements PersistenceTransaction {
     return mapDocument(result.rows[0]);
   }
 
+  /** Append history from an anchor write's returned rows in the same SQL statement. */
+  private writeAnchorPositions(mode: 'insert' | 'update', values: readonly unknown[]) {
+    const statement =
+      mode === 'insert'
+        ? `INSERT INTO text_anchor(project_id, id, document_id, current_revision_id, from_utf16, to_utf16, quote_sha256, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *, true AS records_history`
+        : `UPDATE text_anchor AS anchor SET current_revision_id = $3, from_utf16 = next.from_utf16, to_utf16 = next.to_utf16,
+           quote_sha256 = next.quote_sha256, status = next.status, version = anchor.version + 1, updated_at = clock_timestamp()
+         FROM unnest($4::uuid[], $5::integer[], $6::integer[], $7::text[], $8::text[], $9::integer[], $10::boolean[])
+           AS next(id, from_utf16, to_utf16, quote_sha256, status, expected_version, records_history)
+         WHERE anchor.project_id = $1 AND anchor.document_id = $2 AND anchor.id = next.id AND anchor.version = next.expected_version
+         RETURNING anchor.*, next.records_history`;
+    return this.query(
+      `WITH advanced AS (${statement}), history AS (
+         INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
+         SELECT project_id, id, document_id, version, current_revision_id, from_utf16, to_utf16, status FROM advanced WHERE records_history
+       ) SELECT * FROM advanced`,
+      values,
+    );
+  }
+
+  /** Update existing positions and append history from the same rows, including a one-anchor explicit save. */
+  private async updateAnchorPositions(
+    projectId: ProjectId,
+    documentId: DocumentId,
+    revisionId: RevisionId,
+    positions: readonly (Pick<EvidenceAnchor, 'id' | 'fromUtf16' | 'toUtf16' | 'quoteSha256' | 'status'> & {
+      expectedVersion: number;
+      recordsHistory: boolean;
+    })[],
+  ) {
+    return this.writeAnchorPositions('update', [
+      projectId,
+      documentId,
+      revisionId,
+      positions.map(anchor => anchor.id),
+      positions.map(anchor => anchor.fromUtf16),
+      positions.map(anchor => anchor.toUtf16),
+      positions.map(anchor => anchor.quoteSha256),
+      positions.map(anchor => anchor.status),
+      positions.map(anchor => anchor.expectedVersion),
+      positions.map(anchor => anchor.recordsHistory),
+    ]);
+  }
+
   private async advanceEvidenceAnchors(
     projectId: ProjectId,
     documentId: DocumentId,
@@ -1614,31 +1663,13 @@ export class PostgresTransaction implements PersistenceTransaction {
     );
     if (result.rows.length === 0) return;
     const edits = narrowTextChanges(base.markdown, changes);
-    const advanced = result.rows.map(row => advanceTextAnchor(mapEvidenceAnchor(row), edits, nextMarkdown));
-    // The rows stay locked by the SELECT above, so one statement can move every anchor and record its new position.
-    await this.query(
-      `WITH advanced AS (
-         UPDATE text_anchor AS anchor SET current_revision_id = $2, from_utf16 = next.from_utf16, to_utf16 = next.to_utf16,
-           quote_sha256 = next.quote_sha256, status = next.status, version = anchor.version + 1, updated_at = clock_timestamp()
-         FROM unnest($3::uuid[], $4::integer[], $5::integer[], $6::text[], $7::text[])
-           AS next(id, from_utf16, to_utf16, quote_sha256, status)
-         WHERE anchor.project_id = $1 AND anchor.id = next.id
-         RETURNING anchor.*
-       )
-       INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
-       SELECT project_id, id, document_id, version, current_revision_id, from_utf16, to_utf16, status FROM advanced
-       WHERE id = ANY($8::uuid[])`,
-      [
-        projectId,
-        nextRevisionId,
-        advanced.map(anchor => anchor.id),
-        advanced.map(anchor => anchor.fromUtf16),
-        advanced.map(anchor => anchor.toUtf16),
-        advanced.map(anchor => anchor.quoteSha256),
-        advanced.map(anchor => anchor.status),
-        advanced.filter(anchor => anchor.recordsHistory).map(anchor => anchor.id),
-      ],
-    );
+    const advanced = result.rows.map(row => ({
+      ...advanceTextAnchor(mapEvidenceAnchor(row), edits, nextMarkdown),
+      expectedVersion: asNumber(row.version),
+    }));
+    // The preceding SELECT locks the entire batch. The shared writer retains one statement for the whole batch.
+    const updated = await this.updateAnchorPositions(projectId, documentId, nextRevisionId, advanced);
+    if (updated.rows.length !== advanced.length) throw new Error('Locked evidence anchor batch changed during revision update');
     const unconfirmed = advanced.filter(anchor => anchor.revokesMentions).map(anchor => anchor.id);
     if (unconfirmed.length === 0) return;
     await this.query(
@@ -1858,58 +1889,45 @@ export class PostgresTransaction implements PersistenceTransaction {
     return mapKnowledgeRelation(firstRow(result));
   }
 
-  async saveEvidenceAnchor(command: SaveEvidenceAnchorCommand): Promise<EvidenceAnchor> {
-    this.ensureWritable();
-    await this.lockProject(command.projectId);
+  private async validateEvidenceAnchorTarget(command: SaveEvidenceAnchorCommand, lockHead: boolean): Promise<Document> {
     assertHash(command.quoteSha256, 'quoteSha256');
-    if (!Number.isInteger(command.fromUtf16) || !Number.isInteger(command.toUtf16) || command.fromUtf16 >= command.toUtf16) {
-      throw validationError('Evidence anchors require a non-empty UTF-16 range');
-    }
     const revision = await this.getRevision(command.projectId, command.documentId, command.revisionId);
     if (!revision) throw notFound('evidence document revision', command.revisionId);
-    // Serialize head validation with document saves; an anchor must not be
-    // created against an already-superseded revision in a concurrent writer.
-    const document = await this.lockedHead(command.projectId, command.documentId);
+    // Applying a write serializes head validation with document saves. A proposal reads the same target for its read set.
+    const document = lockHead
+      ? await this.lockedHead(command.projectId, command.documentId)
+      : await this.getDocument(command.projectId, command.documentId);
+    if (!document) throw notFound('evidence document revision', command.revisionId);
     if (document.headRevisionId !== command.revisionId) {
       throw conflict('document_revision', command.documentId, command.revisionId, document.headRevisionId);
     }
     if (bodyDigest(evidenceQuote(revision.markdown, command.fromUtf16, command.toUtf16)) !== command.quoteSha256) {
       throw validationError('Evidence quote hash does not match the referenced revision range');
     }
+    return document;
+  }
+
+  async saveEvidenceAnchor(command: SaveEvidenceAnchorCommand): Promise<EvidenceAnchor> {
+    this.ensureWritable();
+    await this.lockProject(command.projectId);
+    await this.validateEvidenceAnchorTarget(command, true);
 
     let result: QueryResult<DbRow>;
     if (command.expectedVersion === null) {
-      result = await this.query(
-        `INSERT INTO text_anchor(project_id, id, document_id, current_revision_id, from_utf16, to_utf16, quote_sha256, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-        [
-          command.projectId,
-          command.id,
-          command.documentId,
-          command.revisionId,
-          command.fromUtf16,
-          command.toUtf16,
-          command.quoteSha256,
-          command.status,
-        ],
-      );
+      result = await this.writeAnchorPositions('insert', [
+        command.projectId,
+        command.id,
+        command.documentId,
+        command.revisionId,
+        command.fromUtf16,
+        command.toUtf16,
+        command.quoteSha256,
+        command.status,
+      ]);
     } else {
-      result = await this.query(
-        `UPDATE text_anchor SET current_revision_id = $4, from_utf16 = $5, to_utf16 = $6, quote_sha256 = $7,
-           status = $8, version = version + 1, updated_at = clock_timestamp()
-         WHERE project_id = $1 AND id = $2 AND document_id = $3 AND version = $9 RETURNING *`,
-        [
-          command.projectId,
-          command.id,
-          command.documentId,
-          command.revisionId,
-          command.fromUtf16,
-          command.toUtf16,
-          command.quoteSha256,
-          command.status,
-          command.expectedVersion,
-        ],
-      );
+      result = await this.updateAnchorPositions(command.projectId, command.documentId, command.revisionId, [
+        { ...command, expectedVersion: command.expectedVersion, recordsHistory: true },
+      ]);
       if (!result.rows[0]) {
         const current = await this.query('SELECT document_id, version FROM text_anchor WHERE project_id = $1 AND id = $2', [
           command.projectId,
@@ -1922,23 +1940,8 @@ export class PostgresTransaction implements PersistenceTransaction {
         throw conflict('evidence_anchor', command.id, command.expectedVersion, current.rows[0] ? asNumber(current.rows[0].version) : null);
       }
     }
-    const anchor = mapEvidenceAnchor(firstRow(result));
-    await this.query(
-      `INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [
-        command.projectId,
-        command.id,
-        command.documentId,
-        anchor.version,
-        command.revisionId,
-        command.fromUtf16,
-        command.toUtf16,
-        command.status,
-      ],
-    );
     this.markChanged(command.projectId);
-    return anchor;
+    return mapEvidenceAnchor(firstRow(result));
   }
 
   async saveMentionLink(command: SaveMentionLinkCommand, options?: KnowledgeLinkWriteOptions): Promise<MentionLink> {
@@ -1952,8 +1955,13 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (!node) throw notFound('knowledge node', command.nodeId);
     if (command.status === 'confirmed' && !options?.preserveHistory) {
       assertLinkableKnowledgeNode(node);
-      if (!(await this.getDocument(command.projectId, anchor.documentId)))
-        throw validationError('A deleted document cannot receive a confirmed mention');
+      const document = await this.getDocument(command.projectId, anchor.documentId);
+      if (!document) throw validationError('A deleted document cannot receive a confirmed mention');
+      if (!isCurrentConfirmedAnchor(anchor, document))
+        throw new KnowledgeConfirmationError(
+          'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION',
+          'Confirm the current Text Anchor before confirming its Knowledge link',
+        );
     }
     const result = await this.query(
       `INSERT INTO mention_link(project_id, evidence_id, node_id, status, source, confidence, extractor_version)
@@ -2420,16 +2428,7 @@ export class PostgresTransaction implements PersistenceTransaction {
           break;
         case 'evidence.anchor.save': {
           const c = operation.command;
-          const document = await this.getDocument(projectId, c.documentId);
-          const revision = await this.getRevision(projectId, c.documentId, c.revisionId);
-          if (!document || !revision) throw notFound('evidence document revision', c.revisionId);
-          if (document.headRevisionId !== c.revisionId)
-            throw conflict('document_revision', c.documentId, c.revisionId, document.headRevisionId);
-          if (c.fromUtf16 >= c.toUtf16) throw validationError('Evidence anchors require a non-empty UTF-16 range');
-          assertRevisionUtf16Boundary(revision.markdown, c.fromUtf16);
-          assertRevisionUtf16Boundary(revision.markdown, c.toUtf16);
-          if (bodyDigest(revision.markdown.slice(c.fromUtf16, c.toUtf16)) !== c.quoteSha256)
-            throw validationError('Evidence quote hash does not match the referenced revision range');
+          const document = await this.validateEvidenceAnchorTarget(c, false);
           const current = await this.getEvidenceAnchor(projectId, c.id);
           if (current && current.documentId !== c.documentId) throw validationError('Evidence anchor document identity cannot change');
           resolved.set(changeSetResourceKey('document', c.documentId), {
@@ -2472,6 +2471,49 @@ export class PostgresTransaction implements PersistenceTransaction {
     return [...resolved.values()];
   }
 
+  private async assertHierarchyPathsAvailable(
+    projectId: ProjectId,
+    claimed: readonly string[],
+    mappings: readonly ModuleRecord[],
+    documentId?: DocumentId,
+  ): Promise<void> {
+    await assertHierarchyPathReservations(mappings, claimed, async id => !!(await this.getDocument(projectId, id)), documentId);
+    for (const path of claimed) {
+      const artifact = await this.getModuleRecord(projectId, 'core.artifacts', path);
+      if (artifact && artifact.value.deleted !== true) {
+        throw new PersistenceError('conflict', 'The hierarchy path already exists', { resource: 'hierarchy_path_exists', id: path });
+      }
+    }
+  }
+
+  async saveHierarchyPathMapping(command: SaveHierarchyPathMappingCommand): Promise<ModuleRecord> {
+    this.ensureWritable();
+    await this.lockProject(command.projectId);
+    const { projectId, documentId } = command;
+    const previous = await this.getModuleRecord(projectId, CORE_DOCUMENT_PATHS, documentId);
+    const claimed = claimedHierarchyPaths(command, previous?.value);
+    if (claimed.length) {
+      await this.assertHierarchyPathsAvailable(
+        projectId,
+        claimed,
+        await this.listModuleRecords(projectId, CORE_DOCUMENT_PATHS),
+        documentId,
+      );
+    }
+    return this.writeHierarchyPathMapping(command, previous?.version ?? null);
+  }
+
+  private writeHierarchyPathMapping(command: SaveHierarchyPathMappingCommand, expectedVersion: number | null): Promise<ModuleRecord> {
+    const { projectId, documentId, metadata, ...paths } = command;
+    return this.saveModuleRecord({
+      projectId,
+      moduleId: CORE_DOCUMENT_PATHS,
+      key: documentId,
+      value: { ...paths, metadata },
+      expectedVersion,
+    });
+  }
+
   private async checkHierarchyCreate(command: CreateDocumentCommand, hierarchy: HierarchyDocumentCreate, pendingChapterId?: DocumentId) {
     const { projectId, documentId } = command;
     const { kind, logicalId } = hierarchy;
@@ -2502,17 +2544,12 @@ export class PostgresTransaction implements PersistenceTransaction {
     } catch {
       throw validationError('A hierarchy creation requires path-safe identities');
     }
-    const { metadataPath, manuscriptPath } = paths;
-    const reservedPaths = manuscriptPath ? [metadataPath, manuscriptPath] : [metadataPath];
     const documents = await this.listDocuments(projectId, undefined, MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1);
     const mappingRows = await this.listModuleRecords(projectId, CORE_DOCUMENT_PATHS);
     const documentById = new Map(documents.map(document => [document.id, document]));
     const mappingById = new Map(mappingRows.map(record => [record.key, record.value]));
     function matchesLookup(document: Document, lookupId: string): boolean {
-      const metadata = mappingById.get(document.id)?.metadata;
-      const logicalId =
-        metadata && typeof metadata === 'object' && !Array.isArray(metadata) && typeof metadata.id === 'string' ? metadata.id : document.id;
-      return lookupId === document.id || lookupId === logicalId;
+      return lookupId === document.id || lookupId === storyDocumentId(document, storyMetadata(mappingById.get(document.id)));
     }
     const currentVolume = volume && documentById.get(volume.documentId);
     const currentChapter = chapter && documentById.get(chapter.documentId);
@@ -2532,27 +2569,8 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (documents.some(document => matchesLookup(document, logicalId))) {
       throw new PersistenceError('conflict', 'The hierarchy identity already exists', { resource: 'hierarchy_id_exists', id: logicalId });
     }
-    for (const mapping of mappingRows) {
-      const path = reservedPaths.find(path => mapping.value.metadataPath === path || mapping.value.manuscriptPath === path);
-      if (path) {
-        const active = documentById.has(mapping.key as DocumentId);
-        throw new PersistenceError(
-          'conflict',
-          active ? 'The hierarchy path already exists' : 'The hierarchy path is reserved by retained document history',
-          {
-            resource: active ? 'hierarchy_path_exists' : 'hierarchy_path_reserved',
-            id: path,
-          },
-        );
-      }
-    }
-    for (const path of reservedPaths) {
-      const artifact = await this.getModuleRecord(projectId, 'core.artifacts', path);
-      if (artifact && artifact.value.deleted !== true) {
-        throw new PersistenceError('conflict', 'The hierarchy path already exists', { resource: 'hierarchy_path_exists', id: path });
-      }
-    }
-    return { paths };
+    await this.assertHierarchyPathsAvailable(projectId, claimedHierarchyPaths(paths), mappingRows);
+    return paths;
   }
 
   private async createHierarchyDocument(
@@ -2560,15 +2578,17 @@ export class PostgresTransaction implements PersistenceTransaction {
     hierarchy: HierarchyDocumentCreate,
     authorId: string,
   ): Promise<DocumentWriteResult> {
-    const { paths } = await this.checkHierarchyCreate(command, hierarchy);
+    const paths = await this.checkHierarchyCreate(command, hierarchy);
     const created = await this.createDocument({ ...command, appendToEnd: true, authorId });
-    await this.saveModuleRecord({
-      projectId: command.projectId,
-      moduleId: CORE_DOCUMENT_PATHS,
-      key: created.document.id,
-      expectedVersion: null,
-      value: { ...paths, metadata: { id: hierarchy.logicalId, title: created.document.title, order: created.document.orderKey } },
-    });
+    await this.writeHierarchyPathMapping(
+      {
+        projectId: command.projectId,
+        documentId: created.document.id,
+        ...paths,
+        metadata: { id: hierarchy.logicalId, title: created.document.title, order: created.document.orderKey },
+      },
+      null,
+    );
     return created;
   }
 

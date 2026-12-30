@@ -116,6 +116,7 @@ import { buildNarrativeChangeProposal, identifyNarrativeChangeSet, verifyNarrati
 import { readStoryNotes } from './notes.js';
 import {
   applyEntityPatch,
+  bindSceneManuscript,
   buildOperation,
   isRecord,
   makeStoryRelation,
@@ -129,8 +130,6 @@ import {
   SAFE_ID,
   STORY_ENTITY_TYPES,
   sanitizeEntityLabels,
-  sceneManuscriptPath,
-  sceneManuscriptStub,
   serializeEntityYaml,
   stableJson,
   storyEntityScopes,
@@ -1078,13 +1077,14 @@ const createEntityAction: StoryActionHandler<ReturnType<typeof createEntityInput
     const volume = story.entities.get(String(data.volume));
     if (volume?.type !== 'volume') throw moduleActionInputError('`volume` must reference an existing volume id');
   }
+  let manuscript: ReturnType<typeof bindSceneManuscript> | undefined;
   if (type === 'scene') {
     const chapter = story.entities.get(String(data.chapter));
     if (chapter?.type !== 'chapter') throw moduleActionInputError('`chapter` must reference an existing chapter id');
     const volume = story.entities.get(String(data.volume));
     if (volume?.type !== 'volume') throw moduleActionInputError('`volume` must reference an existing volume id');
     if (chapter.raw.volume !== data.volume) throw moduleActionInputError('Scene chapter must belong to its volume');
-    data.manuscript = sceneManuscriptPath(String(data.volume), String(data.chapter), id);
+    manuscript = bindSceneManuscript(id, data);
     if (data.location !== undefined && story.entities.get(String(data.location))?.type !== 'location')
       throw moduleActionInputError('location must reference an existing location');
   }
@@ -1106,12 +1106,12 @@ const createEntityAction: StoryActionHandler<ReturnType<typeof createEntityInput
   if (current.revision !== null) throw Object.assign(new Error(`File already exists: ${path}`), { code: 'entity_conflict' });
   const filesToWrite: ProposedWrite[] = [{ path, revision: null, content: serializeEntityYaml(data) }];
   const readPaths = new Set([path]);
-  if (type === 'scene') {
-    const manuscript = String(data.manuscript);
-    const manuscriptFile = await readTextFile(context.reader, manuscript);
-    if (manuscriptFile.revision !== null) throw Object.assign(new Error(`File already exists: ${manuscript}`), { code: 'entity_conflict' });
-    filesToWrite.push({ path: manuscript, revision: null, content: sceneManuscriptStub(id, data.title) });
-    readPaths.add(manuscript);
+  if (manuscript) {
+    const manuscriptFile = await readTextFile(context.reader, manuscript.path);
+    if (manuscriptFile.revision !== null)
+      throw Object.assign(new Error(`File already exists: ${manuscript.path}`), { code: 'entity_conflict' });
+    filesToWrite.push(manuscript);
+    readPaths.add(manuscript.path);
   }
   const reads: FileRevision[] = [{ path, revision: null }];
   if (type === 'scene') {

@@ -1113,6 +1113,48 @@ test('document saves advance persistent anchors atomically and revoke stale ment
   assert.equal(evidence.links[0]?.status, 'proposed');
   assert.equal(evidence.history.length, 3);
 
+  const approved = await persistence.transaction(async tx => {
+    const { changeSet } = await tx.createChangeSet({
+      projectId: project.id,
+      authorId: 'author',
+      idempotencyKey: 'confirm-stale-mention',
+      operations: [
+        {
+          type: 'evidence.mention.save',
+          command: {
+            projectId: project.id,
+            evidenceId,
+            nodeId,
+            status: 'confirmed',
+            source: 'author',
+            confidence: 1,
+            extractorVersion: null,
+          },
+        },
+      ],
+      readSet: [],
+      writeSet: [{ resource: 'mention_link', id: `${evidenceId}:${nodeId}` }],
+      provenance: {
+        source: 'native-knowledge-service',
+        actorId: 'author',
+        details: { projectVersion: present(await tx.getProject(project.id)).version },
+      },
+    });
+    return tx.approveChangeSet({
+      projectId: project.id,
+      changeSetId: changeSet.id,
+      expectedVersion: changeSet.version,
+      approvedBy: 'author',
+    });
+  });
+  await assert.rejects(
+    persistence.transaction(tx =>
+      tx.applyChangeSet({ projectId: project.id, changeSetId: approved.id, expectedVersion: approved.version }),
+    ),
+    { code: 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION' },
+  );
+  assert.equal((await persistence.read(tx => tx.getMentionLink(project.id, evidenceId, nodeId)))?.status, 'proposed');
+
   const currentAnchor = present(evidence.anchor);
   const afterDelete = `${afterReplacement.slice(0, currentAnchor.fromUtf16)}${afterReplacement.slice(currentAnchor.toUtf16)}`;
   const deleteSave = saveCommand(

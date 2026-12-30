@@ -686,19 +686,6 @@ test('every persisted snapshot dependency advances the project version, while au
     }),
   );
   await commitDependency(transaction =>
-    transaction.saveEvidenceAnchor({
-      projectId: project.id as ProjectId,
-      id: evidenceId,
-      documentId: scene.document.id,
-      revisionId: saved.revision.id,
-      fromUtf16: 0,
-      toUtf16: 2,
-      quoteSha256: anchor.quoteSha256,
-      status: 'needs_review',
-      expectedVersion: anchor.version,
-    }),
-  );
-  await commitDependency(transaction =>
     transaction.saveMentionLink({
       projectId: project.id as ProjectId,
       evidenceId,
@@ -718,6 +705,19 @@ test('every persisted snapshot dependency advances the project version, while au
       source: 'author',
       confidence: 1,
       extractorVersion: null,
+    }),
+  );
+  await commitDependency(transaction =>
+    transaction.saveEvidenceAnchor({
+      projectId: project.id as ProjectId,
+      id: evidenceId,
+      documentId: scene.document.id,
+      revisionId: saved.revision.id,
+      fromUtf16: 0,
+      toUtf16: 2,
+      quoteSha256: anchor.quoteSha256,
+      status: 'needs_review',
+      expectedVersion: anchor.version,
     }),
   );
   const assertionId = randomUUID() as AssertionId;

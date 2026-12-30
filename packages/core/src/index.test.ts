@@ -3020,6 +3020,23 @@ test('native hierarchy deletion preserves revisions, evidence, reservations and 
   );
 });
 
+test('Story hierarchy writes cannot reuse a retained manuscript path', async () => {
+  const p = await hierarchy();
+  await applyNativeChangeSet(await approveDelete(p.id, { kind: 'scene', id: 's1', volumeId: 'v1', chapterId: 'c1' }));
+  const { snapshot } = await core.observe(p.id);
+  const change = operation(
+    snapshot,
+    'plot/volumes/v1/chapters/c1/scenes/s2.yaml',
+    'id: s2\ntitle: New scene\nmanuscript: manuscript/v1/c1/s1.md\n',
+  );
+  await assert.rejects(core.propose(p.id, { id: randomUUID(), source: 'author', snapshot, operations: [change] }), {
+    code: 'hierarchy_path_reserved',
+  });
+  await storeApproved(p.id, { operation: change, snapshot });
+  await assert.rejects(core.apply(p.id, change), { code: 'hierarchy_path_reserved' });
+  assert.equal((await persistence.read(reader => reader.listDocuments(p.id))).length, 2);
+});
+
 test('native hierarchy deletion rejects changed membership and ancestor moves atomically', async t => {
   for (const change of ['sibling added', 'descendant added', 'ancestor moved'] as const) {
     await t.test(change, async () => {
