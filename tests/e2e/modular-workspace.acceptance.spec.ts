@@ -1698,6 +1698,13 @@ test('full profile exposes optional lexical search and terminology without chang
   expect(sourceAfter).toBe(sourceBefore);
 });
 
+/** The author approves the requested ChangeSet and applies it as a separate step. */
+async function approveAndApplyInReview(page: Page) {
+  await page.getByRole('button', { name: persistenceLabels.approve, exact: true }).click();
+  await page.getByRole('button', { name: persistenceLabels.applyApproved, exact: true }).click();
+  await expect(page.getByRole('region', { name: persistenceLabels.applyReceipt })).toBeVisible();
+}
+
 test('an approved module proposal reaches the open manuscript', async ({ page, authorizeAuthor }) => {
   // biome-ignore lint/suspicious/noSkippedTests: the Assistant browser panel is available only in Full.
   test.skip(profile !== 'full', 'Run this acceptance with CODEXIA_PROFILE=full.');
@@ -1720,8 +1727,7 @@ test('an approved module proposal reaches the open manuscript', async ({ page, a
   await rewrite.getByRole('button', { name: 'ローカル候補を表示' }).click();
   await rewrite.getByRole('button', { name: 'この候補をレビューへ送る' }).nth(1).click();
   await show(persistenceLabels.proposalReview);
-  await page.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
-  await expect(page.locator('.pg-notice')).toContainText('PostgreSQL Revision に保存しました');
+  await approveAndApplyInReview(page);
   await expect.poll(() => readManuscriptMarkdown(page)).not.toContain(sentence);
 });
 
@@ -1748,8 +1754,7 @@ test('a registered reading becomes a work completion candidate after the author 
   await terms.getByRole('button', { name: '読みの提案を作成' }).click();
   await expect(terms.getByText('提案を作成しました。承認後に作品補完へ反映されます。')).toBeVisible();
   await show(persistenceLabels.proposalReview);
-  await page.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
-  await expect(page.locator('.pg-notice')).toContainText('PostgreSQL Revision に保存しました');
+  await approveAndApplyInReview(page);
 
   const manuscript = page.getByRole('textbox', { name: '本文' });
   await manuscript.click();

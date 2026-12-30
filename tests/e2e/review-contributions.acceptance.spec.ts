@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { ProposalStatus } from '@codexia/contracts';
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page } from '@playwright/test';
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
@@ -29,7 +28,7 @@ interface ProposalActionResult {
   ok: boolean;
   snapshot: unknown;
   data?: Record<string, unknown>;
-  proposals?: Array<{ id: string; operations: Array<{ id: string; writes: Array<{ path: string; content: string | null }> }> }>;
+  changeSets?: Array<{ id: string }>;
   error?: { code: string; message: string };
 }
 
@@ -265,12 +264,6 @@ async function readChangeSet(author: AuthorSession, projectId: string, changeSet
   );
   expect(response.ok(), await response.text()).toBe(true);
   return ((await response.json()) as { changeSet: { status: string; operations: unknown[] } }).changeSet;
-}
-
-async function readProposalStatus(author: AuthorSession, projectId: string, proposalId: string): Promise<ProposalStatus> {
-  const response = await author.fetch(`/api/projects/${encodeURIComponent(projectId)}/proposals/${encodeURIComponent(proposalId)}`);
-  expect(response.ok(), await response.text()).toBe(true);
-  return (await response.json()) as ProposalStatus;
 }
 
 const coreOnlyTest = test.extend({ optionalModules: false });
@@ -578,7 +571,7 @@ test('Story checks registered scene impact before proposing and returns from the
   }
 });
 
-test('full profile renders Story and Speaker review queues and turns both author decisions into unapproved Core proposals', async ({
+test('full profile renders Story and Speaker review queues and turns both author decisions into unapproved ChangeSets', async ({
   page,
   authorizeAuthor,
 }) => {
@@ -636,15 +629,11 @@ test('full profile renders Story and Speaker review queues and turns both author
   const zukanProposalResult = (await zukanAction.json()) as ProposalActionResult;
   expect(zukanProposalResult.ok).toBe(true);
   expect(zukanProposalResult.data?.suggestion).toMatchObject({ id: 'zukan-review-queue-item', status: 'rejected' });
-  const zukanProposalId = zukanProposalResult.proposals?.[0]?.id;
-  if (!zukanProposalId) throw new Error('The zukan action returned no proposal id');
-  expect(zukanProposalId).toBeTruthy();
-  const zukanStatus = await readProposalStatus(author, project.id, zukanProposalId);
-  expect(zukanStatus.state).toBe('proposed');
-  expect(zukanStatus.approvedOperationIds).toEqual([]);
-  expect(zukanStatus.applications).toEqual([]);
-  expect(zukanStatus.appliedOperationIds).toEqual([]);
-  expect(zukanStatus.proposal.operations[0]?.writes.map(write => write.path)).toContain(zukanPath);
+  const zukanChangeSetId = zukanProposalResult.changeSets?.[0]?.id;
+  if (!zukanChangeSetId) throw new Error('The zukan action returned no ChangeSet id');
+  const zukanChangeSet = await readChangeSet(author, project.id, zukanChangeSetId);
+  expect(zukanChangeSet.status).toBe('proposed');
+  expect(JSON.stringify(zukanChangeSet.operations)).toContain(zukanPath);
   // A profile refresh may remount the module and clear its transient notice.
   // The proposal must still leave the canonical suggestion pending until approval.
   await expect(zukanPanel.getByText('確認待ち：1件')).toBeVisible();
@@ -705,27 +694,24 @@ test('full profile renders Story and Speaker review queues and turns both author
   const selectedSceneId = new URL(page.url()).pathname.split('/scenes/')[1];
   expect(selectedSceneId).toBeTruthy();
   await openWorkspaceReviewPanel(page);
-  await expect(page.locator('.proposal-review').getByRole('heading', { name: '確認待ちの提案' })).toBeVisible();
+  const zukanCard = page.locator('.native-changeset-select').filter({ hasText: zukanChangeSetId });
+  const speakerCard = page.locator('.native-changeset-select').filter({ hasText: speakerChangeSetId });
+  await expect(zukanCard).toHaveAttribute('data-status', 'proposed');
+  await expect(speakerCard).toHaveAttribute('data-status', 'proposed');
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openWorkspaceReviewPanel(page);
-  const zukanCard = page.locator('.module-proposal-card').filter({ hasText: zukanProposalId });
-  const speakerCard = page.locator('.native-changeset-select').filter({ hasText: speakerChangeSetId });
-  await expect(zukanCard).toContainText('承認待ち');
-  await expect(speakerCard).toHaveAttribute('data-status', 'proposed');
-  await zukanCard.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
-  await expect(zukanCard).toContainText('PostgreSQL 保存済み');
-  const approvedZukanStatus = await readProposalStatus(author, project.id, zukanProposalId);
-  const zukanOperationIds = zukanProposalResult.proposals?.[0]?.operations.map(operation => operation.id) ?? [];
-  expect(approvedZukanStatus.approvedOperationIds).toEqual(zukanOperationIds);
-  expect(approvedZukanStatus.appliedOperationIds).toEqual(zukanOperationIds);
-  expect(approvedZukanStatus.applications).toHaveLength(zukanOperationIds.length);
+  await zukanCard.click();
+  await page.getByRole('button', { name: persistenceLabels.approve, exact: true }).click();
+  await page.getByRole('button', { name: persistenceLabels.applyApproved, exact: true }).click();
+  await expect(page.getByRole('region', { name: persistenceLabels.applyReceipt })).toBeVisible();
+  expect((await readChangeSet(author, project.id, zukanChangeSetId)).status).toBe('applied');
 
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/desktop/projects/${encodeURIComponent(project.id)}/scenes/${selectedSceneId}`));
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openWorkspaceReviewPanel(page);
-  await expect(zukanCard).toContainText('PostgreSQL 保存済み');
+  await expect(zukanCard).toHaveAttribute('data-status', 'applied');
   await expect(speakerCard).toHaveAttribute('data-status', 'proposed');
   const finalFiles = await readReviewFiles(project.id, [zukanPath, scenePath, correctionsPath]);
   expect(JSON.parse(finalFiles.get(zukanPath)?.trim() ?? '').status).toBe('rejected');
