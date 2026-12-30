@@ -38,7 +38,7 @@ STATEMENT: >>>
 | EXT-OPS-004 | owner向けbrowser console → Fastify /api/console/backups/* → restricted backup executor | owner sessionで保護するHTTPS。運用schemaの設定、job、receiptを扱い、operatorがAPIとexecutorを有効化 | ownerはS3保管先だけを指定する。APIはVM/SSH/IAM/operator credentialを渡さない。任意RPC・SSRF・MCP bearerを許可しない | [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理画面]、[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理UI]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約] |
 | EXT-OPS-003 | VM/backup job → local/remote backup保護先・**S3互換オブジェクトストレージ**と隔離restore | age暗号化backup/restoreとS3 HTTPS APIを使う。実S3と独立復旧hostで運用受入を行う | 原稿・認証・host履歴の扱い、鍵・宛先・保管/復旧権限を分離する。S3 writerに削除権限を与えない | [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧]、deploy/backup/、.github/workflows/push-backup.yml |
 | EXT-SHARE-001 | 公開reader → 公開コンテンツAPI | HTTPS GET /api/public/projects/:p/modules/:module/* | 共有リンクの対象範囲だけを読み取る。範囲外の本文・非公開Evidenceは対象外 | [LINK: DOC-DESIGN-PUBLISHING, 公開設計]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約] |
-| EXT-IOS-001 | iOS SwiftUI native app → Codexia API/OAuth | 共有OpenAPIから生成したSwift型付きclient、OSのOAuth public client/PKCE callback、URLSessionによるHTTPS | bundleにclient secretを埋め込まず、Keychainでrefresh tokenを管理する。nativeの保護journalを使い、Core/API権限を共通にする | [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOSのSwiftUI設計]、[LINK: DOC-DEPLOYMENT-IOS-CLIENT, 配布・実機受入] |
+| EXT-IOS-001 | iOS SwiftUI native app → Codexia API/OAuth | 共有OpenAPIから生成したSwift型付きclient、OSのOAuth public client/PKCE callback、URLSessionによるHTTPS | bundleにclient secretを埋め込まず、Keychainでrefresh tokenを管理する。保護された端末内永続化を使い、Core/API権限を共通にする | [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOSのSwiftUI設計]、[LINK: DOC-DEPLOYMENT-IOS-CLIENT, 配布・実機受入] |
 
 この台帳には認証が成功した/通信可能であるという判定を含めない。EXT-OPS-003の具体的な保管先など、保護情報は公開Markdownへ平文で書かない。Secretの**名称、責任、参照元、更新/失効方式**を記述し、値は環境のsecret managerに置く。
 <<<
@@ -102,7 +102,7 @@ STATEMENT: >>>
 - Tool名、入力/出力Schema、権限、snapshot、エラー、timeout、replay、処理上限の物理一覧は modules/mcp/src/tools/ のregistrarとshared action descriptorから抽出し、将来のschemaツールで実装と突合する。
 - HTTP は公式 SDK v2 のサーバーファクトリーからツールを登録し、認可済み Core action を呼ぶ。
   プロトコルの採用版と互換期限は [LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP 移行設計] に従う。
-  HTTP への接続後もツールごとの effect を判定する。内部 LLM 実行の拡張は凍結する。
+  HTTP への接続後もツールごとの effect を判定する。サーバー内の生成LLM実行の拡張は凍結する。iOSの端末内実行は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-on-device-intelligence, 端末内推論]に従い、外部MCPへ公開しない。
 - 代表検証候補は tests/integration/mcp-acceptance.test.mjs と packages/api/src/oauth-mcp.test.ts。各toolのpositive/negative境界まで証明できるかは別途監査する。
 <<<
 

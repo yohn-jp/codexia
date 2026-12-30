@@ -101,22 +101,26 @@ STATEMENT: >>>
 | 入口 | `/desktop/` | iOSアプリアイコン・許可されたアプリdeep link |
 | 作品・文書 | `/desktop/projects/:projectId` / `.../scenes/:documentId` | ネイティブのライブラリ／構成／編集画面への経路。/mobile/ URLを使用しない |
 | 作業面 | 可動式Workspace、タブ、構成、原稿、知識、レビュー | 本文中心のネイティブ画面、必要時に構成・保存・知識を表示 |
-| 遷移の保護 | ブラウザー内の下書きjournalと遷移guard | 保護されたiOS下書きjournalとネイティブguard |
+| 遷移の保護 | ブラウザー内の下書きjournalと遷移guard | 保護されたiOS端末内永続化とネイティブguard |
 | 共通契約 | Core/API・認証認可・Revision/receipt/競合復旧 | 同じCore/API・認証認可・Revision/receipt/競合復旧 |
 
 ~~~mermaid
 flowchart TD
-    I["iOS SwiftUIの起動"] --> AUTH["システムOAuth + PKCE"]
-    AUTH --> LIB["ライブラリ / 作品"]
+    I["iOS SwiftUIの起動"] --> LOCAL{"以前に確認した作者の取得済み領域"}
+    LOCAL -->|利用可能| LIB["ライブラリ / 作品"]
+    LOCAL -->|初回・再認証が必要| AUTH["システムOAuth + PKCE"]
+    AUTH --> LIB
     LIB --> TREE["構成 / 目次"]
     TREE --> WRITE["執筆 / TextKit 2"]
     WRITE -->|保護済み遷移| REF["知識 / 提案確認 / 履歴"]
     WRITE -->|一時参照| SHEET["ネイティブシート: 構成・保存状況"]
     SHEET -->|閉じる、入力状態保持| WRITE
     REF -->|作業文脈を保持| WRITE
-    WRITE -->|ローカル保護 + API receipt| REC["下書き / 保存中 / 競合 / 結果不明"]
+    WRITE -->|端末保存・通信可能時に同期| REC["端末保存 / 同期済み / 競合 / 結果不明"]
     REC --> WRITE
 ~~~
+
+iOSは取得済みの作者領域を通信なしで開き、閲覧・編集できる。初回取得、別作者への切替え、既知の失効、再接続時の認可と同期は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-6-draft-journal-and-recovery-contract, 端末内永続化・同期と復旧]に従う。未取得の作品や資料を空の確定データとして表示しない。
 
 旧Mobile Webの`/mobile/`・`?view=`・Ionic参照sheetを製品導線に採用せず、互換性も保証しない。画面の幅に応じてWebがモバイル執筆shellを自動選択する設計は採用しない。iOS画面の詳細は [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]。
 <<<

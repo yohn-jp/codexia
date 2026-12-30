@@ -23,7 +23,7 @@ TITLE: 目標と境界
 [TEXT]
 MID: 9ccb41de683c863b9788066257f012a5
 STATEMENT: >>>
-対象端末は個人所有のiPhoneとする。ビルドと端末受入にはmacOS上のXcodeを使う。macOS用の執筆クライアントは対象外とする。クライアントの構成は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-1-decision-and-scope, iOSの採用方針と適用範囲]、画面遷移は[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用者向け画面遷移]に従う。端末にはサーバー側の[LINK: DOC-ARCHITECTURE-CORE, Core]、DB、MCPを配布しない。
+対象端末は個人所有のiPhoneとする。ビルドと端末受入にはmacOS上のXcodeを使う。macOS用の執筆クライアントは対象外とする。クライアントの構成は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-1-decision-and-scope, iOSの採用方針と適用範囲]、画面遷移は[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用者向け画面遷移]に従う。端末にはサーバー側の[LINK: DOC-ARCHITECTURE-CORE, Core]、PostgreSQL、MCPを配布しない。端末内永続化と推論の責務はiOS設計に従う。
 
 Webのstatic assetはCloudflare Accessの背後で配信する。iOS appからHTTPS APIへの接続、公開OAuth client、PKCE、owner/project/effect認可の条件は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]と[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]が所有する。Webと同じhostnameへの配備だけでは、Accessに依存しないAPI到達性を証明**しない**。ingressの構成は[配備概要](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)を参照する。
 
@@ -60,7 +60,7 @@ STATEMENT: >>>
 - iOS appのHTTPS URLSession通信では、設定されたAPI originと許可されたAPI pathだけを使う。cross-origin redirectとambient cookieを拒否し、上流IdPのID TokenをAPI bearerに使わず、公開readerのoriginを分離する。認証・認可の詳細はAPI契約に従う。
 - tokenの期限切れ・取消し、credential失効、API停止、応答喪失、競合、logoutの後も、保留中の下書きを復旧できる状態に保つ。Desktopと異なるAPI権限をappに付与しない。
 - logout時は保持中のAT/RTを公式RFC 7009 endpoint `POST /api/auth/oauth2/revoke`で失効し、応答未確認を成功扱いしない。下書きは保持する。offline grantの失効をbrowser session終了だけで推定しない。
-- jobとevent streamはiOS clientの受入条件に含め、実機で検証する。対応状況はCI/PRの証拠に記録する。
+- jobとevent streamはiOS clientの受入条件に含め、実機で検証する。通信断・中断からの復帰、取得済みデータのオフライン利用、端末内AIの利用不能時にも原稿編集を継続できることを確認する。対応状況はCI/PRの証拠に記録する。
 <<<
 
 [[/SECTION]]
@@ -75,7 +75,7 @@ MID: f563948bda54f5f4d6d153e4f2219251
 STATEMENT: >>>
 CIが生成する未署名IPAは、端末にinstallできる持続的な署名済みappではない。無償Personal Team署名は通常、provisioningの有効期間と登録端末数に制限がある。提案されている無償sideload/re-sign経路は独立検証が必要である。根拠なく、永久に無償でinstall可能、無償programでTestFlightに対応、または第三者署名toolがcredentialを安全に扱うと主張しない。
 
-- 利用可能なhardwareに対応する、文書化済みの最小権限署名flowを使う。bundle identifierが維持され、upgrade/re-sign/reinstall後も保護されたlocal draft journalが残ることを検証する。
+- 利用可能なhardwareに対応する、文書化済みの最小権限署名flowを使う。bundle identifierが維持され、上書き更新・再署名後も保護された端末内の未確定原稿・操作記録が残ることを検証する。アプリ削除による端末内データの消失は別の事象であり、再インストールだけで復旧するとは仮定しない。
 - 個人端末での受入はApp Store、TestFlight、一般配布、Androidの採用を意味しない。install経路は製品UI architectureとは別に定める。
 <<<
 
