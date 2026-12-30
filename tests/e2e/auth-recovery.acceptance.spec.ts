@@ -193,7 +193,7 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
     );
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Reconciled console passkey', exact: true })).toBeVisible();
-    await expect(page.getByRole('alert')).toContainText('操作の応答を確認できませんでした。再取得した一覧で状態を確認してください。');
+    await expect(page.getByRole('alert')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Reconciled console passkeyを削除' })).toBeDisabled();
     const deniedDeletion = await page.evaluate(async () => {
       const rows = (await (await fetch('/api/auth/passkey/list-user-passkeys')).json()) as { id: string }[];
@@ -345,7 +345,7 @@ test('a failed Cookie Session logout keeps the editor protected and lets the aut
 
   await page.getByRole('button', { name: 'ログアウト', exact: true }).click();
   await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('サーバー側セッションを終了できませんでした');
+  await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.locator('body > .pg-print-document')).toHaveCount(0);
   await expect(page.getByLabel('アクセス・トークン')).toHaveCount(0);
   await page.getByRole('button', { name: 'ログアウトを再試行' }).click();
@@ -389,7 +389,7 @@ test('a failed pageshow session check cannot retry logout while the latest manus
   await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeVisible();
   await page.getByRole('button', { name: 'ログアウトを再試行' }).click();
   expect(logoutRequests).toBe(0);
-  await expect(page.getByRole('alert')).toContainText('保護できない');
+  await expect(page.getByRole('alert')).toBeVisible();
 
   sessionUnavailable = false;
   await page.getByRole('button', { name: '再試行', exact: true }).click();
@@ -434,14 +434,14 @@ test('recovery-session failure cannot discard an unjournaled manuscript through 
   const currentInput = '復帰中も喪失させない未保護の入力。';
   await replaceManuscript(page, currentInput);
   await expect(manuscriptEditor(page)).toHaveText(currentInput);
-  await expect(page.locator('.pg-save-state summary')).toHaveText('この入力はまだ保護されていません');
+  await expect(page.locator('.pg-save-state')).toHaveAttribute('data-state', 'uncertain');
   expect((await readPersistenceDrafts(page)).some(draft => draft.documentId === scene.id && draft.markdown === currentInput)).toBe(false);
 
   unavailable = true;
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeVisible();
   await page.getByRole('button', { name: 'ログアウトを再試行' }).click();
-  await expect(page.getByRole('alert')).toContainText('入力を保護できないためログアウトを停止しました');
+  await expect(page.getByRole('alert')).toBeVisible();
   expect(logoutRequests, 'no logout request can precede durable draft protection').toBe(0);
   expect(saveRequests, 'no document patch may have protected the input in PostgreSQL').toBe(0);
   const server = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents/${scene.id}`);

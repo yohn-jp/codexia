@@ -8,16 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { admitCertifiedDeployment, assertBootstrapRelease } from './admission.mjs';
 import { acquireHostLock, HostLockBusy, hostLockFile, hostLockFree, withHostLock } from './lock.mjs';
-import {
-  ANSIBLE_STAGES,
-  ansibleCommand,
-  ansibleStages,
-  PHASES,
-  reconcileLifecycle,
-  runPhases,
-  StateUnknown,
-  selectPhases,
-} from './phases.mjs';
+import { ansibleCommand, PHASES, reconcileLifecycle, runPhases, StateUnknown, selectPhases } from './phases.mjs';
 import { targetFromEnvironment } from './target.mjs';
 import {
   assertCreatesObservedAbsent,
@@ -192,11 +183,7 @@ test('phases keep the fixed order and at least one change is required', () => {
   assert.deepEqual([...PHASES], ['host-config', 'backend-hold', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
 });
 
-test('Ansible keeps host → secrets → base and receives the target without GitHub variables', () => {
-  assert.deepEqual(ansibleStages(['host', 'secrets', 'base']), [...ANSIBLE_STAGES]);
-  assert.deepEqual(ansibleStages(['secrets', 'base']), ['secrets', 'base']);
-  for (const bad of [['base', 'host'], ['host', 'base', 'secrets'], ['auth-runtime'], ['host', 'host']])
-    assert.throws(() => ansibleStages(bad));
+test('Ansible receives the target without GitHub variables', () => {
   const command = ansibleCommand({ inventory: '/i.yml', stage: 'base', target });
   assert.deepEqual(command.args.slice(-2), ['-e', 'codexia_stage=base']);
   assert.deepEqual(Object.keys(command.env).sort(), [
@@ -401,22 +388,26 @@ test('APT excludes both lock owners before mutation and neither path leaks the h
   t.after(() => fs.rmSync(state, { recursive: true, force: true }));
   const file = hostLockFile(state);
   const journal = path.join(state, 'deploy-transaction.json');
+  const entered = path.join(state, 'entered');
   fs.writeFileSync(journal, 'not-a-valid-journal');
   const lifecycle = path.resolve(here, '../../../deploy/ansible/lifecycle.mjs');
   const fixture = lockTable => `
     import fs from 'node:fs';
     const read = fs.readFileSync;
     const stat = fs.statSync;
-    fs.readFileSync = (file, ...args) => file === '/proc/locks' ? ${JSON.stringify(lockTable)} : read(file, ...args);
+    fs.readFileSync = (file, ...args) => {
+      if (file === '/proc/locks') return ${JSON.stringify(lockTable)};
+      if (file === 0 || file === ${JSON.stringify(journal)}) fs.writeFileSync(${JSON.stringify(entered)}, '');
+      return read(file, ...args);
+    };
     fs.statSync = (file, ...args) => file === '/var/lib/dpkg/lock-frontend'
       ? { dev: 0x820n, ino: 1234n, isFile: () => true }
       : stat(file, ...args);
   `;
   // A real flock is acquired by each entry point; only the host's unrelated dpkg observation is substituted.
   const lockRecord = '1: POSIX  ADVISORY  WRITE  449 08:20:1234 0 EOF\n';
-  const preload = `data:text/javascript,${encodeURIComponent(fixture(lockRecord))}`;
-  const run = (...args) =>
-    spawnSync(process.execPath, ['--import', preload, ...args], {
+  const run = (lockTable, ...args) =>
+    spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(fixture(lockTable))}`, ...args], {
       encoding: 'utf8',
       env: {
         ...process.env,
@@ -427,23 +418,27 @@ test('APT excludes both lock owners before mutation and neither path leaks the h
       },
     });
   for (const operation of ['deploy', 'recover']) {
-    const result = run(lifecycle, operation);
+    const result = run(lockRecord, lifecycle, operation);
     assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, /apt\/dpkg is changing packages/u);
+    assert.equal(fs.existsSync(entered), false);
     assert.equal(hostLockFree(state), true);
     assert.equal(fs.readFileSync(journal, 'utf8'), 'not-a-valid-journal');
+    // With the package-manager lock absent, the same invalid downstream input is reached.
+    assert.equal(run('', lifecycle, operation).status, 1);
+    assert.equal(fs.existsSync(entered), true);
+    fs.rmSync(entered);
   }
-  const engine = run(
+  const engineArgs = [
     '--input-type=module',
     '-e',
     `
     import { acquireHostLock } from ${JSON.stringify(path.join(here, 'lock.mjs'))};
     acquireHostLock(${JSON.stringify(path.dirname(file))}).release();
   `,
-  );
-  assert.equal(engine.status, 1);
-  assert.match(engine.stderr, /apt\/dpkg is changing packages/u);
+  ];
+  assert.equal(run(lockRecord, ...engineArgs).status, 1);
   assert.equal(hostLockFree(state), true);
+  assert.equal(run('', ...engineArgs).status, 0);
 });
 
 test('a retained errored.tfstate blocks further changes and is made owner-only', async () => {

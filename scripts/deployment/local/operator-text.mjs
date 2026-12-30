@@ -57,6 +57,8 @@ const BLOCKER = {
   'incomplete-state-evidence': '観測の証跡が不足しています',
   'incompatible-ordinary-update': '通常更新では扱えない変更を含みます',
   'missing-preservation-evidence': '保全（バックアップ）の証跡がありません',
+  'database-schema-plan-unverified': 'DBスキーマの変更計画を確認できません。DB・Backendの変更は開始しません',
+  'destructive-schema-change-without-backup': '破壊的DB変更には検証済みバックアップが必要です（省略不可）',
   'missing-backup-destination': '更新前バックアップの保存先が未設定です',
   'unsupported-api-epoch-change': 'API epoch が基準版以降の正方向更新ではないか、稼働中の Frontend が一致しません',
   'legacy-operator-oidc': '廃止した運用者設定OIDCの認証設定が残っています。管理OIDCへ移行してから更新してください',
@@ -109,10 +111,6 @@ export function describeWindow(window, { timeZone } = {}) {
   };
   return [`この承認の有効期間: ${format(window.notBefore)} から ${format(window.notAfter)} まで`];
 }
-
-/** Local time of one instant with its zone name (Device Flow expiry, approval expiry). */
-export const localTime = (value, { timeZone } = {}) =>
-  describeWindow({ notBefore: value, notAfter: value }, { timeZone })[0].split(' から ')[0].replace('この承認の有効期間: ', '');
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Cloudflare resources (UX-18): the IaC address and UUID are secondary to the real name and kind.

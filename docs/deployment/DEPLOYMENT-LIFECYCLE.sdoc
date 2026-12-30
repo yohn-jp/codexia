@@ -268,15 +268,15 @@ MID: 6db3368fcec06708175627094973c024
 STATEMENT: >>>
 本番の実行系統は Bootstrap / Activation（R4・R5・R6）、Update（R8）、Recovery（R1・R2・R3）の三つとする。Preflightは共通の読取専用入口である。R7は廃止し、非互換releaseを実行する経路を持たない。
 
-API epoch、Full profile、schema release binding/fingerprint、persistence format、Better Auth schema、公開OAuth設定を引き続き独立に検証する。アプリschemaと認証schemaの版差は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 版間移行ステップ] で導入済み版から候補版まで適用できる場合に、R8の明示承認付き変更として扱う。それ以外の互換性のない既存環境は無変更で停止する。API epochの正方向更新は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW-api-epoch-step, API epochの更新] の明示承認付き変更とする。逆行するAPI epoch差や永続化形式の非互換更新が将来必要になったときは、その具体的なデータ・認証・配備要件を別途承認するまで実装しない。移行ステップは既存の配備トランザクションで適用し、汎用的な移行契約catalog、Cutover executor、専用Workflow・journal・Cloudflare fence・CI fixtureを再導入しない。
+API epoch、Full profile、schema fingerprint、persistence format、Better Auth schema、公開OAuth設定は独立に検証する。DBの物理差分・意味変換は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 宣言的移行と意味変換] に従いR8で承認付き収束する。正方向API epoch更新は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW-api-epoch-step, API epochの更新] に従う。逆行・永続化形式非互換の無承認更新は拒否し、専用executor、workflow、journalを追加しない。
 
 DBが真に不在で新規installが明示承認された場合はR4を利用する。DBの削除はBootstrapの責務ではなく、既存データを持つ環境の初期化・変換・復旧を暗黙に行わない。
 
-Preflightは観測、候補identity、変更軸、必要な操作・承認・保全/復旧・受入条件を非秘密の計画として返す。計画は環境/host/DB/旧・候補identity/証拠/意図/有効期間に束縛しdigestで固定する。承認は別環境・別artifact・変更後のsourceに流用できない。queue/host lock取得後に対象と現状態を再照合する。drift・期限切れ・未知transactionでは停止する。
+Preflightは認定release・対象の共通identityを確定し、独立して取得可能なCloudflare構成、VM、Frontend/Backend成果物、DBの観測を並行して取得する。各対象が所有する単一desired（既存HCL、Ansible/Quadlet、認定成果物、宣言schema）との差分を、一致・変更あり・不明/阻害として一覧と依存・既存承認に集約する。対象ごとの同一Planを拘束し対象変更で再計画する。一致はapply・再起動・再認証を省略する。個別不明は当該対象と真の依存先だけを停止し、共通identity/認定/排他不明は全体を停止する。公開gateの安全とDB保全は緩めず、全必要対象が収束した場合だけ正常完了とする。新DAG、状態台帳、歴代desired、別CLIは設けない。
 
 R2 で復元した DB の公開は R3 に引き渡す。復元操作 ID、証拠の digest、対象 identity、候補、元 writer の遮断、承認期限を同じ計画に結び付ける。既存の保護された VM 管理経路と共通 Ansible 配備トランザクションを使う。restore 意図で R4〜R6 に進入しない。[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡しの詳細]
 
-通常更新はVMローカルから共通配備処理を起動する。将来のActionsは同じ承認・認定・互換性・排他・復旧を使用する。本人Passkey・単一writerを維持する。純新規R4〜R6にbackup/独立復元を要求せず、既存データ採用・復旧・通常更新・ACTIVE後の受入では要求する。公開後の新規書込みを無視して旧backupを復元しない。
+通常更新はVMローカルから共通配備処理を起動する。将来のActionsも同じ実装を用いる。純新規R4〜R6にbackup/独立復元は不要、既存データ採用・復旧・ACTIVE後の運用受入では必要。R8の条件は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] に従う。公開後の書込みを無視して旧backupを復元しない。
 <<<
 
 [[/SECTION]]
@@ -349,7 +349,7 @@ TITLE: 排他・再開・証跡
 MID: 90e21d2bd4250037f48cb232387a2e25
 STATEMENT: >>>
 - Bootstrap、Activation、Maintenance、Frontend/Backend mutationは同じ環境のproduction slotを共有する。保守状態はWorkflow寿命を越えて維持し、runner終了やowner登録待ちで解除しない。通常releaseは保守中に公開状態を変更しない。writer変更・backup・Auth初期化は既存host lockを再利用し、取得後に対象・前提・identityを再照合する。別lock/writer controllerを作らない。
-- mutation前にdurable操作記録を作り、対象・意図・承認・DB cluster・候補/旧identity・完了checkpoint・保全を必要とする操作のbackup receiptを束縛する。既存deploy transactionと矛盾する第二台帳を作らない。失敗・中断時は記録と現状態を照合し、同一操作の既知checkpointの再開または承認済み復旧のみを許す。
+- 既存DB・Backendのdurable操作記録は対象・意図・承認・DB cluster・候補/旧identity・必要なbackup receiptを拘束する。他対象は既存管理記録と実状態を使用する。中断後は同じrunで残差のみ再計画し、部分適用・不明を区別して報告する。新checkpointや台帳は作らない。
 - Bootstrapは段階完了と新規install intentを永続的に識別する。schema初期化済みだがgrant/installation marker未作成の場合、既存owner DBや未知DBと区別できる証拠がなければ停止する。同一cluster・承認済み新規意図・owner未登録が証明できる場合に限り再開。grantの発行と登録キーの引渡し、期限切れ、owner登録、setup停止からactivationの各中断を扱い、Secret/ownerを再生成しない。
 - 成功状態は `STAGED`（成果物）、`BOOTSTRAPPED`（基盤）、`SETUP_PENDING`（本人登録待ち）、`ACTIVATION_READY`（配備準備）、`ACTIVE`（公開配備の実測成功、Consoleによる保全設定が可能）、`ACCEPTED`（独立復元を含む実環境運用受入）を区別する。これらは契約上の意味であり既存API/DB enumの変更を自動要求しない。停止・復旧待ち・不明を成功としない。一時承認と保守状態を完了後に解除して通常運用へ戻る。
 <<<

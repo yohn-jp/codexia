@@ -7,6 +7,7 @@ import {
   COAUTHOR_EFFECTS,
   type EffectClass,
   isModulePreservationArchivePath,
+  isPrivateProposalApplication,
   isPrivatePublishingPath,
   normalizedProposal,
   type ProposalCreator,
@@ -41,6 +42,7 @@ import type { CoauthorGrant } from './native-changesets.js';
 import { assertPersistedProposal, assertUserOperationPaths, operationDigest, proposalDigest } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
+import type { Manifest } from './snapshot-manifest.js';
 
 const AUTHORITY = 'core.authority.proposals';
 /** The delegated project-writing boundary is shared by registration and replay. */
@@ -164,7 +166,7 @@ async function nativeReviewItem(
 export class ModuleProposals {
   constructor(
     private readonly persistence: Persistence,
-    readModel: Pick<CoreReadModel, 'snapshotIndex' | 'logicalId'>,
+    readModel: Pick<CoreReadModel, 'logicalId'>,
   ) {
     this.applyOperation = new ApplyOperation(readModel);
   }
@@ -352,7 +354,7 @@ export class ModuleProposals {
       if (advanced && !(project && observed < project.version && proposal.operations.every(updatesExistingMetadata))) {
         fail(409, 'project_version_conflict', 'Project version changed; observe the project again and regenerate the proposal');
       }
-      const manifest = await constructCurrentManifest(transaction, projectId);
+      const manifest = await constructCurrentManifest(transaction, projectId, project);
       // Read once, and only for a proposal that creates hierarchy.
       let mappings: ReturnType<typeof transaction.listModuleRecords> | undefined;
       const hierarchyMappings = () => {
@@ -395,7 +397,15 @@ export class ModuleProposals {
           operationIds: proposal.operations.map(operation => operation.id),
           authorScope: actorId,
         });
-        for (const operation of proposal.operations) await this.applyIn(transaction, projectId, operation, proposal.id);
+        // Approval and receipt records do not affect the projected content or project version.
+        // Reuse the transaction-local state, never a committed-version cache.
+        let currentManifest: Manifest | undefined = manifest;
+        for (const operation of proposal.operations) {
+          ({ manifest: currentManifest } = await this.applyIn(transaction, projectId, operation, {
+            coauthorProposalId: proposal.id,
+            currentManifest,
+          }));
+        }
         const applied = await this.proposalStatus(transaction, projectId, proposal.id);
         if (applied?.status.state !== 'applied') throw new Error('Coauthor batch did not apply every operation');
         const after = await transaction.getProject(pid(projectId));
@@ -461,17 +471,33 @@ export class ModuleProposals {
   }
 
   /** `appliedBy` is whoever asked for the application; the content stays attributed to the approver. */
-  async apply(projectId: string, operation: ChangeOperation, appliedBy?: string): Promise<ApplyReceipt> {
-    return this.persistence.transaction(transaction => this.applyIn(transaction, projectId, operation, undefined, appliedBy));
+  async apply(
+    projectId: string,
+    operation: ChangeOperation,
+    appliedBy?: string,
+    canReadApplication?: (status: ProposalStatus, receipt: ApplyReceipt) => boolean,
+  ): Promise<ApplyReceipt> {
+    return this.persistence.transaction(
+      async transaction => (await this.applyIn(transaction, projectId, operation, { appliedBy, canReadApplication })).receipt,
+    );
   }
 
   private async applyIn(
     transaction: PersistenceTransaction,
     projectId: string,
     operation: ChangeOperation,
-    coauthorProposalId?: string,
-    appliedBy?: string,
-  ): Promise<ApplyReceipt> {
+    {
+      coauthorProposalId,
+      appliedBy,
+      canReadApplication,
+      currentManifest,
+    }: {
+      coauthorProposalId?: string;
+      appliedBy?: string;
+      canReadApplication?: (status: ProposalStatus, receipt: ApplyReceipt) => boolean;
+      currentManifest?: Manifest;
+    },
+  ): Promise<{ receipt: ApplyReceipt; manifest?: Manifest }> {
     try {
       assertChangeOperation(operation);
     } catch (error) {
@@ -509,12 +535,12 @@ export class ModuleProposals {
 
     const applicationFor = (status: ProposalStatus) =>
       status.applications.find(receipt => receipt.operationId === operation.id && receipt.generation === operation.generation);
-    const recordApplication = async (receipt: ApplyReceipt) => {
-      // All exact approved copies describe the same applied operation.
+    const recordApplication = async (receipt: ApplyReceipt, privateReplay = false) => {
+      // Exact approved copies describe the same applied operation, but a private receipt stays with its original proposal.
       for (const { record, status } of approved) {
-        if (applicationFor(status)) continue;
-        status.applications.push(receipt);
-        status.appliedOperationIds.push(operation.id);
+        if (applicationFor(status) || (privateReplay && status.appliedOperationIds.includes(operation.id))) continue;
+        if (!privateReplay) status.applications.push(receipt);
+        if (!status.appliedOperationIds.includes(operation.id)) status.appliedOperationIds.push(operation.id);
         if (status.appliedOperationIds.length === status.proposal.operations.length) status.state = 'applied';
         await transaction.saveModuleRecord({
           projectId: pid(projectId),
@@ -527,12 +553,29 @@ export class ModuleProposals {
       return receipt;
     };
     const replay = approved.map(({ status }) => applicationFor(status)).find(receipt => receipt !== undefined);
-    if (replay) return recordApplication(replay);
+    if (replay) {
+      // The same receipt may be attached to multiple exact approved copies. Check the original authority too, before
+      // recordApplication can expose or copy a receipt hidden from this caller.
+      const applications = approved.flatMap(({ status }) => {
+        const receipt = applicationFor(status);
+        return receipt ? [{ status, receipt }] : [];
+      });
+      if (canReadApplication && applications.some(({ status, receipt }) => !canReadApplication(status, receipt))) {
+        fail(403, 'proposal_receipt_not_visible', 'The existing application receipt is not visible to this account');
+      }
+      return {
+        receipt: await recordApplication(
+          replay,
+          applications.some(({ status, receipt }) => isPrivateProposalApplication(status, receipt)),
+        ),
+        manifest: currentManifest,
+      };
+    }
 
     assertCurrentOperation(operation);
 
     const state = first.status;
-    const manifest = await constructCurrentManifest(transaction, projectId);
+    const manifest = currentManifest ?? (await constructCurrentManifest(transaction, projectId));
     await validateApplyPreconditions(transaction, projectId, manifest, state.proposal, operation);
     const authorId = state.approvedByOperationId?.[operation.id] ?? (state as ProposalStatus & { approvedBy?: string }).approvedBy;
     if (!authorId) fail(409, 'approval_actor_missing', 'Approved operation has no durable author identity');
@@ -553,6 +596,6 @@ export class ModuleProposals {
       })),
     };
 
-    return recordApplication(receipt);
+    return { receipt: await recordApplication(receipt), manifest: after };
   }
 }

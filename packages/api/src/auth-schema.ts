@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { Pool } from 'pg';
 
 export const CODEXIA_AUTH_SCHEMA = 'codexia_auth';
 
 // These catalogs come from fresh PostgreSQL 18 databases using the Better Auth
 // migrations, with the setup constraints applied for the initial-install schema.
-const EXPECTED_SETUP_AUTH_SCHEMA = 'sha256:58bccd752df37d7376b3c22861647142c5a72e37fa06a38604fe6eb2c9a3f2e3';
-const EXPECTED_AUTH_SCHEMA = 'sha256:2def578e4da90b7f9d96bf98fa82658deb461d8e79ba3566810fa0302ae2b04b';
 
 export async function authSchemaFingerprint(pool: Pool): Promise<string> {
   // One catalog snapshot. Compare logical definitions, independent of creation
@@ -48,6 +47,9 @@ export async function authSchemaFingerprint(pool: Pool): Promise<string> {
 }
 
 export async function verifyAuthSchema(pool: Pool, requireOwnerSetup = false): Promise<void> {
+  const { setup: EXPECTED_SETUP_AUTH_SCHEMA, normal: EXPECTED_AUTH_SCHEMA } = JSON.parse(
+    readFileSync(new URL('../schema/auth-catalog.json', import.meta.resolve('@codexia/persistence-postgres')), 'utf8'),
+  );
   const installed = await authSchemaFingerprint(pool);
   if (installed !== EXPECTED_SETUP_AUTH_SCHEMA && (requireOwnerSetup || installed !== EXPECTED_AUTH_SCHEMA)) {
     throw new Error(`Better Auth schema requires explicit maintenance (observed ${installed})`);

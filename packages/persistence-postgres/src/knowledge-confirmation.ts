@@ -1,4 +1,12 @@
-import type { AssertionId, JsonObject, KnowledgeNodeId, PersistenceReader, ProjectId } from '@codexia/persistence-contracts';
+import type {
+  AssertionId,
+  Document,
+  EvidenceAnchor,
+  JsonObject,
+  KnowledgeNodeId,
+  PersistenceReader,
+  ProjectId,
+} from '@codexia/persistence-contracts';
 
 export class KnowledgeConfirmationError extends Error {
   constructor(
@@ -7,6 +15,11 @@ export class KnowledgeConfirmationError extends Error {
   ) {
     super(message);
   }
+}
+
+/** A current, non-empty, author-confirmed anchor can support a new confirmation. */
+export function isCurrentConfirmedAnchor(anchor: EvidenceAnchor, document: Document | undefined | null): boolean {
+  return document?.headRevisionId === anchor.revisionId && anchor.status === 'confirmed' && anchor.fromUtf16 < anchor.toUtf16;
 }
 
 /** One confirmation rule for owner saves and the final state of a native batch. */
@@ -25,7 +38,7 @@ export async function assertKnowledgeConfirmation(
     if (link.role !== 'supports') continue;
     const anchor = await reader.getEvidenceAnchor(projectId, link.evidenceId);
     const document = anchor && (await reader.getDocument(projectId, anchor.documentId));
-    if (anchor && document?.headRevisionId === anchor.revisionId && anchor.status === 'confirmed' && anchor.fromUtf16 < anchor.toUtf16) {
+    if (anchor && isCurrentConfirmedAnchor(anchor, document)) {
       currentEvidence = true;
       break;
     }

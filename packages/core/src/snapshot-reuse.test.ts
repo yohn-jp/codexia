@@ -237,6 +237,7 @@ test('body references avoid cold hydration and keep old and new pins readable af
   const body = {
     content: Buffer.from(currentMarkdown).toString('base64'),
     revision: digest(currentMarkdown),
+    revisionId: changed.revision.id,
     documentKind: 'scene',
     documentOrder: 0,
   };
@@ -261,8 +262,9 @@ test('body references avoid cold hydration and keep old and new pins readable af
     assert.equal(await (await restarted.reader(project.id)).read(path), null);
     assert.deepEqual(await (await restarted.reader(project.id, snapshot)).read(path, 'base64'), body);
     const archived = await restarted.reader(project.id, old);
+    const { revisionId: _revisionId, ...inlineBody } = body;
     assert.deepEqual(await archived.read(path, 'base64'), {
-      ...body,
+      ...inlineBody,
       content: Buffer.from(archivedMarkdown).toString('base64'),
       revision: digest(archivedMarkdown),
     });
@@ -703,19 +705,6 @@ test('every persisted snapshot dependency advances the project version, while au
     }),
   );
   await commitDependency(transaction =>
-    transaction.saveEvidenceAnchor({
-      projectId: project.id as ProjectId,
-      id: evidenceId,
-      documentId: scene.document.id,
-      revisionId: saved.revision.id,
-      fromUtf16: 0,
-      toUtf16: 2,
-      quoteSha256: anchor.quoteSha256,
-      status: 'needs_review',
-      expectedVersion: anchor.version,
-    }),
-  );
-  await commitDependency(transaction =>
     transaction.saveMentionLink({
       projectId: project.id as ProjectId,
       evidenceId,
@@ -735,6 +724,19 @@ test('every persisted snapshot dependency advances the project version, while au
       source: 'author',
       confidence: 1,
       extractorVersion: null,
+    }),
+  );
+  await commitDependency(transaction =>
+    transaction.saveEvidenceAnchor({
+      projectId: project.id as ProjectId,
+      id: evidenceId,
+      documentId: scene.document.id,
+      revisionId: saved.revision.id,
+      fromUtf16: 0,
+      toUtf16: 2,
+      quoteSha256: anchor.quoteSha256,
+      status: 'needs_review',
+      expectedVersion: anchor.version,
     }),
   );
   const assertionId = randomUUID() as AssertionId;

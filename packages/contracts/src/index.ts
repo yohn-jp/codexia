@@ -307,6 +307,8 @@ export interface SnapshotKnowledgeProjection extends KnowledgeProjectionData {
 export interface SnapshotFile {
   content: string;
   revision: string;
+  /** Immutable PostgreSQL Revision for a canonical manuscript body. */
+  revisionId?: string;
   /** Canonical PostgreSQL kind for projected metadata and body files, even when bytes omit it. */
   documentKind?: string;
   /** Snapshot-local PostgreSQL document sequence, consistent with sibling order. */
@@ -388,6 +390,13 @@ export interface ProposalStatus {
   /** Atomically applied in PostgreSQL. */
   appliedOperationIds: string[];
   stale: boolean;
+}
+/**
+ * Coauthor application evidence is private. The server-derived MCP actor marker also identifies a receipt whose
+ * original coauthor identity is not proved by the enclosing proposal. It must not acquire public visibility by copying.
+ */
+export function isPrivateProposalApplication(status: ProposalStatus, receipt: ApplyReceipt): boolean {
+  return status.coauthor !== undefined || receipt.appliedBy?.startsWith('mcp:') === true;
 }
 export interface Approval {
   proposalId: string;
@@ -1010,6 +1019,8 @@ export interface BrowserModuleContext {
   projectId: string;
   snapshot: SnapshotId;
   signal: AbortSignal;
+  /** Aborted when a version-bound panel loses its read basis, without unmounting its inputs. */
+  snapshotSignal?: AbortSignal;
   /** Optional shared presentation; the module owns its DOM and behavior regardless of host styling. */
   formClass?(part: BrowserPanelFormPart): string;
   /** Read on demand so typing does not remount contributions or capture an obsolete draft. */

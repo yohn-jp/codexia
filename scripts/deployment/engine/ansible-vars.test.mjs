@@ -53,6 +53,7 @@ const schemaPlan = {
   from: `sha256:${'1'.repeat(64)}`,
   target: `sha256:${'2'.repeat(64)}`,
   steps: 2,
+  destructive: false,
   stepsDigest: `sha256:${'f'.repeat(64)}`,
 };
 
@@ -70,6 +71,7 @@ test('the approved saved plan digest and both release bindings reach the transac
     from: schemaPlan.from,
     target: schemaPlan.target,
     steps: 2,
+    destructive: false,
     stepsDigest: schemaPlan.stepsDigest,
   });
 });
@@ -99,6 +101,20 @@ test('a schema change is applied only by an ordinary update, with a tagged diges
   assert.throws(
     () => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan }),
     /explicit database-schema-change approval/u,
+  );
+});
+
+test('a destructive schema plan never omits backup', () => {
+  assert.throws(
+    () =>
+      deployAnsibleVariables({
+        ...updateBase,
+        admitted: admittedFor('update'),
+        schemaPlan: { ...schemaPlan, destructive: true },
+        schemaChangeApproved: true,
+        backupOmissionApproved: true,
+      }),
+    /destructive/u,
   );
 });
 

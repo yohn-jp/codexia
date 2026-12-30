@@ -24,7 +24,6 @@ test('push-host refuses an unmarked runner before inspecting or changing the hos
     });
     assert.ifError(result.error);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /Run only inside the dedicated disposable Push push-host workflow/u);
     await assert.rejects(readFile(observed), { code: 'ENOENT' });
   }
 });

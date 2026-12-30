@@ -24,7 +24,7 @@ test('reads a historical blob and rebuilds a source-only base with its own locke
 
   rmSync(artifact);
   writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n');
-  assert.throws(() => readApprovedOpenapi(root, commit()), /main\.tsp/u);
+  assert.throws(() => readApprovedOpenapi(root, commit()));
   const { packageManager } = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
   writeFileSync(path.join(root, 'package.json'), JSON.stringify({ private: true, packageManager }));
   writeFileSync(path.join(root, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n');

@@ -1,0 +1,1 @@
+SELECT version FROM project WHERE id = $1 FOR UPDATE

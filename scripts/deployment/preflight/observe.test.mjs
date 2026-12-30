@@ -399,6 +399,15 @@ test('a database schema change is an approved axis of an ordinary update, never 
   assert.ok(!zero.requiredApprovals.includes('database-schema-change'));
   withoutSteps.host.database.schemaPlan.steps = 2;
   assert.ok(planFromObservations(withoutSteps).plan.requiredApprovals.includes('database-schema-change'));
+  withoutSteps.host.backupDestination = false;
+  withoutSteps.host.database.schemaPlan.destructive = true;
+  const destructive = planFromObservations(withoutSteps).plan;
+  assert.ok(destructive.blockers.includes('destructive-schema-change-without-backup'));
+  assert.ok(!destructive.requiredApprovals.includes('backup-omission'));
+  withoutSteps.host.database.schemaPlan = null;
+  const unavailable = planFromObservations(withoutSteps).plan;
+  assert.ok(unavailable.blockers.includes('database-schema-plan-unverified'));
+  assert.equal(unavailable.route, 'R0');
   // A database that is neither the installed release nor the target stays an unknown state.
   f.host.database.schemaFingerprint = `sha256:${h('8')}`;
   const unknown = planFromObservations(f).plan;

@@ -254,11 +254,16 @@ export function nextSiblingOrder(
   return nextOrderKey(siblingOrders);
 }
 
-export const sceneManuscriptPath = (volume: string, chapter: string, sceneId: string): string =>
-  `manuscript/${volume}/${chapter}/${sceneId}.md`;
-
-export const sceneManuscriptStub = (sceneId: string, title: unknown): string =>
-  `---\n${YAML.stringify({ title: typeof title === 'string' ? title : sceneId, status: 'planned' })}---\n`;
+/** Bind the new scene's private draft to its canonical initial manuscript. */
+export function bindSceneManuscript(id: string, draft: ObjectValue) {
+  const path = `manuscript/${String(draft.volume)}/${String(draft.chapter)}/${id}.md`;
+  draft.manuscript = path;
+  return {
+    path,
+    revision: null,
+    content: `---\n${YAML.stringify({ title: typeof draft.title === 'string' ? draft.title : id, status: 'planned' })}---\n`,
+  };
+}
 
 export function orderChapterScenesWithInsertion(
   entities: Iterable<StoryEntity>,

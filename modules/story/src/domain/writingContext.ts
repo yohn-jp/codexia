@@ -1,8 +1,11 @@
-import type { ActionResult } from '@codexia/contracts';
+import { type ActionResult, snapshotKey } from '@codexia/contracts';
 import type { VocabularyEntry } from '@codexia/contracts/vocabulary';
 import { findSceneManuscript, type LoadedStorySnapshot, requireStoryEntity } from '../snapshot.js';
 import { orderedStoryScenes } from './graph.js';
 import type { StoryEntity } from './types.js';
+import { buildVoicePatterns } from './voicePatterns.js';
+
+export type WritingRead = (id: 'core.vocabulary.list' | 'core.document.resolve', input: unknown) => Promise<ActionResult>;
 
 export type WritingPurpose = 'continuation' | 'revision';
 
@@ -86,7 +89,6 @@ function relatedEntities(story: LoadedStorySnapshot, sceneIds: readonly string[]
       gaps.push({ code: 'linked-entity-missing', entityId, sceneId: linkedFrom[0]?.sceneId });
       continue;
     }
-    const voice = file.path.endsWith('/profile.yaml') ? story.files.get(file.path.replace(/profile\.yaml$/, 'voice.yaml')) : undefined;
     parts.push({
       kind: 'entity',
       value: {
@@ -97,17 +99,74 @@ function relatedEntities(story: LoadedStorySnapshot, sceneIds: readonly string[]
         linkedFrom,
         path: file.path,
         revision: file.revision,
-        notes: file.content,
-        ...(voice ? { voice: { path: voice.path, revision: voice.revision, notes: voice.content } } : {}),
       },
     });
+    const voice = story.externalVoiceSources.get(entityId);
+    const { id: _id, type: _type, name: _name, aliases: _aliases, notes, ...fields } = voice?.profile ?? entity.raw;
+    const settings = Object.fromEntries(
+      Object.entries(fields).filter(([key]) => entity.type !== 'character' || !['voice', 'voicePatterns', 'voice_profiles'].includes(key)),
+    );
+    if (notes !== undefined || Object.keys(settings).length) {
+      parts.push({
+        kind: 'entity-notes',
+        value: {
+          entityId,
+          path: file.path,
+          revision: file.revision,
+          ...(notes !== undefined ? { notes } : {}),
+          ...(Object.keys(settings).length ? { settings } : {}),
+        },
+      });
+    }
+    if (entity.type === 'character') {
+      if (!voice && file.path.endsWith('/profile.yaml') && story.files.has(file.path.replace(/profile\.yaml$/, 'voice.yaml'))) {
+        gaps.push({ code: 'declared-voice-unreadable', entityId });
+      }
+      const sources = voice
+        ? [
+            { file, patterns: buildVoicePatterns(voice.profile) },
+            { file: voice.file, patterns: buildVoicePatterns({ voice: entity.raw.voice }) },
+          ]
+        : [{ file, patterns: buildVoicePatterns(entity.raw) }];
+      const declared = sources.filter(source => Object.keys(source.patterns).length);
+      for (const source of declared) {
+        parts.push({
+          kind: 'declared-voice',
+          value: { entityId, path: source.file.path, revision: source.file.revision, patterns: source.patterns },
+        });
+      }
+      if (!declared.length) gaps.push({ code: 'declared-voice-unavailable', entityId });
+    }
   }
   if (!related.size) gaps.push({ code: 'no-linked-entities' });
   return parts;
 }
 
-/** Work-wide rated expressions, those tied to the surrounding scenes first. */
-function vocabulary(result: ActionResult, scenes: Array<{ sceneId: string; text: string }>, gaps: WritingGap[]): WritingPart[] {
+/** Ordinary absence can reduce the package; access refusal, cancellation and version drift must fail the request. */
+async function writingRead(story: LoadedStorySnapshot, invoke: WritingRead, id: Parameters<WritingRead>[0], input: unknown) {
+  const result = await invoke(id, input);
+  if (snapshotKey(result.snapshot) !== snapshotKey(story.snapshot)) {
+    throw Object.assign(new Error('Writing context read used a different snapshot'), { code: 'snapshot_mismatch' });
+  }
+  if (
+    !result.ok &&
+    !['action_not_found', 'document_navigation_unavailable', 'core_read_failed', 'invalid_vocabulary_record'].includes(
+      result.error.code.toLowerCase(),
+    )
+  ) {
+    throw Object.assign(new Error(result.error.message), { code: result.error.code, retryable: result.error.retryable });
+  }
+  return result;
+}
+
+interface SurroundingScene {
+  sceneId: string;
+  text: string;
+  documentId?: string;
+}
+
+/** Work-wide preferences come after validated related sources and occurrences in surrounding text. */
+function vocabulary(result: ActionResult, scenes: SurroundingScene[], gaps: WritingGap[]): WritingPart[] {
   if (!result.ok) {
     gaps.push({ code: 'vocabulary-unavailable', reason: result.error.code });
     return [];
@@ -118,7 +177,8 @@ function vocabulary(result: ActionResult, scenes: Array<{ sceneId: string; text:
     .flatMap(({ id, version, createdAt: _createdAt, ...entry }) => {
       if (!entry.rating) return [];
       const usedIn = scenes.filter(scene => scene.text.includes(entry.expression)).map(scene => scene.sceneId);
-      const sourced = scenes.some(scene => scene.sceneId === entry.source?.documentId);
+      const source = entry.source;
+      const sourced = source && source.state !== 'unavailable' && scenes.some(scene => scene.documentId === source.documentId);
       return [{ rank: sourced ? 0 : usedIn.length ? 1 : 2, value: { entryId: id, version, ...entry, usedIn } }];
     })
     .sort((left, right) => left.rank - right.rank);
@@ -133,7 +193,7 @@ export async function writingContextParts(
   sceneId: string,
   purpose: WritingPurpose,
   budget: number,
-  listVocabulary: (page: { offset: number; limit: number }) => Promise<ActionResult>,
+  invoke: WritingRead,
 ): Promise<{ parts: WritingPart[]; gaps: WritingGap[] }> {
   const scene = requireStoryEntity(story, sceneId);
   const gaps: WritingGap[] = [];
@@ -164,12 +224,27 @@ export async function writingContextParts(
   for (const part of [neighbor(story, previousId, 'previous', budget, gaps), neighbor(story, nextId, 'next', budget, gaps)]) {
     if (part) parts.push(part);
   }
-  const surrounding = [sceneId, previousId, nextId].flatMap(id =>
-    id === undefined ? [] : [{ sceneId: id, text: sceneManuscript(story, requireStoryEntity(story, id))?.text ?? '' }],
-  );
+  const surrounding: SurroundingScene[] = [];
+  for (const id of [sceneId, previousId, nextId]) {
+    if (id === undefined) continue;
+    const scene = requireStoryEntity(story, id);
+    const resolved = await writingRead(story, invoke, 'core.document.resolve', { path: scene.filePath });
+    const documentId = resolved.ok ? (resolved.data as { documentId?: string | null }).documentId : undefined;
+    if (!documentId) {
+      gaps.push({ code: 'vocabulary-document-unresolved', sceneId: id, ...(!resolved.ok ? { reason: resolved.error.code } : {}) });
+    }
+    surrounding.push({ sceneId: id, text: sceneManuscript(story, scene)?.text ?? '', ...(documentId ? { documentId } : {}) });
+  }
   // A continuation also carries who and what the preceding scene left on stage.
   const linkSources = purpose === 'continuation' && previousId !== undefined ? [sceneId, previousId] : [sceneId];
   parts.push(...relatedEntities(story, linkSources, gaps));
-  parts.push(...vocabulary(await listVocabulary({ offset: 0, limit: VOCABULARY_PAGE }), surrounding, gaps));
+  const preferredDocumentIds = [...new Set(surrounding.flatMap(scene => (scene.documentId ? [scene.documentId] : [])))];
+  const list = await writingRead(story, invoke, 'core.vocabulary.list', {
+    offset: 0,
+    limit: VOCABULARY_PAGE,
+    ratedOnly: true,
+    preferredDocumentIds,
+  });
+  parts.push(...vocabulary(list, surrounding, gaps));
   return { parts, gaps };
 }

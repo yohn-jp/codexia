@@ -1,13 +1,13 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { GenericEndpointContext } from '@better-auth/core';
-import { CHANGE_OPERATION_EFFECTS, type ProjectDelegations, projectDelegationsSchema, sameDelegations } from '@codexia/contracts';
+import { type ProjectDelegations, projectDelegationsSchema, sameDelegations } from '@codexia/contracts';
 import { APIError, createAuthEndpoint, getAuthoritativeSessionFromCtx } from 'better-auth/api';
 import { z } from 'zod';
 import { type CredentialRevocation, oauthGrantId } from './auth-credentials.js';
 import { revokeClientCredentials } from './better-auth/grants.js';
 import { withMemberMutationLock, withSessionWithdrawalLock } from './better-auth/mutation-lock.js';
-import { advanceMcpClientRevision, listMcpClientGrants } from './mcp-clients.js';
-import { hasPermission, MEMBER_PERMISSIONS, type MemberAccessStore, mayCoauthor, permittedProjectIds } from './member-access.js';
+import { advanceMcpClientRevision, listMcpClientGrants, MEMBER_MCP_GRANT_MODEL } from './mcp-clients.js';
+import { boundedMemberDelegations, MEMBER_PERMISSIONS, type MemberAccessStore } from './member-access.js';
 import { reject, requireOwner } from './owner-security.js';
 
 // Additional users (docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc). Better Auth owns identities, sessions and
@@ -15,7 +15,6 @@ import { reject, requireOwner } from './owner-security.js';
 
 const MEMBER_MODEL = 'member';
 const INVITATION_MODEL = 'memberInvitation';
-export const MEMBER_MCP_GRANT_MODEL = 'memberMcpGrant';
 const AUDIT_MODEL = 'memberAudit';
 export const MEMBERS_PATH = '/codexia/owner-security/members';
 export const MEMBER_MCP_PATH = '/codexia/member/mcp-clients';
@@ -535,22 +534,7 @@ function memberMcpEndpoints(options: MemberManagementOptions & { access: MemberA
         if (!(await listMcpClientGrants(adapter)).some(grant => grant.clientId === body.clientId))
           reject('NOT_FOUND', 'MCP_CLIENT_NOT_FOUND');
         const held = await access.read(userId);
-        const readable = new Set(held ? permittedProjectIds(held) : []);
-        if (
-          !held ||
-          Object.entries(body.delegations).some(
-            ([id, delegation]) =>
-              !readable.has(id) ||
-              CHANGE_OPERATION_EFFECTS.some(effect => {
-                const mode = delegation.effects[effect];
-                return (
-                  mode !== 'deny' &&
-                  (!hasPermission(held, id, 'propose') ||
-                    (mode === 'apply' && (!mayCoauthor(held, id) || (effect === 'project-settings' && !hasPermission(held, id, 'manage')))))
-                );
-              }),
-          )
-        )
+        if (!held || !sameDelegations(body.delegations, boundedMemberDelegations(held, body.delegations)))
           reject('BAD_REQUEST', 'MCP_CLIENT_PROJECTS_INVALID');
         const previous = await findMemberMcpGrant(adapter, userId, body.clientId);
         if (previous && sameDelegations(previous.delegations, body.delegations)) return ctx.json(await summarize(adapter, userId));

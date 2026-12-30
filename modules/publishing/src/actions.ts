@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ActionResult, ModuleAction, ModuleActionContext, ValueSchema } from '@codexia/contracts';
-import { PUBLISHING_EPISODES_KEY, PUBLISHING_SHARE_GRANTS_KEY } from '@codexia/contracts';
+import { HIERARCHY_KINDS, PUBLISHING_EPISODES_KEY, PUBLISHING_SHARE_GRANTS_KEY } from '@codexia/contracts';
 import { declaredInput } from '@codexia/module-runtime/module-actions';
 import { z } from 'zod/v4';
 import { readEpubBibleEntries } from './bible.js';
@@ -98,7 +98,7 @@ const requiredId = (message: string) => z.string({ error: 'id must be a string' 
 const shareCreateInput = declaredInput(
   z
     .object({
-      kind: z.enum(['volume', 'chapter', 'scene'], { error: 'kind must be volume, chapter, or scene' }),
+      kind: z.enum(HIERARCHY_KINDS, { error: 'kind must be volume, chapter, or scene' }),
       id: requiredId('A share scope ID is required'),
       label: optionalString('label'),
       expiresInHours: z.coerce.number({ error: 'expiresInHours must be a number' }).optional(),

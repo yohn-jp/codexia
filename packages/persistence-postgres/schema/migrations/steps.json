@@ -1,1 +1,17 @@
-["mcp-client-permissions", "recent-activity-base-revision", "mcp-coauthor-mode", "project-operation-audit", "mcp-resource-identifier", "project-member", "mcp-project-delegation"]
+[
+  {
+    "id": "mcp-coauthor-mode",
+    "epoch": 13,
+    "destructive": false
+  },
+  {
+    "id": "mcp-resource-identifier",
+    "epoch": 15,
+    "destructive": true
+  },
+  {
+    "id": "mcp-project-delegation",
+    "epoch": 17,
+    "destructive": true
+  }
+]

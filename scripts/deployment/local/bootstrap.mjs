@@ -6,7 +6,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { createDeploymentEdge, publishedOverrides } from '../../release/frontend/initial-publication.mjs';
+import {
+  createDeploymentEdge,
+  nativeDestinations,
+  priorProtocolOfPlan,
+  protocolAttributes,
+  protocolResourceAddresses,
+  publicOverridesOf,
+  publishedOverrides,
+  validPublicOverrides,
+} from '../../release/frontend/initial-publication.mjs';
+import { validatePushDeploymentCertificate } from '../admission/validate.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
@@ -27,6 +37,9 @@ import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import {
   authResumeCheckpoint,
   backendExpectedByHost,
+  heldChange,
+  installedBackendCertificate,
+  installedBackendMatchesCertificate,
   interruptedEpochStep,
   planFromObservations,
   r4PublicationUnmet,
@@ -187,9 +200,12 @@ export function parseCli(argv, env = {}) {
 
 /** Fixed catalog identities of the certified source (the checkout equals the signed main, verified clean). */
 const certifiedAuthSchemas = () => {
-  const text = fs.readFileSync(path.join(repositoryRoot, 'packages/api/src/auth-schema.ts'), 'utf8');
-  const values = [...text.matchAll(/^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = (['"])(sha256:[a-f0-9]{64})\1;$/gmu)].map(match => match[2]);
-  assert.ok(values.length > 0 && new Set(values).size === values.length, 'Certified auth schema identity not found');
+  const catalog = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'packages/persistence-postgres/schema/auth-catalog.json'), 'utf8'));
+  const values = [catalog.setup, catalog.normal];
+  assert.ok(
+    values.every(value => /^sha256:[a-f0-9]{64}$/u.test(value ?? '')) && new Set(values).size === values.length,
+    'Certified auth schema identity not found',
+  );
   return values;
 };
 
@@ -215,13 +231,39 @@ const protocolPaths = () =>
     .sort();
 
 export { retiredProtocolResources };
-/**
- * Whether the approved public-protocol transition has happened, from the real resources: the product Application carries
- * the current or previous set of public overrides. The previous set stays enabled, so the approved run converges it
- * instead of closing it. A partial set is never read as enabled; it is stopped unless the transition is requested.
- */
-export function protocolObserved(observation) {
-  return publishedOverrides(observation.publicPathOverrides);
+/** Published intent is current live equality or independently bound State, never a guessed older path set. */
+export function protocolObserved(observation, recorded) {
+  const overrides = observation.publicPathOverrides;
+  if (publishedOverrides(overrides)) return true;
+  // An unknown observed path is never proof of enabled publication. Only an independently bound
+  // State's published intent may admit read-only drift for a new, explicitly approved Plan.
+  return Boolean(
+    recorded?.overrides?.length &&
+      isDeepStrictEqual(overrides, recorded.overrides) &&
+      (observation.nativeAccessPaths === undefined || isDeepStrictEqual(observation.nativeAccessPaths, recorded.native)),
+  );
+}
+
+export function boundProtocolState(attributes, observation, host, accountId) {
+  const { product, native, tunnel } = protocolResourceAddresses;
+  const app = attributes[product];
+  const connector = attributes[tunnel];
+  assert.ok(
+    app &&
+      connector &&
+      app.id === observation.existing[product] &&
+      app.domain === host &&
+      app.account_id === accountId &&
+      app.aud === observation.productAccessAud &&
+      connector.account_id === accountId &&
+      connector.id === observation.existing[tunnel] &&
+      connector.tunnel_id === observation.existing[tunnel] &&
+      (!observation.existing[native] ||
+        (attributes[native]?.id === observation.existing[native] && attributes[native]?.aud === observation.nativeAccessAud)),
+    '公開経路の旧 State と観測した管理資源の identity が一致しません',
+  );
+  assert.ok(validPublicOverrides(publicOverridesOf(app)), '公開経路の State に不正な上書きがあります');
+  return protocolAttributes(app, attributes[native], connector);
 }
 const sha = value => createHash('sha256').update(value).digest('hex');
 
@@ -781,31 +823,41 @@ export async function buildDeps(
     // approves what remains.
     const backend = observed.host?.backend;
     const held = backend?.state === 'held' ? (observed.host.transaction?.schemaChange ?? null) : null;
-    const writer = backend?.state === 'running' ? backend.writer : null;
-    const priorImage = writer?.image ?? (backend?.state === 'held' ? backend.priorImage : null);
-    // A held API epoch step without SQL still carries the retained prior release's schema.
-    const priorFingerprint = writer
-      ? writer.identity?.migrationFingerprint
-      : (held?.from ?? observed.host?.releaseCertificate?.identity?.migrationFingerprint);
+    const priorImage = backend?.state === 'running' ? backend.writer.image : backend?.state === 'held' ? backend.priorImage : null;
     const candidate = state.release?.admission?.certificate;
-    if (
-      !skipSchemaPlan &&
-      priorImage &&
-      candidate &&
-      observed.host.database?.state === 'initialized' &&
-      priorFingerprint !== candidate.identity?.migrationFingerprint
-    ) {
-      const schemaPlan = await seam.planSchema({
-        context: target,
-        inventory,
-        scratchRoot: scratch,
-        environment: process.env,
-        candidateImage: candidate.image,
-        priorImage,
-        held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest, image: held.image },
-        lockHolderPid: hostLockHeldHere() ? process.pid : null,
-        onProgress,
-      });
+    if (!skipSchemaPlan && priorImage && candidate && observed.host.database?.state === 'initialized') {
+      let schemaPlan;
+      try {
+        const certificate = installedBackendCertificate(observed.host, candidate);
+        if (!installedBackendMatchesCertificate(observed.host, certificate))
+          throw new Error('The installed Backend does not match its certification');
+        // The current candidate is already authenticated by acquireRelease. A protected prior certificate
+        // must bind the observed writer before its image may run with the database administrator credential.
+        if (certificate !== candidate) validatePushDeploymentCertificate(certificate, certificate.verifiedMainSha, target);
+        if (
+          backend.state === 'held' &&
+          (observed.host.transaction?.phase !== 'pending' || heldChange(observed.host.transaction)?.priorImage !== priorImage)
+        )
+          throw new Error('The interrupted Backend does not match its retained operation');
+        schemaPlan = await seam.planSchema({
+          context: target,
+          inventory,
+          scratchRoot: scratch,
+          environment: process.env,
+          candidateImage: candidate.image,
+          priorImage,
+          held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest, image: held.image },
+          lockHolderPid: hostLockHeldHere() ? process.pid : null,
+          onProgress,
+        });
+        // No physical or receipt change: the ordinary no-op path.
+        if (!held && schemaPlan.steps === 0 && certificate.identity.migrationFingerprint === candidate.identity.migrationFingerprint)
+          return observed;
+      } catch (error) {
+        if (lifecycle.signal.aborted || error?.code === 'INTERRUPTED') throw error;
+        // A failed DB Plan is not absence, nor a reason to discard the independent Cloudflare observation.
+        schemaPlan = null;
+      }
       return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };
     }
     return observed;
@@ -961,14 +1013,16 @@ export async function buildDeps(
   } = {}) => {
     state.edgeOptions = null;
     // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
-    const observer = observerFor(await cloudflare.token('observation'));
     const reused = takePreflight({ skipSchemaPlan });
-    const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
+    const [host, { observer, observation }] = await Promise.all([
+      reused ?? hostObserver({ skipSchemaPlan }),
+      (async () => {
+        const observer = observerFor(await cloudflare.token('observation'));
+        return { observer, observation: await observer.observe(state.selection) };
+      })(),
+    ]);
     // A newly observed older installation must not be hidden by an unreadable edge or missing probe.
     if (!probeRepairRequested) assertResumable?.(host.host);
-    state.protocolEnabled = protocolObserved(observation);
-    if (settlingPublicProtocol && !state.protocolEnabled && !isDeepStrictEqual(observation.publicPathOverrides, []))
-      throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が正規の有効・無効のどちらとも一致しません', '実観測から再実行');
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     const preparing = inspectAdoption ? readAdoption(preparingReceipt) : null;
@@ -984,6 +1038,41 @@ export async function buildDeps(
       host.host.transaction === null &&
       (Boolean(receipt) ||
         (!socket && !credentialDirectory && host.host.topology?.storagePresent === false && host.host.database?.state === 'absent'));
+    const livePublished = publishedOverrides(observation.publicPathOverrides);
+    const liveClosed = isDeepStrictEqual(observation.publicPathOverrides, []);
+    const expectedNative = nativeDestinations(state.origin.hostname);
+    const nativeDiffers =
+      observation.nativeAccessPaths !== undefined && !isDeepStrictEqual(observation.nativeAccessPaths, livePublished ? expectedNative : []);
+    const drift = (!livePublished && !liveClosed) || nativeDiffers;
+    const settlingApproved = settlingPublicProtocol && state.priorProtocol !== undefined;
+    let prior;
+    if (
+      (drift || (liveClosed && host.host.backend?.state === 'running')) &&
+      !settlingApproved &&
+      readable &&
+      !rebuilding &&
+      !probeRepairRequested &&
+      observation.existing[protocolResourceAddresses.product]
+    ) {
+      const records = await withObservedState((lock, config) =>
+        readStateAttributes(lock, config, Object.values(protocolResourceAddresses)),
+      );
+      prior = boundProtocolState(records, observation, state.origin.hostname, state.selection.accountId);
+    }
+    // State intent permits an owned-drift Plan even if a restart lost the earlier Plan and the
+    // Cloudflare read still lags State. It is distinct from observing the exact published shape.
+    const ownedProtocolDrift = prior?.overrides?.length ? prior : null;
+    if (settlingApproved) {
+      // State can be ahead of the API reads. The accepted Plan, not an arbitrary read, supplies the old shape.
+      if (!livePublished && !isDeepStrictEqual(observation.publicPathOverrides, state.priorProtocol.overrides))
+        throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が承認済みPlanの前後と一致しません', '実観測から再実行');
+      state.protocolEnabled = livePublished || state.protocolEnabled || state.protocolRequested;
+    } else {
+      state.protocolEnabled =
+        protocolObserved(observation, prior) || Boolean(ownedProtocolDrift && validPublicOverrides(observation.publicPathOverrides));
+      if (drift && !state.protocolEnabled && !rebuilding && !probeRepairRequested)
+        throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が正規の有効・無効のどちらとも一致しません', '実観測から再実行');
+    }
     if (inspectAdoption && probeRepairRequested && rebuilding && receipt)
       throw new NeedsAction(
         'PROBE_ADOPTION_CREDENTIAL',
@@ -1142,6 +1231,8 @@ export async function buildDeps(
       sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
       tunnelTeamName: state.teamName,
       publicProtocolEnabled: state.protocolEnabled,
+      ownedProtocolDrift,
+      ...(settlingApproved ? { priorProtocol: state.priorProtocol } : {}),
       readToken: await cloudflare.token('observation'),
       accessEnv: {
         CODEXIA_PUBLIC_ORIGIN: state.origin.origin,
@@ -1156,7 +1247,7 @@ export async function buildDeps(
       ownerSetup: host.host.backend?.state === 'setup',
       // Read-only observation: stale ingress is for the approved OpenTofu phase to converge, which runs before any publication.
       tolerateStaleIngress: true,
-      settlingPublicProtocol,
+      settlingPublicProtocol: settlingApproved,
     });
     if (inspectAdoption && probeRepairRequested && readable) {
       const reachable = probeReachability(host.host, observedEdge);
@@ -1660,6 +1751,9 @@ export async function buildDeps(
         state.protocolRequested = true;
       },
       paths: protocolPaths,
+      acceptPlan: plan => {
+        state.priorProtocol = plan ? priorProtocolOfPlan(plan) : undefined;
+      },
     },
     createPlan: input => planFromObservations(input),
     engine: {

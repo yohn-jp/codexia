@@ -1,0 +1,1 @@
+SELECT version FROM knowledge_relation WHERE project_id = $1 AND id = $2

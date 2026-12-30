@@ -102,8 +102,8 @@ test('approximate fallback is explicitly labeled and is not presented as model-t
 });
 
 test('invalid budgets and injected counter results fail instead of bypassing the cap', () => {
-  assert.throws(() => buildContinuationContext({ recentSentences: [], tokenBudget: 0 }), /tokenBudget/);
-  assert.throws(() => buildContinuationContext({ recentSentences: ['x'], countTokens: () => Number.NaN }), /countTokens/);
+  assert.throws(() => buildContinuationContext({ recentSentences: [], tokenBudget: 0 }), RangeError);
+  assert.throws(() => buildContinuationContext({ recentSentences: ['x'], countTokens: () => Number.NaN }), TypeError);
 });
 
 test('the default budget counts supplementary ideographs like other CJK characters', () => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import type { Persistence, ProjectId } from '@codexia/persistence-contracts';
+import { KnowledgeConfirmationError } from '@codexia/persistence-postgres';
 import { handlePersistenceOperation } from './persistence-routes.js';
 
 test('persistence status reports database health and knowledge lists are bounded', async () => {
@@ -233,6 +234,8 @@ test('mention confirmation observes an overlapping edit that holds the project l
         },
         async saveMentionLink(command: { status: string }) {
           acquireProjectLock();
+          if (command.status === 'confirmed' && anchorStatus !== 'confirmed')
+            throw new KnowledgeConfirmationError('ANCHOR_REQUIRES_AUTHOR_CONFIRMATION', 'Confirm the current Text Anchor');
           linkStatus = command.status;
           return { status: linkStatus };
         },
@@ -252,6 +255,38 @@ test('mention confirmation observes an overlapping edit that holds the project l
   assert.equal(result?.status, 409);
   assert.equal((result.body as { code: string }).code, 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION');
   assert.equal(linkStatus, 'proposed');
+});
+
+test('anchor write routes preserve invalid-range and split-surrogate error classifications', async () => {
+  const [projectId, documentId, anchorId, revisionId] = Array.from({ length: 4 }, () => randomUUID());
+  const persistence = {
+    async transaction<T>(work: (tx: unknown) => Promise<T>) {
+      return work({
+        async assertProjectVersion() {},
+        getProject: async () => ({ version: 1 }),
+        getEvidenceAnchor: async () => ({ documentId }),
+        getRevision: async () => ({ markdown: '😀字' }),
+      });
+    },
+  } as unknown as Persistence;
+  for (const operation of ['persistence_document_anchors_post', 'persistence_document_anchor_patch']) {
+    for (const [fromUtf16, toUtf16, code] of [
+      [0, 4, 'INVALID_BODY'],
+      [1, 1, 'INVALID_BODY'],
+      [1, 3, 'PERSISTENCE_VALIDATION'],
+    ] as const) {
+      const result = await handlePersistenceOperation(operation, {
+        persistence,
+        params: { projectId, documentId, anchorId },
+        query: new URLSearchParams(),
+        body: { revisionId, fromUtf16, toUtf16, expectedVersion: 1, status: 'confirmed' },
+        requestHeaders: {},
+        requireAuthor: async () => 'author',
+      });
+      assert.equal(result?.status, 400);
+      assert.equal((result.body as { code: string }).code, code);
+    }
+  }
 });
 
 test('a document move with a sibling position is fenced by the project version; a parent change alone is not', async () => {

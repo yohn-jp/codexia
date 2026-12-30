@@ -8,10 +8,12 @@ import {
 } from '@codexia/contracts';
 import { isStoryMetadataPath } from '@codexia/contracts/story-notes';
 import {
+  assertHierarchyPathReservations,
+  claimedHierarchyPaths,
   type Document,
   type DocumentId,
   type JsonObject,
-  CORE_DOCUMENT_PATHS as PATHS,
+  type ModuleRecord,
   PersistenceError,
   type PersistenceTransaction,
   type ProjectId,
@@ -19,9 +21,10 @@ import {
   textReplacementChanges,
 } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
-import { ARTIFACTS, assertDocumentTitle, fail, hash, pid, safePath, stableId } from './core-primitives.js';
+import { ARTIFACTS, assertDocumentTitle, fail, hash, pid, rethrowHierarchyConflict, safePath, stableId } from './core-primitives.js';
 import { isJsonValue } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
+import { createSnapshotIndex } from './snapshot-index.js';
 import type { Manifest, StoredFile } from './snapshot-manifest.js';
 import { makeSnapshotReader, snapshotFile } from './snapshot-reader.js';
 
@@ -178,13 +181,6 @@ export function isVersionIndependentMetadataWrite(manifest: Manifest, write: Cha
   );
 }
 
-/** Retained mappings reserve their old hierarchy path even under imported UUIDs. */
-function assertHierarchyPathAvailable(mappings: readonly { value: JsonObject }[], path: string): void {
-  if (mappings.some(record => record.value.metadataPath === path)) {
-    fail(409, 'hierarchy_path_reserved', 'The hierarchy path is reserved by retained document history');
-  }
-}
-
 function assertTextChangesTarget(manifest: Manifest, operation: ChangeOperation, path: string): void {
   const currentFile = manifest.files[path];
   if (operation.effect !== 'manuscript' || !currentFile?.documentId || currentFile.metadata) {
@@ -228,7 +224,7 @@ export async function assertStaticallyApplicable(
   projectId: string,
   manifest: Manifest,
   operation: ChangeOperation,
-  hierarchyMappings: () => Promise<readonly { value: JsonObject }[]>,
+  hierarchyMappings: () => Promise<readonly ModuleRecord[]>,
 ): Promise<void> {
   const matchesBase = ({ path, revision }: ChangeOperation['writes'][number]) =>
     revision === (snapshotFile(manifest, path)?.revision ?? null);
@@ -246,7 +242,13 @@ export async function assertStaticallyApplicable(
     if (!matchesBase(write)) continue;
     readHierarchyTitle(data, existing);
     if (existing) continue;
-    if (write.revision === null) assertHierarchyPathAvailable(await hierarchyMappings(), write.path);
+    if (write.revision === null) {
+      await assertHierarchyPathReservations(
+        await hierarchyMappings(),
+        claimedHierarchyPaths({ metadataPath: write.path, manuscriptPath }),
+        id => manifest.documents.some(document => document.id === id),
+      ).catch(rethrowHierarchyConflict);
+    }
     const manuscript = operation.writes.find(candidate => candidate.path === manuscriptPath);
     if (manuscript && manuscript.content !== null) assertUtf8Manuscript(manuscript);
   }
@@ -273,7 +275,7 @@ export async function assertStaticallyApplicable(
 }
 
 export class ApplyOperation {
-  constructor(private readonly readModel: Pick<CoreReadModel, 'snapshotIndex' | 'logicalId'>) {}
+  constructor(private readonly readModel: Pick<CoreReadModel, 'logicalId'>) {}
   private orderedApplyWrites(operation: ChangeOperation): {
     metadataWrites: ChangeOperation['writes'];
     ordered: ChangeOperation['writes'];
@@ -352,10 +354,8 @@ export class ApplyOperation {
     authorId: string,
     projectId: ProjectId,
     state: ApplyWritesState,
-    write: ChangeOperation['writes'][number],
     context: HierarchyWriteContext,
   ): Promise<void> {
-    assertHierarchyPathAvailable(await tx.listModuleRecords(projectId, PATHS), write.path);
     const logicalId = typeof context.data.id === 'string' ? context.data.id : context.id;
     this.assertHierarchyIdAvailable(state, logicalId, context.id);
     this.assertHierarchyIdAvailable(state, context.id, context.id);
@@ -412,18 +412,15 @@ export class ApplyOperation {
     write: ChangeOperation['writes'][number],
     context: HierarchyWriteContext,
   ): Promise<void> {
-    const mapping = await tx.getModuleRecord(projectId, PATHS, context.id);
-    await tx.saveModuleRecord({
-      projectId,
-      moduleId: PATHS,
-      key: context.id,
-      value: {
+    await tx
+      .saveHierarchyPathMapping({
+        projectId,
+        documentId: context.id,
         metadataPath: write.path,
         ...(context.manuscriptPath ? { manuscriptPath: context.manuscriptPath } : {}),
         metadata: context.data,
-      },
-      expectedVersion: mapping?.version ?? null,
-    });
+      })
+      .catch(rethrowHierarchyConflict);
   }
 
   private async applyHierarchyWrite(
@@ -440,6 +437,7 @@ export class ApplyOperation {
       return;
     }
     const context = this.resolveHierarchyWriteContext(operation, state, write, target, write.content);
+    await this.saveHierarchyPathMapping(tx, projectId, write, context);
     if (context.existing) {
       // Omitting the ID, or giving a non-string one, falls back to the document ID.
       const logicalId = typeof context.data.id === 'string' ? context.data.id : context.id;
@@ -450,10 +448,9 @@ export class ApplyOperation {
         state.lookup.set(logicalId, context.existing);
       }
       await this.updateHierarchyDocument(tx, projectId, context, context.existing);
-    } else await this.createHierarchyDocument(tx, operation, authorId, projectId, state, write, context);
+    } else await this.createHierarchyDocument(tx, operation, authorId, projectId, state, context);
 
     state.paths.set(write.path, context.id);
-    await this.saveHierarchyPathMapping(tx, projectId, write, context);
   }
 
   private async applyManuscriptWrite(
@@ -515,7 +512,9 @@ export class ApplyOperation {
     for (const [path, file] of Object.entries(manifest.files)) {
       if (file.documentId && file.metadata) paths.set(path, file.documentId);
     }
-    const snapshotIndex = this.readModel.snapshotIndex(manifest);
+    // Multiple writes in one transaction share the finalized project version. Never publish
+    // an intermediate or rolled-back index into the committed snapshot cache.
+    const snapshotIndex = createSnapshotIndex(manifest.documents, manifest.files, manifest.logicalDocumentIds);
     const state: ApplyWritesState = {
       documents,
       paths,

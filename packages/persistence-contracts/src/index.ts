@@ -523,7 +523,7 @@ export type HierarchyDocumentCreate =
   | { kind: 'chapter'; logicalId: string; volume: HierarchyParentReference }
   | { kind: 'scene'; logicalId: string; volume: HierarchyParentReference; chapter: HierarchyParentReference };
 
-export function hierarchyDocumentPaths(scope: HierarchyDocumentCreate): { metadataPath: string; manuscriptPath?: string } {
+export function hierarchyDocumentPaths(scope: HierarchyDocumentCreate): HierarchyPathMapping {
   if (scope.kind === 'volume') return { metadataPath: `plot/volumes/${scope.logicalId}/volume.yaml` };
   const volumePath = `plot/volumes/${scope.volume.lookupId}`;
   if (scope.kind === 'chapter') return { metadataPath: `${volumePath}/chapters/${scope.logicalId}/chapter.yaml` };
@@ -532,6 +532,54 @@ export function hierarchyDocumentPaths(scope: HierarchyDocumentCreate): { metada
     metadataPath: `${volumePath}/chapters/${chapter}/scenes/${scope.logicalId}.yaml`,
     manuscriptPath: `manuscript/${scope.volume.lookupId}/${chapter}/${scope.logicalId}.md`,
   };
+}
+
+export interface HierarchyPathMapping {
+  metadataPath: string;
+  manuscriptPath?: string;
+}
+
+export interface SaveHierarchyPathMappingCommand extends HierarchyPathMapping {
+  projectId: ProjectId;
+  documentId: DocumentId;
+  metadata: JsonObject;
+}
+
+/** Existing unchanged paths remain readable/editable; only newly claimed paths require reservation checks. */
+export function claimedHierarchyPaths(paths: HierarchyPathMapping, previous?: JsonObject): string[] {
+  return [
+    paths.metadataPath !== previous?.metadataPath ? paths.metadataPath : undefined,
+    paths.manuscriptPath !== previous?.manuscriptPath ? paths.manuscriptPath : undefined,
+  ].filter((path): path is string => path !== undefined);
+}
+
+/** Retained mappings reserve both kinds of path, independently of their document's active state. */
+export async function assertHierarchyPathReservations(
+  mappings: readonly ModuleRecord[],
+  paths: readonly string[],
+  isActive: (documentId: DocumentId) => boolean | Promise<boolean>,
+  documentId?: DocumentId,
+): Promise<void> {
+  for (const mapping of mappings) {
+    if (mapping.key === documentId) continue;
+    const path = paths.find(path => mapping.value.metadataPath === path || mapping.value.manuscriptPath === path);
+    if (!path) continue;
+    const active = await isActive(mapping.key as DocumentId);
+    throw new PersistenceError(
+      'conflict',
+      active ? 'The hierarchy path already exists' : 'The hierarchy path is reserved by retained document history',
+      { resource: active ? 'hierarchy_path_exists' : 'hierarchy_path_reserved', id: path },
+    );
+  }
+}
+
+export function storyMetadata(mapping: JsonObject | undefined): JsonObject {
+  const metadata = mapping?.metadata;
+  return metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
+}
+
+export function storyDocumentId(document: Document, metadata: JsonObject): string {
+  return typeof metadata.id === 'string' ? metadata.id : document.id;
 }
 
 /** Author-owned review history, used by direct owner and typed ChangeSet writes. */
@@ -899,6 +947,7 @@ export interface PersistenceTransaction extends PersistenceReader {
   updateDocument(command: UpdateDocumentCommand): Promise<UpdatedDocument>;
   deleteDocument(command: DeleteDocumentCommand): Promise<Document>;
   saveModuleRecord(command: SaveModuleRecordCommand): Promise<ModuleRecord>;
+  saveHierarchyPathMapping(command: SaveHierarchyPathMappingCommand): Promise<ModuleRecord>;
   createProject(command: CreateProjectCommand): Promise<Project>;
   createDocument(command: CreateDocumentCommand): Promise<DocumentWriteResult>;
   saveDocument(command: SaveDocumentCommand): Promise<DocumentWriteResult>;

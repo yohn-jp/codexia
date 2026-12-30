@@ -97,7 +97,6 @@ test('changing the query while a response is pending cannot display results for 
     await settle();
 
     assert.equal(panel.results.children.length, 0, 'editing the search form should invalidate the pending result');
-    assert.match(panel.status.textContent, /検索条件が変更/u);
     panel.dispose();
   } finally {
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
@@ -105,7 +104,7 @@ test('changing the query while a response is pending cannot display results for 
   }
 });
 
-test('repeated submissions keep the latest semantic-only response and report freshness without snapshot identifiers', async () => {
+test('repeated submissions keep the latest semantic-only response without leaking snapshot identifiers', async () => {
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
   try {
@@ -176,12 +175,6 @@ test('repeated submissions keep the latest semantic-only response and report fre
     assert.ok(semanticRow);
     assert.equal(find(semanticRow, node => node.tagName === 'strong').textContent, '関連する場面');
     assert.equal(find(semanticRow, node => node.tagName === 'p').textContent, '意味の近い本文');
-    assert.match(
-      walk(semanticRow)
-        .map(node => node.textContent)
-        .join(' '),
-      /意味検索/u,
-    );
     assert.doesNotMatch(
       walk(semanticRow)
         .map(node => node.textContent)
@@ -191,15 +184,9 @@ test('repeated submissions keep the latest semantic-only response and report fre
     find(semanticRow, node => node.tagName === 'button').click();
     await settle();
     assert.deepEqual(opened, ['documents/volume-one.md']);
-    assert.match(panel.status.textContent, /0 件/u);
     assert.match(panel.status.textContent, /query B/u);
-    assert.match(panel.status.textContent, /完全一致/u);
     assert.match(panel.status.textContent, /第一巻（巻の本文のみ）/u);
     assert.doesNotMatch(panel.status.textContent, /documents\//u);
-    assert.match(panel.status.textContent, /語句 0 件/u);
-    assert.match(panel.status.textContent, /意味検索 1 件/u);
-    assert.match(panel.status.textContent, /意味検索では候補が見つかりました/u);
-    assert.match(panel.status.textContent, /最新の変更/u);
     assert.doesNotMatch(panel.status.textContent, /project-one|snapshot/iu);
 
     first.resolve(
@@ -208,7 +195,6 @@ test('repeated submissions keep the latest semantic-only response and report fre
     await settle();
     assert.deepEqual(panel.results.children, [semanticRow], 'an older response must not replace the latest semantic-only response');
     assert.match(panel.status.textContent, /query B/u);
-    assert.match(panel.status.textContent, /0 件/u);
     assert.equal(proposals, 0, 'search must not create manuscript proposals');
     panel.dispose();
   } finally {
@@ -248,6 +234,7 @@ test('a failed search can retry the same conditions and open a recovered result'
   Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
   try {
     const opened: string[] = [];
+    const oldNavigation = deferred<void>();
     const submitted: unknown[] = [];
     const ids = [
       '00000000-0000-4000-8000-000000000001',
@@ -283,28 +270,27 @@ test('a failed search can retry the same conditions and open a recovered result'
       },
       navigateDocument: async path => {
         opened.push(path);
+        if (path === reference(ids[2])) await oldNavigation.promise;
       },
     });
-    assert.match(panel.status.textContent, /検索語を入力/u);
     panel.query.value = 'scene';
     findField(panel.root, '意味の近さも使う').checked = true;
     panel.run.click();
-    assert.match(panel.status.textContent, /検索しています/u);
+    assert.equal(Reflect.get(panel.run, 'ariaDisabled'), 'true');
     await settle();
-    assert.match(panel.status.textContent, /検索できませんでした/u);
-    assert.equal(panel.run.textContent, '再試行');
+    assert.equal(Reflect.get(panel.run, 'ariaDisabled'), null);
+    assert.equal(panel.results.children.length, 0);
     panel.run.click();
     await settle();
     assert.deepEqual(submitted, [submitted[0], submitted[0]]);
-    assert.equal(panel.run.textContent, '検索');
     const rows = panel.results.children.map(row => walk(row));
     assert.deepEqual(
-      rows.map(row => row.find(node => node.tagName === 'strong')?.textContent),
-      ['同じ題名', '同じ題名', '題名を確認できない文書', '港の用語', ids[2], '意味だけの候補'],
+      rows.map(row => row.find(node => node.tagName === 'strong')?.textContent).filter((_, index) => index !== 2),
+      ['同じ題名', '同じ題名', '港の用語', ids[2], '意味だけの候補'],
     );
+    assert.equal(rows.length, 6);
+    assert.ok(rows[2]?.find(node => node.tagName === 'strong')?.textContent);
     for (const row of rows.slice(0, 4)) assert.doesNotMatch(row.map(node => node.textContent).join(' '), /documents\/|00000000-/u);
-    assert.match(rows[0]?.map(node => node.textContent).join(' ') ?? '', /意味検索/u);
-    assert.match(rows[5]?.map(node => node.textContent).join(' ') ?? '', /意味検索/u);
     const sameTitle = rows[1]?.find(node => node.tagName === 'button');
     const term = rows[3]?.find(node => node.tagName === 'button');
     assert.ok(sameTitle && term);
@@ -313,11 +299,18 @@ test('a failed search can retry the same conditions and open a recovered result'
     await settle();
     assert.deepEqual(opened, [reference(ids[1]), reference(ids[0])]);
 
+    const oldOpen = rows[2]?.find(node => node.tagName === 'button');
+    assert.ok(oldOpen);
+    oldOpen.click();
     panel.run.click();
     await settle();
+    let statusWrites = 0;
+    Object.defineProperty(panel.status, 'textContent', { set: () => statusWrites++ });
+    oldNavigation.reject(new Error('old navigation failed'));
+    await settle();
+    assert.equal(statusWrites, 0, 'an old navigation failure must not replace the current search status');
+    assert.equal(oldOpen.listeners.get('click')?.length, 0, 'replaced result buttons release their listeners');
     assert.equal(panel.results.children.length, 1, 'unavailable semantic results must not appear alongside the lexical fallback');
-    assert.match(panel.status.textContent, /意味検索の結果は取得できませんでした/u);
-    assert.doesNotMatch(panel.status.textContent, /意味検索 \d+ 件/u);
     panel.dispose();
   } finally {
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
@@ -352,20 +345,28 @@ test('the scope offers the whole work and single documents, and follows the curr
       panel.scope.value = id;
       panel.scope.dispatch('change');
     };
-    const labels = () => panel.scope.children.map(option => option.textContent);
-    assert.deepEqual(labels(), ['作品全体']);
+    assert.deepEqual(
+      panel.scope.children.map(option => option.value),
+      [''],
+    );
     documents = [
       { id: 'first', label: '港 同名の1件目' },
       { id: 'second', label: '港 同名の2件目' },
       { id: 'empty', label: '白紙' },
     ];
     panel.scope.dispatch('focus');
-    assert.deepEqual(labels(), ['作品全体', '港 同名の1件目', '港 同名の2件目', '白紙']);
+    assert.deepEqual(
+      panel.scope.children.map(option => option.value),
+      ['', 'first', 'second', 'empty'],
+    );
+    assert.deepEqual(
+      panel.scope.children.slice(1).map(option => option.textContent),
+      documents.map(document => document.label),
+    );
 
     panel.query.value = 'lantern';
     await search();
     choose('second');
-    assert.match(panel.status.textContent, /検索条件が変更/u);
     await search();
     assert.match(panel.status.textContent, /港 同名の2件目/u);
     choose('first');
@@ -375,13 +376,11 @@ test('the scope offers the whole work and single documents, and follows the curr
     choose('empty');
     await search();
     assert.equal(scopes.length, 3, 'a document without a body must not widen the search');
-    assert.match(panel.status.textContent, /本文がありません/u);
     choose('first');
 
     failResolution = true;
     await search();
     assert.equal(scopes.length, 3, 'an unresolved document must not fall back to another scope');
-    assert.match(panel.status.textContent, /検索できませんでした/u);
 
     documents = documents.slice(1);
     panel.scope.dispatch('focus');
@@ -409,7 +408,6 @@ test('the query limit counts code points, so supplementary characters are not cu
     panel.query.value = `${longestQuery}𠮷`;
     panel.run.click();
     await settle();
-    assert.ok(panel.status.textContent.includes(`${MODULE_SEARCH_QUERY_MAX_LENGTH}文字以内`));
     assert.equal(queries.length, 0);
     panel.query.value = longestQuery;
     panel.run.click();

@@ -57,7 +57,7 @@ test('brand and overview links point to the site root at every page depth', () =
   const examples = [
     ['index.html', './'],
     ['audit/index.html', '../'],
-    [`reviews/${'a'.repeat(40)}/index.html`, '../../'],
+    [`snapshots/${'a'.repeat(40)}/index.html`, '../../'],
   ];
   for (const [pagePath, expectedRoot] of examples) {
     const decorated = decoratePage('<html><head></head><body><main>Content</main></body></html>', { pagePath, page });
@@ -77,16 +77,16 @@ test('CLI decorates only selected entry points and preserves non-entry HTML byte
   const root = await mkdtemp(join(tmpdir(), 'codexia-pages-ui-'));
   try {
     await mkdir(join(root, 'architecture'), { recursive: true });
-    await mkdir(join(root, 'reviews', 'a'.repeat(40)), { recursive: true });
+    await mkdir(join(root, 'snapshots', 'a'.repeat(40)), { recursive: true });
     await writeFile(join(root, 'index.html'), '<html><head></head><body><main>Portal</main></body></html>');
     await writeFile(join(root, 'architecture', 'index.html'), '<html><head></head><body><main>Architecture</main></body></html>');
     const native = '<html><body>upstream bytes <script>keep()</script></body></html>\n';
     await writeFile(join(root, 'architecture', 'diagram-detail.html'), native);
-    await writeFile(join(root, 'reviews', 'a'.repeat(40), 'index.html'), '<html><head></head><body>Review</body></html>');
+    await writeFile(join(root, 'snapshots', 'a'.repeat(40), 'index.html'), '<html><head></head><body>Snapshot</body></html>');
     const changed = await decoratePages(root);
-    assert.deepEqual(changed, ['index.html', 'architecture/index.html', `reviews/${'a'.repeat(40)}/index.html`]);
+    assert.deepEqual(changed, ['index.html', 'architecture/index.html', `snapshots/${'a'.repeat(40)}/index.html`]);
     assert.equal(await readFile(join(root, 'architecture', 'diagram-detail.html'), 'utf8'), native);
-    assert.match(await readFile(join(root, 'reviews', 'a'.repeat(40), 'index.html'), 'utf8'), /レビュー入力資料/);
+    assert.match(await readFile(join(root, 'snapshots', 'a'.repeat(40), 'index.html'), 'utf8'), /ソーススナップショット/);
     assert.deepEqual(await decoratePages(root), []);
   } finally {
     await rm(root, { recursive: true, force: true });

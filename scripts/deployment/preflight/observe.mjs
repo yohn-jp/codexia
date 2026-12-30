@@ -187,6 +187,23 @@ function deriveHost(host, intent, target, ctx) {
   if (state.H !== 'ready' && state.H !== 'unknown') ctx.changeAxes.push('infrastructure');
 }
 
+/** Select the protected certificate for the observed writer (or the already admitted candidate). */
+export function installedBackendCertificate(host, candidate, prior = null) {
+  return host?.backend?.state === 'running' && host.backend.writer.image === candidate?.image
+    ? candidate
+    : (prior ?? host?.releaseCertificate ?? null);
+}
+
+export function installedBackendMatchesCertificate(host, certificate) {
+  const installed = host?.backend;
+  if (certificate?.identity?.profile !== 'full') return false;
+  if (installed?.state === 'running')
+    return installed.writer.image === certificate.image && isDeepStrictEqual(installed.writer.identity, certificate.identity);
+  if (installed?.state !== 'held') return false;
+  const from = host.transaction?.schemaChange?.from;
+  return installed.priorImage === certificate.image && (from === undefined || certificate.identity?.migrationFingerprint === from);
+}
+
 function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
   const { state, changeAxes, blockers } = ctx;
   const installed = host.backend;
@@ -204,11 +221,7 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
     const identity = validateBackendIdentity(writer.identity);
     assert.equal(identity.profile, 'full');
     assertBackendImageDigest(writer.image, context.repository);
-    if (
-      !installedCertificate ||
-      installedCertificate.image !== writer.image ||
-      !isDeepStrictEqual(installedCertificate.identity, identity)
-    ) {
+    if (!installedBackendMatchesCertificate(host, installedCertificate)) {
       blockers.push('unverified-installed-backend-publication');
     }
     if (writer.image !== target.image) {
@@ -244,9 +257,8 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
       changeAxes.push('sql-ledger');
     if (writer.authMode !== 'better-auth') changeAxes.push('auth-mode');
     if (heldRelease) {
+      changeAxes.push('backend');
       // Publication is closed, so the public identity cannot be read; the retained prior release stands in for it.
-      const from = host.transaction?.schemaChange?.from;
-      if (from !== undefined && identity.migrationFingerprint !== from) blockers.push('unverified-installed-backend-publication');
       state.B = epochEligible && identity.persistenceFormat === target.backend.persistenceFormat ? 'held' : 'incompatible';
       return;
     }
@@ -277,7 +289,12 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
 function deriveDatabaseAndAuth(host, target, ctx) {
   const { state, changeAxes } = ctx;
   const database = host.database;
-  if (database?.state === 'initialized' && database.schemaFingerprint !== target.backend.migrationFingerprint && physicalSchemaChange(host))
+  if (database?.schemaPlan === null) ctx.blockers.push('database-schema-plan-unverified');
+  if (
+    database?.state === 'initialized' &&
+    (database.schemaFingerprint !== target.backend.migrationFingerprint || database.schemaPlan?.steps > 0) &&
+    physicalSchemaChange(host)
+  )
     changeAxes.push('sql-ledger');
   // Every observed owner state, including recovery, must still match a certified auth catalog.
   const activeSettings = host.backend?.writer?.settingsSha256;
@@ -586,11 +603,7 @@ export function planFromObservations({
 }) {
   assert.ok(context?.repository && context.repositoryId && context.ownerId, 'The deployment target must be explicit');
   assert.ok(rawHash.test(hostPinSha256));
-  const installed = host?.backend;
-  const installedCertificate =
-    installed?.state === 'running' && installed.writer.image === candidateBackend.image
-      ? candidateBackend
-      : (priorBackend ?? host?.releaseCertificate ?? null);
+  const installedCertificate = installedBackendCertificate(host, candidateBackend, priorBackend);
   const targetIdentity = candidateIdentity(candidateBackend, candidateFrontend, authSchemas, context);
   const target = {
     backendCertificateSha256: digestEvidence(candidateBackend),
@@ -627,7 +640,9 @@ export function planFromObservations({
     (host?.backupDestination === false || host?.transaction?.schemaChange?.backupOmitted === true) &&
     changeAxes.some(axis => ['backend', 'sql-ledger', 'auth-settings'].includes(axis))
   ) {
-    blockers.push('missing-backup-destination');
+    blockers.push(
+      host?.database?.schemaPlan?.destructive === true ? 'destructive-schema-change-without-backup' : 'missing-backup-destination',
+    );
   }
   const { restored, ...continuationFields } = continuation;
   const observation = {

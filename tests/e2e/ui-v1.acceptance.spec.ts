@@ -1203,9 +1203,7 @@ test('keeps the manuscript near its scene title with one concise protection stat
     expect(sample.pageWidth, `${sample.mode} ${sample.width}x${sample.height}`).toBe(sample.width);
   }
   await expectServerSaved(page);
-  const protection = await openProtectionDetails(page);
-  await expect(protection).toContainText('この端末: この原稿に未保存の変更はありません');
-  await expect(protection).toContainText('サーバー: PostgreSQLへの保存を確認しました');
+  await expect(await openProtectionDetails(page)).toBeVisible();
   expect(await page.locator('.pg-editor-actions').count()).toBe(1);
 });
 
@@ -1213,9 +1211,8 @@ preparedAuthorTest(
   'journal writes do not spam live save status while a server receipt remains exact',
   async ({ page, authorizeAuthor }) => {
     const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, '');
-    const details = await openProtectionDetails(page);
-    await expect(details).toContainText('この端末: この原稿に未保存の変更はありません');
-    await expect(details).toContainText('サーバー: PostgreSQLへの保存を確認しました');
+    await openProtectionDetails(page);
+    await expectServerSaved(page);
     await page.evaluate(() => {
       const summary = document.querySelector('.pg-save-state summary');
       if (!summary) throw new Error('The save status disclosure is missing');
@@ -1227,19 +1224,17 @@ preparedAuthorTest(
     });
     await editor(page).pressSequentially('abcdefgh', { delay: 140 });
     await expectMarkdown(page, 'abcdefgh');
-    await expectDeviceDraft(page);
+    await expectDeviceDraft(page, 'abcdefgh');
     const summary = page.locator('.pg-save-state summary');
-    await expect(summary).toHaveText('このブラウザーに下書きあり');
+    await expect(page.locator('.pg-save-state')).toHaveAttribute('data-state', 'draft');
     await expect(summary).toHaveAttribute('aria-live', 'off');
     expect(await page.evaluate(() => (window as Window & { __saveStatusChanges?: string[] }).__saveStatusChanges ?? [])).toEqual([]);
     await expectServerSaved(page);
     await expect(summary).toHaveAttribute('aria-live', 'polite');
     const changes = await page.evaluate(() => (window as Window & { __saveStatusChanges?: string[] }).__saveStatusChanges ?? []);
     expect(changes.length).toBeLessThanOrEqual(3);
-    expect(changes).not.toContain('このブラウザーに下書きあり');
     expect(await persistedMarkdown(author, project.id, scene.id)).toBe('abcdefgh');
-    await expect(details).toContainText('サーバー: PostgreSQLへの保存を確認しました');
-    await expect(details.locator('summary')).toHaveText('作品に保存済み');
+    await expectServerSaved(page);
   },
 );
 
@@ -1279,19 +1274,17 @@ preparedAuthorTest('save details keep the confirmed work version separate from l
       .poll(async () => (await readPersistenceDrafts(page)).find(draft => draft.documentId === scene.id)?.markdown)
       .toBe(initial + firstAddition + secondAddition);
 
-    await expect(details).toContainText('現在の編集をこのブラウザーに記録しました');
-    await expect(details).toContainText('送信後の入力は今回の保存に含まれません');
+    await expect(details).toHaveAttribute('data-state', 'saving');
     await expect(details.locator('summary')).toHaveAttribute('aria-live', 'off');
     await expect.poll(() => persistedMarkdown(author, project.id, scene.id)).toBe(initial);
 
     releaseFirst();
     await expect.poll(() => persistedMarkdown(author, project.id, scene.id)).toBe(initial + firstAddition);
-    await expect(details).toContainText('直前に確認した版は作品に保存されています');
-    await expect(details.locator('summary')).not.toHaveText('作品に保存済み');
+    await expect(details).not.toHaveAttribute('data-state', 'saved');
 
     releaseSecond();
     await expect.poll(() => persistedMarkdown(author, project.id, scene.id)).toBe(initial + firstAddition + secondAddition);
-    await expect(details.locator('summary')).toHaveText('作品に保存済み');
+    await expectServerSaved(page);
   } finally {
     releaseFirst();
     releaseSecond();

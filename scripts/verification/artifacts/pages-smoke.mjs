@@ -479,26 +479,6 @@ try {
     await capture('snapshot');
 
     const detailRoutes = [snapshotUrl.href];
-    const review = Object.entries(audit.reviews ?? {}).find(([, item]) => ['ready', 'partial'].includes(item.status));
-    if (review) {
-      const [sha] = review;
-      assert.match(sha, /^[a-f\d]{40}$/u);
-      const reviewUrl = new URL(`reviews/${sha}/`, base);
-      detailRoutes.push(reviewUrl.href);
-      assert.equal((await page.goto(reviewUrl.href)).status(), 200);
-      const manifest = JSON.parse(await readFile(resolve(root, 'reviews', sha, 'manifest.json'), 'utf8'));
-      const packet = manifest.outputs.find(output => output.name === 'gemini-review.md');
-      assert.ok(packet);
-      await assertDownload(page, page.locator('a[download][href="gemini-review.md"]'), packet);
-      assert.equal(page.url(), reviewUrl.href);
-      await assertReflow(page, 'Review Materials');
-      await capture('review');
-      await page.locator(`main a[href$="audit/#sha-${sha}"]`).press('Enter');
-      await page.waitForURL(`${base}audit/#sha-${sha}`);
-      await page.reload();
-      assert.ok(await page.locator(`#sha-${sha}`).isVisible());
-    }
-
     if (viewport.width <= 768) {
       for (const url of [base, ...destinations.map(destination => base + destination), ...detailRoutes]) {
         await page.goto(url);

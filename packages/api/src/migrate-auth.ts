@@ -1,7 +1,7 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { Pool } from 'pg';
-import { CODEXIA_AUTH_SCHEMA } from './auth-schema.js';
+import { Pool } from 'pg';
+import { CODEXIA_AUTH_SCHEMA, verifyAuthSchema } from './auth-schema.js';
 import { type BetterAuthRuntimeConfig, createBetterAuthRuntime } from './better-auth.js';
 import { readCodexiaEnvironment } from './environment.js';
 import { migrateOwnerSetupConstraints, ownerSetupTableExists } from './owner-setup-store.js';
@@ -83,6 +83,40 @@ export async function assertAuthMigrationDatabaseIdentity(pool: Pool): Promise<v
   }
 }
 
+async function applyAuthModel(runtime: ReturnType<typeof createBetterAuthRuntime>, ownerSetup: boolean): Promise<void> {
+  await (await runtime.auth.$context).runMigrations();
+  if (ownerSetup) await migrateOwnerSetupConstraints(runtime.pool);
+}
+
+/** Materialize the same canonical auth model exclusively in this planner's private database. */
+export async function materializeBetterAuthSchema(databaseUrl: string, ownerSetup: boolean): Promise<void> {
+  const database = new URL(databaseUrl).pathname.slice(1);
+  if (!/^codexia_plan_[a-f0-9]{12}_[a-f0-9]{32}$/u.test(database)) throw new Error('Invalid private schema plan database');
+  const pool = new Pool({ connectionString: databaseUrl });
+  try {
+    // This is a freshly created run-owned database, never an existing auth installation.
+    await pool.query(`CREATE SCHEMA ${CODEXIA_AUTH_SCHEMA}`);
+  } finally {
+    await pool.end();
+  }
+  const runtime = createBetterAuthRuntime({
+    databaseUrl,
+    publicOrigin: 'https://schema.invalid',
+    authSecret: 'codexia-schema-materialization-only-not-a-credential',
+    oauthIntrospectionClientId: 'schema-introspection',
+    oauthIntrospectionClientSecret: 'schema-fixture-only',
+    ownerClientIds: ['schema-owner-client'],
+    ownerSubject: 'schema-owner',
+    installOwnerSetupSchema: ownerSetup,
+  });
+  try {
+    await applyAuthModel(runtime, ownerSetup);
+    await verifyAuthSchema(runtime.pool, ownerSetup);
+  } finally {
+    await runtime.pool.end();
+  }
+}
+
 export async function migrateBetterAuth(config = readBetterAuthMigrationConfig()): Promise<void> {
   const runtime = createBetterAuthRuntime(config);
   try {
@@ -94,8 +128,7 @@ export async function migrateBetterAuth(config = readBetterAuthMigrationConfig()
       );
       if (!data.rows[0]?.pristine) throw new Error('Setup-only cannot replace an existing auth installation');
     }
-    await (await runtime.auth.$context).runMigrations();
-    if (config.installOwnerSetupSchema) await migrateOwnerSetupConstraints(runtime.pool);
+    await applyAuthModel(runtime, config.installOwnerSetupSchema === true);
   } finally {
     await runtime.pool.end();
   }
@@ -112,7 +145,7 @@ async function main(): Promise<void> {
   process.stdout.write(`Better Auth PostgreSQL migrations completed for schema ${CODEXIA_AUTH_SCHEMA}.\n`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
+if (process.argv[1] && existsSync(process.argv[1]) && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   main().catch(() => {
     process.stderr.write('Better Auth migration failed; configuration or database details are redacted.\n');
     process.exitCode = 1;

@@ -325,8 +325,8 @@ importers:
         specifier: 6.1.0
         version: 6.1.0(@types/react@19.3.4)(react@19.3.1)(xstate@5.33.5)
       '@zip.js/zip.js':
-        specifier: 2.29.0
-        version: 2.29.0
+        specifier: 2.31.0
+        version: 2.31.0
       better-auth:
         specifier: catalog:production
         version: 1.7.31(@opentelemetry/api@1.9.1)(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -337,8 +337,8 @@ importers:
         specifier: catalog:production
         version: 19.3.1(react@19.3.1)
       react-resizable-panels:
-        specifier: 4.28.1
-        version: 4.28.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 4.28.2
+        version: 4.28.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       xstate:
         specifier: 5.33.5
         version: 5.33.5
@@ -453,8 +453,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/module-runtime
       '@huggingface/transformers':
-        specifier: 4.3.2
-        version: 4.3.2(@types/node@26.6.12)
+        specifier: 4.4.0
+        version: 4.4.0(@types/node@26.6.12)
       lindera-wasm-nodejs-ipadic:
         specifier: 2.0.0
         version: 2.0.0
@@ -516,8 +516,8 @@ importers:
         specifier: workspace:*
         version: link:../story
       '@huggingface/transformers':
-        specifier: 4.3.2
-        version: 4.3.2(@types/node@26.6.12)
+        specifier: 4.4.0
+        version: 4.4.0(@types/node@26.6.12)
       '@zvec/zvec':
         specifier: 0.9.0
         version: 0.9.0
@@ -625,8 +625,8 @@ importers:
         specifier: 13.3.3
         version: 13.3.3
       '@zip.js/zip.js':
-        specifier: 2.29.0
-        version: 2.29.0
+        specifier: 2.31.0
+        version: 2.31.0
       ajv:
         specifier: 8.21.0
         version: 8.21.0
@@ -637,8 +637,8 @@ importers:
         specifier: catalog:production
         version: 1.7.31(@opentelemetry/api@1.9.1)(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       fast-json-stringify:
-        specifier: 7.4.2
-        version: 7.4.2
+        specifier: 7.4.3
+        version: 7.4.3
       fastify:
         specifier: ^5.12.8
         version: 5.12.10
@@ -804,8 +804,8 @@ importers:
         specifier: 22.0.1
         version: 22.0.1
       '@zip.js/zip.js':
-        specifier: 2.29.0
-        version: 2.29.0
+        specifier: 2.31.0
+        version: 2.31.0
       dependency-graph:
         specifier: 1.0.0
         version: 1.0.0
@@ -1288,11 +1288,11 @@ packages:
     resolution: {integrity: sha512-jM17MqFily1iyT/1LD3r5w8/CZiyapVB0+7vOw48PfVtzyKsXStmHE4jVTyDAD05Tqv3un1xrS9ILUU1ugQAYQ==}
     engines: {node: '>=18'}
 
-  '@huggingface/tokenizers@0.2.0':
-    resolution: {integrity: sha512-LidMHe1FpcSYH4vcSjXooda34pC0M8m1gmDOv7SQi6Iv+ib1zX7J3sHBCC9/3FPCkn2k1b55FneVqMRxrr99pg==}
+  '@huggingface/tokenizers@0.3.0':
+    resolution: {integrity: sha512-QcDF5ptcpX7hy2UBY2cMfNXnixwlvnIfEb8KQQU+UrrpPJZ9DCCuD5aBYfhrAQB0Q/IL7R3aOOXKoCWEUUJkUA==}
 
-  '@huggingface/transformers@4.3.2':
-    resolution: {integrity: sha512-V3+dqf3iWlRYJ9I9GreM3zGQd0lAXnnoPeddmkOQYWAEE4l/+Fi6p7tx/qVUJlKQgLXGim2W76rTOzz+eC0i7g==}
+  '@huggingface/transformers@4.4.0':
+    resolution: {integrity: sha512-QVUBzFXaUDpzPHCCNmSVSEUX/zWByHlJe4R0ci6uQaio0j8DAhHpzLjTESIfL6s5BMyIajmjTpc4YHPndVXOsw==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -2373,8 +2373,8 @@ packages:
       xstate:
         optional: true
 
-  '@zip.js/zip.js@2.29.0':
-    resolution: {integrity: sha512-RAgCRMFlqMW7punSG6UsDxlBQePfIlFR6dKLyVUS/TsLT0cO15Zjhl2HRL4g6Ca/580/QCGB4S5mvEsrVX+KHg==}
+  '@zip.js/zip.js@2.31.0':
+    resolution: {integrity: sha512-Tt3ofH04l309hTLpFWtoLdo51b2lGz1/x6hWCgXtG09II+/5IVU0tWtODgzxwjuaD4RiypsWb9J6FjPW91zeiw==}
     engines: {bun: '>=0.7.0', deno: '>=1.0.0', node: '>=18.0.0'}
 
   '@zvec/bindings-darwin-arm64@0.9.0':
@@ -2746,8 +2746,8 @@ packages:
   fast-deep-equal@3.1.5:
     resolution: {integrity: sha512-FtbypQDYF6ec2oKHa0VSv9i/6OLyorn5YhL0q72e4VVu8Inec6UaCbRBhvEVluXXr6JO3Y/612ajh9VnS1N2wQ==}
 
-  fast-json-stringify@7.4.2:
-    resolution: {integrity: sha512-8ny81GoeOLzhwDjwZ2i8yvjpVvWRgKwYufeOU4oUV9vucQWIq5w3EXL/Ey13uTecitDmjowZvetJchlA0oelyw==}
+  fast-json-stringify@7.4.3:
+    resolution: {integrity: sha512-yX9dJhijhjd8welmVG8WgvjRYq9uvuJ9+VfkXMuSNkbPVfUKsVfZmPzYsIQIoyKiTJGuo8pLoOH7J+Ji4uJi0A==}
 
   fast-querystring@1.1.2:
     resolution: {integrity: sha512-g6KuKWmFXc0fID8WWH0jit4g0AGBoJhCkJMb1RmbsSEUNvQ+ZC8D6CUZ+GtF8nMzSPXnhiePyyqqipzNNEnHjg==}
@@ -3097,11 +3097,11 @@ packages:
     resolution: {integrity: sha512-0eJJY6hXLGf1udHwfNftBqH+g73EU4B504nZeKpz1sYRKafAghwxEJunB2O7rDZkL4PGfsMVnTXZ2EjibbqcsA==}
     engines: {node: '>=14.0.0'}
 
-  onnxruntime-common@1.30.0:
-    resolution: {integrity: sha512-7fdVWjAID1dVhH/G8qK3APARunV4VkBFoCQAP7qp4Wkab0mrorvmc+sqiT+mKXOzDqdjN5j+/Z9nb4gzNPWcyA==}
+  onnxruntime-common@1.31.1:
+    resolution: {integrity: sha512-F+nnYNiQtmNJ95V6R/isBJqiVpdANCrsMEg1OaF+Bkbl3GAtzWLR7Ng17Ld0QtYtYJyotOHPJzOQn1Y6PLZjpg==}
 
-  onnxruntime-node@1.30.0:
-    resolution: {integrity: sha512-twhs1C2C/BFkz1yc5OY0KIU2GUq6DURO7hD4bx5Q2Qy3nAMJwRXW8xU3NVczE29VA9lolLOYepoD8fjTGOfIqw==}
+  onnxruntime-node@1.31.1:
+    resolution: {integrity: sha512-ijnSghbDHVWaQ2nDPmVccPlCHI8kH1Mx1aJ4a/qzRP16bBcVs4E3EqZQKZCkhWnbqN1tuQWxagimFtDpbPYYQw==}
     os: [win32, darwin, linux]
 
   orval@8.57.0:
@@ -3288,8 +3288,8 @@ packages:
     peerDependencies:
       react: ^19.3.1
 
-  react-resizable-panels@4.28.1:
-    resolution: {integrity: sha512-MhZDec3uecjpBppPfxTWovfVNHXaH4mojLmoOPUIjqvo/KHTyRa9xpXM9PbPIRRaaRj7z5cSPVqKViZI1aK6tA==}
+  react-resizable-panels@4.28.2:
+    resolution: {integrity: sha512-Pb8LJPjQnlGwk5BOQvZkFewcme5II+uonn8toIoaAF298b7I2eUts26qvqszhqF0FuFNqUu/e6pSLyHyu+UVaA==}
     peerDependencies:
       '@types/react': ^18.2.6 || ^19.0.0
       react: ^18.0.0 || ^19.0.0
@@ -4112,7 +4112,7 @@ snapshots:
 
   '@fastify/fast-json-stringify-compiler@5.2.0':
     dependencies:
-      fast-json-stringify: 7.4.2
+      fast-json-stringify: 7.4.3
 
   '@fastify/forwarded@3.1.2': {}
 
@@ -4144,13 +4144,13 @@ snapshots:
 
   '@huggingface/jinja@0.5.13': {}
 
-  '@huggingface/tokenizers@0.2.0': {}
+  '@huggingface/tokenizers@0.3.0': {}
 
-  '@huggingface/transformers@4.3.2(@types/node@26.6.12)':
+  '@huggingface/transformers@4.4.0(@types/node@26.6.12)':
     dependencies:
       '@huggingface/jinja': 0.5.13
-      '@huggingface/tokenizers': 0.2.0
-      onnxruntime-node: 1.30.0
+      '@huggingface/tokenizers': 0.3.0
+      onnxruntime-node: 1.31.1
       sharp: 0.35.6(@types/node@26.6.12)
     transitivePeerDependencies:
       - '@types/node'
@@ -5119,7 +5119,7 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
 
-  '@zip.js/zip.js@2.29.0': {}
+  '@zip.js/zip.js@2.31.0': {}
 
   '@zvec/bindings-darwin-arm64@0.9.0':
     optional: true
@@ -5413,7 +5413,7 @@ snapshots:
 
   fast-deep-equal@3.1.5: {}
 
-  fast-json-stringify@7.4.2:
+  fast-json-stringify@7.4.3:
     dependencies:
       '@fastify/merge-json-schemas': 0.2.2
       ajv: 8.21.0
@@ -5464,7 +5464,7 @@ snapshots:
       '@fastify/proxy-addr': 5.1.3
       abstract-logging: 2.0.1
       avvio: 9.3.1
-      fast-json-stringify: 7.4.2
+      fast-json-stringify: 7.4.3
       find-my-way: 9.11.0
       light-my-request: 6.8.4
       pino: 10.4.0
@@ -5713,13 +5713,13 @@ snapshots:
 
   on-exit-leak-free@2.1.2: {}
 
-  onnxruntime-common@1.30.0: {}
+  onnxruntime-common@1.31.1: {}
 
-  onnxruntime-node@1.30.0:
+  onnxruntime-node@1.31.1:
     dependencies:
       adm-zip: 0.6.1
       global-agent: 4.1.11
-      onnxruntime-common: 1.30.0
+      onnxruntime-common: 1.31.1
 
   orval@8.57.0(@modelcontextprotocol/server@2.6.0)(prettier@3.10.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(zod@4.6.7):
     dependencies:
@@ -5931,7 +5931,7 @@ snapshots:
       react: 19.3.1
       scheduler: 0.28.0
 
-  react-resizable-panels@4.28.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  react-resizable-panels@4.28.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)

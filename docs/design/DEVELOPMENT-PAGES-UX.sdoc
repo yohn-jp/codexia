@@ -80,7 +80,6 @@ flowchart TB
     ARCH --> DIAGRAM["図ID #group-n<br/>LikeC4またはMermaid・SHA固定原文"]
     CI --> RUN["選択PR・実行SHA<br/>Jobs・診断JSON"]
     AUDIT --> SNAP["/snapshots/SHA/<br/>Repomix JSON"]
-    AUDIT --> REVIEW["/reviews/SHA/<br/>レビュー入力"]
 ```
 <<<
 

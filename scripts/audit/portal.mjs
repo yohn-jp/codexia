@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,6 @@ const PRIMARY_ROUTES = primaryNavigationGroups.flatMap(({ items }) => items.map(
 const MAX_SITE_BYTES = 900 * 1024 * 1024;
 const SHA = /^[a-f0-9]{40}$/u;
 const SNAPSHOT_OUTPUT = /^(?:repomix\.json|docs\.md|part-\d{4,}\.json)$/u;
-const REVIEW_OUTPUTS = new Set(['gemini-review.md', 'gemini-diff.md', 'preview.json', 'rules.json', 'index.md', 'index.html']);
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 const esc = value => String(value).replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -104,10 +103,6 @@ function makeRoutes(site, sourceSha, origin, audit) {
   const snapshotBranches = [...new Set((audit.branches ?? []).map(branch => branch.sha))]
     .filter(sha => audit.snapshots?.[sha]?.status !== 'blocked')
     .sort();
-  const reviewBranches = Object.entries(audit.reviews ?? {})
-    .filter(([, review]) => ['ready', 'partial'].includes(review.status))
-    .map(([sha]) => sha)
-    .sort();
   const requirementsReady = existsSync(page(site, '/requirements/html/'));
   const designSearchReady = requirementsReady && existsSync(join(site, 'design-search', 'pagefind-entry.json'));
   const traceabilityReady = requirementsReady && existsSync(page(site, '/requirements/traceability/'));
@@ -117,7 +112,6 @@ function makeRoutes(site, sourceSha, origin, audit) {
     ).map(route => route.slice(1)),
     'manifest.json',
     ...snapshotBranches.flatMap(sha => [`snapshots/${sha}/`, `snapshots/${sha}/repomix.json`]),
-    ...reviewBranches.map(sha => `reviews/${sha}/index.html`),
   ];
   const staticRoutes = [
     {
@@ -223,7 +217,7 @@ function makeRoutes(site, sourceSha, origin, audit) {
     {
       route: primaryRoute('audit'),
       label: 'ソース監査',
-      description: 'ソーススナップショットとレビュー入力資料を取得します。レビュー済みとは扱いません。',
+      description: 'ソーススナップショットを取得します。レビュー済みとは扱いません。',
       category: '監査',
       generationStatus: existsSync(page(site, '/audit/')) ? 'ready' : 'unavailable',
       coverageStatus: audit.branches?.length ? 'branch-head-snapshots' : 'empty',
@@ -250,23 +244,6 @@ function makeRoutes(site, sourceSha, origin, audit) {
       internalLinks: [`../../audit/#sha-${sha}`, 'manifest.json', ...snapshot.outputs.map(item => item.name)],
     });
   }
-  for (const sha of reviewBranches) {
-    const review = audit.reviews[sha],
-      outputs = JSON.parse(readFileSync(join(site, 'reviews', sha, 'manifest.json'), 'utf8')).outputs;
-    routes.push({
-      route: `/reviews/${sha}/`,
-      label: `レビュー入力資料 ${sha.slice(0, 12)}`,
-      description: 'レビュー用に選定した資料。AIレビューの結果ではありません。',
-      category: '監査',
-      sourceSha: sha,
-      generationStatus: 'ready',
-      coverageStatus: review.status,
-      dataKind: 'branch-head-snapshot',
-      observedAt: audit.observedAt,
-      externalDocumentationUrl: `https://github.com/yohn-jp/codexia/tree/${sha}`,
-      internalLinks: [`../../audit/#sha-${sha}`, 'manifest.json', ...outputs.map(item => item.name)],
-    });
-  }
   const likec4 = likec4Provenance(site, sourceSha);
   const scalar = existsSync(join(site, 'api', 'manifest.json'))
     ? JSON.parse(readPageFile(join(site, 'api', 'manifest.json'), 'utf8'))
@@ -291,7 +268,6 @@ const SEARCH_ICON =
 
 function renderPortal(manifest, audit) {
   const snapshotSet = new Set(manifest.routes.filter(x => x.route.startsWith('/snapshots/')).map(x => x.sourceSha));
-  const reviewSet = new Set(manifest.routes.filter(x => x.route.startsWith('/reviews/')).map(x => x.sourceSha));
   const labels = {
     'obligation-and-surface-status': '要求と実装の対応',
     'workflow-dispatch-inventory': '手動実行の対象',
@@ -321,16 +297,11 @@ function renderPortal(manifest, audit) {
               )
                 .map(branch => {
                   const sha = branch.sha,
-                    snapshot = audit.snapshots?.[sha],
-                    review = audit.reviews?.[sha];
+                    snapshot = audit.snapshots?.[sha];
                   const snapLink = snapshotSet.has(sha)
                     ? `<a href="snapshots/${sha}/">スナップショット詳細 · ${esc(sha)}</a> · <a href="snapshots/${sha}/repomix.json" download="codexia-${sha}-repomix.json">JSONを保存</a>`
                     : `スナップショット ${statusBadge(snapshot?.status)} · ${esc(sha)}`;
-                  const reviewStatus = review?.status ?? 'unavailable';
-                  const reviewText = reviewSet.has(sha)
-                    ? `<a href="reviews/${sha}/index.html">レビュー資料 ${statusBadge(review.status)}</a>`
-                    : statusBadge(reviewStatus);
-                  return `<li id="portal-sha-${esc(sha)}"><div class="cx-pages-branch-main"><strong>${esc(branch.branch)}</strong>${statusBadge(snapshot?.status ?? 'unavailable')}</div><p>${snapLink}</p><p>レビュー入力資料 · ${reviewText}</p></li>`;
+                  return `<li id="portal-sha-${esc(sha)}"><div class="cx-pages-branch-main"><strong>${esc(branch.branch)}</strong>${statusBadge(snapshot?.status ?? 'unavailable')}</div><p>${snapLink}</p></li>`;
                 })
                 .join(
                   '',
@@ -545,26 +516,7 @@ function verifyAuditArtifacts(site, audit) {
     }
   }
   shaDirectories(site, 'snapshots', readySnapshots);
-
-  const reviews = audit.reviews ?? {};
-  assert.ok(reviews && typeof reviews === 'object' && !Array.isArray(reviews), 'Invalid review registry');
-  const readyReviews = [];
-  for (const [sha, review] of Object.entries(reviews).sort(([a], [b]) => a.localeCompare(b))) {
-    assert.ok(SHA.test(sha) && branchShas.has(sha), 'Review references an unobserved source');
-    assert.ok(['ready', 'partial', 'blocked', 'no-diff'].includes(review.status), 'Invalid review status');
-    const directory = join(site, 'reviews', sha);
-    if (!['ready', 'partial'].includes(review.status)) {
-      assert.ok(!existsSync(directory), 'Unavailable review has published files');
-      continue;
-    }
-    readyReviews.push(sha);
-    const nested = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
-    assert.ok(nested.sourceSha === sha && nested.status === review.status, 'Review metadata disagrees with site registry');
-    assert.ok(nested.published === review.published && nested.omitted === review.omitted, 'Review coverage counts disagree');
-    verifyOutputs(directory, nested.outputs, name => REVIEW_OUTPUTS.has(name));
-  }
-  shaDirectories(site, 'reviews', readyReviews);
-  return { readySnapshots, readyReviews };
+  assert.ok(!Object.hasOwn(audit, 'reviews') && !existsSync(join(site, 'reviews')), 'Retired review artifact');
 }
 
 function validateRegistry(site, manifest, audit, origin, pagesByPath) {
@@ -573,12 +525,7 @@ function validateRegistry(site, manifest, audit, origin, pagesByPath) {
     .filter(sha => audit.snapshots[sha].status !== 'blocked')
     .sort()
     .map(sha => `/snapshots/${sha}/`);
-  const reviewRoutes = Object.entries(audit.reviews ?? {})
-    .filter(([, review]) => ['ready', 'partial'].includes(review.status))
-    .map(([sha]) => sha)
-    .sort()
-    .map(sha => `/reviews/${sha}/`);
-  const expected = [...base, ...snapshotRoutes, ...reviewRoutes];
+  const expected = [...base, ...snapshotRoutes];
   assert.ok(Array.isArray(manifest.routes), 'Site route registry is missing');
   assert.ok(
     JSON.stringify(manifest.routes.map(item => item.route)) === JSON.stringify(expected),
@@ -611,7 +558,7 @@ function validateRegistry(site, manifest, audit, origin, pagesByPath) {
       assert.ok(item.externalDocumentationUrl, 'Unavailable route has no source fallback');
     }
     assert.ok(Array.isArray(item.internalLinks), 'Route internal-link inventory missing');
-    const isShaPage = item.route.startsWith('/snapshots/') || item.route.startsWith('/reviews/');
+    const isShaPage = item.route.startsWith('/snapshots/');
     if (!isShaPage && !sourceIsIndependent) assert.ok(item.sourceSha === sourceSha, 'Static route source SHA differs from Pages build');
     if (item.externalDocumentationUrl) {
       let url;
@@ -779,13 +726,6 @@ function validateRegistry(site, manifest, audit, origin, pagesByPath) {
       'Snapshot route metadata disagrees with its SHA manifest',
     );
   }
-  for (const sha of reviewRoutes.map(route => route.split('/')[2])) {
-    const item = manifest.routes.find(route => route.route === `/reviews/${sha}/`);
-    assert.ok(
-      item.sourceSha === sha && item.coverageStatus === audit.reviews[sha].status && item.dataKind === 'branch-head-snapshot',
-      'Review route metadata disagrees with its SHA manifest',
-    );
-  }
 }
 
 function verifyScalar(site, sourceSha) {
@@ -917,42 +857,6 @@ function verifyScalar(site, sourceSha) {
   return manifest;
 }
 
-export function finalize(siteDir, originValue) {
-  const site = resolve(siteDir),
-    origin = canonicalOrigin(originValue);
-  const top = JSON.parse(readFileSync(join(site, 'manifest.json'), 'utf8'));
-  const registry = JSON.parse(readFileSync(join(site, 'site-manifest.json'), 'utf8'));
-  assert.ok(registry.siteOrigin === origin, 'Site registry origin mismatch');
-  const allowedShas = Object.entries(top.reviews ?? {})
-    .filter(([, review]) => ['ready', 'partial'].includes(review.status))
-    .map(([sha]) => sha);
-  for (const sha of allowedShas) {
-    assert.ok(SHA.test(sha), 'Invalid review source identifier');
-    const reviewsRoot = join(site, 'reviews');
-    const folder = join(reviewsRoot, sha),
-      manifestPath = join(folder, 'manifest.json');
-    assert.ok(lstatSync(reviewsRoot).isDirectory(), 'Review root is not a regular directory');
-    assert.ok(lstatSync(folder).isDirectory(), 'Review SHA directory is not a regular directory');
-    const detail = JSON.parse(readPageFile(manifestPath, 'utf8', 'Review manifest is not a regular file'));
-    assert.ok(detail.sourceSha === sha && detail.status === top.reviews[sha].status, 'Review manifest identity mismatch');
-    const names = allowedOutputs(detail.outputs, name => REVIEW_OUTPUTS.has(name));
-    assert.ok(names.has('index.html'), 'Review index output is not declared');
-    const bytes = readPageFile(join(folder, 'index.html'), undefined, 'Review index is not a regular file');
-    const record = detail.outputs.find(output => output.name === 'index.html');
-    record.bytes = bytes.length;
-    record.sha256 = sha256(bytes);
-    const staging = mkdtempSync(join(folder, '.review-manifest-'));
-    try {
-      const temporary = join(staging, 'manifest.json');
-      writeFileSync(temporary, json(detail), { flag: 'wx' });
-      renameSync(temporary, manifestPath);
-    } finally {
-      rmSync(staging, { recursive: true, force: true });
-    }
-  }
-  return { finalizedReviews: allowedShas.length };
-}
-
 export function verify(siteDir, originValue) {
   const site = resolve(siteDir),
     origin = canonicalOrigin(originValue);
@@ -978,10 +882,8 @@ if (process.argv[1] && resolve(process.argv[1]) === self) {
   try {
     const [command, ...args] = process.argv.slice(2);
     if (command === 'generate' && args.length === 3) console.log(JSON.stringify(generate(args[0], args[1], args[2])));
-    else if (command === 'finalize' && args.length === 2) console.log(JSON.stringify(finalize(args[0], args[1])));
     else if (command === 'verify' && args.length === 2) console.log(JSON.stringify(verify(args[0], args[1])));
-    else
-      throw new Error('Usage: node scripts/audit/portal.mjs generate SITE SOURCE_SHA ORIGIN | finalize SITE ORIGIN | verify SITE ORIGIN');
+    else throw new Error('Usage: node scripts/audit/portal.mjs generate SITE SOURCE_SHA ORIGIN | verify SITE ORIGIN');
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

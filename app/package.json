@@ -25,11 +25,11 @@
     "@headless-tree/core": "1.8.1",
     "@headless-tree/react": "1.8.1",
     "@xstate/react": "6.1.0",
-    "@zip.js/zip.js": "2.29.0",
+    "@zip.js/zip.js": "2.31.0",
     "better-auth": "catalog:production",
     "react": "catalog:production",
     "react-dom": "catalog:production",
-    "react-resizable-panels": "4.28.1",
+    "react-resizable-panels": "4.28.2",
     "xstate": "5.33.5",
     "zod": "catalog:production"
   },

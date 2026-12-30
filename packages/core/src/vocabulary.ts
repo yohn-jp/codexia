@@ -154,7 +154,8 @@ async function readEntry(reader: PersistenceReader, projectId: ProjectId, record
   if (!source) return entry;
   const { excluded, quoteSha256, ...range } = source;
   const documentId = range.documentId as DocumentId;
-  const revision = excluded ? undefined : await reader.getRevision(projectId, documentId, range.revisionId as RevisionId);
+  if (excluded) return { ...entry, source: { ...range, state: 'unavailable', excluded: true } };
+  const revision = await reader.getRevision(projectId, documentId, range.revisionId as RevisionId);
   if (!revision) return { ...entry, source: { ...range, state: 'unavailable' } };
   const document = await reader.getDocument(projectId, documentId);
   const { markdown } = revision;
@@ -176,19 +177,42 @@ async function readEntry(reader: PersistenceReader, projectId: ProjectId, record
   };
 }
 
-/** Newest first. Quotes and their context come from the immutable Revision each entry names. */
+export interface VocabularyPage {
+  offset: number;
+  limit: number;
+  ratedOnly?: boolean;
+  preferredDocumentIds?: readonly string[];
+}
+
+/** Choose the page before reading the immutable Revisions for its quotations. */
 export async function listVocabulary(
   persistence: Persistence,
   project: string,
-  { offset, limit }: { offset: number; limit: number },
+  { offset, limit, ratedOnly, preferredDocumentIds }: VocabularyPage,
 ): Promise<{ entries: VocabularyEntry[]; total: number }> {
   const projectId = pid(project);
   return persistence.read(async reader => {
+    const preferred = new Set(preferredDocumentIds);
     const records = (await reader.listModuleRecords(projectId, VOCABULARY_MODULE))
       .filter(record => record.value.removed !== true)
-      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || left.key.localeCompare(right.key));
+      .flatMap(record => {
+        if (!ratedOnly && !preferred.size) return [{ record, preferred: false }];
+        const parsed = vocabularyRecord.safeParse(record.value);
+        if (!parsed.success || 'removed' in parsed.data) {
+          fail(409, 'invalid_vocabulary_record', 'A stored vocabulary record is invalid');
+        }
+        if (ratedOnly && parsed.data.rating === undefined) return [];
+        const source = parsed.data.source;
+        return [{ record, preferred: !!source && !source.excluded && preferred.has(source.documentId) }];
+      })
+      .sort(
+        (left, right) =>
+          Number(right.preferred) - Number(left.preferred) ||
+          right.record.createdAt.localeCompare(left.record.createdAt) ||
+          left.record.key.localeCompare(right.record.key),
+      );
     const entries: VocabularyEntry[] = [];
-    for (const record of records.slice(offset, offset + limit)) {
+    for (const { record } of records.slice(offset, offset + limit)) {
       const entry = await readEntry(reader, projectId, record);
       if (entry) entries.push(entry);
     }

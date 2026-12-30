@@ -113,6 +113,68 @@ test('R8 without a backup destination requires explicit approval before any prod
   }
 });
 
+test('R8 repairs owned ingress independently of blocked DB and Backend changes', async () => {
+  for (const blocker of ['backup', 'schema', 'destructive', 'normal', 'changed']) {
+    const s = scenario('r8');
+    try {
+      const world = s.readWorld();
+      if (blocker === 'backup') world.host.backupDestination = false;
+      else if (blocker === 'schema') world.host.database.schemaPlan = null;
+      else if (blocker === 'destructive') {
+        world.host.backupDestination = false;
+        world.host.database.schemaPlan = {
+          steps: 1,
+          destructive: true,
+          auth: true,
+          digest: `sha256:${h('8')}`,
+          stepsDigest: `sha256:${h('9')}`,
+        };
+      }
+      world.edge = { ...world.edge, publicProtocolEnabled: true, ingressConverged: false };
+      fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+      s.deps.protocol = { enabled: () => true, paths: () => ['/mcp'] };
+      const approvals = [];
+      s.deps.ui.approve = async request => {
+        approvals.push(request.id);
+        if (request.id !== 'cloudflare-r8') return false;
+        assert.ok(request.binding.deploymentPlanDigest);
+        return blocker !== 'backup';
+      };
+      s.deps.infrastructure = {
+        prepare: async () => {},
+        variables: {},
+        config: () => ({}),
+        observer: () => ({ observe: async () => ({ existing: {}, absent: [] }) }),
+      };
+      s.deps.engine = {
+        ...s.deps.engine,
+        importObservedResources: async () => ({ status: 'NOOP' }),
+        changeInfrastructure: async (_lock, _config, { confirm }) => {
+          if (!(await confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } }))) return { status: 'NOT_APPROVED' };
+          const reflected = s.readWorld();
+          reflected.edge.ingressConverged = true;
+          if (blocker === 'changed') reflected.host.backupDestination = false;
+          fs.writeFileSync(s.env.WORLD, JSON.stringify(reflected));
+          return { status: 'APPLIED' };
+        },
+      };
+      assert.equal(
+        await runLocalBootstrap({ command: 'run', deps: s.deps }),
+        blocker === 'normal' ? EXIT.OK : EXIT.NEEDS_ACTION,
+        s.notices.join('\n'),
+      );
+      assert.deepEqual(approvals, blocker === 'changed' ? ['cloudflare-r8', 'r8-without-backup'] : ['cloudflare-r8']);
+      if (blocker === 'schema') assert.match(s.notices.join('\n'), /DBスキーマの変更計画を確認できません/u);
+      if (blocker === 'destructive') assert.match(s.notices.join('\n'), /破壊的DB変更には検証済みバックアップが必要/u);
+      assert.equal(s.readWorld().edge.ingressConverged, blocker !== 'backup');
+      assert.equal(s.calls().length, blocker === 'normal' ? 1 : 0);
+      assert.equal(s.uploads.length, ['backup', 'changed'].includes(blocker) ? 0 : 1);
+    } finally {
+      s.cleanup();
+    }
+  }
+});
+
 test('R8 refuses an immutable identity conflict before asking approval or applying work', async () => {
   for (const conflict of ['backend', 'frontend']) {
     const s = scenario('r8');
@@ -246,14 +308,21 @@ for (const previousFrontend of [false, true])
     }
   });
 
-for (const steps of [1, 0]) {
-  test(`an interrupted schema update passes the held release and approved residual plan for ${steps} remaining steps`, async () => {
+for (const [steps, sameImage] of [
+  [1, false],
+  [0, false],
+  [0, true],
+]) {
+  test(`an interrupted schema update passes the held release and approved residual plan for ${steps} remaining steps (same image: ${sameImage})`, async () => {
     const s = scenario('r8');
     try {
       const release = await s.deps.acquireRelease();
       const candidate = release.admission.certificate;
-      const prior = s.readWorld().host.releaseCertificate;
-      candidate.identity.migrationFingerprint = `sha256:${h('9')}`;
+      const prior = sameImage ? candidate : s.readWorld().host.releaseCertificate;
+      if (!sameImage) candidate.identity.migrationFingerprint = `sha256:${h('9')}`;
+      else {
+        fs.writeFileSync(path.join(s.state, 'deployed-release.json'), JSON.stringify({ image: candidate.image }));
+      }
       const held = {
         from: prior.identity.migrationFingerprint,
         target: candidate.identity.migrationFingerprint,
@@ -267,6 +336,7 @@ for (const steps of [1, 0]) {
         const world = await observeWorld();
         if (!s.calls().length) {
           world.host.backend = { state: 'held', priorImage: prior.image };
+          world.host.releaseCertificate = prior;
           world.host.transaction = { format: 'codexia-deploy-transaction/v2', phase: 'pending', sha256: h('5'), schemaChange: held };
           world.host.topology.systemUnits.gateState = 'closed';
           if (steps === 0) world.host.database.schemaFingerprint = held.target;
@@ -276,6 +346,7 @@ for (const steps of [1, 0]) {
             steps,
             digest: `sha256:${h('7')}`,
             stepsDigest: `sha256:${h('6')}`,
+            destructive: false,
           };
           world.edge.backend = null;
         } else {
@@ -2222,6 +2293,7 @@ test('public protocol: only a converged runtime may take the approved transition
         assert.ok(await confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } }));
         assert.deepEqual(allow.update, [
           'cloudflare_zero_trust_access_application.product',
+          'cloudflare_zero_trust_access_application.native[0]',
           'cloudflare_zero_trust_tunnel_cloudflared_config.codexia',
         ]);
         return { status: 'APPLIED' };

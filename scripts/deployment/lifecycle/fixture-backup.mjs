@@ -421,10 +421,11 @@ export async function verifyProductionRestore(ctx, key) {
   // Restored one-time authority grants must not be published again. Other verification state is retained.
   await sql(
     `INSERT INTO codexia_auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-      VALUES ('restore-code', 'restore-code', '{"type":"authorization_code","userId":"fixture"}', now() + interval '1 day', now(), now()),
+      VALUES ('restore-code', 'restore-code', '{ "userId":"fixture", "type":"authorization_code" }', now() + interval '1 day', now(), now()),
              ('restore-owner-enrollment', 'codexia:first-owner-passkey:v1', 'digest-enrollment', now() + interval '1 day', now(), now()),
              ('restore-owner-recovery', 'codexia:owner-passkey-recovery:v1:fixture-owner', 'digest-recovery', now() + interval '1 day', now(), now()),
-             ('restore-other-verification', 'unrelated-state', 'preserve-this', now() + interval '1 day', now(), now())`,
+             ('restore-other-verification', 'unrelated-state', 'preserve-this', now() + interval '1 day', now(), now()),
+             ('restore-other-json', 'unrelated-json', '{"nested":{"type":"authorization_code"}}', now() + interval '1 day', now(), now())`,
   );
   const committed = await output(
     ctx.rootless('bash', ['-s', '--', join(home, '.local/state/codexia-backup-mount'), ctx.state.backupRecipient], {
@@ -511,6 +512,7 @@ export async function verifyProductionRestore(ctx, key) {
     await sql("SELECT count(*) FROM codexia_auth.verification WHERE id = 'restore-other-verification' AND value = 'preserve-this'"),
     '1',
   );
+  assert.equal(await sql("SELECT count(*) FROM codexia_auth.verification WHERE id = 'restore-other-json'"), '1');
   assert.equal(await sql('SELECT count(*) FROM codexia_auth.session'), '0');
   assert.equal(await output(gate(ctx, 'status')), 'closed');
   // Make a disposable clean target, not a production reset procedure. Retain the previous release and unit

@@ -136,7 +136,14 @@ export function fixture() {
     }),
     createCloudflareObserver: ({ token, variables }) => {
       calls.push(['observer', token, variables.product_hostname]);
-      return { observe: async target => ({ target, existing: {}, absent: ['cloudflare_zero_trust_tunnel_cloudflared.codexia'] }) };
+      return {
+        observe: async target => ({
+          target,
+          existing: {},
+          absent: ['cloudflare_zero_trust_tunnel_cloudflared.codexia'],
+          publicPathOverrides: [],
+        }),
+      };
     },
     // The real localInventory runs; only the sandbox user identity (not the codexia account) is substituted.
     serviceIdentity: () => ({

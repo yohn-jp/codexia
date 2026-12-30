@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { delegationPreset } from '@codexia/contracts';
 import { createServer } from '../../packages/api/dist/server.js';
+import { createPostgresSpeakerState } from '../../packages/api/dist/speaker-state-store.js';
 import { CoreStore } from '../../packages/core/dist/index.js';
 import { ModuleRuntime } from '../../packages/module-runtime/dist/index.js';
 import {
@@ -100,7 +101,7 @@ function clientAdmission(projectIds, introspectAccessToken, otherClientProjectId
   };
 }
 
-async function runtimeOptions(cacheDirectory, _usageDirectory) {
+async function runtimeOptions(cacheDirectory, hostDatabase) {
   const manifests = [];
   const loaders = {};
   const moduleDirectories = {};
@@ -122,6 +123,7 @@ async function runtimeOptions(cacheDirectory, _usageDirectory) {
   return new ModuleRuntime({
     manifests,
     enabled: READY_MODULES,
+    speakerState: createPostgresSpeakerState(hostDatabase),
     loaders,
     moduleDirectories,
     workerEntries,
@@ -129,11 +131,10 @@ async function runtimeOptions(cacheDirectory, _usageDirectory) {
   });
 }
 
-async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProjects, otherClientProjects = [] }) {
+async function startAdmissionHost({ cacheDirectory, assignedProjects, otherClientProjects = [] }) {
   const databaseUrl = DATABASE_URL;
   await initializeFreshPostgresSchema(databaseUrl);
   const persistence = createPostgresPersistence(databaseUrl);
-  const runtime = await runtimeOptions(cacheDirectory, usageDirectory);
   const store = new CoreStore({ persistence });
   assert.ok(assignedProjects.length > 0, 'Standalone MCP requires explicitly assigned fixture projects');
   for (let offset = 0; offset < assignedProjects.length; offset += 20) {
@@ -156,6 +157,7 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
     other: tokens.issue(OTHER_MCP_CLIENT, 'mcp:read mcp:compute mcp:propose'),
   };
   const hostDatabase = createHostDatabasePool(databaseUrl);
+  const runtime = await runtimeOptions(cacheDirectory, hostDatabase);
   const server = createServer({
     store,
     persistence,
@@ -1671,7 +1673,7 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
     });
     assert.equal(errorCode(unknownAssistant, `${name} unknown Assistant action`), 'ACTION_UNAVAILABLE');
     const catalog = await connection.client.listTools();
-    assert.match(catalog.tools.find(tool => tool.name === 'discover_actions')?.description ?? '', /core\.hierarchy\.create/);
+    assert.ok(actions.data.propose.includes('core.hierarchy.create'));
     assert.equal(
       catalog.tools.some(tool => tool.name === 'suggest_rewrite'),
       false,
@@ -2353,8 +2355,10 @@ test('get_writing_context returns purpose-specific writing context from one Post
   const persistence = createPostgresPersistence(DATABASE_URL);
   let host;
   let http;
+  let readOnly;
   t.after(async () => {
     await closeMcpClient(http);
+    await closeMcpClient(readOnly);
     await host?.close().catch(() => undefined);
     await persistence.close();
     await rm(rootDir, { recursive: true, force: true });
@@ -2381,35 +2385,44 @@ test('get_writing_context returns purpose-specific writing context from one Post
       authorId: 'writing-context-acceptance',
       idempotencyKey: randomUUID(),
     });
+  const firstText = '彼は言葉を失う。扉が閉じた。星野は灯りを見た。『俺が行く。』';
+  const lastText = '翌朝、雨だった。水原は窓を見た。『私が開けます。』';
   await persistence.transaction(async transaction => {
     await createDocument(transaction, project.id, ids.volume, 'volume', 'Volume', '0001', '');
     await createDocument(transaction, project.id, ids.chapter, 'chapter', 'Chapter', '0001', '', ids.volume);
     for (const [id, title, orderKey, markdown] of [
-      [ids.first, 'First', '0001', '彼は言葉を失う。扉が閉じた。'],
+      [ids.first, 'First', '0001', firstText],
       [ids.empty, 'Empty', '0002', ''],
-      [ids.last, 'Last', '0003', '翌朝、雨だった。'],
+      [ids.last, 'Last', '0003', lastText],
     ]) {
       await createDocument(transaction, project.id, id, 'scene', title, orderKey, markdown, ids.chapter);
     }
-    for (const [key, appears] of [
-      [ids.first, ['char-uma']],
+    const firstLogicalId = 'sc-writing-first';
+    for (const [key, appears, logicalId] of [
+      [ids.first, ['char-uma'], firstLogicalId],
       [ids.empty, ['char-missing']],
+      [ids.last, ['char-aoi']],
     ]) {
       await transaction.saveModuleRecord({
         projectId: project.id,
         moduleId: 'core.document-paths',
         key,
         expectedVersion: null,
-        value: { metadata: { appears } },
+        value: { metadata: { appears, ...(logicalId ? { id: logicalId } : {}) } },
       });
     }
-    await transaction.saveModuleRecord({
-      projectId: project.id,
-      moduleId: 'core.artifacts',
-      key: 'bible/characters/char-uma/profile.yaml',
-      expectedVersion: null,
-      value: { content: 'id: char-uma\ntype: character\nname: Uma\n' },
-    });
+    for (const [id, name, firstPerson] of [
+      ['char-uma', '星野', '俺'],
+      ['char-aoi', '水原', '私'],
+    ]) {
+      await transaction.saveModuleRecord({
+        projectId: project.id,
+        moduleId: 'core.artifacts',
+        key: `bible/characters/${id}/profile.yaml`,
+        expectedVersion: null,
+        value: { content: `id: ${id}\ntype: character\nname: ${name}\nvoicePatterns:\n  firstPerson: [${firstPerson}]\n` },
+      });
+    }
     await createDocument(transaction, foreign.id, ids.foreignScene, 'scene', 'Foreign', '0001', 'FOREIGN-SECRET');
   });
 
@@ -2418,8 +2431,9 @@ test('get_writing_context returns purpose-specific writing context from one Post
   const saved = await call('invoke_action', {
     action_id: 'core.vocabulary.save',
     input: {
-      expression: '言葉を失う',
+      expression: '沈黙する',
       rating: 'avoid',
+      memo: '余韻に合わせて選ぶ',
       source: { documentId: ids.first, fromUtf16: 2, toUtf16: 7, quote: '言葉を失う' },
       idempotencyKey: randomUUID(),
     },
@@ -2438,16 +2452,56 @@ test('get_writing_context returns purpose-specific writing context from one Post
     assert.equal(response.status, 200, await response.text());
   }
 
+  await persistence.transaction(async transaction => {
+    for (let index = 0; index < 105; index++) {
+      await transaction.saveModuleRecord({
+        projectId: project.id,
+        moduleId: 'vocabulary',
+        key: randomUUID(),
+        expectedVersion: null,
+        value: { expression: `未評価${index}` },
+      });
+    }
+    await transaction.saveModuleRecord({
+      projectId: project.id,
+      moduleId: 'vocabulary',
+      key: randomUUID(),
+      expectedVersion: null,
+      value: { expression: '扉が閉じた', rating: 'like' },
+    });
+  });
+
+  const inventory = input => call('invoke_action', { action_id: 'core.vocabulary.list', input });
+  const legacyPage = (await inventory({})).data;
+  assert.equal(legacyPage.total, 107);
+  assert.deepEqual(
+    legacyPage.entries.filter(entry => entry.rating).map(entry => entry.expression),
+    ['扉が閉じた'],
+  );
+  const page = (await inventory({ ratedOnly: true, preferredDocumentIds: [ids.first], limit: 1 })).data;
+  assert.equal(page.total, 2);
+  assert.equal(page.entries[0].expression, '沈黙する');
+  const nextPage = (await inventory({ ratedOnly: true, preferredDocumentIds: [ids.first], offset: 1, limit: 1 })).data;
+  assert.equal(nextPage.entries[0].expression, '扉が閉じた');
+
   const context = (sceneId, purpose, extra = {}) => call('get_writing_context', { scene_id: sceneId, purpose, ...extra });
   const values = (result, kind) => result.data.parts.filter(part => part.kind === kind).map(part => part.value);
 
   const continuation = await context(ids.empty, 'continuation');
   assert.equal(values(continuation, 'manuscript')[0].text, '');
-  assert.equal(values(continuation, 'previous-scene-tail')[0].sceneId, ids.first);
-  assert.equal(values(continuation, 'next-scene-head')[0].text, '翌朝、雨だった。');
+  assert.equal(values(continuation, 'previous-scene-tail')[0].sceneId, 'sc-writing-first');
+  assert.equal(values(continuation, 'next-scene-head')[0].text, lastText);
   assert.equal(values(continuation, 'entity')[0].entityId, 'char-uma');
   const [vocabulary] = values(continuation, 'vocabulary');
   assert.equal(vocabulary.rating, 'avoid');
+  assert.equal(vocabulary.memo, '余韻に合わせて選ぶ');
+  assert.deepEqual(vocabulary.usedIn, []);
+  assert.equal(vocabulary.source.documentId, ids.first);
+  assert.deepEqual(values(continuation, 'declared-voice')[0].patterns, { firstPerson: ['俺'] });
+  assert.deepEqual(
+    values(continuation, 'vocabulary').map(value => value.expression),
+    ['沈黙する', '扉が閉じた'],
+  );
   assert.equal(vocabulary.source.state, 'current');
   assert.equal(vocabulary.source.quote, '言葉を失う');
   assert.ok(continuation.data.gaps.some(gap => gap.code === 'target-manuscript-empty'));
@@ -2460,8 +2514,8 @@ test('get_writing_context returns purpose-specific writing context from one Post
   assert.ok(source.data.manuscript.body.endsWith(previous.text));
   assert.deepEqual(source.snapshot, continuation.snapshot);
 
-  const revision = await context(ids.first, 'revision');
-  assert.equal(values(revision, 'manuscript')[0].text, '彼は言葉を失う。扉が閉じた。');
+  const revision = await context('sc-writing-first', 'revision');
+  assert.equal(values(revision, 'manuscript')[0].text, firstText);
   assert.ok(revision.data.gaps.some(gap => gap.code === 'no-previous-scene'));
 
   const bounded = await context(ids.last, 'revision', { budget: 256 });
@@ -2477,8 +2531,42 @@ test('get_writing_context returns purpose-specific writing context from one Post
   assert.doesNotMatch(JSON.stringify(crossWork), /FOREIGN-SECRET/u);
   await assert.rejects(startHttpClient(host, foreign.id), 'an unassigned work must not be reachable');
 
+  readOnly = await startHttpClient(host, project.id, host.credentials.reader);
+  success(
+    await readOnly.client.callTool({
+      name: 'get_writing_context',
+      arguments: { scene_id: ids.empty, purpose: 'continuation' },
+    }),
+    'read scope writing context',
+  );
+
+  await host.runtime.disable('assistant');
+  if (READY_MODULES.includes('speaker')) {
+    const profilesRequest = {
+      action_id: 'speaker.voice.profiles',
+      input: { sceneIds: ['sc-writing-first', ids.last], characterIds: ['char-uma', 'char-aoi'] },
+    };
+    errorCode(await readOnly.client.callTool({ name: 'invoke_action', arguments: profilesRequest }), 'read scope has no compute');
+    const selected = await call('invoke_action', profilesRequest);
+    assert.deepEqual(selected.data.selection.snapshot, continuation.snapshot);
+    assert.deepEqual(
+      selected.data.selection.scenes.map(scene => scene.sceneId),
+      ['sc-writing-first', ids.last],
+    );
+    assert.deepEqual(
+      selected.data.selection.characters.map(person => person.sampleCount),
+      [1, 1],
+    );
+    const example = selected.data.selection.characters[0].examples[0];
+    assert.equal(example.source.revision, vocabulary.source.revisionId);
+    assert.equal(example.source.path, previous.path);
+    assert.equal(example.text, '『俺が行く。』');
+    await host.runtime.disable('speaker');
+    await context(ids.empty, 'continuation');
+  }
+
   // Modules that declare a dependency on Story stop first.
-  for (const dependent of ['assistant', 'speaker', 'semantic']) await host.runtime.disable(dependent);
+  await host.runtime.disable('semantic');
   await host.runtime.disable('story');
   const stopped = await http.client.callTool({
     name: 'get_writing_context',

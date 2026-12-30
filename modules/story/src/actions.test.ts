@@ -213,13 +213,10 @@ test('reading every Story entity pages past 500 and restarts from the first page
 
 test('Story actions reject the retired snake_case input names instead of dropping them', async () => {
   const context = makeActionContext(makeReader(fixtureFiles(), 'repo-legacy-input'));
-  for (const [legacy, name] of [
-    ['operation_id', 'operationId'],
-    ['base_revision', 'baseRevision'],
-    ['entity_revision', 'entityRevision'],
-  ] as const) {
+  for (const legacy of ['operation_id', 'base_revision', 'entity_revision'] as const) {
     const result = await actionById('story.zukan-suggestions.approve').invoke({ id: 'z', [legacy]: 'x' }, context);
-    assert.match(result.ok ? '' : result.error.message, new RegExp(`${legacy} is not accepted; use ${name}`, 'u'));
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, 'invalid_input');
   }
 });
 
@@ -1114,7 +1111,6 @@ test('graph query keeps native documents for manuscript graphs and skips them fo
   assert.equal(invalid.ok, false);
   if (!invalid.ok) {
     assert.equal(invalid.error.code, 'invalid_input');
-    assert.match(invalid.error.message, /types must be a string array/u);
   }
 });
 
@@ -1122,10 +1118,10 @@ test('declared action input is the single source of runtime validation and its J
   const schema = actionById('story.entities.update').inputSchema;
   const published = schema.toJSONSchema?.() as { properties: Record<string, unknown>; required: string[] };
   assert.deepEqual(published.required, ['id', 'patch', 'baseRevision']);
-  assert.throws(() => schema.parse({ id: ' ', patch: {}, baseRevision: 'r1' }), /id: must be a non-empty string/u);
-  assert.throws(() => schema.parse({ id: 'char-a', baseRevision: 'r1' }), /patch/u);
-  assert.throws(() => schema.parse({ id: 'char-a', patch: {} }), /baseRevision/u);
-  assert.throws(() => schema.parse({ id: 'char-a', patch: {}, baseRevision: ' ' }), /baseRevision: must be a non-empty string/u);
+  assert.throws(() => schema.parse({ id: ' ', patch: {}, baseRevision: 'r1' }), { code: 'invalid_input' });
+  assert.throws(() => schema.parse({ id: 'char-a', baseRevision: 'r1' }), { code: 'invalid_input' });
+  assert.throws(() => schema.parse({ id: 'char-a', patch: {} }), { code: 'invalid_input' });
+  assert.throws(() => schema.parse({ id: 'char-a', patch: {}, baseRevision: ' ' }), { code: 'invalid_input' });
   // Unknown keys still reach the handler.
   const valid = { id: 'char-a', patch: {}, baseRevision: 'r1', operationId: 'op-1' };
   assert.deepEqual(schema.parse(valid), valid);
@@ -1223,7 +1219,7 @@ test('Story note writes reject untyped source shapes instead of converting them'
     );
     for (const result of [create, update]) {
       assert.equal(result.ok, false);
-      if (!result.ok) assert.match(result.error.message, /notes.*typed blocks/u);
+      if (!result.ok) assert.equal(result.error.code, 'story_action_failed');
     }
   }
   assert.equal(proposals.length, 0);
@@ -2203,7 +2199,7 @@ test('NarrativeChangeSet preserves all nine source operation kinds in one identi
   assert.match(details.sourceFingerprint, /^[0-9a-f]{64}$/, 'stored source evidence carries a SHA-256 fingerprint');
   assert.equal(data.sourceFingerprint, details.sourceFingerprint, 'the action reports the fingerprint stored in Core evidence');
   assert.deepEqual(details.operationMap, data.operationMap);
-  const rangeOperation = coreProposal.operations.find(operation => operation.message.includes('replace-manuscript'));
+  const rangeOperation = coreProposal.operations.find(operation => operation.id === data.operationMap['replace-manuscript']);
   assert.deepEqual(rangeOperation?.writes[0]?.textChanges, [
     {
       fromUtf16: '---\ntitle: Door\n---\n'.length,
@@ -3847,7 +3843,7 @@ test('NarrativeChangeSet enforces canonical character path, relation target shap
     nextContext,
   );
   assert.equal(crossSceneDuplicate.ok, false);
-  if (!crossSceneDuplicate.ok) assert.match(crossSceneDuplicate.error.message, /Conflicting state event identity/);
+  if (!crossSceneDuplicate.ok) assert.equal(crossSceneDuplicate.error.code, 'operation_precondition_conflict');
 
   const sameIdEvent = (sceneId: string, order: number) => ({
     sceneId,
@@ -3883,7 +3879,7 @@ test('NarrativeChangeSet enforces canonical character path, relation target shap
     nextContext,
   );
   assert.equal(sameChangeSetDuplicate.ok, false);
-  if (!sameChangeSetDuplicate.ok) assert.match(sameChangeSetDuplicate.error.message, /Conflicting state event identity/);
+  if (!sameChangeSetDuplicate.ok) assert.equal(sameChangeSetDuplicate.error.code, 'operation_precondition_conflict');
 });
 
 test('entity updates through an action and a NarrativeChangeSet share the same domain rules', async () => {
@@ -4024,14 +4020,21 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
   const reader = makeReader(files);
   const context = makeActionContext(reader);
   const entry = (id: string, expression: string, rating?: string) => ({ id, version: 1, createdAt: 'now', expression, rating });
-  context.invoke = async actionId => {
+  const canonicalId = 'e2f5fda3-f976-4cf7-ac09-8338421899c1';
+  const read = async (actionId: string, input: unknown): Promise<ActionResult> => {
+    if (actionId === 'core.document.resolve') {
+      const { path } = input as { path: string };
+      return { ok: true, snapshot: reader.snapshot, data: { documentId: path.endsWith('/sc-2.yaml') ? canonicalId : null } };
+    }
     assert.equal(actionId, 'core.vocabulary.list');
+    assert.deepEqual(input, { offset: 0, limit: 100, ratedOnly: true, preferredDocumentIds: [canonicalId] });
     return {
       ok: true,
       snapshot: reader.snapshot,
       data: { entries: [entry('v-1', '言葉を失う', 'avoid'), entry('v-2', '扉が閉じた', 'like'), entry('v-3', '無評価')], total: 3 },
     };
   };
+  context.invoke = read;
   type Package = {
     purpose: string;
     parts: Array<{ kind: string; value: Record<string, unknown> }>;
@@ -4091,8 +4094,12 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
       manuscript: 'manuscript/vol-main/ch-main-1/sc-2.md',
     }),
   );
-  files.set('bible/locations/loc-inn.yaml', yaml({ id: 'loc-inn', type: 'location', name: '宿' }));
-  files.set('bible/characters/char-uma/voice.yaml', 'first_person: 私\n');
+  const locationPath = 'bible/locations/loc-inn.yaml';
+  files.set(locationPath, yaml({ id: 'loc-inn', type: 'location', name: '宿', description: '扉のない宿', region: '北部' }));
+  const profilePath = 'bible/characters/char-uma/profile.yaml';
+  files.set(profilePath, yaml({ id: 'char-uma', type: 'character', name: 'Uma', voice: { first_person: [{ name: '僕' }] } }));
+  const voicePath = 'bible/characters/char-uma/voice.yaml';
+  files.set(voicePath, 'first_person: [{name: 私}]\n');
   const usual = await build({ purpose: 'continuation', budget: undefined });
   assert.equal(usual.budget, 12_000);
   assert.deepEqual(
@@ -4100,8 +4107,47 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
     ['loc-inn', 'char-uma'],
     'long scenes still leave room for who and where at the default budget',
   );
-  assert.match(JSON.stringify(byKind(usual, 'entity')), /first_person/u);
+  assert.deepEqual(byKind(usual, 'entity-notes'), [
+    {
+      entityId: 'loc-inn',
+      path: locationPath,
+      revision: revision(requiredValue(files.get(locationPath))),
+      settings: { description: '扉のない宿', region: '北部' },
+    },
+  ]);
+  assert.deepEqual(byKind(usual, 'declared-voice'), [
+    {
+      entityId: 'char-uma',
+      path: profilePath,
+      revision: revision(requiredValue(files.get(profilePath))),
+      patterns: { firstPerson: ['僕'] },
+    },
+    {
+      entityId: 'char-uma',
+      path: voicePath,
+      revision: revision(requiredValue(files.get(voicePath))),
+      patterns: { firstPerson: ['私'] },
+    },
+  ]);
+  assert.deepEqual((await invoke('story.entities.voice-patterns', { id: 'char-uma' }, context)).data, { firstPerson: ['私'] });
+  assert.doesNotMatch(JSON.stringify(byKind(usual, 'entity')), /first_person/u);
   assert.equal(byKind(usual, 'vocabulary').length, 2);
+  const usualKinds = usual.parts.map(part => part.kind);
+  assert.ok(usualKinds.indexOf('threads') < usualKinds.indexOf('declared-voice'));
+  assert.ok(usualKinds.indexOf('declared-voice') < usualKinds.indexOf('vocabulary'));
+
+  const largeVoice = yaml({ first_person: [{ name: '話'.repeat(170) }] });
+  files.set(voicePath, largeVoice);
+  const constrained = await build({ purpose: 'continuation', budget: 2048 });
+  assert.ok(constrained.parts.some(part => part.kind === 'threads'));
+  assert.ok(constrained.omissions.some(item => item.kind === 'declared-voice' && item.ref?.path === voicePath));
+  files.set(voicePath, 'first_person: [{name: 私}]\n');
+  const tiny = await build({ purpose: 'revision', budget: 128 });
+  assert.equal(
+    tiny.used,
+    tiny.parts.reduce((bytes, part) => bytes + Buffer.byteLength(JSON.stringify(part)), 0),
+  );
+  assert.ok(tiny.used <= 128);
   for (const [purpose, kept] of [
     ['continuation', /末尾。$/u],
     ['revision', /^冒頭。/u],
@@ -4137,12 +4183,37 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
     assert.equal(byKind(await build({}), 'manuscript')[0]?.text, files.get(targetPath), 'without a purpose the file stays as stored');
   }
 
-  context.invoke = async () => ({
-    ok: false,
-    snapshot: reader.snapshot,
-    error: { code: 'snapshot_changed', message: 'moved', retryable: true },
-  });
-  const moved = await build({ purpose: 'revision' });
-  assert.ok(moved.gaps.some(gap => gap.code === 'vocabulary-unavailable'));
-  assert.equal(byKind(moved, 'vocabulary').length, 0);
+  files.set(voicePath, 'first_person: [');
+  const unreadableVoice = await build({ purpose: 'continuation' });
+  assert.ok(unreadableVoice.gaps.some(gap => gap.code === 'declared-voice-unreadable'));
+  assert.equal(
+    byKind(unreadableVoice, 'entity').some(part => part.entityId === 'char-uma'),
+    true,
+  );
+
+  context.invoke = async (id, input) =>
+    id === 'core.document.resolve'
+      ? read(id, input)
+      : {
+          ok: false,
+          snapshot: reader.snapshot,
+          error: { code: 'action_not_found', message: 'disabled', retryable: false },
+        };
+  const unavailable = await build({ purpose: 'revision' });
+  assert.ok(unavailable.gaps.some(gap => gap.code === 'vocabulary-unavailable'));
+  assert.equal(byKind(unavailable, 'vocabulary').length, 0);
+
+  for (const code of ['snapshot_changed', 'action_effect_denied', 'action_cancelled']) {
+    context.invoke = async (id, input) =>
+      id === 'core.document.resolve'
+        ? read(id, input)
+        : {
+            ok: false,
+            snapshot: reader.snapshot,
+            error: { code, message: 'read refused', retryable: false },
+          };
+    const failure = await actionById('story.context.package').invoke({ sceneId: 'sc-2', scope: 'author', purpose: 'revision' }, context);
+    assert.equal(failure.ok, false);
+    if (!failure.ok) assert.equal(failure.error.code, code);
+  }
 });

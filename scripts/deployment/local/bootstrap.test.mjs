@@ -342,6 +342,7 @@ test('an existing Tunnel without a readable probe credential still plans R4 when
           ...(workerExists ? { 'cloudflare_worker.frontend': 'worker-existing' } : {}),
         },
         absent: workerExists ? [] : ['cloudflare_worker.frontend'],
+        publicPathOverrides: [],
       }),
     });
     const original = f.seams.createCloudflareSession;
@@ -384,6 +385,7 @@ test('an existing Tunnel with an existing Frontend and no probe credential stops
       target,
       existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing', 'cloudflare_worker.frontend': 'worker-existing' },
       absent: [],
+      publicPathOverrides: [],
     }),
   });
   f.seams.createDeploymentEdge = () => ({ observeDeployment: async () => ({ id: 'd' }) });
@@ -721,6 +723,7 @@ test('新 VM の既存 Frontend は不在と見なさず、plan と未承認 run
         'cloudflare_worker.frontend': 'worker',
       },
       absent: [],
+      publicPathOverrides: [],
     }),
     assertTunnelConnectors: async () => {
       assert.ok(idle, '旧 connector が接続中');
@@ -826,7 +829,7 @@ async function checkAdoption(t, deployed) {
   });
   f.seams.readLocalConnector = async () => ({ tunnelID: tunnel, connectorID: local, connections: [{ isConnected: true }] });
   f.seams.createCloudflareObserver = () => ({
-    observe: async target => ({ target, existing: { ...existing }, absent: [] }),
+    observe: async target => ({ target, existing: { ...existing }, absent: [], publicPathOverrides: [] }),
     assertTunnelConnectors: async (_account, id, connector = null) => {
       assert.equal(id, tunnel);
       assert.equal(connected, connector, '別VMの接続');
@@ -1213,6 +1216,9 @@ test('an existing probe supports read-only observation without requesting a publ
       await deps.cloudflare.select();
       deps.rememberProbe({ clientId: 'probe-id', clientSecret: 'probe-secret' });
       assert.equal((await deps.observeWorld()).edge, observedEdge);
+      deps.protocol.acceptPlan({
+        resource_changes: [{ address: 'cloudflare_zero_trust_access_application.product', change: { before: { destinations: [] } } }],
+      });
       assert.equal((await deps.observeWorld({ settlingPublicProtocol: true })).edge, observedEdge);
       assert.deepEqual(settling, [false, true]);
       publicPathOverrides = ['public /api/projects'];
@@ -1234,7 +1240,12 @@ test('the local observation expects a public Backend over a residual API slot wi
     issue: async ({ role }) => ({ role, token: `token-${role}`, expiresOn: new Date(Date.now() + 3_600_000) }),
   });
   f.seams.createCloudflareObserver = () => ({
-    observe: async target => ({ target, existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }),
+    observe: async target => ({
+      target,
+      existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' },
+      absent: [],
+      publicPathOverrides: [],
+    }),
   });
   const requests = [];
   f.seams.createDeploymentEdge = () => ({
@@ -1299,7 +1310,12 @@ test('the publication port obtains its write credential only after read-only obs
     },
   });
   f.seams.createCloudflareObserver = () => ({
-    observe: async target => ({ target, existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }),
+    observe: async target => ({
+      target,
+      existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' },
+      absent: [],
+      publicPathOverrides: [],
+    }),
   });
   const observed = { backend: { state: 'running' }, deployment: { versionId: 'previous' } };
   let initialEdge = null;
@@ -1426,7 +1442,7 @@ test('a failed final credential removal prevents a successful exit even if sessi
 });
 
 test('the public protocol is observed enabled only when the product Application carries a full set of public overrides', async () => {
-  const { protocolObserved, retiredProtocolResources } = await import('./bootstrap.mjs');
+  const { boundProtocolState, protocolObserved, retiredProtocolResources } = await import('./bootstrap.mjs');
   const overrides = Object.values(
     JSON.parse(fs.readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8')),
   )
@@ -1435,8 +1451,37 @@ test('the public protocol is observed enabled only when the product Application 
     .sort();
   assert.equal(protocolObserved({ publicPathOverrides: overrides }), true);
   // A changed path contract stays enabled, so the approved run converges it instead of closing it.
-  const previous = overrides.map(item => item.replace(/oauth-protected-resource\/mcp$/u, 'oauth-protected-resource/api')).sort();
-  assert.equal(protocolObserved({ publicPathOverrides: previous }), true);
+  const previous = [...overrides, 'public /api/auth/callback/workspace-oidc', 'public /api/auth/sign-in/social'].sort();
+  assert.equal(protocolObserved({ publicPathOverrides: previous }), false);
+  const product = 'cloudflare_zero_trust_access_application.product';
+  const native = 'cloudflare_zero_trust_access_application.native[0]';
+  const tunnel = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
+  const observation = {
+    publicPathOverrides: previous,
+    existing: { [product]: 'app', [native]: 'native', [tunnel]: 'tunnel' },
+    productAccessAud: 'aud',
+    nativeAccessAud: 'native-aud',
+  };
+  const records = {
+    [product]: {
+      id: 'app',
+      domain: 'example.com',
+      account_id: 'account',
+      aud: 'aud',
+      destinations: [{ overrides: previous.map(value => ({ behavior: 'public', path_pattern: value.slice(7) })) }],
+    },
+    [native]: { id: 'native', aud: 'native-aud' },
+    [tunnel]: { id: 'tunnel', tunnel_id: 'tunnel', account_id: 'account' },
+  };
+  const prior = boundProtocolState(records, observation, 'example.com', 'account');
+  assert.equal(protocolObserved(observation, prior), true);
+  // A remote read can lag even the committed State. It must not change the intended publication.
+  assert.equal(protocolObserved({ publicPathOverrides: [] }, prior), false);
+  assert.equal(protocolObserved({ ...observation, publicPathOverrides: [...previous, 'public /unreviewed'] }, prior), false);
+  assert.throws(
+    () => boundProtocolState({ ...records, [product]: { ...records[product], id: 'foreign' } }, observation, 'example.com', 'account'),
+    /identity/u,
+  );
   assert.equal(protocolObserved({ publicPathOverrides: [...overrides.slice(1), 'public /previous-path'].sort() }), false);
   assert.equal(protocolObserved({ publicPathOverrides: [...overrides.slice(1), overrides[1]].sort() }), false);
   assert.equal(protocolObserved({ publicPathOverrides: [] }), false);
@@ -1669,7 +1714,53 @@ test('preliminary host observation skips native schema planning without weakenin
   const candidateFingerprint = `sha256:${'b'.repeat(64)}`;
   const priorImage = `ghcr.io/yohn-jp/codexia-backend@sha256:${'e'.repeat(64)}`;
   let planCount = 0;
+  let planUnavailable = false;
+  let observedFingerprint = priorFingerprint;
+  let certificateMismatch = true;
+  let planSteps = 1;
+  let held = false;
   const holders = [];
+  const context = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
+  const sourceSha = 'd'.repeat(40);
+  const sourceTree = 'e'.repeat(40);
+  const writerIdentity = () => ({
+    format: 'codexia-backend-identity/v1',
+    version: '0.1.1',
+    sourceSha,
+    profile: 'full',
+    platform: 'linux/amd64',
+    migrationFingerprint: observedFingerprint,
+    persistenceFormat: 1,
+    apiEpoch: 1,
+  });
+  const installedCertificate = () => ({
+    format: 'codexia-backend-deployment-certificate/v1',
+    verifiedMainSha: sourceSha,
+    verifiedMainTree: sourceTree,
+    verifyRun: { event: 'push', branch: 'main', conclusion: 'success', ...context, headSha: sourceSha, id: 100, attempt: 1 },
+    producer: {
+      event: 'workflow_run',
+      sourceSha,
+      sourceTree,
+      runId: 101,
+      attempt: 1,
+      artifactId: 102,
+      artifactDigest: `sha256:${'e'.repeat(64)}`,
+      receipt: {
+        format: 'codexia-backend-build/v1',
+        ...context,
+        event: 'workflow_run',
+        sourceSha,
+        sourceTree,
+        workflowRunId: 101,
+        workflowRunNumber: 4,
+        version: '0.1.1',
+        artifacts: { full: { id: 102, digest: `sha256:${'e'.repeat(64)}`, producerAttempt: 1, archiveSha256: 'e'.repeat(64) } },
+      },
+    },
+    image: certificateMismatch ? `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}` : priorImage,
+    identity: writerIdentity(),
+  });
   f.seams.localHostObserver = () => ({
     observe: async () => ({
       host: {
@@ -1678,10 +1769,22 @@ test('preliminary host observation skips native schema planning without weakenin
         M: 'ready',
         H: 'ready',
         observedAt: new Date().toISOString(),
-        transaction: null,
+        transaction: held
+          ? {
+              phase: 'pending',
+              schemaChange: {
+                from: observedFingerprint,
+                target: candidateFingerprint,
+                image: priorImage,
+                priorImage,
+                stepsDigest: `sha256:${'c'.repeat(64)}`,
+              },
+            }
+          : null,
         topology: {},
-        database: { state: 'initialized', authState: 'ready', schemaFingerprint: priorFingerprint },
-        backend: { state: 'running', writer: { image: priorImage, identity: { migrationFingerprint: priorFingerprint } } },
+        database: { state: 'initialized', authState: 'ready', schemaFingerprint: observedFingerprint },
+        backend: held ? { state: 'held', priorImage } : { state: 'running', writer: { image: priorImage, identity: writerIdentity() } },
+        releaseCertificate: installedCertificate(),
       },
       hostPinSha256: 'f'.repeat(64),
       authSchemaQuery: 'select 1',
@@ -1690,7 +1793,14 @@ test('preliminary host observation skips native schema planning without weakenin
   f.seams.planSchema = async ({ lockHolderPid }) => {
     holders.push(lockHolderPid);
     planCount += 1;
-    return { from: priorFingerprint, target: candidateFingerprint, steps: 1, digest: `sha256:${'c'.repeat(64)}` };
+    if (planUnavailable) throw new Error('native planner unavailable');
+    return {
+      from: observedFingerprint,
+      target: candidateFingerprint,
+      steps: planSteps,
+      digest: `sha256:${'c'.repeat(64)}`,
+      destructive: false,
+    };
   };
   try {
     const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), {
@@ -1703,6 +1813,10 @@ test('preliminary host observation skips native schema planning without weakenin
       const preliminary = await deps.ports.observe({ skipSchemaPlan: true });
       assert.equal(preliminary.host.database.schemaPlan, undefined);
       assert.equal(planCount, 0, 'preliminary observation must not execute the pgschema planner');
+      const unverified = await deps.ports.observe();
+      assert.equal(unverified.host.database.schemaPlan, null);
+      assert.equal(planCount, 0, 'an unverified prior image must never run with DB administrator credentials');
+      certificateMismatch = false;
       const reviewed = await deps.ports.observe();
       assert.equal(planCount, 1, 'full observation must invoke the native planner');
       assert.equal(reviewed.host.database.schemaPlan.steps, 1);
@@ -1713,6 +1827,20 @@ test('preliminary host observation skips native schema planning without weakenin
       fs.closeSync(fs.openSync(path.join(stateDirectory, 'host.lock'), 'a', 0o600));
       await withHostLock(stateDirectory, () => deps.ports.observe());
       assert.deepEqual(holders, [null, process.pid]);
+      observedFingerprint = candidateFingerprint;
+      planSteps = 0;
+      const same = await deps.ports.observe();
+      assert.equal(planCount, 3, 'same release still observes the physical catalog');
+      assert.equal(same.host.database.schemaPlan, undefined, 'zero diff means no schema operation');
+      held = true;
+      const remaining = await deps.ports.observe();
+      assert.equal(remaining.host.database.schemaPlan.steps, 0, 'held residual certification must remain actionable');
+      held = false;
+      planUnavailable = true;
+      const blocked = await deps.ports.observe();
+      assert.equal(blocked.host.database.schemaPlan, null);
+      assert.equal(blocked.host.database.schemaFingerprint, candidateFingerprint);
+      assert.ok(blocked.edge, 'independent edge observation remains available');
     } finally {
       await deps.dispose();
     }

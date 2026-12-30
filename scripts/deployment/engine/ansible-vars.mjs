@@ -83,11 +83,13 @@ export function deployAnsibleVariables({
             target: schemaPlan.target,
             steps: schemaPlan.steps,
             stepsDigest: schemaPlan.stepsDigest,
+            destructive: schemaPlan.destructive,
           },
         }),
   };
   if (backupOmissionApproved) {
     assert.equal(mode, 'update', 'Only an ordinary update may omit backup');
+    assert.ok(schemaPlan?.destructive !== true, 'A destructive schema change cannot omit backup');
     vars.codexia_backup_omission_approved = true;
   }
   if (apiEpochUpgradeApproved) {
@@ -96,6 +98,7 @@ export function deployAnsibleVariables({
   }
   if (schemaPlan !== null) {
     assert.equal(mode, 'update', 'Only an ordinary update applies an approved schema change');
+    assert.equal(typeof schemaPlan.destructive, 'boolean', 'The schema plan destructive classification is required');
     assert.ok(Number.isSafeInteger(schemaPlan.steps) && schemaPlan.steps >= 0, 'The schema plan step count is required');
     assert.ok(
       schemaPlan.steps === 0 || schemaChangeApproved === true,

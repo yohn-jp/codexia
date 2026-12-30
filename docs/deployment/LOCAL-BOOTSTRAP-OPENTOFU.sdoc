@@ -270,14 +270,14 @@ STATEMENT: >>>
 
 | 責務 | 配置 | 所有する内容 | 所有しない内容 |
 | --- | --- | --- | --- |
-| 正規入口 | `engine/run.mjs` の `runDeployment` | Admission → Preflight → 段階ごとの排他取引（取得後に再観測・再承認）→ 再観測 → 判定を一本の経路で強制し、Frontend候補・Backend image・証明書ファイル・Ansible段階・有効化証拠をAdmission済みの証拠だけから導出する | 観測の実接続・資格取得（呼出し元） |
+| 正規入口 | `engine/run.mjs` の `runDeployment` | Admission → Preflight → 変更対象ごとの排他取引（取得後に対象と依存先を再観測・再承認）→ 再観測 → 判定を一本の経路で強制し、Frontend候補・Backend image・証明書ファイル・Ansible段階・有効化証拠をAdmission済みの証拠だけから導出する | 観測の実接続・資格取得（呼出し元） |
 | 既存実装へのポート | `engine/ports.mjs` | `ansibleRunner`（既存の `site.yml` を閉じた環境で起動）、`lifecyclePort`（既存の `lifecycle.mjs recover` とjournal・releaseの観測）、`initialFrontendPublisher`（R5の初回Worker公開）と `normalFrontendPublisher`（R8の通常更新。既存のedge clientの候補stageと、Backend稼働を前提とした `deployNormalVersion` による昇格）。承認済み証拠から導出した変数は `engine/ansible-vars.mjs` が所有する | 実Cloudflare・実Ansible資格の取得 |
 | 入力契約 | `engine/target.mjs` | 配備対象 `{repository, repositoryId, ownerId}` の明示入力。中立な `CODEXIA_TARGET_*` からの変換 | GitHub Actionsの環境変数・認証・成果物取得・Environment・Workflow出力 |
 | Admission | `engine/admission.mjs` | 既存 `admission/validate.mjs` による証明書・Backend OCI digest・互換性の検証、Frontend archiveのsha256照合とidentity・API epoch拘束、各成分のsourceが保護mainで最新であること（`release/components/source-selection.mjs`）、Bootstrap Release検証結果とsourceの照合 | 署名方式そのもの（検証器を注入して受け取る）、成果物の取得 |
 | Preflight | `preflight/observe.mjs`・`preflight/plan.mjs`・`engine/backend-admission.mjs` | 新しい観測からの計画再生成、承認済み計画との完全一致、初回有効化・採用・復旧の厳密な承認検査（Actions用 `activate-backend.mjs` も同じ関数を使う） | Actions固有の取得・出力 |
 | 排他 | `engine/lock.mjs` | 既存 `host.lock` を取引全体で保持する（`lifecycle.mjs` と同じ開いたファイル記述のflock継承）。他の保持者は副作用なしで拒否する | ロックの二重実装（同一ファイル・同一意味） |
 | OpenTofu | `engine/tofu.mjs` の `changeInfrastructure`・`recoverErroredState` | State資格・State可用性・鍵の確認、保存Plan、`plan-guard`、承認アドレス単位の許可、同一Planのapply、再観測を一つの取引で強制 | 低水準実行の公開、`init`・`plan` の意味、計画審査の判定（`plan-guard.mjs`）、HCL |
-| 段階制御 | `engine/phases.mjs` | 段階の選択と順序、Ansible段階の `host → secrets → base` 固定、観測先行の実行、Lifecycle journalと実状態の整合 | Ansible・Worker・Lifecycleの実体（既存実装を呼ぶ） |
+| 段階制御 | `engine/phases.mjs` | 差分のある段階の選択、実際の依存順、Ansible段階の既存依存とLifecycle journal・実状態の照合 | 独自DAG、追加状態機械、Ansible・Worker・Lifecycleの実体 |
 
 **入力契約。** エンジンは `process.env` と `GITHUB_*` を読まない。Admissionの入力は、配備対象、認定証明書、観測した現行Backend identity、検証済みmain SHA、保護main、source履歴（`git` ポート）、配備済みUI epoch、Frontend archiveのバイト列と認定digest・identity・認定source、必要なら署名検証器を伴うBootstrap Releaseである。同じ入力は実行元にかかわらず同じ判定と状態遷移を返す。Ansibleの `validate.mjs --admit` は `CODEXIA_TARGET_REPOSITORY`・`CODEXIA_TARGET_REPOSITORY_ID`・`CODEXIA_TARGET_OWNER_ID` を読み、Playbookが同じ値を明示的に渡す。Actions固有の取得・認証・出力は各Workflow側の薄いアダプターに残し、判定を持たない。
 
@@ -285,7 +285,7 @@ STATEMENT: >>>
 
 **導出と拘束。** Preflightの候補Frontend・Backendは、Admissionが検証した成果物そのものであり、別入力を持たない。したがって成果物を差し替えると承認済み計画と一致せず、副作用なしに拒否される。`deploy` のAnsible変数（image、source、検証済みmain、UI epoch、一時の証明書ファイル、承認フラグ、mode固有の有効化証拠）と `bootstrap` の段階一覧は承認済み証拠から導出し、所有者限定の一時ファイルで渡して終了時に消去する。
 
-**承認の再検証とcheckpoint。** 最初の変更の前にexact-planを新しい観測と照合する。変更を行う段階は、host lockの下で**一つの取引**として次を行う: 再観測と承認の再検証 → 変更 → 変更後の再観測 → 期待する変更の検証 → checkpointの記録。取得までの間に別の操作が完了した・計画が変わった・承認窓が切れた場合は拒否し、観測が不明（`unknown`）の場合は `UNKNOWN` として副作用なく停止する。checkpointは取引の内側（lockを保持したまま）でだけ、(1) 変更後の観測が、その段階が所有する項目（`PHASE_CHANGES`: 例えばFrontendは状態軸F・`frontendSha256`）以外について変更前と同一であり、(2) その段階の収束条件（Frontendは配備済みidentityが候補と一致、Backendは実行中imageが認定imageで `B` が `compatible`・`T` が `none`、host-configは承認された各stage——`host`・`secrets`・`base`・`auth-runtime`——の観測が全て完了）が成立する場合にだけ確定する。段階が所有しない変更を含む観測を新しい承認済み状態として採用せず、失敗した段階はcheckpointを更新しない。Frontendの公開はCloudflareの読取りに反映されるまで遅れるため、公開直後に収束条件を満たさない場合は5秒間隔で最大5回再観測し、上限内に満たせなければ未達の条件を失敗理由と診断に示す。Worker versionの昇格は一度だけ送る。受理後の読取りが置換前のversionや旧画面identityを返す間は、公開処理も同じ上限で観測だけを繰り返し、認定版が見えてから公開記録を作る。置換前とも認定版とも異なる状態、ingressの不一致は即時に停止する。次の段階は、計画の完全性・承認・承認窓の再検証と、新しい観測がcheckpointと完全に一致することを条件に始め、外部の変更は拒否される。`deploy` は `lifecycle.mjs` が取引全体のhost lockを所有するため、エンジンは入れ子にせず、承認済み計画が観測した現行release（`codexia_expected_prior_image`）とmode固有の有効化証拠を渡す。`deploy-transaction.yml` が実行中のAPIがそのreleaseであることを確認し、`lifecycle.mjs` が自身のロック下でその受理済み状態（コンテナ・Quadlet・image・health・承認窓・秘密集合）を再検証する。Frontend等のそれ以外の状態は引渡し直前の再検証と実行後の再観測が担保する。時刻は注入可能な時計から観測の完了時・承認確認時・再観測時にそれぞれ取得し、許容範囲を広げない。
+**実装境界。** [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-実行系統と互換性境界, 共通収束契約] を強制する。Frontendは既存の有界反映待ち（5秒間隔最大5回）と一度だけのWorker昇格を維持する。Backendの `lifecycle.mjs` が保持するhost lockは入れ子にしない。
 
 **Admission。** 不一致・欠損・改ざん・未認定は例外で安全停止し、副作用（観測・ロック取得・段階実行）より前に拒否する。mutable tagのBackend参照、認定digestと異なるFrontend archive、Full以外のFrontend、Backendと異なるAPI epoch、認定sourceと異なるFrontend identityを拒否する。`bootstrap` では署名済み製品配備Manifestを必須とし、欠損・検証器なし・認定source/リポジトリと一致しない主張を拒否する。検証済みFrontend archiveのバイト列はAdmission結果に複製として含まれ、公開経路へ渡される直前に認定digestと再照合され、archiveを読み出したファイルに含まれるidentityがAdmission済みidentityと一致しなければ拒否する。Worker versionへアップロードされるのはこのarchiveのファイルだけであり、R5・R8のどちらも直接のasset uploadでそのバイト列を渡す（リポジトリのローカル静的資産やwrangler設定のassets directoryは使わない）。作成したversionは公開制御ファイル（`_headers`・`_redirects`）のdigestが認定archiveと一致することを確認してから昇格する。Backendの認定sourceとFrontendの認定sourceは同一である必要はないが、各成分が保護mainの第一親履歴上にあり、その入力が後続のmainで置換されていないことは、信頼済みCIが判定して署名済み製品配備Manifestへ拘束した証拠で照合する。VM上のGit履歴は使わず、証拠のない組・無関係な組は拒否する。無関係なsourceの組は拒否する。VM上の製品ビルド、未認定成果物へのフォールバック、GitHub APIへの接続を必須としない。
 
@@ -311,7 +311,7 @@ STATEMENT: >>>
 
 **Cloudflare Tokenの権限。** 観測roleは `cloudflare-observer.mjs` の初回観測に必要なRead系グループだけを持ち、Write系で代用しない。infrastructure roleはOpenTofuが管理する資源族に対応するReadとWriteの両グループを持ち、同じTokenでrefresh・再観測を行う。publication roleはWorker公開に必要なWrite系グループだけを持つ。用途別の正確なグループ名とscopeは `scripts/deployment/local/cloudflare-session.mjs` の宣言を参照する。解決は名称とscope（Account/Zone）の完全一致・一意・32桁hexの正規IDを要求し、`is_selectable` は参照しない。不一致・欠落・重複は発行前に `PERMISSION_UNRESOLVED` で止まる。各endpointでの個別権限の成立性は実環境での受入で確認する。
 
-**失敗判定と再開。** 各段階は観測から始め、収束済みならスキップし、実行後に再観測する。結果は `VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN` を区別し、失敗・未知で後続段階へ進まず、無条件に再試行・再作成しない。Lifecycle journalが残る場合は既存のnative recoveryをhost lock下で先に実行し、その後に観測した配備実体が直前または目標のreleaseのどちらかでなければ停止する。
+**失敗判定と再開。** `VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN` を区別する。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-排他再開証跡, 共通再開規定] に従い、Lifecycle journalが残る場合は正規recoverをhost lock下で実行する。再観測した実体が直前または目標releaseでなければ停止する。
 
 **本契約の対象外。** ローカルBootstrapのUI・Device Flow・Bootstrap Release署名検証器、実Cloudflare・実VM・製品認証・Podman/systemd/Quadletの実受入は別の所有範囲であり、本契約の成立をこれらの完了とみなさない。
 <<<

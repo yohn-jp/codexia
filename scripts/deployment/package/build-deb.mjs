@@ -38,6 +38,7 @@ const runtimeEntries = [
   'scripts/deployment/local/bootstrap.mjs',
   'deploy/ansible/lifecycle.mjs',
   'deploy/ansible/require-clean-api-target.mjs',
+  'scripts/deployment/engine/schema-fingerprint.mjs',
   'scripts/deployment/admission/validate.mjs', // AnsibleがCLIとして直接起動する
 ];
 const runtimeAssets = [
@@ -151,9 +152,11 @@ const runtimeAssets = [
   'packages/persistence-postgres/schema/codexia_job_history.sql',
   'packages/persistence-postgres/schema/codexia_speaker_state.sql',
   'packages/persistence-postgres/schema/public.sql',
+  'packages/persistence-postgres/schema/auth-catalog.json',
   // base-runtime.yml derives the release identity from the declarations and the migration steps.
   'packages/persistence-postgres/schema/migrations/steps.json',
   ...JSON.parse(readFileSync(path.join(root, 'packages/persistence-postgres/schema/migrations/steps.json'), 'utf8'))
+    .map(step => (typeof step === 'string' ? step : step.id))
     .flatMap(step => [`${step}.sql`, `${step}.auth.sql`])
     .map(name => `packages/persistence-postgres/schema/migrations/${name}`)
     .filter(file => existsSync(path.join(root, file))),
@@ -295,6 +298,7 @@ execFileSync('tar', ['-xzf', '-', '-C', path.join(install, 'gh'), '--strip-compo
 });
 mkdirSync(path.join(install, 'bin'));
 symlinkSync('../gh/bin/gh', path.join(install, 'bin/gh'));
+symlinkSync('../node/bin/node', path.join(install, 'bin/node'));
 // Ansibleは `sudo codexia-bootstrap run` の起動前提の準備が既存のpython-env.shで /opt/codexia/ansible に導入する（版固定・root所有）。
 symlinkSync('/opt/codexia/ansible/bin/ansible-playbook', path.join(install, 'bin/ansible-playbook'));
 for (const name of vendored) {

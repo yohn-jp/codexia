@@ -42,7 +42,7 @@ PostgreSQL persistence suiteは `pnpm test` に含まれ、`CODEXIA_TEST_DATABAS
 
 **新規構築**では、[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-convergence, スキーマ収束の条件]を確認してから、対象の空のDBに対して `CODEXIA_DATABASE_URL='<database-url>' pnpm --filter @codexia/persistence-postgres migrate` を実行する。中断後の再開可否も同節で確認する。API起動時には受領印を照合するだけで、初期化は行わない。
 
-**導入済みDBの保守**では、[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 版間移行ステップ]と[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界]に従う。新規構築用のコマンドやpgschemaの差分計画を導入済みDBに直接適用しない。
+**導入済みDBの保守**は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, DB移行承認] の正規経路を用いる。
 
 **読み取り専用の確認**では、次のビルド後に目的に合うコマンドを選ぶ。ビルドは `packages/persistence-postgres/scripts/install-pgschema.mjs` を使い、[ツールチェーン定義](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/toolchain.json)で固定したpgschemaを導入する。
 

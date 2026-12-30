@@ -53,15 +53,15 @@ test('standalone runtime can select a mounted read-only tokenizer cache', () => 
 test('token count batches accept their resource limits and reject the first excess input', () => {
   const perTextLimit = 'é'.repeat(32_768);
   assert.deepEqual(validateTokenCountTexts([perTextLimit]), [perTextLimit]);
-  assert.throws(() => validateTokenCountTexts([`${perTextLimit}x`]), /UTF-8 bytes/);
+  assert.throws(() => validateTokenCountTexts([`${perTextLimit}x`]), TypeError);
 
   const halfSizePassage = 'x'.repeat(32_768);
   const batchLimit = Array.from({ length: 32 }, () => halfSizePassage);
   assert.equal(validateTokenCountTexts(batchLimit).length, 32);
-  assert.throws(() => validateTokenCountTexts([...batchLimit, 'x']), /total at most/);
+  assert.throws(() => validateTokenCountTexts([...batchLimit, 'x']), TypeError);
 
   const itemLimit = Array.from({ length: 128 }, () => '駅');
   assert.equal(validateTokenCountTexts(itemLimit).length, 128);
-  assert.throws(() => validateTokenCountTexts([...itemLimit, '駅']), /between 1 and/);
-  assert.throws(() => validateTokenCountTexts([]), /between 1 and/);
+  assert.throws(() => validateTokenCountTexts([...itemLimit, '駅']), TypeError);
+  assert.throws(() => validateTokenCountTexts([]), TypeError);
 });

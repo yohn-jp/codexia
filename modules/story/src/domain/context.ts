@@ -1,11 +1,11 @@
-import type { ActionResult, SnapshotReader } from '@codexia/contracts';
+import type { SnapshotReader } from '@codexia/contracts';
 import { declaredInput } from '@codexia/module-runtime/module-actions';
 import { z } from 'zod/v4';
 import type { LoadedStorySnapshot } from '../snapshot.js';
 import { readStorySnapshot, requireStoryEntity } from '../snapshot.js';
 import { nativeKnowledge } from './nativeKnowledge.js';
 import { temporalScene } from './temporal.js';
-import { sceneManuscript, type WritingPurpose, writingContextParts } from './writingContext.js';
+import { sceneManuscript, type WritingPurpose, type WritingRead, writingContextParts } from './writingContext.js';
 
 export type ContextScope = 'author' | 'character' | 'reader';
 const budgetMessage = 'Invalid context budget';
@@ -35,16 +35,14 @@ export const contextPackageInput = declaredInput(
 export async function buildStoryContextPackage(
   reader: SnapshotReader,
   request: ReturnType<typeof contextPackageInput.parse>,
-  listVocabulary: (page: { offset: number; limit: number }) => Promise<ActionResult>,
+  invoke: WritingRead,
 ) {
   const story = await readStorySnapshot(reader);
   const native = await nativeKnowledge(reader, story, request.sceneId);
   const author = request.scope === 'author';
   const { purpose } = request;
   const writing =
-    purpose && author
-      ? await writingContextParts(story, request.sceneId, purpose, request.budget, listVocabulary)
-      : { parts: [], gaps: [] };
+    purpose && author ? await writingContextParts(story, request.sceneId, purpose, request.budget, invoke) : { parts: [], gaps: [] };
   if (purpose && author && !native.available) writing.gaps.push({ code: 'knowledge-projection-unavailable' });
   const assembled = sceneContextPackage(
     story,
@@ -164,7 +162,9 @@ function sceneContextPackage(
       ? sceneManuscript(story, scene)
       : stored && { path: stored.path, revision: stored.revision, text: stored.content };
     if (manuscript) parts.push({ kind: 'manuscript', value: manuscript });
-    parts.push(...writingParts, ...nativeParts);
+    const isWritingIdentity = (part: { kind: string }) => part.kind === 'scene' || part.kind === 'entity';
+    parts.push(...writingParts.filter(isWritingIdentity));
+    if (!purpose) parts.push(...nativeParts);
     for (const cell of temporal.state) parts.push({ kind: 'objective', value: cell });
     for (const fact of temporal.beliefs) parts.push({ kind: 'character-belief', value: fact });
     for (const fact of temporal.disclosed) parts.push({ kind: 'reader-disclosure', value: fact });
@@ -172,6 +172,13 @@ function sceneContextPackage(
     for (const fact of temporal.unresolved) parts.push({ kind: 'unresolved-fact', value: fact });
     parts.push({ kind: 'perspectives', value: perspectiveLinks });
     parts.push({ kind: 'threads', value: threadLinks });
+    if (purpose) {
+      parts.push(
+        ...nativeParts,
+        ...writingParts.filter(part => part.kind === 'declared-voice'),
+        ...writingParts.filter(part => !isWritingIdentity(part) && part.kind !== 'declared-voice'),
+      );
+    }
   } else {
     for (const fact of authorizedFacts)
       parts.push({
@@ -232,7 +239,11 @@ function sceneContextPackage(
       if (low > 0) {
         selected = { kind: part.kind, value: excerpt(low) };
         size = Buffer.byteLength(JSON.stringify(selected), 'utf8');
-        truncations.push({ kind: 'manuscript', reason: 'utf8-byte-budget' });
+        truncations.push({
+          kind: 'manuscript',
+          reason: 'utf8-byte-budget',
+          ...(purpose && scope === 'author' ? { ref: partReference(value, sceneId) } : {}),
+        });
       }
     }
     if (used + size > limit) {

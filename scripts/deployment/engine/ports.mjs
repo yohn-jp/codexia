@@ -117,10 +117,10 @@ export function initialFrontendPublisher({ edge, observeEdge, producer, recordRe
       producerAttempt: producer.producerAttempt,
       artifactId: producer.artifactId,
     };
-    const assets = await verifiedAssets(admitted);
+    const [assets, observed] = await Promise.all([verifiedAssets(admitted), observeEdge()]);
     return publishInitialFrontend({
       edge,
-      observed: await observeEdge(),
+      observed,
       candidate,
       context: admitted.target,
       assertCurrentSource,
@@ -138,9 +138,8 @@ export function initialFrontendPublisher({ edge, observeEdge, producer, recordRe
  */
 export function normalFrontendPublisher({ edge, observeEdge, recovery = false }) {
   return async ({ admitted }) => {
-    const assets = await verifiedAssets(admitted);
+    const [assets, observed] = await Promise.all([verifiedAssets(admitted), observeEdge()]);
     const artifactDigest = `sha256:${admitted.frontend.archiveSha256}`;
-    const observed = await observeEdge();
     assert.ok(
       observed?.deployment?.versionId && (recovery ? !observed.backend : observed.backend),
       recovery

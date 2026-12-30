@@ -1,4 +1,10 @@
-import { type BrowserModuleContext, type BrowserModuleDefinition, codePointLimitMessage, type SnapshotId } from '@codexia/contracts';
+import {
+  type BrowserModuleContext,
+  type BrowserModuleDefinition,
+  codePointLimitMessage,
+  isHierarchyKind,
+  type SnapshotId,
+} from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 
 import type { DiagnosticIssue } from './analysis.js';
@@ -131,9 +137,7 @@ function mountWritingBalance(root: HTMLElement, context: BrowserModuleContext, f
         if (context.signal.aborted || current !== generation) return;
         if (!isSnapshot(documentsData.snapshot, readSnapshot) || !Array.isArray(documentsData.documents))
           throw new Error('作品またはSnapshotが切り替わりました。もう一度取得してください。');
-        hasStructure = documentsData.documents.some(
-          document => document?.kind === 'volume' || document?.kind === 'chapter' || document?.kind === 'scene',
-        );
+        hasStructure = documentsData.documents.some(document => isHierarchyKind(document?.kind));
       }
       results.append(renderWritingStats(form, stats, tree));
       status.textContent = stats.totalCharCount === 0 && !hasStructure ? '空作品です（文字数は0です）。' : '集計を表示しています。';

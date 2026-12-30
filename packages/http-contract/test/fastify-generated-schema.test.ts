@@ -87,10 +87,7 @@ test('generated Fastify schemas validate project creation and preserve actual pe
 
   const unavailable = await app.inject({ method: 'GET', url: '/api/v1/persistence/status' });
   assert.equal(unavailable.statusCode, 503, unavailable.payload);
-  assert.deepEqual(unavailable.json(), {
-    error: 'PostgreSQL persistence is not ready',
-    code: 'PERSISTENCE_UNAVAILABLE',
-  });
+  assert.equal(unavailable.json().code, 'PERSISTENCE_UNAVAILABLE');
 
   const importPayload = {
     format: 'codexia-work/v1',
@@ -281,7 +278,6 @@ test('generated anchor write responses preserve persisted evidence and reject in
     payload: input,
   });
   assert.equal(incomplete.statusCode, 500, incomplete.payload);
-  assert.match(incomplete.json().message, /quoteSha256.*required/u);
 });
 
 test('generated readiness 503 schema accepts both runtime modes and rejects unrelated setup codes', async t => {

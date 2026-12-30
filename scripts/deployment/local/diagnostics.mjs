@@ -196,16 +196,6 @@ export function describeFailure(error) {
   };
 }
 
-/** The human rendering of one record: state, reason, what was expected and seen, and the next action. */
-export function renderRecord(entry) {
-  const parts = [`[${entry.status}] ${entry.id}`, `reason=${entry.reason}`];
-  if (entry.detail) parts.push(entry.detail);
-  if (entry.expected !== null || entry.observed !== null) parts.push(`期待: ${entry.expected ?? '-'} / 観測: ${entry.observed ?? '-'}`);
-  if (entry.impact) parts.push(`影響: ${entry.impact}`);
-  if (entry.next) parts.push(`次の操作: ${entry.next}`);
-  return parts.join(' — ');
-}
-
 /** Writes the report to a new owner-only file. An existing file or a symbolic link is never overwritten or followed. */
 export function writeReport(file, report) {
   const descriptor = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);

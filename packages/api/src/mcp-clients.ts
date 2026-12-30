@@ -12,6 +12,7 @@ import { reject, requireOwner } from './owner-security.js';
 
 export const MCP_CLIENTS_PATH = '/codexia/owner-security/mcp-clients';
 const GRANT_MODEL = 'mcpClientGrant';
+export const MEMBER_MCP_GRANT_MODEL = 'memberMcpGrant';
 const STATE_MODEL = 'mcpClientState';
 const AUDIT_MODEL = 'mcpClientAudit';
 const STATE_ID = 'mcp-clients';
@@ -150,7 +151,7 @@ async function recordAudit(
 
 function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
   const policy = { origin: options.publicOrigin, ownerId: options.ownerId };
-  const revoked = (clientId: string) => options.onRevoked(oauthGrantId(options.issuer, options.ownerId, clientId));
+  const revoked = (clientId: string, userId = options.ownerId) => options.onRevoked(oauthGrantId(options.issuer, userId, clientId));
   const clientId = z.string().min(1).max(2048);
   const revision = z.number().int().min(0);
   const mutation = { method: 'POST' as const, requireHeaders: true };
@@ -210,14 +211,30 @@ function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
         await assertExpected(ctx, body.revision);
         const previous = await findGrant(ctx.context.adapter, body.clientId);
         if (!previous) reject('NOT_FOUND', 'MCP_CLIENT_NOT_FOUND');
-        await ctx.context.adapter.transaction(async transaction => {
+        const subjects = await ctx.context.adapter.transaction(async transaction => {
           await advanceRevision(transaction, body.revision);
+          const affected = new Set([options.ownerId]);
+          const where = [{ field: 'clientId', value: body.clientId }];
+          let after: string | undefined;
+          for (;;) {
+            const grants = await transaction.findMany<{ id: string; userId: string }>({
+              model: MEMBER_MCP_GRANT_MODEL,
+              where: [...where, ...(after ? [{ field: 'id', operator: 'gt' as const, value: after }] : [])],
+              sortBy: { field: 'id', direction: 'asc' },
+              limit: 100,
+            });
+            for (const grant of grants) affected.add(grant.userId);
+            if (grants.length < 100) break;
+            after = grants.at(-1)?.id;
+          }
+          await transaction.deleteMany({ model: MEMBER_MCP_GRANT_MODEL, where });
           await transaction.deleteMany({ model: GRANT_MODEL, where: [{ field: 'id', value: body.clientId }] });
-          await transaction.deleteMany({ model: 'oauthConsent', where: [{ field: 'clientId', value: body.clientId }] });
+          await transaction.deleteMany({ model: 'oauthConsent', where });
           await revokeClientCredentials(transaction, body.clientId);
           await recordAudit(transaction, body.clientId, 'remove', previous.delegations);
+          return [...affected];
         });
-        revoked(body.clientId);
+        for (const userId of subjects) revoked(body.clientId, userId);
         return ctx.json(await summarize(ctx.context.adapter));
       },
     ),
