@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { ChangeOperation, ChangeProposal, SnapshotId } from '@codexia/contracts';
+import { orderKeyAt } from '@codexia/contracts';
 import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
 import { type ChangeSet, type EvidenceId, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
@@ -3342,19 +3343,21 @@ test('a module ChangeSet creates hierarchy with its Story attributes in one indi
   assert.deepEqual(mapping?.value.metadata, { pov: 'hero', id: 's1', title: 'Scene', order: scene.orderKey });
 
   const reader = await core.reader(p.id);
-  const metadataPath = present((await reader.list('')).find(path => path.includes('/scenes/')));
-  const projected = present(await reader.read(metadataPath)).content;
-  const update = (content: string) =>
+  const stored = present(reader.nativeStoryDocuments?.find(document => document.id === 's1'));
+  const update = (metadata: Record<string, unknown>) =>
     core.proposeModuleChange(
       'story',
       reader.snapshot,
-      { operations: [{ type: 'story.metadata.save', effect: 'metadata', path: metadataPath, content }] },
+      {
+        operations: [{ type: 'story.metadata.save', effect: 'metadata', path: stored.metadataPath, content: YAML.stringify(metadata) }],
+      },
       { actorId: 'author' },
     );
+  const { id: _id, ...anonymous } = stored.metadata;
   // Neither another ID nor an omitted one, which would fall back to the document ID, keeps the identity.
-  await assert.rejects(update(projected.replace('id: s1', 'id: renamed')), { code: 'invalid_hierarchy_metadata' });
-  await assert.rejects(update(projected.replace('id: s1\n', '')), { code: 'invalid_hierarchy_metadata' });
-  await update(projected.replace('pov: hero', 'pov: other'));
+  await assert.rejects(update({ ...stored.metadata, id: 'renamed' }), { code: 'invalid_hierarchy_metadata' });
+  await assert.rejects(update(anonymous), { code: 'invalid_hierarchy_metadata' });
+  await update({ ...stored.metadata, pov: 'other' });
 });
 
 test('a module ChangeSet writes its own state, manuscript text and scene attributes as typed operations', async () => {
@@ -3402,4 +3405,65 @@ test('a module ChangeSet writes its own state, manuscript text and scene attribu
   assert.equal(present(await after.read(manuscript)).content, 'Rewritten');
   assert.match(present(await after.read(metadataPath)).content, /pov: hero/u);
   assert.equal(present(await persistence.read(r => r.getDocument(p.id, scene.id))).title, scene.title);
+});
+
+test('a Story change retitles, reorders and positions hierarchy documents and reads back one identity', async () => {
+  const p = await project();
+  const author = { actorId: 'mcp:client:owner', coauthor: { clientId: 'client', subject: 'owner', grantRevision: 1, assertActive() {} } };
+  const scene = (logicalId: string, attributes: Record<string, unknown> = {}) =>
+    ({
+      type: 'document.create',
+      effect: 'structure',
+      kind: 'scene',
+      logicalId,
+      title: logicalId,
+      volumeId: 'v1',
+      chapterId: 'c1',
+      attributes,
+    }) as const;
+  await core.proposeModuleChange(
+    'story',
+    (await core.reader(p.id)).snapshot,
+    {
+      operations: [
+        { type: 'document.create', effect: 'structure', kind: 'volume', logicalId: 'v1', title: 'Volume' },
+        { type: 'document.create', effect: 'structure', kind: 'chapter', logicalId: 'c1', title: 'Chapter', volumeId: 'v1' },
+        scene('s1'),
+      ],
+    },
+    author,
+  );
+  const reader = await core.reader(p.id);
+  const first = reader.nativeStoryDocuments?.find(document => document.id === 's1');
+  assert.ok(first);
+  const evidence = [{ id: 'request', snapshot: reader.snapshot, module: 'story' as const, kind: 'retry_request', paths: [], details: {} }];
+  const reference = await core.proposeModuleChange(
+    'story',
+    reader.snapshot,
+    {
+      proposalId: 'insert',
+      evidence,
+      operations: [
+        scene('s0', { order: orderKeyAt(1) }),
+        {
+          type: 'story.metadata.save',
+          effect: 'metadata',
+          path: first.metadataPath,
+          content: YAML.stringify({ ...first.metadata, title: 'Second', order: orderKeyAt(2) }),
+        },
+      ],
+    },
+    author,
+  );
+  const scenes = (await core.reader(p.id)).nativeStoryDocuments?.filter(document => document.kind === 'scene');
+  assert.deepEqual(
+    scenes?.toSorted((a, b) => a.orderKey.localeCompare(b.orderKey)).map(document => [document.id, document.title]),
+    [
+      ['s0', 's0'],
+      ['s1', 'Second'],
+    ],
+  );
+  assert.deepEqual(await core.findModuleChange('story', p.id, 'insert', author.actorId), { reference, evidence });
+  assert.equal(await core.findModuleChange('nlp', p.id, 'insert', author.actorId), undefined);
+  await assert.rejects(core.findModuleChange('story', p.id, 'insert', 'author'), { code: 'idempotency_conflict' });
 });

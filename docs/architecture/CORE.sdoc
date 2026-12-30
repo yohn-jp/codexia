@@ -117,7 +117,7 @@ Native ChangeSetの計画は既存PersistenceのChangeSet登録・承認・適�
 
 Storyの人物・設定などの正本は、Story資料のパスをキーとする既存の内部記録と、目次文書ごとの属性記録とする。Story ChangeSet（provenance source native-story-change）だけが型付き操作story.artifact.saveとstory.hierarchy.saveでこれらを書き込む。前者は目次以外のStory資料、後者は目次文書の属性を対象とし、各操作は観測した記録版をRead Setに宣言する。登録・承認・適用はProject Versionを検証し、表題・親・順序・本文Revisionは文書側が所有する。
 
-モジュールが所有する状態ファイル（meta/scriptorium/modules/<moduleId>/配下）は、そのモジュールのChangeSet（native-story-changeまたはnative-module-change）だけがmodule.artifact.saveで書き込み、観測した記録版をRead Setに宣言する。モジュールは本文をmanuscript.save、場面属性をstory.metadata.saveでパスと全文により指定でき、CoreがChangeSet登録時にdocument.saveとstory.hierarchy.saveへ解決する。場面属性の解決は表題・順序・識別子・本文の対応を変更しない。
+モジュールが所有する状態ファイル（meta/scriptorium/modules/<moduleId>/配下）は、そのモジュールのChangeSet（native-story-changeまたはnative-module-change）だけがmodule.artifact.saveで書き込み、観測した記録版をRead Setに宣言する。モジュールは本文をmanuscript.save、場面属性をstory.metadata.saveでパスと全文により指定でき、CoreがChangeSet登録時にdocument.saveとstory.hierarchy.saveへ解決する。story.metadata.saveは識別子・親・本文の対応を変更しない。表題と順序はStoryだけが変更でき、同じChangeSetのdocument.updateになる。Storyの一回の操作は変更する全ファイルを記録ごとに併合し、分割して承認・適用できない一つのChangeSetにする。再試行はfindChangeSetが返す登録済みの参照と根拠で判定する。
 
 module actionはproposeChangeSetで型付き書込の組を一つのNative ChangeSetとして登録する。Coreはaction Snapshotと同じProject Versionを前提に記録版を解決し、Read/Write Setと根拠をChangeSetに固定する。同じproposalIdの再送は同じChangeSetを返し、異なる内容は拒否する。委譲された書込主体は全操作のeffectが許可される場合だけ同一取引で承認・適用する。
 
