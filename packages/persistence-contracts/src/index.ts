@@ -516,6 +516,7 @@ export const STORY_ARTIFACTS = 'core.artifacts';
 /** A ChangeSet registered by an optional module other than Story. */
 export const MODULE_CHANGESET_SOURCE = 'native-module-change';
 /** One versioned vocabulary record saved or removed for the author. */
+export const SCRATCH_CHANGESET_SOURCE = 'native-scratch-capture';
 export const VOCABULARY_CHANGESET_SOURCE = 'native-vocabulary-change';
 
 interface HierarchyParentReference {
@@ -562,6 +563,15 @@ export interface SaveStoryArtifactCommand {
 /** One UTF-8 state file owned by an optional module. `content: null` removes it. */
 export interface SaveModuleArtifactCommand extends SaveStoryArtifactCommand {
   moduleId: string;
+}
+
+/** One new Scratch note or attachment below `meta/scratch/`. Attachments stay base64 in the same record format. */
+export interface SaveScratchFileCommand {
+  projectId: ProjectId;
+  path: string;
+  content: string;
+  encoding: 'utf8' | 'base64';
+  expectedVersion: number | null;
 }
 
 /** Story attributes of one hierarchy document. Its title, parent, order and revision stay on the document. */
@@ -623,6 +633,7 @@ export type ChangeSetOperation =
   | { type: 'story.artifact.save'; command: SaveStoryArtifactCommand }
   | { type: 'module.artifact.save'; command: SaveModuleArtifactCommand }
   | { type: 'story.hierarchy.save'; command: SaveStoryHierarchyMetadataCommand }
+  | { type: 'scratch.file.save'; command: SaveScratchFileCommand }
   | { type: 'document.create'; command: CreateDocumentCommand; hierarchy?: HierarchyDocumentCreate }
   | { type: 'document.save'; command: SaveDocumentCommand }
   | { type: 'document.restore'; command: RestoreDocumentRevisionCommand }

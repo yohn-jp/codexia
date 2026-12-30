@@ -45,6 +45,7 @@ import {
   replayDocumentTextChanges,
   type SaveDocumentCommand,
   STORY_ARTIFACTS,
+  SCRATCH_CHANGESET_SOURCE,
   STORY_CHANGESET_SOURCE,
   storyDocumentId,
   storyMetadata,
@@ -53,8 +54,7 @@ import {
   type UpdateDocumentCommand,
 } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
-import { assertDocumentTitle, canonicalJson, fail, hash, pid, rethrowHierarchyConflict, stableId } from './core-primitives.js';
-import { isJsonValue } from './operation-records.js';
+import { assertDocumentTitle, canonicalJson, fail, hash, pid, rethrowHierarchyConflict, stableId, isJsonValue } from './core-primitives.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 import type { SnapshotLifecycle } from './snapshot-lifecycle.js';
 import { snapshotFile } from './snapshot-reader.js';
@@ -184,6 +184,39 @@ export async function replayedChangeSet(
 export const moduleIdempotencyKey = (moduleId: string, proposalId: string): string => `module:${moduleId}:${proposalId}`;
 
 export class NativeChangeSets {
+  /** The author's own capture is approved and applied in the transaction that registers it. */
+  async saveScratch(
+    project: string,
+    files: readonly { path: string; content: string; encoding: 'utf8' | 'base64' }[],
+    actorId: string,
+    idempotencyKey: string,
+  ): Promise<ChangeSetResult> {
+    const projectId = pid(project);
+    return this.persistence.transaction(async tx => {
+      const operations: ChangeSetOperation[] = files.map(file => ({
+        type: 'scratch.file.save',
+        command: { projectId, ...file, expectedVersion: null },
+      }));
+      const targets = files.map(file => ({ resource: 'module_record' as const, id: JSON.stringify([STORY_ARTIFACTS, file.path]) }));
+      const proposed = await tx.createChangeSet({
+        projectId,
+        authorId: actorId,
+        idempotencyKey,
+        operations,
+        readSet: targets.map(target => ({ ...target, expectedVersion: null })),
+        writeSet: targets,
+        provenance: { source: SCRATCH_CHANGESET_SOURCE, actorId, details: {} },
+      });
+      const approved = await tx.approveChangeSet({
+        projectId,
+        changeSetId: proposed.changeSet.id,
+        expectedVersion: proposed.changeSet.version,
+        approvedBy: actorId,
+      });
+      return tx.applyChangeSet({ projectId, changeSetId: approved.id, expectedVersion: approved.version });
+    });
+  }
+
   constructor(
     private readonly persistence: Persistence,
     private readonly snapshots: Pick<SnapshotLifecycle, 'readStoredManifest'>,

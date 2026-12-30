@@ -161,10 +161,6 @@ op getProjectStatus(@path projectId: string): ProjectStatusBody | { @statusCode 
 @route("/api/projects/{projectId}/observation") @get @operationId("project_observation_get")
 op getProjectObservation(@path projectId: string): ProjectObservationBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
 
-@tag("proposals") @extension("x-codexia-admission", #{ kind: "api", mcp: "propose", member: "propose" })
-@route("/api/projects/{projectId}/proposals") @post @operationId("project_proposals_create_post")
-op createProposal(@path projectId: string, @body body: JsonObject): { @statusCode _: 201; @body body: CoreChangeProposalBody; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
-
 @tag("proposals") @extension("x-codexia-admission", #{ kind: "api", mcp: "read", member: "read" })
 @route("/api/projects/{projectId}/proposals") @get @operationId("project_proposals_list_get")
 op listProposals(@path projectId: string): ProposalListBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
@@ -172,14 +168,6 @@ op listProposals(@path projectId: string): ProposalListBody | { @statusCode _: 4
 @tag("proposals") @extension("x-codexia-admission", #{ kind: "api", mcp: "read", member: "read" })
 @route("/api/projects/{projectId}/proposals/{proposalId}") @get @operationId("project_proposal_get")
 op getProposal(@path projectId: string, @path proposalId: string): CoreProposalStatusBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
-
-@tag("proposals") @extension("x-codexia-admission", #{ kind: "api", mcp: "deny", member: "approve" })
-@route("/api/projects/{projectId}/approvals") @post @operationId("project_approvals_post")
-op approveProposal(@path projectId: string, @body body: JsonObject): { @statusCode _: 204; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; };
-
-@tag("proposals") @extension("x-codexia-admission", #{ kind: "api", mcp: "deny", member: "approve" })
-@route("/api/projects/{projectId}/apply") @post @operationId("project_apply_post")
-op applyProposal(@path projectId: string, @body body: JsonObject): { @statusCode _: 201; @body body: ProposalApplyReceiptBody; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
 
 @tag("actions") @extension("x-codexia-admission", #{ kind: "api", mcp: "read", member: "read" })
 @route("/api/projects/{projectId}/actions") @get @operationId("project_actions_get")

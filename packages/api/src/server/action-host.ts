@@ -15,7 +15,7 @@ import {
   type SnapshotId,
   snapshotKey,
 } from '@codexia/contracts';
-import { type CoauthorGrant, type CoreStore, canApplyCoauthorProposal } from '@codexia/core';
+import type { CoauthorGrant, CoreStore } from '@codexia/core';
 import type { ActionHostContext, DomainJobActionExecutor } from '@codexia/module-runtime';
 import { type JobEvent, JobHistoryError, type JobHistoryStore } from '../job-history-store.js';
 import { actionFailure } from './action-result.js';
@@ -37,12 +37,11 @@ type DomainJobTracker = (
   execute: DomainJobActionExecutor,
 ) => Promise<ActionResult>;
 
-export type ApiActionHost = Omit<ActionHostContext, 'propose'> & {
+export type ApiActionHost = ActionHostContext & {
   actions?: readonly { module: ModuleId | 'core'; action: ModuleAction }[];
   linkedReader?: (repositoryId: string) => Promise<ModuleActionContext['reader']>;
   access?: 'owner' | 'public';
   trackDomainJob?: DomainJobTracker;
-  propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string, signal?: AbortSignal): Promise<ChangeProposal>;
 };
 
 // Builds the permissioned host context a module action or HTTP contribution receives.
@@ -61,28 +60,6 @@ export type ActionHostFactory = ReturnType<typeof createActionHostFactory>;
 export function createActionHostFactory(deps: ActionHostDependencies) {
   const { store, buildCoreActions, jobHistory, publishJobEvent, activeDomainJobIds } = deps;
   const { assertAssignedProject, findAuthorizedProject, freshReader } = deps.access;
-  const proposeAs = async (
-    projectId: string,
-    snapshot: SnapshotId,
-    operations: ChangeOperation[],
-    source: ChangeProposal['source'],
-    evidence?: ProposalEvidence[],
-    requestedId?: string,
-    coauthor?: CoauthorGrant,
-    creator?: ProposalCreator,
-  ): Promise<ChangeProposal> =>
-    store.propose(
-      projectId,
-      {
-        id: requestedId ?? randomBytes(16).toString('hex'),
-        snapshot,
-        operations,
-        source,
-        ...(evidence?.length ? { evidence } : {}),
-      },
-      coauthor,
-      creator,
-    );
   return (
     projectId: string,
     reader: Awaited<ReturnType<ProjectAccess['freshReader']>>,
@@ -137,61 +114,6 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
               pinnedRead,
               requireCurrentMcpAssignment,
             ),
-      propose: async (operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string, proposalSignal?: AbortSignal) => {
-        if (access === 'public') throw httpFailure(403, 'PUBLIC_PROPOSAL_DENIED', 'Public module requests cannot propose changes');
-        if (source === 'mcp' && authorizeProposal) {
-          await authorizeProposal();
-        }
-        if (proposalId !== undefined && !/^[A-Za-z0-9_-]{1,128}$/u.test(proposalId))
-          throw httpFailure(400, 'INVALID_PROPOSAL_ID', 'Proposal ID must contain 1 to 128 letters, numbers, underscores, or hyphens');
-        const requestSignal = proposalSignal ?? signal;
-        if (signal.aborted || requestSignal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
-        const propose = (grant?: CoauthorGrant) =>
-          proposeAs(projectId, reader.snapshot, operations, source, evidence, proposalId, grant, creator);
-        const proposal =
-          source === 'mcp' && withCoauthorGrant
-            ? await withCoauthorGrant((grant, mayApply) => {
-                const included = mayApply(operations) && canApplyCoauthorProposal(operations);
-                if (!grant || !included) return propose();
-                return propose({
-                  ...grant,
-                  assertActive: () => {
-                    if (signal.aborted || requestSignal.aborted)
-                      throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
-                    grant.assertActive();
-                  },
-                });
-              })
-            : await propose();
-        if (signal.aborted || requestSignal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
-        return proposal;
-      },
-      // A retry reads back a registered proposal under the same project authorization and visibility as a new one.
-      findProposal: async (proposalId: string) => {
-        if (access === 'public') return undefined;
-        if (source === 'mcp' && authorizeProposal) await authorizeProposal();
-        const find = async (grant?: CoauthorGrant, mayApply: MayApply = () => true) => {
-          const status = await store.getProposal?.(projectId, proposalId);
-          if (!status || !isVisibleProposal(status, canReviewPrivateChangeSets && source !== 'mcp')) return undefined;
-          const { operations } = status.proposal;
-          const effectiveGrant = mayApply(operations) && canApplyCoauthorProposal(operations) ? grant : undefined;
-          const author = status.createdBy;
-          if (author && (author.subject !== creator.subject || author.clientId !== creator.clientId)) {
-            throw Object.assign(new Error('Proposal identity belongs to another actor or mode'), { code: 'proposal_identity_conflict' });
-          }
-          if (
-            source === 'mcp' &&
-            (Boolean(status.coauthor) !== Boolean(effectiveGrant) ||
-              (effectiveGrant &&
-                (status.coauthor?.clientId !== effectiveGrant.clientId || status.coauthor?.subject !== effectiveGrant.subject)))
-          ) {
-            throw Object.assign(new Error('Proposal identity belongs to another actor or mode'), { code: 'proposal_identity_conflict' });
-          }
-          grant?.assertActive();
-          return status.proposal;
-        };
-        return source === 'mcp' && withCoauthorGrant ? withCoauthorGrant(find) : find();
-      },
       access,
     };
     if (access !== 'public') {

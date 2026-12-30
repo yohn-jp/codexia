@@ -52,7 +52,7 @@ function statusLabel(status: ChangeSet['status']): string {
 }
 
 function coreProposalStateLabel(state: Extract<AuthorReviewFeedItem, { kind: 'core-proposal' }>['state']): string {
-  return { proposed: '承認待ち', partially_approved: '一部承認済み', approved: '承認済み・適用待ち', applied: '適用済み' }[state];
+  return { proposed: '未適用', partially_approved: '一部承認・未適用', approved: '承認済み・未適用', applied: '適用済み' }[state];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -249,6 +249,13 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
     label: 'モジュールの資料',
     target: operation => operation.command.path,
     fields: operation => [{ label: '変更後', value: operation.command.content ?? '削除' }],
+  },
+  'scratch.file.save': {
+    label: 'メモの保存',
+    target: operation => operation.command.path,
+    fields: operation => [
+      { label: '内容', value: operation.command.encoding === 'base64' ? '添付ファイル' : operation.command.content },
+    ],
   },
   'story.hierarchy.save': {
     label: '目次の設定',
@@ -470,7 +477,6 @@ function ReviewText({
 export function NativeChangeSetReview({
   projectId,
   canWrite = true,
-  showCoreReviews = false,
   requestedChangeSetId,
   documentNames,
   onApplied,
@@ -479,7 +485,6 @@ export function NativeChangeSetReview({
 }: {
   projectId: string;
   canWrite?: boolean;
-  showCoreReviews?: boolean;
   requestedChangeSetId?: string;
   documentNames: ReadonlyMap<string, string>;
   onApplied: (changeSet: ChangeSet) => void;
@@ -493,7 +498,7 @@ export function NativeChangeSetReview({
   const reviewMachine = useMemo(
     () =>
       createNativeReviewMachine({
-        load: async (idProject, ownerCanWrite, includeCore, signal) => {
+        load: async (idProject, ownerCanWrite, signal) => {
           const feed = ownerCanWrite ? await api.authorReviewFeed(idProject, 100, signal) : null;
           const changeSets = feed
             ? feed.items
@@ -501,11 +506,10 @@ export function NativeChangeSetReview({
                 .map(item => item.changeSet)
             : (await api.nativeChangeSets(idProject, 100, signal)).changeSets;
           if (feed?.items.some(item => item.projectId !== idProject)) throw new Error('提案の作品スコープが一致しません。');
-          const coreReviews = includeCore
-            ? (feed?.items.filter(
-                (item): item is Extract<AuthorReviewFeedItem, { kind: 'core-proposal' }> => item.kind === 'core-proposal',
-              ) ?? [])
-            : [];
+          const coreReviews =
+            feed?.items.filter(
+              (item): item is Extract<AuthorReviewFeedItem, { kind: 'core-proposal' }> => item.kind === 'core-proposal',
+            ) ?? [];
           return { changeSets, coreReviews };
         },
         approve: (idProject, id, version, signal) => api.approveNativeChangeSet(idProject, id, version, signal),
@@ -551,9 +555,9 @@ export function NativeChangeSetReview({
       cancelSourceInspection();
       setMessage('');
       setSourceQuote(null);
-      reviewActor.send({ type: 'LOAD.REQUESTED', requestedId, canWrite, showCoreReviews });
+      reviewActor.send({ type: 'LOAD.REQUESTED', requestedId, canWrite });
     },
-    [cancelSourceInspection, canWrite, reviewActor, showCoreReviews],
+    [cancelSourceInspection, canWrite, reviewActor],
   );
 
   useEffect(() => {
@@ -680,16 +684,16 @@ export function NativeChangeSetReview({
       {coreReviews.length > 0 && (
         <section className={styles.coreFeed} aria-label="Core提案の承認と適用状況">
           <div className={styles.queueHeading}>
-            <h3 className={styles.queueTitle}>操作単位の提案記録</h3>
+            <h3 className={styles.queueTitle}>過去の提案記録</h3>
             <span className={styles.queueCount}>{coreReviews.length}件</span>
           </div>
           <p className={styles.coreFeedIntro}>
-            保存済みのCore提案状態とPostgreSQL適用receiptを表示します。元の変更内容は、下の「確認待ちの提案」でブラウザー回復記録と照合して確認します。
+            以前の方式で保存した提案の状態と適用receiptです。閲覧のみで、承認や適用はできません。
           </p>
           <ul className={styles.coreList}>
             {coreReviews.map(item => {
               const operationCount = item.status.proposal.operations.length;
-              const title = item.status.proposal.operations[0]?.message ?? '元の変更内容をこのブラウザーで確認できません';
+              const title = item.status.proposal.operations[0]?.message ?? '元の変更内容は残っていません';
               return (
                 <li key={item.id}>
                   <article className={`proposal-card ${styles.coreCard}`}>
@@ -704,12 +708,7 @@ export function NativeChangeSetReview({
                     </p>
                     {item.status.payloadComplete === false && (
                       <p className={styles.coreNote} role="status">
-                        PostgreSQL記録には承認済み操作だけがあります。元の提案内容は完全ではないため、回復記録との照合前に表示・承認できません。
-                      </p>
-                    )}
-                    {Boolean(item.stale) && (
-                      <p className={styles.coreNote} role="status">
-                        基準snapshotより作品versionが進んでいます。適用時に前提条件を再確認します。
+                        承認済みの操作だけが残っています。元の提案内容は完全ではありません。
                       </p>
                     )}
                     <details>

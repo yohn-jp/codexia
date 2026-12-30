@@ -587,6 +587,11 @@ model PersistenceChangeSetDesktopModuleArtifactSave {
   command: { projectId: string; moduleId: string; path: string; content: string | null; expectedVersion: int32 | null; };
 }
 
+model PersistenceChangeSetDesktopScratchFileSave {
+  type: "scratch.file.save";
+  command: { projectId: string; path: string; content: string; encoding: "utf8" | "base64"; expectedVersion: int32 | null; };
+}
+
 model PersistenceChangeSetDesktopStoryHierarchySave {
   type: "story.hierarchy.save";
   command: {
@@ -680,6 +685,7 @@ union PersistenceChangeSetDesktopOperation {
   moduleRecordSave: PersistenceChangeSetDesktopModuleRecordSave,
   storyArtifactSave: PersistenceChangeSetDesktopStoryArtifactSave,
   storyHierarchySave: PersistenceChangeSetDesktopStoryHierarchySave,
+  scratchFileSave: PersistenceChangeSetDesktopScratchFileSave,
   moduleArtifactSave: PersistenceChangeSetDesktopModuleArtifactSave,
   knowledgeNodeSave: PersistenceChangeSetDesktopKnowledgeNodeSave,
   knowledgeAliasSave: PersistenceChangeSetDesktopKnowledgeAliasSave,
@@ -970,7 +976,7 @@ model ScratchCreateBody {
   id?: string; path?: string; createdAt?: utcDateTime;
   source?: "voice" | "camera" | "text"; sceneId?: string | null;
   attachments?: ScratchAttachmentBody[];
-  proposal?: JsonObject; receipt?: ProposalApplyReceiptBody;
+  changeSet?: { id: string; projectId: string; };
   ...Record<unknown>;
 }
 

@@ -403,17 +403,6 @@ export interface Approval {
   operationIds: string[];
   authorScope: string;
 }
-/** Port shared by module and external callers: no author authority. */
-export interface ProposalCoordinator {
-  observe(projectId: string): Promise<ProjectObservation>;
-  reader(projectId: string, pinned?: SnapshotId): Promise<SnapshotReader>;
-  propose(projectId: string, proposal: ChangeProposal): Promise<ChangeProposal>;
-}
-/** Host-only port; modules and MCP never receive author approval authority. */
-export interface MutationCoordinator extends ProposalCoordinator {
-  approve(projectId: string, approval: Approval): Promise<void>;
-  apply(projectId: string, operation: ChangeOperation): Promise<ApplyReceipt>;
-}
 export interface JobRequest<T = unknown> {
   id: string;
   module: ModuleId;
@@ -447,7 +436,7 @@ export interface ValueSchema<T = unknown> {
   toJSONSchema?(): object;
 }
 export type ActionResult<T = unknown> =
-  | { ok: true; snapshot: SnapshotId; data: T; proposals?: ChangeProposal[]; changeSets?: NativeChangeSetReference[] }
+  | { ok: true; snapshot: SnapshotId; data: T; changeSets?: NativeChangeSetReference[] }
   | { ok: false; snapshot: SnapshotId; error: MachineError };
 /** Optional host-owned history for a source domain task; never grants author approval. */
 export interface DomainJobDescriptor {
@@ -587,10 +576,6 @@ export interface ModuleActionContext {
   signal: AbortSignal;
   /** Actual fractional progress of this host-tracked domain invocation. */
   reportProgress?(progress: number): Promise<void>;
-  /** Only proposes; approval remains an authenticated author action. */
-  propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string, signal?: AbortSignal): Promise<ChangeProposal>;
-  /** The proposal already registered under this identity, so a retry can return it. Propose actions only. */
-  findProposal?(proposalId: string): Promise<ChangeProposal | undefined>;
   /** The calling module's ChangeSet already registered under this identity. Propose actions only. */
   findChangeSet?(proposalId: string): Promise<RegisteredModuleChangeSet | undefined>;
   /** Register one Native ChangeSet for author review; delegated writers may apply it in the same transaction. */
@@ -1125,8 +1110,6 @@ export interface BrowserModuleContext {
   /** Selects a range of the open manuscript. False, with nothing moved, once that manuscript is no longer exactly `text`. */
   revealManuscript?(range: { documentPath: string; text: string; start: number; end: number }): boolean;
   invoke(actionId: string, input: unknown): Promise<ActionResult>;
-  /** The shell journals the complete proposal before acknowledging it to the module UI. */
-  propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string): Promise<ChangeProposal>;
   /** A native reference's loaded title, null if missing, or undefined for an authored path. Never performs I/O. */
   readDocumentTitle?(path: string): string | null | undefined;
   /** Host-validated navigation within the bound project/snapshot. */

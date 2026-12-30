@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import type { ChangeOperation, ChangeProposal, SnapshotId } from '@codexia/contracts';
 import { orderKeyAt } from '@codexia/contracts';
 import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
-import { type ChangeSet, type EvidenceId, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
+import { type ChangeSet, type DocumentId, type EvidenceId, type JsonObject, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import YAML from 'yaml';
 import { CoreError, CoreStore } from './index.js';
@@ -27,37 +27,51 @@ async function sceneBody(projectId: string, sceneId: string) {
 async function project() {
   return core.createProject({ title: `Core ${randomUUID()}` });
 }
-async function accept(projectId: string, operation: ChangeOperation, snapshot?: SnapshotId) {
-  const proposal: ChangeProposal = {
-    id: randomUUID(),
-    snapshot: snapshot ?? { projectId, projectVersion: operation.baseProjectVersion },
-    source: 'author',
-    operations: [operation],
-  };
-  await core.propose(projectId, proposal);
-  await core.approve(projectId, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'author' });
-  return core.apply(projectId, operation);
+/** Seeds the canonical records an author change would leave: a manuscript body, or a stored source file. */
+async function accept(projectId: string, operation: ChangeOperation) {
+  const id = projectId as ProjectId;
+  for (const write of operation.writes) {
+    const target = write.path.startsWith('manuscript/') ? await core.resolveSnapshotDocument(projectId, write.path) : undefined;
+    await persistence.transaction(async tx => {
+      if (target?.documentId) {
+        const document = present(await tx.getDocument(id, target.documentId as DocumentId));
+        const revision = present(await tx.getRevision(id, document.id, present(document.headRevisionId)));
+        const markdown = present(write.content);
+        await tx.saveDocument({
+          projectId: id,
+          documentId: document.id,
+          baseRevisionId: revision.id,
+          changes: [{ fromUtf16: 0, toUtf16: revision.markdown.length, insert: markdown }],
+          resultingSha256: createHash('sha256').update(markdown).digest('hex'),
+          authorId: 'author',
+          clientId: 'core-test',
+          idempotencyKey: randomUUID(),
+        });
+        return;
+      }
+      const stored = await tx.getModuleRecord(id, 'core.artifacts', write.path);
+      await tx.saveModuleRecord({
+        projectId: id,
+        moduleId: 'core.artifacts',
+        key: write.path,
+        value: { content: present(write.content), encoding: write.encoding ?? 'utf8' },
+        expectedVersion: stored?.version ?? null,
+      });
+    });
+  }
 }
-async function approve(projectId: string, built: { operation: ChangeOperation; snapshot: SnapshotId }) {
-  const proposal: ChangeProposal = { id: randomUUID(), snapshot: built.snapshot, source: 'author', operations: [built.operation] };
-  await core.propose(projectId, proposal);
-  await core.approve(projectId, { proposalId: proposal.id, operationIds: [built.operation.id], authorScope: 'author' });
-  return proposal;
-}
-/** A record registered before propose refused this operation: it stays readable, replayable and guarded at apply. */
-async function storeApproved(projectId: ProjectId, built: { operation: ChangeOperation; snapshot: SnapshotId }) {
-  const proposal: ChangeProposal = { id: randomUUID(), snapshot: built.snapshot, source: 'author', operations: [built.operation] };
+/** A stored Core proposal as earlier releases left it: read-only review history. */
+async function storeProposal(projectId: string, proposal: ChangeProposal) {
   await persistence.transaction(tx =>
     tx.saveModuleRecord({
-      projectId,
+      projectId: projectId as ProjectId,
       moduleId: 'core.authority.proposals',
       key: `proposal:${proposal.id}`,
       value: JSON.parse(
         JSON.stringify({
           proposal,
-          state: 'approved',
-          approvedOperationIds: [built.operation.id],
-          approvedByOperationId: { [built.operation.id]: 'author' },
+          state: 'proposed',
+          approvedOperationIds: [],
           applications: [],
           appliedOperationIds: [],
           stale: false,
@@ -66,38 +80,7 @@ async function storeApproved(projectId: ProjectId, built: { operation: ChangeOpe
       expectedVersion: null,
     }),
   );
-  assert.deepEqual(await core.propose(projectId, proposal), proposal);
-  return proposal;
 }
-test('unknown proposal keys are not persisted past the normalized size check', async () => {
-  const p = await project();
-  const { snapshot } = await core.observe(p.id);
-  const operation: ChangeOperation = {
-    id: randomUUID(),
-    generation: 1,
-    projectId: p.id,
-    baseProjectVersion: snapshot.projectVersion,
-    effect: 'manuscript',
-    reads: [],
-    writes: [{ path: 'notes/padding.md', revision: null, content: '本文𠮷\n' }],
-    message: 'Padding',
-  };
-  const proposal: ChangeProposal = { id: randomUUID(), snapshot, source: 'author', operations: [operation] };
-  // 9 MiB in total: over the 8 MiB proposal limit, yet within the 12 MiB HTTP JSON limit.
-  const padding = 'x'.repeat(3 * 1024 * 1024);
-  const padded = {
-    ...proposal,
-    padding,
-    operations: [{ ...operation, padding, writes: [{ ...present(operation.writes[0]), padding }] }],
-  };
-  const bytes = Buffer.byteLength(JSON.stringify(padded), 'utf8');
-  assert.ok(bytes > 8 * 1024 * 1024 && bytes < 12 * 1024 * 1024);
-  assert.deepEqual(await core.propose(p.id, padded), proposal);
-  assert.deepEqual((await core.getProposal(p.id, proposal.id))?.proposal, proposal);
-  assert.deepEqual(await core.propose(p.id, padded), proposal);
-  await core.approve(p.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'author' });
-  assert.equal((await core.apply(p.id, operation)).operationId, operation.id);
-});
 async function hierarchy() {
   const p = await project();
   await createHierarchy(p.id, { kind: 'volume', id: 'v1', title: 'Volume' });
@@ -144,114 +127,6 @@ function operation(snapshot: SnapshotId, path: string, content: string | null, r
     message: 'Write approved data',
   };
 }
-test('coauthor module proposal applies a new batch atomically and never upgrades an existing proposal', async () => {
-  const { id } = await project();
-  const initial = (await core.observe(id)).snapshot;
-  const grant = { clientId: 'client-a', subject: 'owner', grantRevision: 3, assertActive() {} };
-  const a = operation(initial, 'bible/a.yaml', 'A');
-  const b = {
-    ...operation(initial, 'meta/scriptorium/modules/semantic/settings.json', JSON.stringify({ schemaVersion: 1, rerankerEnabled: false })),
-    effect: 'project-settings' as const,
-  };
-  const batch: ChangeProposal = { id: randomUUID(), snapshot: initial, source: 'mcp', operations: [a, b] };
-  // An ordinary copy registered first is still only a proposal while the coauthor applies the original.
-  const ordinaryCopy: ChangeProposal = { ...batch, id: randomUUID(), source: 'author', operations: [a] };
-  await core.propose(id, ordinaryCopy);
-  await core.propose(id, batch, grant);
-  const applied = present(await core.getProposal(id, batch.id));
-  assert.equal(applied.state, 'applied');
-  assert.deepEqual(applied.coauthor, {
-    clientId: 'client-a',
-    subject: 'owner',
-    grantRevision: 3,
-    beforeProjectVersion: initial.projectVersion,
-    afterProjectVersion: initial.projectVersion + 1,
-  });
-  assert.deepEqual(applied.approvedByOperationId, { [a.id]: 'mcp:client-a:owner', [b.id]: 'mcp:client-a:owner' });
-  assert.equal(applied.applications.length, 2);
-  const appliedReceipt = present(applied.applications.find(receipt => receipt.operationId === a.id));
-  const current = (await core.observe(id)).snapshot;
-  await core.approve(id, { proposalId: ordinaryCopy.id, operationIds: [a.id], authorScope: 'owner' });
-  await assert.rejects(
-    core.apply(id, a, 'other-member', status => !status.coauthor),
-    { code: 'proposal_receipt_not_visible' },
-  );
-  assert.deepEqual((await core.getProposal(id, ordinaryCopy.id))?.appliedOperationIds, []);
-  assert.deepEqual(await core.apply(id, a, 'owner', () => true), appliedReceipt);
-  assert.deepEqual(await core.apply(id, a, 'owner', () => true), appliedReceipt);
-  const settledCopy = present(await core.getProposal(id, ordinaryCopy.id));
-  assert.equal(settledCopy.state, 'applied');
-  assert.deepEqual(settledCopy.appliedOperationIds, [a.id]);
-  assert.deepEqual(settledCopy.applications, [], 'coauthor receipt must not be copied into an ordinary proposal');
-  assert.deepEqual((await core.observe(id)).snapshot, current);
-  const history = await persistence.read(reader => reader.listProjectAudit(id, 30));
-  const entries = history.entries.filter(entry => entry.proposalId === batch.id);
-  assert.equal(entries.length, 2);
-  assert.ok(
-    entries.every(
-      entry =>
-        entry.actorKind === 'external-agent' &&
-        entry.actorId === 'owner' &&
-        entry.clientId === 'client-a' &&
-        entry.beforeVersion === initial.projectVersion &&
-        entry.afterVersion === initial.projectVersion + 1,
-    ),
-  );
-  assert.deepEqual(await core.propose(id, batch, grant), batch);
-  await assert.rejects(core.propose(id, batch, { ...grant, clientId: 'client-b' }), { code: 'proposal_identity_conflict' });
-  const before = (await core.observe(id)).snapshot;
-  const rollback: ChangeProposal = {
-    id: randomUUID(),
-    source: 'mcp',
-    snapshot: before,
-    operations: [operation(before, 'bible/c.yaml', 'C'), operation(before, 'bible/c.yaml', 'conflict')],
-  };
-  await assert.rejects(core.propose(id, rollback, grant), { code: 'revision_conflict' });
-  assert.equal(await core.getProposal(id, rollback.id), null);
-  assert.equal(await (await core.reader(id)).read('bible/c.yaml'), null);
-  assert.deepEqual((await core.observe(id)).snapshot, before);
-  let assertions = 0;
-  const revocation = new Error('grant revoked');
-  const revoked: ChangeProposal = { ...rollback, id: randomUUID(), operations: [operation(before, 'bible/d.yaml', 'D')] };
-  await assert.rejects(
-    core.propose(id, revoked, {
-      ...grant,
-      assertActive() {
-        if (++assertions > 1) throw revocation;
-      },
-    }),
-    error => error === revocation,
-  );
-  assert.equal(await core.getProposal(id, revoked.id), null);
-  assert.deepEqual((await core.observe(id)).snapshot, before);
-  const restricted: ChangeProposal = {
-    ...revoked,
-    id: randomUUID(),
-    operations: [{ ...operation(before, 'meta/scriptorium/modules/story/v1/series.json', '{}'), effect: 'settings' }],
-  };
-  await assert.rejects(core.propose(id, restricted, grant), { code: 'proposal_scope_mismatch' });
-  assert.equal(await core.getProposal(id, restricted.id), null);
-  const existing: ChangeProposal = { ...revoked, id: randomUUID() };
-  await core.propose(id, existing);
-  await assert.rejects(core.propose(id, existing, grant), { code: 'proposal_identity_conflict' });
-  assert.equal((await core.getProposal(id, existing.id))?.state, 'proposed');
-});
-test('coauthor batch rejects duplicate logical hierarchy IDs introduced in the same transaction', async () => {
-  const { id } = await project();
-  const { snapshot } = await core.observe(id);
-  const operations = [
-    operation(snapshot, 'bible/a.yaml', 'A'),
-    operation(snapshot, 'plot/volumes/first/volume.yaml', 'id: shared\ntitle: First\n'),
-    operation(snapshot, 'plot/volumes/second/volume.yaml', 'id: shared\ntitle: Second\n'),
-  ];
-  const proposal: ChangeProposal = { id: randomUUID(), source: 'mcp', snapshot, operations };
-  await assert.rejects(core.propose(id, proposal, { clientId: 'client', subject: 'owner', grantRevision: 1, assertActive() {} }), {
-    code: 'hierarchy_id_exists',
-  });
-  assert.equal(await core.getProposal(id, proposal.id), null);
-  assert.deepEqual((await core.observe(id)).snapshot, snapshot);
-  assert.equal(await (await core.reader(id)).read('bible/a.yaml'), null);
-});
 const proposeDelete = async (projectId: ProjectId, input: Parameters<CoreStore['proposeHierarchyDelete']>[1]) => {
   const { snapshot } = await core.observe(projectId);
   return core.proposeHierarchyDelete(projectId, input, {
@@ -872,14 +747,20 @@ test('mapped hierarchy preserves logical IDs and ignores conflicting stored pare
   const p = await hierarchy();
   const first = await core.reader(p.id);
   const path = 'plot/volumes/v1/chapters/c1/scenes/s1.yaml';
-  const before = present(await first.read(path));
-  const meta = YAML.parse(before.content);
+  const meta = YAML.parse(present(await first.read(path)).content);
   assert.equal(meta.volume, 'v1');
   assert.equal(meta.chapter, 'c1');
-  await accept(
-    p.id,
-    operation(first.snapshot, path, YAML.stringify({ ...meta, volume: 'unrelated', chapter: 'unrelated' }), before.revision),
-  );
+  await persistence.transaction(async tx => {
+    const scene = present((await tx.listDocuments(p.id)).find(document => document.kind === 'scene'));
+    const mapping = present(await tx.getModuleRecord(p.id, 'core.document-paths', scene.id));
+    await tx.saveModuleRecord({
+      projectId: p.id,
+      moduleId: 'core.document-paths',
+      key: scene.id,
+      value: { ...mapping.value, metadata: { ...(mapping.value.metadata as JsonObject), volume: 'unrelated', chapter: 'unrelated' } },
+      expectedVersion: mapping.version,
+    });
+  });
   const next = await core.reader(p.id);
   const actual = YAML.parse(present(await next.read(path)).content);
   assert.equal(actual.volume, 'v1');
@@ -905,8 +786,7 @@ test('immutable pinned readers preserve exact manuscript bytes and hashes across
     return tx.getRevision(p.id, scene.id, present(scene.headRevisionId));
   });
   assert.equal(originalHead?.sha256, expectedHash);
-  const receipt = await accept(p.id, operation(reader.snapshot, path, 'Changed', original.revision));
-  assert.deepEqual(receipt.revisions, [{ path, revision: createHash('sha256').update('Changed').digest('hex') }]);
+  await accept(p.id, operation(reader.snapshot, path, 'Changed', original.revision));
   const restarted = new CoreStore({ persistence });
   const pinned = await restarted.reader(p.id, reader.snapshot);
   assert.deepEqual(await pinned.read(path, 'base64'), { ...original, content: bytes.toString('base64') });
@@ -989,211 +869,6 @@ test('pinned Knowledge projection retains original identity and anchored quote a
   assert.deepEqual((await new CoreStore({ persistence }).reader(p.id, pinned.snapshot)).knowledge, original);
 });
 
-test('Knowledge proposal scope binds the exact projection without a global version fence', async () => {
-  const p = await project();
-  const reader = await core.reader(p.id);
-  const revision = reader.knowledge?.source.revision;
-  const other = (await core.reader((await project()).id)).knowledge;
-  assert.ok(revision && other);
-  const first = { ...operation(reader.snapshot, 'bible/first.yaml', 'Retain unrelated edits'), readKnowledgeRevision: revision };
-  const invalid = { ...first, readKnowledgeRevision: other.source.revision };
-  await assert.rejects(approve(p.id, { operation: invalid, snapshot: reader.snapshot }), { code: 'scope_conflict' });
-  await approve(p.id, { operation: first, snapshot: reader.snapshot });
-  await assert.rejects(core.apply(p.id, invalid), { code: 'operation_not_approved' });
-  await persistence.transaction(tx =>
-    tx.updateProject({
-      projectId: p.id,
-      expectedVersion: reader.snapshot.projectVersion,
-      title: 'Unrelated project title',
-    }),
-  );
-  const current = await core.reader(p.id);
-  assert.notEqual(current.snapshot.projectVersion, reader.snapshot.projectVersion);
-  assert.equal(current.knowledge?.source.revision, revision);
-  const second = { ...operation(current.snapshot, 'bible/second.yaml', 'Do not apply stale Knowledge'), readKnowledgeRevision: revision };
-  await approve(p.id, { operation: second, snapshot: current.snapshot });
-  await core.apply(p.id, first);
-  await persistence.transaction(tx =>
-    tx.saveKnowledgeNode({
-      projectId: p.id,
-      id: randomUUID() as import('@codexia/persistence-contracts').KnowledgeNodeId,
-      type: 'lore',
-      name: 'Changed evidence scope',
-      attributes: {},
-      status: 'confirmed',
-      expectedVersion: null,
-    }),
-  );
-  await assert.rejects(core.apply(p.id, second), { code: 'scope_conflict' });
-  const latest = await core.reader(p.id);
-  assert.equal((await latest.read('bible/first.yaml'))?.content, 'Retain unrelated edits');
-  assert.equal(await latest.read('bible/second.yaml'), null);
-});
-test('proposal approval binds exact payload and durable replay receipts', async () => {
-  const p = await project(),
-    reader = await core.reader(p.id),
-    op = operation(reader.snapshot, 'bible/notes.yaml', 'name: A\n');
-  await assert.rejects(core.apply(p.id, op), { code: 'operation_not_approved' });
-  const receipt = await accept(p.id, op);
-  assert.deepEqual(await core.apply(p.id, op), receipt);
-  await assert.rejects(core.apply(p.id, { ...op, writes: [{ ...present(op.writes[0]), content: 'forged' }] }), {
-    code: 'operation_not_approved',
-  });
-  assert.equal((await new CoreStore({ persistence }).listProposals(p.id))[0]?.state, 'applied');
-});
-test('duplicate proposal identities reject changed envelopes', async () => {
-  const p = await project(),
-    reader = await core.reader(p.id),
-    op = operation(reader.snapshot, 'bible/a.yaml', 'A');
-  const proposal: ChangeProposal = { id: randomUUID(), snapshot: reader.snapshot, operations: [op], source: 'author' };
-  await core.propose(p.id, proposal);
-  assert.deepEqual(await core.propose(p.id, proposal), proposal);
-  await assert.rejects(core.propose(p.id, { ...proposal, source: 'module' }), { code: 'proposal_identity_conflict' });
-});
-test('unapproved and cross-project operations cannot change canonical records', async () => {
-  const p = await project(),
-    other = await project(),
-    reader = await core.reader(p.id),
-    op = operation(reader.snapshot, 'bible/a.yaml', 'A');
-  await assert.rejects(core.apply(other.id, op), { code: 'operation_scope_mismatch' });
-  await assert.rejects(core.reader(other.id, reader.snapshot), { code: 'snapshot_scope_mismatch' });
-  await assert.rejects(core.approve(p.id, { proposalId: randomUUID(), operationIds: [op.id], authorScope: 'owner' }), {
-    code: 'proposal_not_found',
-  });
-  assert.equal(await (await core.reader(p.id)).read('bible/a.yaml'), null);
-});
-test('stale proposal cannot overwrite a newer canonical body', async () => {
-  const p = await hierarchy(),
-    reader = await core.reader(p.id),
-    path = 'manuscript/v1/c1/s1.md',
-    old = await reader.read(path),
-    a = operation(reader.snapshot, path, 'A', present(old).revision),
-    b = operation(reader.snapshot, path, 'B', present(old).revision);
-  const proposal: ChangeProposal = { id: randomUUID(), snapshot: reader.snapshot, operations: [b], source: 'author' };
-  await core.propose(p.id, proposal);
-  await core.approve(p.id, { proposalId: proposal.id, operationIds: [b.id], authorScope: 'owner' });
-  await accept(p.id, a);
-  await assert.rejects(core.apply(p.id, b));
-  assert.equal(await sceneBody(p.id, 's1'), 'A');
-});
-test('a metadata update stays proposable after unrelated saves and is refused only when its own target changed', async () => {
-  const p = await hierarchy();
-  await createHierarchy(p.id, {
-    kind: 'scene',
-    id: 's2',
-    title: 'Second',
-    volumeId: 'v1',
-    chapterId: 'c1',
-    manuscriptBody: 'Second',
-  });
-  const otherBody = 'manuscript/v1/c1/s2.md';
-  const settingsPath = 'meta/scriptorium/modules/semantic/settings.json';
-  await accept(p.id, {
-    ...operation((await core.observe(p.id)).snapshot, settingsPath, '{"schemaVersion":1,"rerankerEnabled":false}'),
-    effect: 'project-settings',
-  });
-  const reader = await core.reader(p.id),
-    path = 'plot/volumes/v1/chapters/c1/scenes/s1.yaml',
-    body = 'manuscript/v1/c1/s1.md',
-    scene = present(await reader.read(path)),
-    update = (content: string): ChangeOperation => ({
-      ...operation(reader.snapshot, path, content, scene.revision),
-      effect: 'metadata',
-    }),
-    propose = (candidate: ChangeOperation) =>
-      core.propose(p.id, { id: randomUUID(), snapshot: reader.snapshot, operations: [candidate], source: 'mcp' });
-  const first = update(`${scene.content}summary: first\n`);
-  const second = update(`${scene.content}summary: second\n`);
-  await accept(p.id, operation(reader.snapshot, body, 'Saved by the author', present(await reader.read(body)).revision));
-  const current = (await core.observe(p.id)).snapshot;
-  assert.ok(current.projectVersion > reader.snapshot.projectVersion);
-
-  for (const candidate of [
-    operation(reader.snapshot, otherBody, 'A disguised manuscript update', present(await reader.read(otherBody)).revision),
-    operation(
-      reader.snapshot,
-      settingsPath,
-      '{"schemaVersion":1,"rerankerEnabled":true}',
-      present(await reader.read(settingsPath)).revision,
-    ),
-    update(YAML.stringify({ ...YAML.parse(scene.content), order: '9999999999' })),
-    update(YAML.stringify({ ...YAML.parse(scene.content), manuscript: 'manuscript/renamed.md' })),
-  ]) {
-    await assert.rejects(propose(candidate), { code: 'project_version_conflict' });
-  }
-  await accept(p.id, first, reader.snapshot);
-  assert.equal(present(await (await core.reader(p.id)).read(path)).content.includes('summary: first'), true);
-  assert.equal(await sceneBody(p.id, 's1'), 'Saved by the author');
-
-  await assert.rejects(propose(second), { status: 409, code: 'revision_conflict' });
-  // A creation depends on more than its own path, so it keeps the project version fence.
-  await assert.rejects(propose(operation(reader.snapshot, 'bible/new.yaml', 'New')), { code: 'project_version_conflict' });
-});
-test('disjoint operations approved together can apply in sequence', async () => {
-  const p = await project(),
-    reader = await core.reader(p.id),
-    a = operation(reader.snapshot, 'bible/a.yaml', 'A'),
-    b = operation(reader.snapshot, 'bible/b.yaml', 'B'),
-    proposal: ChangeProposal = { id: randomUUID(), snapshot: reader.snapshot, operations: [a, b], source: 'author' };
-  await core.propose(p.id, proposal);
-  await core.approve(p.id, { proposalId: proposal.id, operationIds: [a.id, b.id], authorScope: 'owner' });
-  await core.apply(p.id, a);
-  await core.apply(p.id, b);
-  assert.equal((await (await core.reader(p.id)).read('bible/b.yaml'))?.content, 'B');
-});
-test('generic proposal admission permits only typed Story notes without altering unrelated artifacts', async () => {
-  const p = await project();
-  const reader = await core.reader(p.id);
-  const path = 'bible/characters/char-note/profile.yaml';
-  const legacy = YAML.stringify({ id: 'char-note', type: 'character', notes: 'legacy' });
-  const artifact = operation(reader.snapshot, path, Buffer.from(legacy).toString('base64'));
-  present(artifact.writes[0]).encoding = 'base64';
-  const hierarchy = operation(reader.snapshot, 'plot/volumes/v-notes/volume.yaml', YAML.stringify({ title: 'Notes', notes: 'legacy' }));
-  for (const operation of [artifact, hierarchy]) {
-    await assert.rejects(
-      core.propose(p.id, { id: randomUUID(), snapshot: reader.snapshot, operations: [operation], source: 'author' }),
-      (error: unknown) => error instanceof CoreError && error.code === 'invalid_story_notes',
-    );
-  }
-  const canonical = YAML.stringify({
-    id: 'char-note',
-    type: 'character',
-    notes: { lead: [{ type: 'paragraph', text: 'current' }], sections: [] },
-  });
-  await accept(p.id, operation(reader.snapshot, path, canonical));
-  const latest = await core.reader(p.id);
-  assert.equal((await latest.read(path))?.content, canonical);
-  await accept(p.id, operation(latest.snapshot, 'assets/notes.yaml', legacy));
-  assert.equal((await (await core.reader(p.id)).read('assets/notes.yaml'))?.content, legacy);
-});
-
-test('proposals refuse a new title over the HTTP limit but keep an unchanged stored one', async () => {
-  const p = await project();
-  const longest = '𠮟'.repeat(256);
-  const refused = (error: unknown) => error instanceof CoreError && error.code === 'document_title_too_long';
-  const path = 'plot/volumes/v-title/volume.yaml';
-  const propose = async (metadata: object, revision: string | null = null) => {
-    const { snapshot } = await core.observe(p.id);
-    const write = operation(snapshot, path, YAML.stringify(metadata), revision);
-    return core.propose(p.id, { id: randomUUID(), snapshot, operations: [write], source: 'author' });
-  };
-  await assert.rejects(proposeCreate(p.id, { kind: 'volume', id: 'v-title', title: `${longest}字` }), refused);
-  await assert.rejects(propose({ title: `${longest}字` }), refused);
-  await createHierarchy(p.id, { kind: 'volume', id: 'v-title', title: longest });
-
-  // A title the import accepts may already be longer: its other metadata stays editable.
-  const stored = present((await persistence.read(reader => reader.listDocuments(p.id)))[0]);
-  const imported = '章'.repeat(512);
-  await persistence.transaction(tx =>
-    tx.updateDocument({ projectId: p.id, documentId: stored.id, title: imported, expectedVersion: stored.version }),
-  );
-  const reader = await core.reader(p.id);
-  const revision = present(await reader.read(path)).revision;
-  await assert.rejects(propose({ title: `${imported.slice(1)}字` }, revision), refused);
-  await accept(p.id, operation(reader.snapshot, path, YAML.stringify({ title: imported, summary: '要約' }), revision));
-  assert.match(present(await (await core.reader(p.id)).read(path)).content, /要約/u);
-});
-
 test('binary module artifacts preserve exact bytes and metadata-backed revisions', async () => {
   const p = await project(),
     reader = await core.reader(p.id),
@@ -1206,129 +881,6 @@ test('binary module artifacts preserve exact bytes and metadata-backed revisions
     { path: 'assets/image.bin', revision: present(await next.read('assets/image.bin')).revision },
   ]);
 });
-test('approved operations cannot change preserved module artifacts, and applied receipts remain replayable', async () => {
-  const p = await project();
-  const archivePath = 'meta/scriptorium/modules/story/legacy/files/bible/locations/harbor.yaml';
-  const livePath = 'meta/scriptorium/modules/story/locations/harbor.yaml';
-  const preserved = 'id: harbor\nname: Preserved harbor\n';
-  await persistence.transaction(tx =>
-    tx.saveModuleRecord({
-      projectId: p.id,
-      moduleId: 'core.artifacts',
-      key: archivePath,
-      value: { content: preserved, encoding: 'utf8' },
-      expectedVersion: null,
-    }),
-  );
-  const reader = await core.reader(p.id);
-  const { snapshot } = reader;
-  const prior = await reader.read(archivePath);
-  assert.ok(prior);
-  const readArtifact = (path: string) => persistence.read(source => source.getModuleRecord(p.id, 'core.artifacts', path));
-  const before = await readArtifact(archivePath);
-  for (const [path, content, revision] of [
-    [archivePath, 'replacement', prior.revision],
-    [archivePath, null, prior.revision],
-    ['meta/scriptorium/modules/nlp/legacy/files/new.txt', 'new archive', null],
-  ] as const) {
-    const pending = operation(snapshot, path, content, revision);
-    pending.reads.unshift({ path: livePath, revision: null });
-    pending.writes.unshift({ path: livePath, revision: null, content: 'live edit' });
-    await assert.rejects(approve(p.id, { snapshot, operation: pending }), { status: 409, code: 'preservation_archive_read_only' });
-    const proposal = await storeApproved(p.id, { snapshot, operation: pending });
-    await assert.rejects(core.apply(p.id, pending), { status: 409, code: 'preservation_archive_read_only' });
-    assert.equal(await readArtifact(livePath), undefined);
-    assert.deepEqual(await readArtifact(archivePath), before);
-    if (path !== archivePath) assert.equal(await readArtifact(path), undefined);
-    assert.equal((await core.getProposal(p.id, proposal.id))?.state, 'approved');
-    assert.deepEqual((await core.getProposal(p.id, proposal.id))?.applications, []);
-    assert.deepEqual((await core.observe(p.id)).snapshot, snapshot);
-  }
-
-  const archived = operation(snapshot, archivePath, preserved, prior.revision);
-  const proposal = await storeApproved(p.id, { snapshot, operation: archived });
-  const authority = 'core.authority.proposals';
-  const key = `proposal:${proposal.id}`;
-  const record = await persistence.read(source => source.getModuleRecord(p.id, authority, key));
-  assert.ok(record);
-  const receipt = {
-    operationId: archived.id,
-    generation: archived.generation,
-    projectVersion: snapshot.projectVersion,
-    revisions: [{ path: archivePath, revision: prior.revision }],
-  };
-  const applied = await persistence.transaction(tx =>
-    tx.saveModuleRecord({
-      projectId: p.id,
-      moduleId: authority,
-      key,
-      expectedVersion: record.version,
-      value: { ...record.value, state: 'applied', appliedOperationIds: [archived.id], applications: [receipt] },
-    }),
-  );
-  assert.deepEqual(await core.apply(p.id, archived), receipt);
-  assert.deepEqual(await persistence.read(source => source.getModuleRecord(p.id, authority, key)), applied);
-  assert.deepEqual(await readArtifact(archivePath), before);
-  await accept(p.id, operation(snapshot, livePath, 'live edit'));
-  assert.equal((await readArtifact(livePath))?.value.content, 'live edit');
-});
-test('retired settings file writes require a new proposal and retain applied receipts', async t => {
-  const oldSettings = [
-    { path: 'meta/scriptorium/modules/publishing/episodes.yaml', content: 'episodes: []\n', code: 'publishing_reproposal_required' },
-    { path: 'meta/project.yaml', content: 'title: New project title\n', code: 'project_settings_reproposal_required' },
-    { path: 'meta/scriptorium/modules/nlp/feature-settings.json', content: '{}', code: 'retired_nlp_feature_settings' },
-  ] as const;
-  for (const { path, content, code } of oldSettings)
-    await t.test(path, async () => {
-      const p = await project();
-      const { snapshot } = await core.observe(p.id);
-      const change = operation(snapshot, path, content);
-      const proposal: ChangeProposal = { id: randomUUID(), snapshot, operations: [change], source: 'author' };
-      await assert.rejects(core.propose(p.id, proposal), { code });
-      const key = `proposal:${proposal.id}`;
-      const authority = 'core.authority.proposals';
-      const approvedOperationIds = [change.id];
-      const legacy = await persistence.transaction(tx =>
-        tx.saveModuleRecord({
-          projectId: p.id,
-          moduleId: authority,
-          key,
-          expectedVersion: null,
-          value: {
-            proposal,
-            state: 'approved',
-            approvedOperationIds,
-            approvedBy: 'author',
-            applications: [],
-            appliedOperationIds: [],
-            stale: false,
-          } as unknown as import('@codexia/persistence-contracts').JsonObject,
-        }),
-      );
-      await assert.rejects(core.apply(p.id, change), { code });
-      assert.deepEqual(await persistence.read(reader => reader.getModuleRecord(p.id, authority, key)), legacy);
-      assert.equal(await persistence.read(reader => reader.getModuleRecord(p.id, 'core.artifacts', path)), undefined);
-      assert.deepEqual(await persistence.read(reader => reader.getProject(p.id)), p);
-      const receipt = {
-        operationId: change.id,
-        generation: change.generation,
-        projectVersion: snapshot.projectVersion,
-        revisions: [{ path, revision: createHash('sha256').update(content).digest('hex') }],
-      };
-      const applied = await persistence.transaction(tx =>
-        tx.saveModuleRecord({
-          projectId: p.id,
-          moduleId: authority,
-          key,
-          expectedVersion: legacy.version,
-          value: { ...legacy.value, state: 'applied', applications: [receipt], appliedOperationIds: approvedOperationIds },
-        }),
-      );
-      assert.deepEqual(await core.apply(p.id, change), receipt);
-      assert.deepEqual(await persistence.read(reader => reader.getModuleRecord(p.id, authority, key)), applied);
-    });
-});
-
 test('search and writing statistics share immutable Unicode-aware scene data', async () => {
   const p = await hierarchy(),
     reader = await core.reader(p.id),
@@ -1852,78 +1404,6 @@ test('approved reorder detects a sibling moved in from another compatibility pat
   );
 });
 
-test('legacy reorders without sibling preconditions require a new proposal and preserve prior receipts', async t => {
-  for (const state of ['current', 'stale', 'applied'] as const) {
-    await t.test(state, async () => {
-      const p = await hierarchy();
-      const reader = await core.reader(p.id);
-      const path = 'plot/volumes/v1/chapters/c1/scenes/s1.yaml';
-      const file = await reader.read(path);
-      assert.ok(file);
-      const reorder: ChangeOperation = {
-        ...operation(reader.snapshot, path, 'id: s1\ntitle: Scene\norder: "0000000000"\n', file.revision),
-        effect: 'structure',
-        message: 'Reorder hierarchy',
-      };
-      await assert.rejects(approve(p.id, { operation: reorder, snapshot: reader.snapshot }), {
-        status: 409,
-        code: 'hierarchy_reproposal_required',
-      });
-      const proposal = await storeApproved(p.id, { operation: reorder, snapshot: reader.snapshot });
-      const authority = 'core.authority.proposals';
-      const key = `proposal:${proposal.id}`;
-      const readRecord = () => persistence.read(source => source.getModuleRecord(p.id, authority, key));
-      const readDocuments = () => persistence.read(source => source.listDocuments(p.id));
-      if (state === 'stale') {
-        await persistence.transaction(tx =>
-          tx.updateProject({
-            projectId: p.id,
-            expectedVersion: reader.snapshot.projectVersion,
-            title: 'Later project title',
-          }),
-        );
-      }
-      if (state === 'applied') {
-        const record = await readRecord();
-        assert.ok(record);
-        const receipt = {
-          operationId: reorder.id,
-          generation: reorder.generation,
-          projectVersion: reader.snapshot.projectVersion + 1,
-          revisions: [
-            {
-              path,
-              revision: createHash('sha256')
-                .update(present(present(reorder.writes[0]).content))
-                .digest('hex'),
-            },
-          ],
-        };
-        await persistence.transaction(tx =>
-          tx.saveModuleRecord({
-            projectId: p.id,
-            moduleId: authority,
-            key,
-            expectedVersion: record.version,
-            value: { ...record.value, state: 'applied', appliedOperationIds: [reorder.id], applications: [receipt] },
-          }),
-        );
-        const beforeReplay = await readRecord();
-        const before = await readDocuments();
-        assert.deepEqual((await core.getProposal(p.id, proposal.id))?.applications, [receipt]);
-        assert.deepEqual(await core.apply(p.id, reorder), receipt);
-        assert.deepEqual(await readRecord(), beforeReplay);
-        assert.deepEqual(await readDocuments(), before);
-        return;
-      }
-      const before = await readDocuments();
-      const record = await readRecord();
-      await assert.rejects(core.apply(p.id, reorder), { status: 409, code: 'hierarchy_reproposal_required' });
-      assert.deepEqual(await readDocuments(), before);
-      assert.deepEqual(await readRecord(), record);
-    });
-  }
-});
 test('native manuscript save proposes exact raw Markdown changes, and rejects stale or invalid changes', async () => {
   const p = await project();
   const markdown = '前書き 😀\n  原稿\n';
@@ -2277,349 +1757,6 @@ test('native manuscript restore requires approval, appends an attributed revisio
     { changeSet: delegated.changeSet, replayed: true },
   );
 });
-test('unsafe paths and unbound manuscript artifacts cannot bypass canonical documents', async () => {
-  const p = await project(),
-    reader = await core.reader(p.id);
-  await assert.rejects(reader.read('../secret'));
-  await assert.rejects(accept(p.id, operation(reader.snapshot, 'manuscript/unbound.md', 'illegal')), { code: 'unbound_manuscript' });
-  assert.equal(await (await core.reader(p.id)).read('manuscript/unbound.md'), null);
-});
-test('propose refuses writes that the declared base can never apply', async () => {
-  const p = await hierarchy();
-  const reader = await core.reader(p.id);
-  const { snapshot } = reader;
-  const scenePath = 'plot/volumes/v1/chapters/c1/scenes/s1.yaml';
-  const metadata = present(await reader.read(scenePath));
-  const manuscriptPath = String(YAML.parse(metadata.content).manuscript);
-  const manuscript = present(await reader.read(manuscriptPath));
-  const binary = operation(snapshot, manuscriptPath, Buffer.from('text').toString('base64'), manuscript.revision);
-  present(binary.writes[0]).encoding = 'base64';
-  const textChanges = operation(snapshot, 'manuscript/unbound.md', 'x');
-  textChanges.effect = 'manuscript';
-  present(textChanges.writes[0]).textChanges = [{ fromUtf16: 0, toUtf16: 0, insert: 'x' }];
-  const rejected: Array<[ChangeOperation, string]> = [
-    [operation(snapshot, 'manuscript/unbound.md', 'x'), 'unbound_manuscript'],
-    [operation(snapshot, 'documents/unbound.md', null), 'unbound_manuscript'],
-    [operation(snapshot, 'plot/volumes/v1/notes.yaml', 'a: 1\n'), 'invalid_hierarchy_metadata'],
-    [operation(snapshot, 'plot/volumes/v2/volume.yaml', '- a\n'), 'invalid_hierarchy_metadata'],
-    [operation(snapshot, 'plot/volumes/v2/volume.yaml', 'title: [\n'), 'invalid_hierarchy_metadata'],
-    [operation(snapshot, 'plot/volumes/v2/volume.yaml', 'title: " "\n'), 'invalid_hierarchy_metadata'],
-    [operation(snapshot, scenePath, 'title: Scene\nmanuscript: ../x\n', metadata.revision), 'invalid_hierarchy_metadata'],
-    [operation(snapshot, manuscriptPath, null, manuscript.revision), 'invalid_document_delete'],
-    [binary, 'invalid_manuscript_encoding'],
-    [textChanges, 'invalid_document_changes'],
-  ];
-  for (const [refused, code] of rejected) {
-    await assert.rejects(approve(p.id, { snapshot, operation: refused }), { code }, code);
-  }
-  assert.deepEqual((await core.listProposalsSnapshot(p.id)).proposals, []);
-
-  // Another operation of the same proposal can supply the parent, and the operation itself the manuscript.
-  const volume = operation(snapshot, 'plot/volumes/v2/volume.yaml', 'id: v2\ntitle: Volume 2\n');
-  const chapter = operation(snapshot, 'plot/volumes/v2/chapters/c2/chapter.yaml', 'id: c2\ntitle: Chapter 2\n');
-  const scene = operation(snapshot, 'plot/volumes/v2/chapters/c2/scenes/s2.yaml', 'id: s2\ntitle: Scene 2\n');
-  scene.writes.push({ path: 'manuscript/v2/c2/s2.md', revision: null, content: 'new' });
-  const proposal: ChangeProposal = { id: randomUUID(), snapshot, source: 'author', operations: [volume, chapter, scene] };
-  await core.propose(p.id, proposal);
-  await core.approve(p.id, { proposalId: proposal.id, operationIds: proposal.operations.map(({ id }) => id), authorScope: 'author' });
-  for (const accepted of proposal.operations) await core.apply(p.id, accepted);
-  assert.equal((await (await core.reader(p.id)).read('manuscript/v2/c2/s2.md'))?.content, 'new');
-});
-test('propose leaves writes against another revision to apply, and checks new manuscripts and text changes', async () => {
-  const p = await hierarchy();
-  const reader = await core.reader(p.id);
-  const { snapshot } = reader;
-  const encoded = operation(snapshot, 'plot/volumes/v1/chapters/c1/scenes/s2.yaml', 'id: s2\ntitle: Scene 2\n');
-  encoded.writes.push({ path: 'manuscript/v1/c1/s2.md', revision: null, content: 'bmV3', encoding: 'base64' });
-  const manuscriptPath = 'manuscript/v1/c1/s1.md';
-  const manuscript = present(await reader.read(manuscriptPath));
-  const mismatched = operation(snapshot, manuscriptPath, 'other', manuscript.revision);
-  mismatched.effect = 'manuscript';
-  present(mismatched.writes[0]).textChanges = [{ fromUtf16: 0, toUtf16: 0, insert: 'x' }];
-  await assert.rejects(approve(p.id, { snapshot, operation: encoded }), { code: 'invalid_manuscript_encoding' });
-  await assert.rejects(approve(p.id, { snapshot, operation: mismatched }), { code: 'validation' });
-  const stored = await storeApproved(p.id, { snapshot, operation: encoded });
-  await assert.rejects(core.apply(p.id, present(stored.operations[0])), { code: 'invalid_manuscript_encoding' });
-
-  // The update keeps the title of the document that the first operation creates.
-  const create = operation(snapshot, 'plot/volumes/v2/volume.yaml', 'title: Volume 2\n');
-  const update = operation(snapshot, 'plot/volumes/v2/volume.yaml', 'order: "9"\n', 'a'.repeat(64));
-  await core.propose(p.id, { id: randomUUID(), snapshot, source: 'author', operations: [create, update] });
-});
-test('independent approved proposals survive unrelated project changes', async () => {
-  const projectRecord = await project();
-  const reader = await core.reader(projectRecord.id);
-  const operations = [operation(reader.snapshot, 'bible/a.yaml', 'A'), operation(reader.snapshot, 'bible/b.yaml', 'B')];
-
-  for (const currentOperation of operations) {
-    const proposal: ChangeProposal = {
-      id: randomUUID(),
-      snapshot: reader.snapshot,
-      operations: [currentOperation],
-      source: 'author',
-    };
-    await core.propose(projectRecord.id, proposal);
-    await core.approve(projectRecord.id, {
-      proposalId: proposal.id,
-      operationIds: [currentOperation.id],
-      authorScope: 'owner',
-    });
-  }
-
-  await core.apply(projectRecord.id, present(operations[0]));
-  await core.apply(projectRecord.id, present(operations[1]));
-  assert.equal((await (await core.reader(projectRecord.id)).read('bible/b.yaml'))?.content, 'B');
-});
-
-test('scope membership changes reject the entire approved operation', async () => {
-  const { snapshotScopeRevision } = await import('@codexia/contracts');
-  const projectRecord = await project();
-  const reader = await core.reader(projectRecord.id);
-  const currentOperation = operation(reader.snapshot, 'meta/result.yaml', 'computed');
-  currentOperation.readScopes = [
-    {
-      prefix: 'bible',
-      revision: await snapshotScopeRevision(reader, 'bible'),
-    },
-  ];
-  const proposal: ChangeProposal = {
-    id: randomUUID(),
-    snapshot: reader.snapshot,
-    operations: [currentOperation],
-    source: 'author',
-  };
-  await core.propose(projectRecord.id, proposal);
-  await core.approve(projectRecord.id, {
-    proposalId: proposal.id,
-    operationIds: [currentOperation.id],
-    authorScope: 'owner',
-  });
-  await accept(projectRecord.id, operation(reader.snapshot, 'bible/new.yaml', 'new'));
-
-  await assert.rejects(core.apply(projectRecord.id, currentOperation), { code: 'scope_conflict' });
-  assert.equal(await (await core.reader(projectRecord.id)).read('meta/result.yaml'), null);
-});
-test('a manuscript write without exact changes keeps evidence outside the edited text confirmed', async () => {
-  const p = await hierarchy();
-  const path = 'manuscript/v1/c1/s1.md';
-  const before = await core.reader(p.id);
-  const source = present(await before.read(path));
-  const documentId = present((await persistence.read(reader => reader.listDocuments(p.id))).find(item => item.kind === 'scene')).id;
-  const document = present(await persistence.read(reader => reader.getDocument(p.id, documentId)));
-  const head = present(document.headRevisionId);
-  await accept(p.id, {
-    ...operation(before.snapshot, path, '東京の朝。\n大阪の夜。\n', source.revision),
-    effect: 'manuscript',
-  });
-  const saved = present((await persistence.read(reader => reader.getDocument(p.id, documentId)))?.headRevisionId);
-  assert.notEqual(saved, head);
-  const evidenceId = randomUUID() as EvidenceId;
-  await persistence.transaction(tx =>
-    tx.saveEvidenceAnchor({
-      projectId: p.id,
-      id: evidenceId,
-      documentId,
-      revisionId: saved,
-      fromUtf16: 0,
-      toUtf16: 2,
-      quoteSha256: createHash('sha256').update('東京').digest('hex'),
-      status: 'confirmed',
-      expectedVersion: null,
-    }),
-  );
-
-  const current = await core.reader(p.id);
-  await accept(p.id, {
-    ...operation(current.snapshot, path, '東京の朝。\n京都の夜。\n', present(await current.read(path)).revision),
-    effect: 'manuscript',
-  });
-
-  const anchor = present(await persistence.read(reader => reader.getEvidenceAnchor(p.id, evidenceId)));
-  assert.deepEqual([anchor.fromUtf16, anchor.toUtf16, anchor.status], [0, 2, 'confirmed']);
-});
-test('scope-bound evidence revisions are checked when proposing and applying', async () => {
-  const { snapshotScopeRevision } = await import('@codexia/contracts');
-  const projectRecord = await project();
-  const reader = await core.reader(projectRecord.id);
-  const evidencePath = 'bible/source.yaml';
-  const operationRecord = operation(reader.snapshot, 'meta/result.yaml', 'computed');
-  operationRecord.readScopes = [{ prefix: 'bible', revision: await snapshotScopeRevision(reader, 'bible') }];
-  operationRecord.evidenceIds = ['source-evidence'];
-
-  const proposal: ChangeProposal = {
-    id: randomUUID(),
-    snapshot: reader.snapshot,
-    operations: [operationRecord],
-    source: 'author',
-    evidence: [
-      {
-        id: 'source-evidence',
-        snapshot: reader.snapshot,
-        module: 'story',
-        kind: 'source_entity',
-        paths: [{ path: evidencePath, revision: 'a'.repeat(64) }],
-        details: {},
-      },
-    ],
-  };
-  await assert.rejects(core.propose(projectRecord.id, proposal), { code: 'evidence_revision_conflict' });
-
-  present(present(present(proposal.evidence)[0]).paths[0]).revision = null;
-  await core.propose(projectRecord.id, proposal);
-  await core.approve(projectRecord.id, {
-    proposalId: proposal.id,
-    operationIds: [operationRecord.id],
-    authorScope: 'owner',
-  });
-  await accept(projectRecord.id, operation(reader.snapshot, evidencePath, 'source'));
-
-  await assert.rejects(core.apply(projectRecord.id, operationRecord), { code: 'evidence_revision_conflict' });
-  assert.equal(await (await core.reader(projectRecord.id)).read('meta/result.yaml'), null);
-});
-
-test('partial approvals preserve each actor in immutable PostgreSQL revisions', async () => {
-  const p = await project();
-  await createHierarchy(p.id, { kind: 'volume', id: 'vol-actor', title: 'Volume' });
-  await createHierarchy(p.id, { kind: 'chapter', id: 'chapter-actor', title: 'Chapter', volumeId: 'vol-actor' });
-  for (const [id, title] of [
-    ['scene-alice', 'Alice'],
-    ['scene-bob', 'Bob'],
-  ]) {
-    await createHierarchy(p.id, {
-      kind: 'scene',
-      id: present(id),
-      title: present(title),
-      volumeId: 'vol-actor',
-      chapterId: 'chapter-actor',
-    });
-  }
-  const reader = await core.reader(p.id);
-  const edits = await Promise.all(
-    ['alice', 'bob'].map(async author => {
-      const path = `manuscript/vol-actor/chapter-actor/scene-${author}.md`;
-      const file = await reader.read(path);
-      assert.ok(file);
-      return { ...operation(reader.snapshot, path, `${author}'s manuscript`, file.revision), effect: 'manuscript' as const };
-    }),
-  );
-  const [one, two] = edits;
-  const proposal: ChangeProposal = {
-    id: randomUUID(),
-    snapshot: reader.snapshot,
-    source: 'author',
-    operations: edits,
-  };
-  // The HTTP owner maps to "owner". The Core port also preserves an opaque actor ID.
-  const aliceApprover = 'owner';
-  const bobApprover = '01JBGQ7R5X1T4H8X85P9MN4CT8';
-  await core.propose(p.id, proposal);
-  await core.approve(p.id, {
-    proposalId: proposal.id,
-    operationIds: [present(one).id],
-    authorScope: aliceApprover,
-  });
-  await core.approve(p.id, {
-    proposalId: proposal.id,
-    operationIds: [present(two).id],
-    authorScope: bobApprover,
-  });
-  for (const edit of edits) await core.apply(p.id, edit);
-  const documents = await persistence.read(reader => reader.listDocuments(p.id));
-  for (const [title, expectedAuthor] of [
-    ['Alice', aliceApprover],
-    ['Bob', bobApprover],
-  ]) {
-    const document = documents.find(candidate => candidate.title === title);
-    assert.ok(document?.headRevisionId);
-    const revision = await persistence.read(reader => reader.getRevision(p.id, document.id, present(document.headRevisionId)));
-    assert.equal(revision?.authorId, expectedAuthor);
-  }
-});
-
-test('re-approving an already applied proposal does not regress its durable status', async () => {
-  const p = await project();
-  const snapshot = (await core.reader(p.id)).snapshot;
-  const op = operation(snapshot, 'bible/reapproval.yaml', 'preserved');
-  const proposal: ChangeProposal = { id: randomUUID(), snapshot, operations: [op], source: 'author' };
-  await core.propose(p.id, proposal);
-  await core.approve(p.id, { proposalId: proposal.id, operationIds: [op.id], authorScope: 'owner' });
-  const receipt = await core.apply(p.id, op);
-  await core.approve(p.id, { proposalId: proposal.id, operationIds: [op.id], authorScope: 'owner' });
-  const after = await core.getProposal(p.id, proposal.id);
-  assert.equal(after?.state, 'applied');
-  assert.deepEqual(after?.applications, [receipt]);
-  assert.equal(after?.stale, false);
-  assert.equal(after?.approvedByOperationId?.[op.id], 'owner');
-});
-
-test('approval bookkeeping handles allowed operation IDs that inherit object properties', async () => {
-  const p = await project();
-  const snapshot = (await core.reader(p.id)).snapshot;
-  const op = { ...operation(snapshot, 'bible/inherited-key.yaml', 'preserved'), id: 'constructor' };
-  const proposal: ChangeProposal = { id: randomUUID(), snapshot, operations: [op], source: 'author' };
-  await core.propose(p.id, proposal);
-  await core.approve(p.id, { proposalId: proposal.id, operationIds: [op.id], authorScope: 'owner' });
-  const after = await core.getProposal(p.id, proposal.id);
-  assert.equal(Object.hasOwn(after?.approvedByOperationId ?? {}, 'constructor'), true);
-  assert.equal(after?.approvedByOperationId?.constructor, 'owner');
-});
-
-test('duplicate approved proposals share one manuscript application and settle on replay', async () => {
-  const p = await hierarchy();
-  const reader = await core.reader(p.id);
-  const path = 'manuscript/v1/c1/s1.md';
-  const current = present(await reader.read(path));
-  const op: ChangeOperation = {
-    ...operation(reader.snapshot, path, 'One new manuscript revision', current.revision),
-    effect: 'manuscript',
-  };
-  const proposals: ChangeProposal[] = Array.from({ length: 3 }, () => ({
-    id: randomUUID(),
-    snapshot: reader.snapshot,
-    operations: [op],
-    source: 'author',
-  }));
-  for (const proposal of proposals) await core.propose(p.id, proposal);
-  const approveDuplicate = (proposal: ChangeProposal) =>
-    core.approve(p.id, {
-      proposalId: proposal.id,
-      operationIds: [op.id],
-      authorScope: 'owner',
-    });
-  await approveDuplicate(present(proposals[0]));
-  await approveDuplicate(present(proposals[1]));
-  const [receipt, retried] = await Promise.all([core.apply(p.id, op), core.apply(p.id, op)]);
-  assert.deepEqual(retried, receipt);
-  assert.equal((await core.getProposal(p.id, present(proposals[2]).id))?.state, 'proposed');
-  for (const proposal of proposals.slice(0, 2)) {
-    const status = await core.getProposal(p.id, proposal.id);
-    assert.equal(status?.state, 'applied');
-    assert.deepEqual(status?.applications, [receipt]);
-  }
-  await approveDuplicate(present(proposals[2]));
-  assert.deepEqual(await core.apply(p.id, op), receipt);
-  assert.deepEqual((await core.getProposal(p.id, present(proposals[2]).id))?.applications, [receipt]);
-  assert.equal((await core.reader(p.id)).snapshot.projectVersion, receipt.projectVersion);
-  const history = await core.listManuscriptSnapshots(p.id, 's1');
-  assert.equal(history.snapshots.length, 2, 'replay wrote a second manuscript revision');
-  assert.equal(await sceneBody(p.id, 's1'), 'One new manuscript revision');
-});
-
-test('applying an already absent hierarchy deletion records a durable project version', async () => {
-  const p = await project();
-  const { snapshot } = await core.observe(p.id);
-  const path = 'plot/volumes/absent/volume.yaml';
-  const op: ChangeOperation = { ...operation(snapshot, path, null), effect: 'structure' };
-  const proposal = await approve(p.id, { operation: op, snapshot });
-
-  const receipt = await core.apply(p.id, op);
-  assert.equal(receipt.projectVersion, snapshot.projectVersion);
-  assert.deepEqual(receipt.revisions, [{ path, revision: null }]);
-  assert.deepEqual((await core.reader(p.id, { projectId: p.id, projectVersion: receipt.projectVersion })).snapshot, snapshot);
-  assert.deepEqual((await core.getProposal(p.id, proposal.id))?.applications, [receipt]);
-  assert.deepEqual(await core.apply(p.id, op), receipt);
-});
-
 test('manuscript editing slices and history cursors identify the exact stored revision', async () => {
   const p = await hierarchy();
   const initial = await core.readSceneSnapshot(p.id, 's1');
@@ -2713,7 +1850,7 @@ test('review queue preserves proposal ordering, scope and stale semantics', asyn
   for (const p of [first, second, outside]) {
     const snapshot = (await core.observe(p.id)).snapshot;
     for (const id of ['z-review', 'a-review']) {
-      await core.propose(p.id, { id, snapshot, source: 'author', operations: [operation(snapshot, `bible/${id}.yaml`, 'A')] });
+      await storeProposal(p.id, { id, snapshot, source: 'author', operations: [operation(snapshot, `bible/${id}.yaml`, 'A')] });
     }
   }
   const secondSnapshot = (await core.observe(second.id)).snapshot;
@@ -2771,7 +1908,7 @@ test('proposal detail, list and review queue agree after a content revision', as
   const p = await project(),
     snapshot = (await core.observe(p.id)).snapshot;
   const proposal: ChangeProposal = { id: randomUUID(), snapshot, source: 'author', operations: [operation(snapshot, 'bible/a.yaml', 'A')] };
-  await core.propose(p.id, proposal);
+  await storeProposal(p.id, proposal);
   assert.equal((await core.getProposal(p.id, proposal.id))?.stale, false);
   await accept(p.id, operation(snapshot, 'bible/b.yaml', 'B'));
   const detail = await core.getProposal(p.id, proposal.id);
@@ -3030,23 +2167,6 @@ test('native hierarchy deletion preserves revisions, evidence, reservations and 
   );
 });
 
-test('Story hierarchy writes cannot reuse a retained manuscript path', async () => {
-  const p = await hierarchy();
-  await applyNativeChangeSet(await approveDelete(p.id, { kind: 'scene', id: 's1', volumeId: 'v1', chapterId: 'c1' }));
-  const { snapshot } = await core.observe(p.id);
-  const change = operation(
-    snapshot,
-    'plot/volumes/v1/chapters/c1/scenes/s2.yaml',
-    'id: s2\ntitle: New scene\nmanuscript: manuscript/v1/c1/s1.md\n',
-  );
-  await assert.rejects(core.propose(p.id, { id: randomUUID(), source: 'author', snapshot, operations: [change] }), {
-    code: 'hierarchy_path_reserved',
-  });
-  await storeApproved(p.id, { operation: change, snapshot });
-  await assert.rejects(core.apply(p.id, change), { code: 'hierarchy_path_reserved' });
-  assert.equal((await persistence.read(reader => reader.listDocuments(p.id))).length, 2);
-});
-
 test('native hierarchy deletion rejects changed membership and ancestor moves atomically', async t => {
   for (const change of ['sibling added', 'descendant added', 'ancestor moved'] as const) {
     await t.test(change, async () => {
@@ -3136,29 +2256,6 @@ test('a path deleted after proposal approval is rejected before recreating its r
   );
   assert.deepEqual(await persistence.read(reader => reader.listDocuments(p.id)), []);
   assert.ok(await persistence.read(reader => reader.getRevision(p.id, existing.id, present(existing.headRevisionId))));
-});
-
-test('proposals cannot take over another hierarchy ID, and reused operation IDs still apply', async () => {
-  const p = await hierarchy();
-  await createHierarchy(p.id, { kind: 'volume', id: 'v2', title: 'Second' });
-  const update = async (path: string, content: string, effect: ChangeOperation['effect']) => {
-    const reader = await core.reader(p.id);
-    const file = present(await reader.read(path));
-    return {
-      reader,
-      change: { ...operation(reader.snapshot, path, content, file.revision), id: 'reused-operation', effect },
-    };
-  };
-  for (const body of ['Second body\n', 'Third body\n']) {
-    const { reader, change } = await update('manuscript/v1/c1/s1.md', body, 'manuscript');
-    await accept(p.id, change, reader.snapshot);
-  }
-  const taken = await update('plot/volumes/v2/volume.yaml', 'id: v1\ntitle: Second\n', 'metadata');
-  await assert.rejects(accept(p.id, taken.change, taken.reader.snapshot), { code: 'hierarchy_id_exists' });
-  // Another document's physical ID is taken too, and so is a fallback ID that a document already uses.
-  const first = present((await persistence.transaction(tx => tx.listDocuments(p.id))).find(document => document.title === 'Volume'));
-  const physical = await update('plot/volumes/v2/volume.yaml', `id: ${first.id}\ntitle: Second\n`, 'metadata');
-  await assert.rejects(accept(p.id, physical.change, physical.reader.snapshot), { code: 'hierarchy_id_exists' });
 });
 
 test('vocabulary search includes volume and chapter manuscripts at the selected snapshot', async () => {

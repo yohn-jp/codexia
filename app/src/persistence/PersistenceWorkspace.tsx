@@ -25,7 +25,6 @@ import { shouldProtectBeforeUnload } from '../application/unload-protection';
 import { JobInbox } from '../components/JobInbox';
 import { ThemeControl } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
-import { ProposalReview } from '../contributions/ProposalReview';
 import type { EvidenceRangeRequest, ManuscriptInputHandle } from '../editor/ManuscriptInput';
 import { loadTypographySettings } from '../editor/typography';
 import { useWorkAccess } from '../session-access';
@@ -281,14 +280,14 @@ export function PersistenceWorkspace({
   const { reload: reloadEvidence } = documentEvidence;
   const revisionHistory = useRevisionHistory(coordinator, project?.id ?? '', sessionBlocked);
   const { journal, journalError, retryJournal, journalRecoverable } = useWorkspaceJournal(coordinator);
-  const moduleFeature = useModules(coordinator, journal, {
+  const moduleFeature = useModules(coordinator, {
     projectId,
     authorScope,
     documentId: active?.document.id,
     revisionId: active?.revision.id,
     sessionBlocked,
   });
-  const { modules, contributions, proposals, refresh: refreshModules, snapshot: moduleSnapshot } = moduleFeature;
+  const { modules, contributions, refresh: refreshModules, snapshot: moduleSnapshot } = moduleFeature;
   const moduleProfileLabel = profileLabel(modules);
   const readingDictionary = useReadingDictionary({
     projectId,
@@ -1185,9 +1184,6 @@ export function PersistenceWorkspace({
     memory: moduleFeature.memory,
     journal,
     refresh: refreshModules,
-    onProposalStored: () => {
-      void refreshModules();
-    },
     readCurrentEditor,
     readManuscript,
     revealManuscript,
@@ -1252,28 +1248,12 @@ export function PersistenceWorkspace({
             key={projectId}
             projectId={projectId}
             canWrite={canApprove}
-            showCoreReviews={Boolean(journalError)}
             documentNames={documentNames}
             requestedChangeSetId={nativeReviewRequest?.projectId === projectId ? nativeReviewRequest.changeSetId : undefined}
             onApplied={refreshAfterNativeApply}
             onOpenSource={(anchor, quote) => openNodeEvidence({ anchor, quote })}
             onOpenDocument={id => navigateReference(`documents/${id}.md`)}
           />
-          {journal !== null && (
-            <ProposalReview
-              projectId={projectId}
-              canWrite={canApprove}
-              authorScope={authorScope}
-              journal={journal}
-              proposals={proposals}
-              onChange={applied => {
-                if (!applied) void refreshModules();
-                // An application may have moved the open document, the outline, Knowledge and the project.
-                else if (projectIdRef.current === projectId) revalidateAll();
-              }}
-              onStatus={message => setNotice(message)}
-            />
-          )}
         </>
       ),
     },

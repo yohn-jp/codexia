@@ -44,7 +44,7 @@ function harness(overrides: Partial<NativeReviewServices> = {}, initialChangeSet
   const actor = createActor(createNativeReviewMachine(services), { input: { projectId: 'project-1' } });
   actor.start();
   const load = async () => {
-    actor.send({ type: 'LOAD.REQUESTED', canWrite: true, showCoreReviews: false });
+    actor.send({ type: 'LOAD.REQUESTED', canWrite: true });
     await waitFor(actor, snapshot => snapshot.matches('idle') && snapshot.context.detail !== null, { timeout: 1_000 });
   };
   return {
@@ -125,7 +125,7 @@ test('a detail read failure keeps the newly fetched list available', async () =>
       throw new Error('detail unavailable');
     },
   });
-  actor.send({ type: 'LOAD.REQUESTED', canWrite: false, showCoreReviews: false });
+  actor.send({ type: 'LOAD.REQUESTED', canWrite: false });
   await waitFor(actor, snapshot => snapshot.matches('readFailed') && snapshot.context.message === 'detail unavailable', {
     timeout: 1_000,
   });
@@ -149,7 +149,7 @@ test('[TEST-UI-006-003] a version conflict blocks another mutation until a fresh
   assert.equal(actor.getSnapshot().context.applyVersions.has(changeSet.id), false);
   actor.send({ type: 'ACTION', action: 'apply' });
   assert.deepEqual(calls, [{ action: 'apply', version: 7 }]);
-  actor.send({ type: 'LOAD.REQUESTED', canWrite: true, showCoreReviews: false });
+  actor.send({ type: 'LOAD.REQUESTED', canWrite: true });
   await waitFor(actor, snapshot => snapshot.matches('idle'), { timeout: 1_000 });
   actor.stop();
 });

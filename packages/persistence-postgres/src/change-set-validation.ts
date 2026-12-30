@@ -28,6 +28,7 @@ import {
   type ProjectId,
   PUBLISHING_CHANGESET_SOURCE,
   STORY_ARTIFACTS,
+  SCRATCH_CHANGESET_SOURCE,
   STORY_CHANGESET_SOURCE,
   VOCABULARY_CHANGESET_SOURCE,
 } from '@codexia/persistence-contracts';
@@ -80,6 +81,7 @@ export function operationWriteTargets(operation: ChangeSetOperation): readonly C
       return [{ resource: 'module_record', id: JSON.stringify([operation.command.moduleId, operation.command.key]) }];
     case 'story.artifact.save':
     case 'module.artifact.save':
+    case 'scratch.file.save':
       return [{ resource: 'module_record', id: JSON.stringify([STORY_ARTIFACTS, operation.command.path]) }];
     case 'story.hierarchy.save':
       return [{ resource: 'module_record', id: JSON.stringify([CORE_DOCUMENT_PATHS, operation.command.documentId]) }];
@@ -324,14 +326,17 @@ export function validateChangeSetOperations(
     if (
       operation.type === 'story.artifact.save' ||
       operation.type === 'story.hierarchy.save' ||
-      operation.type === 'module.artifact.save'
+      operation.type === 'module.artifact.save' ||
+      operation.type === 'scratch.file.save'
     ) {
       const admitted =
         operation.type === 'module.artifact.save'
           ? (provenance.source === STORY_CHANGESET_SOURCE || provenance.source === MODULE_CHANGESET_SOURCE) &&
             provenance.details.moduleId === operation.command.moduleId &&
             isModuleArtifactPath(operation.command.moduleId, operation.command.path)
-          : provenance.source === STORY_CHANGESET_SOURCE;
+          : operation.type === 'scratch.file.save'
+            ? provenance.source === SCRATCH_CHANGESET_SOURCE && operation.command.path.startsWith('meta/scratch/')
+            : provenance.source === STORY_CHANGESET_SOURCE;
       if (!admitted || !provenance.actorId?.trim()) throw validationError('Source file operations require their owning module ChangeSet');
       const [target] = operationWriteTargets(operation);
       if (

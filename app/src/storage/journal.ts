@@ -4,8 +4,6 @@ import {
   type ChangeOperation,
   type ChangeProposal,
   normalizedOperation,
-  normalizedProposal,
-  type ProposalStatus,
   type SnapshotId,
 } from '@codexia/contracts';
 import type { TextChange } from '../editor/evidence';
@@ -15,7 +13,6 @@ const DATABASE_VERSION = 7;
 const ENTRY_STORE = 'pgOperations';
 const SCRATCH_STORE = 'pgScratch';
 const SCRATCH_PAYLOAD_STORE = 'pgScratchPayloads';
-const PROPOSAL_STORE = 'pgProposals';
 const PERSISTENCE_DRAFT_STORE = 'persistenceDrafts';
 
 export type JournalState = 'draft' | 'applying' | 'applied' | 'conflict';
@@ -38,26 +35,6 @@ export interface JournalEntry {
   application?: ApplyReceipt;
   authorizedAt?: number;
   updatedAt: number;
-}
-
-export interface JournalProposal {
-  key: string;
-  projectKey: string;
-  authorScope: string;
-  projectId: string;
-  proposal: ChangeProposal;
-  /** Latest Core review status for a remotely submitted proposal. */
-  status?: ProposalStatus;
-  /** A local dismissal hides a still-pending remote proposal without deleting its source record. */
-  dismissedAt?: number;
-  /** Identifies the insertion that first created this private record for cancellation cleanup. */
-  ownershipToken?: string;
-  createdAt: number;
-}
-
-export interface JournalProposalOwnership {
-  token: string;
-  proposal: ChangeProposal;
 }
 
 export interface PersistenceDraftEntry {
@@ -97,12 +74,6 @@ export interface PersistenceDraftOperation {
 export interface PersistenceDraftSaveAcknowledgement {
   acknowledged: boolean;
   draft?: PersistenceDraftEntry;
-}
-
-function isPartialProposalStatus(
-  status: ProposalStatus | undefined,
-): status is ProposalStatus & { payloadComplete: false; operationIds: string[] } {
-  return status?.payloadComplete === false && Array.isArray(status.operationIds);
 }
 
 function samePersistenceDraftOperation(left: PersistenceDraftOperation | undefined, right: PersistenceDraftOperation): boolean {
@@ -245,11 +216,6 @@ function assertJournalEntry(entry: JournalEntry): void {
   }
 }
 
-/** Identity of two proposals: their shared normalized shape, so form-only differences match. */
-export function sameProposal(left: ChangeProposal, right: ChangeProposal): boolean {
-  return stableJson(normalizedProposal(left)) === stableJson(normalizedProposal(right));
-}
-
 function sameOperation(left: ChangeOperation, right: ChangeOperation): boolean {
   return stableJson(normalizedOperation(left)) === stableJson(normalizedOperation(right));
 }
@@ -260,62 +226,6 @@ function sameOperation(left: ChangeOperation, right: ChangeOperation): boolean {
  */
 export function journaledOperation(entries: readonly JournalEntry[], operation: ChangeOperation): JournalEntry | undefined {
   return entries.find(entry => sameOperation(entry.operation, operation));
-}
-
-/**
- * Whether the author started approving this proposal in this browser. Receipts are shared by identical operations,
- * but hiding is per proposal, so another proposal's record must not keep this one listed.
- */
-export function approvalStarted(entries: readonly JournalEntry[], proposal: ChangeProposal): boolean {
-  return proposal.operations.some(operation => {
-    const entry = journaledOperation(entries, operation);
-    return entry !== undefined && entry.proposalId === proposal.id && entry.state !== 'draft';
-  });
-}
-
-export function proposalOperationEntry(
-  projectId: string,
-  authorScope: string,
-  proposal: ChangeProposal,
-  operation: ChangeOperation,
-  state: JournalState = 'draft',
-  application?: ApplyReceipt,
-): JournalEntry {
-  if (!authorScope) throw new JournalError('The proposal has no author identity scope.');
-  assertChangeOperation(operation);
-  const owner = projectKey(projectId);
-  if (
-    projectKey(proposal.snapshot.projectId) !== owner ||
-    projectKey(operation.projectId) !== owner ||
-    operation.baseProjectVersion !== proposal.snapshot.projectVersion ||
-    !proposal.operations.some(candidate => stableJson(candidate) === stableJson(operation))
-  ) {
-    throw new JournalError('The proposal operation does not match its projectId or complete payload.');
-  }
-  const documentPath = operation.writes[0]?.path;
-  if (!documentPath) throw new JournalError('The proposal operation has no recoverable file path.');
-  const entry: JournalEntry = {
-    version: 1,
-    key: '',
-    projectKey: owner,
-    documentKey: documentKey(projectId, documentPath),
-    authorScope,
-    projectId,
-    documentPath,
-    sceneId: proposal.id,
-    snapshot: proposal.snapshot,
-    text: typeof operation.writes[0]?.content === 'string' ? operation.writes[0].content : '',
-    baseText: '',
-    operation,
-    proposalId: proposal.id,
-    state,
-    ...(application ? { application, authorizedAt: Date.now() } : {}),
-    updatedAt: Date.now(),
-  };
-  assertJournalEntry(entry);
-  if (application) assertApplicationReceipt(application, operation);
-  entry.key = journalEntryKey(entry);
-  return entry;
 }
 
 function requestValue<T>(request: IDBRequest<T>): Promise<T> {
@@ -423,10 +333,6 @@ export class BrowserJournal {
         if (!database.objectStoreNames.contains(SCRATCH_PAYLOAD_STORE)) {
           const payloads = database.createObjectStore(SCRATCH_PAYLOAD_STORE, { keyPath: 'key' });
           payloads.createIndex('scratchKey', 'scratchKey', { unique: false });
-        }
-        if (!database.objectStoreNames.contains(PROPOSAL_STORE)) {
-          const proposals = database.createObjectStore(PROPOSAL_STORE, { keyPath: 'key' });
-          proposals.createIndex('projectKey', 'projectKey', { unique: false });
         }
         if (!database.objectStoreNames.contains(PERSISTENCE_DRAFT_STORE)) {
           database.createObjectStore(PERSISTENCE_DRAFT_STORE, { keyPath: 'key' });
@@ -727,228 +633,6 @@ export class BrowserJournal {
         .sort((left, right) => left.updatedAt - right.updatedAt);
     } catch (error) {
       throw storageMessage(error, 'recovery journal');
-    }
-  }
-
-  /** Return an ownership token only when this call inserted a new proposal record. */
-  async putProposal(
-    projectId: string,
-    authorScope: string,
-    proposal: ChangeProposal,
-    status?: ProposalStatus,
-  ): Promise<JournalProposalOwnership | null> {
-    if (!authorScope) throw new JournalError('The proposal has no author identity scope.');
-    if (
-      !proposal ||
-      !/^[A-Za-z0-9_-]{1,128}$/u.test(proposal.id) ||
-      !Array.isArray(proposal.operations) ||
-      !proposal.operations.length ||
-      !['author', 'module', 'mcp'].includes(proposal.source) ||
-      projectKey(proposal.snapshot.projectId) !== projectKey(projectId)
-    ) {
-      throw new JournalError('The proposal has an invalid identity or belongs to a different projectId.');
-    }
-    for (const operation of proposal.operations) {
-      assertChangeOperation(operation);
-      if (projectKey(operation.projectId) !== projectKey(projectId) || operation.baseProjectVersion !== proposal.snapshot.projectVersion) {
-        throw new JournalError('The proposal contains an operation for a different projectId snapshot.');
-      }
-    }
-    if (status) {
-      const statusProposal = status.proposal;
-      if (
-        !statusProposal ||
-        statusProposal.id !== proposal.id ||
-        projectKey(statusProposal.snapshot.projectId) !== projectKey(projectId) ||
-        statusProposal.snapshot.projectVersion !== proposal.snapshot.projectVersion ||
-        statusProposal.source !== proposal.source ||
-        !Array.isArray(statusProposal.operations) ||
-        !statusProposal.operations.length
-      ) {
-        throw new JournalError('The review status does not match the journaled proposal identity.');
-      }
-      if (status.payloadComplete === false) {
-        const operationIds = status.operationIds;
-        if (
-          !/^[a-f0-9]{64}$/u.test(status.originalDigest ?? '') ||
-          !Array.isArray(operationIds) ||
-          operationIds.length < statusProposal.operations.length ||
-          new Set(operationIds).size !== operationIds.length
-        ) {
-          throw new JournalError('The partial review status is missing its original proposal binding.');
-        }
-        if (!statusProposal.operations.every(operation => operationIds.includes(operation.id))) {
-          throw new JournalError('The partial review status is missing its original proposal binding.');
-        }
-        for (const operation of statusProposal.operations) {
-          assertChangeOperation(operation);
-          if (
-            projectKey(operation.projectId) !== projectKey(projectId) ||
-            operation.baseProjectVersion !== proposal.snapshot.projectVersion
-          ) {
-            throw new JournalError('The partial review status contains an operation for a different projectId snapshot.');
-          }
-        }
-      } else if (!sameProposal(statusProposal, proposal)) {
-        throw new JournalError('The review status does not contain the complete journaled proposal.');
-      }
-    }
-    const partialStatus = isPartialProposalStatus(status) ? status : undefined;
-    const owner = projectKey(projectId);
-    const ownershipToken = crypto.randomUUID();
-    const record: JournalProposal = {
-      key: JSON.stringify([owner, authorScope, proposal.id]),
-      projectKey: owner,
-      authorScope,
-      projectId,
-      proposal: normalizedProposal(proposal),
-      ownershipToken,
-      ...(status ? { status } : {}),
-      createdAt: Date.now(),
-    };
-    try {
-      const transaction = this.database.transaction(PROPOSAL_STORE, 'readwrite', { durability: 'strict' });
-      const done = transactionDone(transaction);
-      const store = transaction.objectStore(PROPOSAL_STORE);
-      const existing = (await requestValue(store.get(record.key))) as JournalProposal | undefined;
-      if (existing && (existing.authorScope !== authorScope || existing.projectKey !== owner)) {
-        await done;
-        throw new JournalError('A proposal ID cannot be reused for a different author, projectId, or payload.');
-      }
-      if (
-        existing &&
-        partialStatus?.proposal.operations.some(
-          operation =>
-            !existing.proposal.operations.some(candidate => candidate.id === operation.id && sameOperation(candidate, operation)),
-        )
-      ) {
-        await done;
-        throw new JournalError('The partial status changed an immutable proposal operation payload.');
-      }
-      const existingWasPartial = existing?.status?.payloadComplete === false;
-      const retryRestoredOriginal = Boolean(
-        existing &&
-          existingWasPartial &&
-          status?.payloadComplete !== false &&
-          JSON.stringify(proposal.operations.map(operation => operation.id)) === JSON.stringify(existing.status?.operationIds) &&
-          status &&
-          sameProposal(status.proposal, proposal),
-      );
-      if (
-        existing?.status?.payloadComplete === false &&
-        partialStatus &&
-        (existing.status.originalDigest !== partialStatus.originalDigest ||
-          JSON.stringify(existing.status.operationIds) !== JSON.stringify(partialStatus.operationIds))
-      ) {
-        await done;
-        throw new JournalError("The partial proposal's immutable original binding changed.");
-      }
-      const unchanged = existing !== undefined && sameProposal(existing.proposal, proposal);
-      if (existing && !unchanged && !(partialStatus || retryRestoredOriginal)) {
-        await done;
-        throw new JournalError('A proposal ID cannot be reused for a different author, projectId, or payload.');
-      }
-      // A partial server recovery is only the accepted subset. Never let it replace a complete
-      // browser copy; retain that private payload while updating the server review status.
-      const effectiveProposal =
-        existing && partialStatus && existing.status?.payloadComplete !== false
-          ? existing.proposal
-          : existing && existing.status?.payloadComplete === false && partialStatus
-            ? {
-                ...proposal,
-                operations: partialStatus.operationIds.flatMap(id => {
-                  const known = existing.proposal.operations.find(operation => operation.id === id);
-                  const latest = proposal.operations.find(operation => operation.id === id);
-                  return known ? [known] : latest ? [latest] : [];
-                }),
-                ...(existing.proposal.evidence ? { evidence: existing.proposal.evidence } : {}),
-              }
-            : unchanged && existing
-              ? existing.proposal
-              : proposal;
-      const updated: JournalProposal = existing
-        ? {
-            ...existing,
-            proposal: effectiveProposal,
-            ...(status ? { status } : {}),
-            ...(status &&
-            (status.approvedOperationIds.length > 0 || status.applications.length > 0 || status.appliedOperationIds.length > 0)
-              ? { dismissedAt: undefined }
-              : {}),
-            createdAt: existing.createdAt,
-          }
-        : record;
-      const inserted = !existing;
-      if (inserted || (status && stableJson(existing.status) !== stableJson(status))) store.put(updated);
-      await done;
-      return inserted ? { token: ownershipToken, proposal: record.proposal } : null;
-    } catch (error) {
-      if (error instanceof JournalError) throw error;
-      throw storageMessage(error, 'module proposal');
-    }
-  }
-
-  async getProposals(projectId: string, authorScope: string): Promise<JournalProposal[]> {
-    const key = projectKey(projectId);
-    try {
-      const transaction = this.database.transaction(PROPOSAL_STORE, 'readonly');
-      const done = transactionDone(transaction);
-      const records = (await requestValue(transaction.objectStore(PROPOSAL_STORE).index('projectKey').getAll(key))) as JournalProposal[];
-      await done;
-      return records
-        .filter(record => record.projectKey === key && record.authorScope === authorScope && record.dismissedAt === undefined)
-        .sort((left, right) => left.createdAt - right.createdAt);
-    } catch (error) {
-      throw storageMessage(error, 'module proposal');
-    }
-  }
-
-  async dismissProposal(projectId: string, authorScope: string, proposalId: string): Promise<void> {
-    const key = JSON.stringify([projectKey(projectId), authorScope, proposalId]);
-    try {
-      const transaction = this.database.transaction(PROPOSAL_STORE, 'readwrite', { durability: 'strict' });
-      const done = transactionDone(transaction);
-      const store = transaction.objectStore(PROPOSAL_STORE);
-      const record = (await requestValue(store.get(key))) as JournalProposal | undefined;
-      if (!record || record.authorScope !== authorScope || record.projectKey !== projectKey(projectId)) {
-        await done;
-        throw new JournalError('The exact proposal is no longer in this author recovery journal.');
-      }
-      store.put({ ...record, dismissedAt: Date.now() });
-      await done;
-    } catch (error) {
-      if (error instanceof JournalError) throw error;
-      throw storageMessage(error, 'module proposal');
-    }
-  }
-
-  async removeProposal(projectId: string, authorScope: string, proposalId: string, ownership?: JournalProposalOwnership): Promise<boolean> {
-    try {
-      const transaction = this.database.transaction(PROPOSAL_STORE, 'readwrite', { durability: 'strict' });
-      const done = transactionDone(transaction);
-      const key = JSON.stringify([projectKey(projectId), authorScope, proposalId]);
-      const store = transaction.objectStore(PROPOSAL_STORE);
-      if (ownership) {
-        const existing = (await requestValue(store.get(key))) as JournalProposal | undefined;
-        if (
-          !existing ||
-          existing.projectKey !== projectKey(projectId) ||
-          existing.authorScope !== authorScope ||
-          ownership.proposal.id !== proposalId ||
-          existing.ownershipToken !== ownership.token ||
-          stableJson(existing.proposal) !== stableJson(ownership.proposal) ||
-          existing.status !== undefined ||
-          existing.dismissedAt !== undefined
-        ) {
-          await done;
-          return false;
-        }
-      }
-      store.delete(key);
-      await done;
-      return true;
-    } catch (error) {
-      throw storageMessage(error, 'module proposal');
     }
   }
 

@@ -145,73 +145,6 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, await store.observe(projectId));
       return;
     },
-    project_proposals_create_post: async ({
-      parsedBody,
-      signal,
-      projectId,
-      isBearer,
-      json,
-      requireCurrentMcpAssignment,
-      withCoauthorGrant,
-      member,
-      canReviewPrivateChangeSets,
-      admittedMcpClient,
-    }) => {
-      const body = parsedBody;
-      if (!isRecord(body) || !isRecord(body.snapshot) || !Array.isArray(body.operations) || !body.operations.length)
-        throw httpFailure(400, 'INVALID_PROPOSAL', 'A proposal snapshot and at least one operation are required');
-      if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
-      if ('proposalId' in body) throw httpFailure(400, 'INVALID_PROPOSAL', 'Use id for the proposal identity');
-      const requestedId = typeof body.id === 'string' && body.id ? body.id : undefined;
-      let source: ChangeProposal['source'] = isBearer ? 'mcp' : 'author';
-      let replaying = false;
-      if (requestedId !== undefined) {
-        if (!store.getProposal)
-          throw httpFailure(503, 'PROPOSAL_IDENTITY_UNAVAILABLE', 'Core cannot verify an existing proposal identity for this retry');
-        const existing = await store.getProposal(projectId, requestedId);
-        if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
-        if (existing) {
-          if (existing.proposal.id !== requestedId)
-            throw httpFailure(503, 'PROPOSAL_IDENTITY_INVALID', 'Core returned a mismatched proposal identity');
-          // Preserve only Core's immutable source for an existing identity; Core still checks the full original digest below.
-          source = existing.proposal.source;
-          replaying = true;
-        }
-      }
-      const proposal: ChangeProposal = {
-        id: requestedId || randomBytes(16).toString('hex'),
-        snapshot: body.snapshot as unknown as SnapshotId,
-        operations: body.operations as ChangeOperation[],
-        source,
-        ...(Array.isArray(body.evidence) ? { evidence: body.evidence as ProposalEvidence[] } : {}),
-      };
-      if (member && !isVisibleProposal({ proposal } as ProposalStatus, canReviewPrivateChangeSets))
-        throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
-      const register = async () => {
-        await requireCurrentMcpAssignment();
-        if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
-        // The owner may resubmit any registered proposal; everyone else replays only their own.
-        const creator = admittedMcpClient
-          ? { subject: admittedMcpClient.userId, clientId: admittedMcpClient.clientId }
-          : member
-            ? { subject: member.userId }
-            : replaying
-              ? undefined
-              : { subject: 'owner' };
-        return store.propose(projectId, proposal, undefined, creator);
-      };
-      // A raw proposal remains a proposal even in coauthor mode; share the credential mutation lock, not its grant.
-      const stored =
-        isBearer && withCoauthorGrant
-          ? await withCoauthorGrant((_grant, mayApply) => {
-              mayApply(proposal.operations);
-              return register();
-            })
-          : await register();
-      if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
-      json(201, stored);
-      return;
-    },
     project_proposals_list_get: async ({ projectId, canReviewPrivateChangeSets, admittedMcpClient, allowedProjectIds, json }) => {
       if (!store.listProposals)
         throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
@@ -224,44 +157,9 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       });
       return;
     },
-    project_approvals_post: async ({ reply, parsedBody, projectId, member, canReviewPrivateChangeSets, requireAuthorSession }) => {
-      const authorScope = await requireAuthorSession();
-      const body = parsedBody;
-      if (
-        !isRecord(body) ||
-        typeof body.proposalId !== 'string' ||
-        !body.proposalId ||
-        !Array.isArray(body.operationIds) ||
-        !body.operationIds.every(id => typeof id === 'string')
-      )
-        throw httpFailure(400, 'INVALID_APPROVAL', 'Proposal and operation IDs are required');
-      if (member && !canReviewPrivateChangeSets) {
-        const status = await store.getProposal?.(projectId, body.proposalId);
-        if (!status || !isVisibleProposal(status, false)) throw httpFailure(404, 'PROPOSAL_NOT_FOUND', 'Proposal was not found');
-      }
-      await store.approve(projectId, { proposalId: body.proposalId, operationIds: body.operationIds as string[], authorScope });
-      void reply.code(204).send();
-      return;
-    },
-    project_apply_post: async ({ parsedBody, projectId, member, canReviewPrivateChangeSets, requireAuthorSession, json }) => {
-      const applier = await requireAuthorSession();
-      const body = parsedBody;
-      if (member && !mayApplyOperations(member, projectId, [body as ChangeOperation]))
-        throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
-      const applied = { proposal: { operations: [body as ChangeOperation] } } as ProposalStatus;
-      if (member && !isVisibleProposal(applied, canReviewPrivateChangeSets))
-        throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
-      json(
-        201,
-        await store.apply(projectId, body as ChangeOperation, applier, (status, receipt) =>
-          canReadProposalApplication(status, !member, undefined, receipt),
-        ),
-      );
-      return;
-    },
     project_scratch_post: async ({ parsedBody, projectId, requireAuthorSession, json }) => {
       const authorScope = await requireAuthorSession();
-      json(201, await createScratch({ store, freshReader }, projectId, parsedBody, authorScope));
+      json(201, await createScratch(store, projectId, parsedBody, authorScope));
       return;
     },
     project_review_queue_get: async ({ projectId, canReviewPrivateChangeSets, admittedMcpClient, allowedProjectIds, json }) => {

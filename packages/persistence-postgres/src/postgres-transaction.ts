@@ -2145,6 +2145,10 @@ export class PostgresTransaction implements PersistenceTransaction {
           expectedVersion,
         });
       }
+      case 'scratch.file.save': {
+        const { projectId, path, content, encoding, expectedVersion } = operation.command;
+        return this.saveModuleRecord({ projectId, moduleId: STORY_ARTIFACTS, key: path, value: { content, encoding }, expectedVersion });
+      }
       case 'story.hierarchy.save': {
         const { expectedVersion: _observed, ...mapping } = operation.command;
         await this.assertStoryHierarchyIdentity(mapping);

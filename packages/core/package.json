@@ -10,10 +10,6 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./proposal-size": {
-      "types": "./dist/proposal-size.d.ts",
-      "import": "./dist/proposal-size.js"
-    },
     "./mention-index": {
       "types": "./dist/mention-index.d.ts",
       "import": "./dist/mention-index.js"

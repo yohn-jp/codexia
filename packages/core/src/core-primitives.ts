@@ -57,3 +57,20 @@ export function stableId(projectId: string, key: string): DocumentId {
   const value = hash(`${projectId}\0${key}`);
   return `${value.slice(0, 8)}-${value.slice(8, 12)}-5${value.slice(13, 16)}-a${value.slice(17, 20)}-${value.slice(20, 32)}` as DocumentId;
 }
+
+export function isJsonValue(value: unknown, active = new WeakSet<object>(), depth = 0): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value !== 'object' || depth > 32) return false;
+  if (active.has(value)) return false;
+  if (!Array.isArray(value)) {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+  }
+  active.add(value);
+  const valid = Array.isArray(value)
+    ? value.every(item => isJsonValue(item, active, depth + 1))
+    : Object.values(value as Record<string, unknown>).every(item => isJsonValue(item, active, depth + 1));
+  active.delete(value);
+  return valid;
+}

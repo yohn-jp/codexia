@@ -23,7 +23,6 @@ export interface NativeReviewServices {
   load(
     projectId: string,
     canWrite: boolean,
-    showCoreReviews: boolean,
     signal: AbortSignal,
   ): Promise<{
     changeSets: ChangeSet[];
@@ -39,7 +38,6 @@ export interface NativeReviewServices {
 interface NativeReviewContext {
   projectId: string;
   canWrite: boolean;
-  showCoreReviews: boolean;
   selectedId: string;
   requestedId: string;
   detail: NativeReviewDetail | null;
@@ -53,7 +51,7 @@ interface NativeReviewContext {
 }
 
 type NativeReviewEvent =
-  | { type: 'LOAD.REQUESTED'; requestedId?: string; canWrite?: boolean; showCoreReviews?: boolean }
+  | { type: 'LOAD.REQUESTED'; requestedId?: string; canWrite?: boolean }
   | { type: 'SELECT.REQUESTED'; id: string }
   | { type: 'ACTION'; action: NativeReviewAction };
 
@@ -110,10 +108,10 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
           input,
           signal,
         }: {
-          input: { projectId: string; canWrite: boolean; showCoreReviews: boolean; requestedId: string; selectedId: string };
+          input: { projectId: string; canWrite: boolean; requestedId: string; selectedId: string };
           signal: AbortSignal;
         }) => {
-          const { changeSets, coreReviews } = await services.load(input.projectId, input.canWrite, input.showCoreReviews, signal);
+          const { changeSets, coreReviews } = await services.load(input.projectId, input.canWrite, signal);
           if (changeSets.some(item => item.projectId !== input.projectId)) throw new Error('提案の作品スコープが一致しません。');
           if (input.requestedId && !changeSets.some(item => item.id === input.requestedId)) {
             const { changeSet } = await services.get(input.projectId, input.requestedId, signal);
@@ -259,7 +257,6 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
         message: '',
         requestedId: event.type === 'LOAD.REQUESTED' ? (event.requestedId ?? '') : '',
         canWrite: event.type === 'LOAD.REQUESTED' ? (event.canWrite ?? context.canWrite) : context.canWrite,
-        showCoreReviews: event.type === 'LOAD.REQUESTED' ? (event.showCoreReviews ?? context.showCoreReviews) : context.showCoreReviews,
       })),
       beginInspect: assign(({ event }) => (event.type === 'SELECT.REQUESTED' ? { selectedId: event.id, detail: null, message: '' } : {})),
       beginAction: assign(({ context, event }) => {
@@ -276,7 +273,6 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
     context: ({ input }) => ({
       projectId: input.projectId,
       canWrite: false,
-      showCoreReviews: false,
       selectedId: '',
       requestedId: '',
       detail: null,
@@ -370,7 +366,6 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
           input: ({ context }) => ({
             projectId: context.projectId,
             canWrite: context.canWrite,
-            showCoreReviews: context.showCoreReviews,
             requestedId: context.requestedId,
             selectedId: context.selectedId,
           }),

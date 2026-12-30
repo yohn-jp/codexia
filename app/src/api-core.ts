@@ -37,25 +37,6 @@ export type JobEvent = {
   at: string;
 };
 
-function validatedProposal(proposal: wire.CoreChangeProposalBody): ChangeProposal {
-  try {
-    for (const operation of proposal.operations) assertChangeOperation(operation);
-  } catch {
-    throw new ApiError('The server returned an invalid response', 502, 'INVALID_RESPONSE');
-  }
-  return proposal as unknown as ChangeProposal;
-}
-
-function validateProposalStatuses(response: wire.ProposalListBody): { proposals: ProposalStatus[] } {
-  for (const status of response.proposals) validatedProposal(status.proposal);
-  return response as unknown as { proposals: ProposalStatus[] };
-}
-
-function validateActionResult(response: wire.DesktopActionResultBody): ActionResult {
-  if (response.ok) response.proposals?.forEach(validatedProposal);
-  return response as unknown as ActionResult;
-}
-
 function requestOptions(signal?: AbortSignal): { signal?: AbortSignal } {
   return signal ? { signal } : {};
 }
@@ -99,16 +80,6 @@ export const coreApi = {
       },
     ) as Promise<RecentActivityResponse>;
   },
-  proposalStatuses: async (projectId: string, signal?: AbortSignal): Promise<{ proposals: ProposalStatus[] }> =>
-    validateProposalStatuses(await generated.projectProposalsListGet(projectId, requestOptions(signal))),
-  propose: async (projectId: string, proposal: ChangeProposal, signal?: AbortSignal): Promise<ChangeProposal> =>
-    validatedProposal(await generated.projectProposalsCreatePost(projectId, { ...proposal }, requestOptions(signal))),
-  approve: (projectId: string, approval: Approval, signal?: AbortSignal): Promise<void> =>
-    generated
-      .projectApprovalsPost(projectId, { ...approval }, { ...requestOptions(signal), responseMode: 'no-content' })
-      .then(() => undefined),
-  apply: (projectId: string, operation: ChangeOperation, signal?: AbortSignal): Promise<ApplyReceipt> =>
-    generated.projectApplyPost(projectId, { ...operation }, requestOptions(signal)) as Promise<ApplyReceipt>,
   moduleSnapshot: async (projectId: string, documentId?: string, signal?: AbortSignal): Promise<EditorSnapshotRead> => {
     const result = await generated.projectSnapshotGet(
       projectId,

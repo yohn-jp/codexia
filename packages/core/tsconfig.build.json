@@ -11,11 +11,8 @@
     "src/snapshot-reader.ts",
     "src/read-model.ts",
     "src/module-proposals.ts",
-    "src/apply-operation.ts",
     "src/native-changesets.ts",
     "src/snapshot-index.ts",
-    "src/operation-records.ts",
-    "src/proposal-size.ts",
     "src/knowledge-context.ts",
     "src/mention-index.ts",
     "src/vocabulary.ts"

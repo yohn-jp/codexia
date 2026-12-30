@@ -1,14 +1,8 @@
 import type {
-  ApplyReceipt,
-  Approval,
-  ChangeOperation,
-  ChangeProposal,
-  MutationCoordinator,
   NativeChangeSetReference,
   OwnModuleRecord,
   OwnModuleRecordProposal,
   ProjectObservation,
-  ProposalCreator,
   ProposalStatus,
   SnapshotId,
   SnapshotReader,
@@ -60,8 +54,8 @@ export interface CoreStoreOptions {
   persistence: Persistence;
 }
 
-/** PostgreSQL is the sole durable manuscript, metadata and approved-operation authority. */
-export class CoreStore implements MutationCoordinator {
+/** PostgreSQL is the sole durable manuscript, metadata and approved-change authority. */
+export class CoreStore {
   readonly persistence: Persistence;
   private readonly snapshots: SnapshotLifecycle;
   private readonly reads: CoreReadModel;
@@ -72,7 +66,7 @@ export class CoreStore implements MutationCoordinator {
     this.persistence = options.persistence;
     this.snapshots = new SnapshotLifecycle(this.persistence);
     this.reads = new CoreReadModel(this.persistence, this.snapshots);
-    this.proposals = new ModuleProposals(this.persistence, this.reads);
+    this.proposals = new ModuleProposals(this.persistence);
     this.nativeChanges = new NativeChangeSets(this.persistence, this.snapshots);
   }
 
@@ -187,29 +181,16 @@ export class CoreStore implements MutationCoordinator {
     return this.proposals.getProposal(projectId, proposalId);
   }
 
+  saveScratch(...args: Parameters<NativeChangeSets['saveScratch']>): ReturnType<NativeChangeSets['saveScratch']> {
+    return this.nativeChanges.saveScratch(...args);
+  }
+
   findModuleChange(...args: Parameters<NativeChangeSets['findModuleChange']>): ReturnType<NativeChangeSets['findModuleChange']> {
     return this.nativeChanges.findModuleChange(...args);
   }
 
   proposeModuleChange(...args: Parameters<NativeChangeSets['proposeModuleChange']>): ReturnType<NativeChangeSets['proposeModuleChange']> {
     return this.nativeChanges.proposeModuleChange(...args);
-  }
-
-  async propose(projectId: string, proposal: ChangeProposal, coauthor?: CoauthorGrant, creator?: ProposalCreator): Promise<ChangeProposal> {
-    return this.proposals.propose(projectId, proposal, coauthor, creator);
-  }
-
-  async approve(projectId: string, approval: Approval): Promise<void> {
-    return this.proposals.approve(projectId, approval);
-  }
-
-  async apply(
-    projectId: string,
-    operation: ChangeOperation,
-    appliedBy?: string,
-    canReadApplication?: (status: ProposalStatus, receipt: ApplyReceipt) => boolean,
-  ): Promise<ApplyReceipt> {
-    return this.proposals.apply(projectId, operation, appliedBy, canReadApplication);
   }
 
   async proposeHierarchyCreate(project: string, input: CreateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
