@@ -35,7 +35,15 @@ function Probe({ coordinator, scope, mounted }: { coordinator: WorkspaceAuthorin
 /** Returns to editing from the reader; `change` happens while the transition check is pending. */
 async function returnToEditing(
   change: Partial<typeof shown>,
-  { selected = false, refused = false, invalidate = 'never', opening = false, localResume = false, composeBeforePaint = false } = {},
+  {
+    selected = false,
+    refused = false,
+    invalidate = 'never',
+    opening = false,
+    sameDocument = false,
+    localResume = false,
+    composeBeforePaint = false,
+  } = {},
 ) {
   let session: typeof shown = shown;
   let intent = 1;
@@ -101,9 +109,9 @@ async function returnToEditing(
       projectId: document.projectId,
       documentId: document.id,
       revision: shown.revision as never,
-      intent,
+      intent: sameDocument ? undefined : intent,
       replaceRoute: false,
-      sameDocument: false,
+      sameDocument,
       recovery: 'clean',
     });
   } else navigation.toggleReading();
@@ -237,6 +245,14 @@ test('explicit writing resume is discarded when an IME composition starts before
   for (const alreadyOpen of [false, true]) {
     assert.deepEqual(await resumeWriting(alreadyOpen, 'composing'), [false]);
   }
+});
+
+test('a refreshed open editor keeps its current position instead of applying the stored resume', async () => {
+  assert.deepEqual(await returnToEditing({}, { opening: true, sameDocument: true, localResume: true }), {
+    revealed: [],
+    errors: [],
+    confirmations: 0,
+  });
 });
 
 test('a local writing position cannot overwrite a composition started before paint', async () => {
