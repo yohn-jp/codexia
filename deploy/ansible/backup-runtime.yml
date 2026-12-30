@@ -76,12 +76,6 @@
     executable: /bin/bash
   changed_when: false
 
-- name: Read the public recovery recipient from the VM
-  ansible.builtin.command:
-    argv: [grep, -xE, 'age1[0-9a-z]+', "{{ backup_config }}/age-recipient.txt"]
-  register: backup_vm_recipient
-  changed_when: false
-
 - name: Observe the protected VM policy without transferring its contents
   ansible.builtin.stat:
     path: "{{ backup_config }}/policy.json"
@@ -94,26 +88,15 @@
     that:
       - codexia_stage == 'base'
       - backup_policy_file.stat.isreg | default(false) and backup_policy_file.stat.pw_name == codexia_service_user
-      - (codexia_backup_receipt_directory | default(backup_root + '/receipts')) is match('^/[a-zA-Z0-9._/-]+$')
-      - "'..' not in (codexia_backup_receipt_directory | default(backup_root + '/receipts')).split('/')"
-      - backup_vm_recipient.stdout is match('^age1[0-9a-z]+$')
       - not ansible_check_mode
-    fail_msg: Supply the protected operator policy and the recovery operator's public age recipient after activation.
+    fail_msg: Supply the protected operator policy after activation.
 
 # enable-backup は承認した値を渡す。承認後に入力が変わった場合は、何も変更せずに停止する。
 - name: Require the inputs to be the ones the operator approved
   ansible.builtin.assert:
     that:
-      - codexia_backup_expected_age_recipient is not defined or backup_vm_recipient.stdout == codexia_backup_expected_age_recipient
       - codexia_backup_expected_policy_sha256 is not defined or backup_policy_file.stat.checksum == codexia_backup_expected_policy_sha256
     fail_msg: The backup inputs changed after approval. Review them and approve again.
-
-- name: Verify the public recipient before changing the host
-  ansible.builtin.shell:
-    cmd: age -r "$PUBLIC_RECIPIENT" </dev/null >/dev/null
-  environment:
-    PUBLIC_RECIPIENT: "{{ backup_vm_recipient.stdout }}"
-  changed_when: false
 
 - name: Recover an interrupted backup attachment before observing the API
   ansible.builtin.script: "{{ repo_root }}/deploy/ansible/lifecycle.mjs recover-backup"
@@ -144,41 +127,6 @@
     mode: '0700'
   loop:
     - "{{ backup_config }}"
-    - "{{ backup_root }}/staging"
-    - "{{ codexia_backup_receipt_directory | default(backup_root + '/receipts') }}"
-    - "{{ backup_root }}/transfer"
-
-- name: Install reviewed S3 adapters and the dependency lock
-  ansible.builtin.copy:
-    src: "{{ repo_root }}/deploy/backup/{{ item }}"
-    dest: "{{ backup_root }}/transfer/{{ item }}"
-    mode: '0600'
-  loop: [s3_transfer.py, s3_probe.py, requirements.lock]
-
-- name: Install the hash-locked SDK using the shared Python environment installer
-  ansible.builtin.script:
-    cmd: >-
-      {{ repo_root }}/scripts/shared/python-env.sh ensure python3 {{ backup_venv }}
-      --require-hashes --reinstall -r {{ backup_root }}/transfer/requirements.lock
-    creates: "{{ backup_venv }}/.installed"
-    executable: /bin/bash
-
-- name: Confirm the installed SDK imports before marking the environment usable
-  ansible.builtin.command:
-    argv: ["{{ backup_venv }}/bin/python", -c, "import boto3, botocore; from pathlib import Path; p = Path('{{ backup_venv }}/.installed'); p.exists() or p.touch()"]
-  changed_when: false
-
-- name: Select the verified SDK behind the stable executor interpreter path
-  ansible.builtin.file:
-    path: "{{ backup_root }}/sdk"
-    src: "{{ backup_venv }}"
-    state: link
-
-- name: Check operator-provided staging before constructing service settings
-  ansible.builtin.assert:
-    that:
-      - backup_staging is match('^/[a-zA-Z0-9._/-]+$') and '..' not in backup_staging.split('/')
-      - codexia_backup_secondary_independent_mount is not defined or codexia_backup_secondary_independent_mount == backup_staging
 
 - name: Let the API read the individual policy bind mount inside the private host directory
   ansible.builtin.file:
@@ -337,16 +285,7 @@
       CODEXIA_IMAGE_REPOSITORY={{ codexia_image_repository }}
       CODEXIA_BACKUP_POLICY_FILE={{ backup_config }}/policy.json
       CODEXIA_BACKUP_EXECUTOR_CONFIG_FILE={{ backup_config }}/executor.json
-      CODEXIA_BACKUP_PYTHON={{ backup_root }}/sdk/bin/python
-      CODEXIA_BACKUP_PROBE_SCRIPT={{ backup_root }}/transfer/s3_probe.py
-      CODEXIA_BACKUP_TRANSFER_SCRIPT={{ backup_root }}/transfer/s3_transfer.py
-      CODEXIA_BACKUP_RECEIPT_DIRECTORY={{ codexia_backup_receipt_directory | default(backup_root + '/receipts') }}
       CODEXIA_BACKUP_RUNNER={{ home }}/.local/bin/codexia-backup-runner
-      CODEXIA_BACKUP_DESTINATION={{ backup_staging }}
-      CODEXIA_BACKUP_AGE_RECIPIENT={{ backup_vm_recipient.stdout }}
-      {% if codexia_backup_secondary_independent_mount is defined %}
-      CODEXIA_BACKUP_SECONDARY_INDEPENDENT_MOUNT={{ backup_staging }}
-      {% endif %}
   block:
     - ansible.builtin.copy:
         content: "{{ backup_managed_env }}"

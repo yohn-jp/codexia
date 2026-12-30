@@ -84,6 +84,30 @@ async function installResticFile(path: string, value: string) {
   }
 }
 
+async function installRefreshableRcloneFile(path: string, value: string) {
+  try {
+    const existing = await readPrivateBackupFile(path);
+    const replaceToken = (input: string) => input.replace(/^token\s*=\s*.*$/mu, 'token = <rclone-managed-token>');
+    if (replaceToken(existing) !== replaceToken(value)) throw new Error('Existing rclone Drive configuration does not match the approved revision');
+    const tokenLine = existing.split('\n').find(line => /^token\s*=/u.test(line));
+    if (!tokenLine) throw new Error('rclone Drive token is unavailable');
+    const token = JSON.parse(tokenLine.slice(tokenLine.indexOf('=') + 1).trim()) as Record<string, unknown>;
+    if (
+      typeof token.access_token !== 'string' ||
+      typeof token.refresh_token !== 'string' ||
+      token.token_type !== 'Bearer' ||
+      typeof token.expiry !== 'string' ||
+      !Number.isFinite(Date.parse(token.expiry))
+    ) {
+      throw new Error('rclone Drive token configuration is invalid');
+    }
+    return;
+  } catch (error) {
+    if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') throw error;
+  }
+  await installResticFile(path, value);
+}
+
 function obscureRclonePassword(value: string) {
   return new Promise<string>((resolveResult, rejectResult) => {
     const child = execFile(
@@ -142,7 +166,7 @@ export class BackupConsoleExecutor {
           active &&
           allowedBackupDestination(active.destination, this.options.policy) &&
           (active.destination.credentialMode === 'operator-role'
-            ? active.destination.provider !== 'sftp' && this.options.operatorCredential?.origin === active.destination.endpoint
+            ? this.options.operatorCredential?.origin === active.destination.endpoint
             : Boolean(active.key_id && privateKeys.has(active.key_id)));
         await client.query(
           `UPDATE codexia_backup.state
@@ -327,7 +351,12 @@ export class BackupConsoleExecutor {
 
   private async runProbe(client: PoolClient, revision: BackupRevision): Promise<ProbeResult> {
     const { operatorCredential, privateKeys } = this.options;
-    let credential = operatorCredential?.origin === revision.destination.endpoint ? operatorCredential.credential : undefined;
+    let credential: BackupCredential | undefined;
+    if (
+      revision.destination.provider !== 'sftp' &&
+      revision.destination.provider !== 'google-drive' &&
+      operatorCredential?.origin === revision.destination.endpoint
+    ) credential = operatorCredential.credential;
     if (revision.destination.credentialMode !== 'operator-role') {
       try {
         const sealed = await this.readRevisionSecret(client, revision);
@@ -337,12 +366,21 @@ export class BackupConsoleExecutor {
         if (revision.destination.credentialMode === 'sealed-sftp-key' && !sealed?.sftpPrivateKey) {
           return { state: 'BLOCKED', reason: 'credential_unavailable' };
         }
+        if (
+          revision.destination.credentialMode === 'google-device' &&
+          (!sealed?.googleClientId || !sealed.googleClientSecret || !sealed.googleAccessToken || !sealed.googleRefreshToken || !sealed.googleTokenExpiry)
+        ) return { state: 'BLOCKED', reason: 'credential_unavailable' };
         credential = {
           ...(sealed?.accessKeyId && sealed.secretAccessKey
             ? { accessKeyId: sealed.accessKeyId, secretAccessKey: sealed.secretAccessKey }
             : {}),
           ...(sealed?.sessionToken ? { sessionToken: sealed.sessionToken } : {}),
           ...(sealed?.sftpPrivateKey ? { sftpPrivateKey: sealed.sftpPrivateKey } : {}),
+          ...(sealed?.googleClientId ? { googleClientId: sealed.googleClientId } : {}),
+          ...(sealed?.googleClientSecret ? { googleClientSecret: sealed.googleClientSecret } : {}),
+          ...(sealed?.googleAccessToken ? { googleAccessToken: sealed.googleAccessToken } : {}),
+          ...(sealed?.googleRefreshToken ? { googleRefreshToken: sealed.googleRefreshToken } : {}),
+          ...(sealed?.googleTokenExpiry ? { googleTokenExpiry: sealed.googleTokenExpiry } : {}),
         };
       } catch {
         return { state: 'BLOCKED', reason: 'credential_unavailable' };
@@ -410,16 +448,58 @@ export class BackupConsoleExecutor {
       await installResticFile(join(directory, 'rclone.conf'), configFile);
       return;
     }
+    if (destination.provider === 'google-drive') {
+      if (
+        destination.credentialMode !== 'google-device' ||
+        !/^[A-Za-z0-9_-]{10,256}$/u.test(destination.folderId) ||
+        !/^codexia-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(destination.folderName) ||
+        !sealed.googleClientId || !sealed.googleClientSecret || !sealed.googleAccessToken || !sealed.googleRefreshToken || !sealed.googleTokenExpiry
+      ) {
+        throw new Error('Google Drive credentials are unavailable');
+      }
+      const token = JSON.stringify({
+        access_token: sealed.googleAccessToken,
+        token_type: 'Bearer',
+        refresh_token: sealed.googleRefreshToken,
+        expiry: sealed.googleTokenExpiry,
+      });
+      const configFile =
+        '[codexia]\ntype = drive\nclient_id = ' +
+        sealed.googleClientId +
+        '\nclient_secret = ' +
+        sealed.googleClientSecret +
+        '\nscope = drive.file\nroot_folder_id = ' + destination.folderId +
+        '\ntoken = ' +
+        token +
+        '\n';
+      await installResticFile(join(directory, 'repository'), `rclone:codexia:${destination.prefix}`);
+      await installResticFile(join(directory, 'password'), sealed.resticPassword);
+      await installResticFile(
+        join(directory, 'retention.json'),
+        JSON.stringify({
+          days: destination.retentionRequest?.days ?? 0,
+          generations: destination.retentionRequest?.generations ?? 0,
+        }) + '\n',
+      );
+      await installRefreshableRcloneFile(join(directory, 'rclone.conf'), configFile);
+      return;
+    }
     const activeOperator = this.options.operatorCredential?.origin === destination.endpoint ? this.options.operatorCredential.credential : undefined;
-    const awsCredential = destination.credentialMode === 'sealed-access-key' ? sealed : activeOperator;
-    if (!awsCredential?.accessKeyId || !awsCredential.secretAccessKey) throw new Error('S3 credential is unavailable');
-    const endpoint = destination.provider === 'aws-s3' ? `https://s3.${destination.region}.amazonaws.com` : destination.endpoint;
-    const repository = `s3:${endpoint}/${destination.bucket}/${destination.prefix}`;
-    const credentialFile = `[default]\naws_access_key_id = ${awsCredential.accessKeyId}\naws_secret_access_key = ${awsCredential.secretAccessKey}\n${
-      awsCredential.sessionToken ? `aws_session_token = ${awsCredential.sessionToken}\n` : ''
-    }`;
-    const configFile = `[default]\nregion = ${destination.region}\n`;
-    await installResticFile(join(directory, 'repository'), repository);
+    const s3Credential = destination.credentialMode === 'sealed-access-key' ? sealed : activeOperator;
+    if (!s3Credential?.accessKeyId || !s3Credential.secretAccessKey) throw new Error('S3 credential is unavailable');
+    const configFile = [
+      '[codexia]',
+      'type = s3',
+      `provider = ${destination.provider === 'aws-s3' ? 'AWS' : 'Other'}`,
+      `region = ${destination.region}`,
+      ...(destination.provider === 's3-compatible' ? [`endpoint = ${destination.endpoint}`] : []),
+      `access_key_id = ${s3Credential.accessKeyId}`,
+      `secret_access_key = ${s3Credential.secretAccessKey}`,
+      ...(s3Credential.sessionToken ? [`session_token = ${s3Credential.sessionToken}`] : []),
+      `force_path_style = ${destination.addressing === 'path-style'}`,
+      '',
+    ].join('\n');
+    await installResticFile(join(directory, 'repository'), `rclone:codexia:${destination.bucket}/${destination.prefix}`);
     await installResticFile(join(directory, 'password'), sealed.resticPassword);
     await installResticFile(
       join(directory, 'retention.json'),
@@ -428,8 +508,7 @@ export class BackupConsoleExecutor {
         generations: destination.retentionRequest?.generations ?? 0,
       }) + '\n',
     );
-    await installResticFile(join(directory, 'aws-credentials'), credentialFile);
-    await installResticFile(join(directory, 'aws-config'), configFile);
+    await installResticFile(join(directory, 'rclone.conf'), configFile);
   }
 
   private async reconcileSystemdSchedule(next: BackupRevision | null) {
@@ -624,115 +703,12 @@ export function protectedResticProbe(timeoutMs = 10 * 60_000): ExecutorOptions['
             resolveResult({ state: 'PASSED', reason: null, evidence: { retentionPolicyDryRun: true } });
             return;
           }
-          const code = (error as NodeJS.ErrnoException & { code?: string | number }).code;
+          const code = (error as NodeJS.ErrnoException).code;
           resolveResult({
-            state: code === 75 || code === '75' ? 'BLOCKED' : 'FAILED',
-            reason: code === 75 || code === '75' ? 'host_lock_busy' : 'restic_repository_check_failed',
+            state: code === '75' ? 'BLOCKED' : 'FAILED',
+            reason: code === '75' ? 'host_lock_busy' : 'restic_repository_check_failed',
           });
         },
-      );
-    });
-}
-
-const probeReasons = z.enum([
-  'access_denied',
-  'transport_failed',
-  'transport_unavailable',
-  'invalid_destination',
-  'bucket_not_allowed',
-  'prefix_not_allowed',
-  'endpoint_not_allowed',
-  'readback_failed',
-  'readback_mismatch',
-  'cleanup_failed',
-  'orphaned_unique_probe_key',
-  'credentials_unavailable',
-  'invalid_credentials',
-  'destination_not_allowed',
-  'invalid_operator_policy',
-  'destination_policy_unavailable',
-  'invalid_retention_request',
-  'redirect_rejected',
-  'dns_validation_failed',
-  'egress_policy_blocked',
-  'unsupported_aws_region',
-  'invalid_request',
-  'internal_error',
-]);
-const probeResponse = z.object({
-  status: z.enum(['PASSED', 'FAILED', 'BLOCKED']),
-  reasonCode: probeReasons.nullable(),
-  cleanupStatus: z.enum(['removed', 'orphaned_unique_probe_key', 'retained_by_policy', 'unknown_maybe_orphaned']).optional(),
-  bucketVersioning: z.enum(['enabled', 'disabled', 'suspended', 'unknown']).optional(),
-  objectLock: z.enum(['enabled', 'disabled', 'unknown']).optional(),
-  defaultRetentionDays: z.number().int().nonnegative().nullable().optional(),
-});
-
-const transportConfig = z.strictObject({
-  caBundle: z.string().optional(),
-  allowedPrivateAddresses: z.array(z.string()).optional(),
-  allowProbeCleanup: z.boolean().optional(),
-});
-
-export function pythonBackupProbe(
-  python: string,
-  script: string,
-  policy: BackupPolicy,
-  transportByOrigin: Readonly<Record<string, z.infer<typeof transportConfig>>> = {},
-): ExecutorOptions['probe'] {
-  return (revision, credential) =>
-    new Promise(resolveResult => {
-      const { destination } = revision;
-      const aws = destination.provider === 'aws-s3';
-      const child = execFile(
-        python,
-        [script],
-        {
-          timeout: 45_000,
-          maxBuffer: 8192,
-          killSignal: 'SIGKILL',
-          env: { PATH: '/usr/bin:/bin', PYTHONDONTWRITEBYTECODE: '1', LANG: 'C.UTF-8' },
-        },
-        (error, stdout) => {
-          try {
-            const result = probeResponse.parse(JSON.parse(stdout));
-            const { cleanupStatus, bucketVersioning, objectLock, defaultRetentionDays } = result;
-            const evidence = { cleanupStatus, bucketVersioning, objectLock, defaultRetentionDays };
-            if (result.status === 'PASSED' && !error) {
-              resolveResult({
-                state: 'PASSED',
-                reason: cleanupStatus === 'orphaned_unique_probe_key' ? cleanupStatus : null,
-                evidence,
-              });
-              return;
-            }
-            const reason = result.reasonCode ?? 'transport_failed';
-            const blocked = ['redirect_rejected', 'dns_validation_failed', 'egress_policy_blocked', 'destination_not_allowed'].includes(
-              reason,
-            );
-            resolveResult({ state: result.status === 'BLOCKED' || blocked ? 'BLOCKED' : 'FAILED', reason, evidence });
-          } catch {
-            resolveResult({ state: 'FAILED', reason: 'transport_failed' });
-          }
-        },
-      );
-      child.stdin?.on('error', () => undefined);
-      child.stdin?.end(
-        JSON.stringify({
-          draft: { ...destination, endpoint: aws ? null : destination.endpoint, addressingStyle: aws ? 'virtual' : 'path', credential },
-          operatorPolicy: {
-            destinations: policy.destinations.map(rule => {
-              const origin = rule.provider === 'aws-s3' ? `https://s3.${rule.region}.amazonaws.com` : rule.endpoint;
-              return {
-                ...(origin ? transportByOrigin[origin] : undefined),
-                provider: rule.provider,
-                bucket: rule.bucket,
-                prefix: rule.prefix,
-                origin,
-              };
-            }),
-          },
-        }),
       );
     });
 }
@@ -761,17 +737,14 @@ export const backupExecutorConfigSchema = z.strictObject({
       sessionToken: z.string().min(1).max(4096).optional(),
     })
     .optional(),
-  transportByOrigin: z.record(z.string().url(), transportConfig).default({}),
 });
 
 async function main() {
   const databaseUrl = readCodexiaEnvironment('BACKUP_EXECUTOR_DATABASE_URL');
   const policyFile = readCodexiaEnvironment('BACKUP_POLICY_FILE');
   const configFile = readCodexiaEnvironment('BACKUP_EXECUTOR_CONFIG_FILE');
-  const python = readCodexiaEnvironment('BACKUP_PYTHON');
-  const script = readCodexiaEnvironment('BACKUP_PROBE_SCRIPT');
   const runnerPath = readCodexiaEnvironment('BACKUP_RUNNER');
-  if (!databaseUrl || !policyFile || !configFile || !python || !script || !isAbsolute(python) || !isAbsolute(script)) {
+  if (!databaseUrl || !policyFile || !configFile) {
     throw new Error('Backup executor settings are incomplete');
   }
   const policy = backupPolicySchema.parse(JSON.parse(await readFile(policyFile, 'utf8')));

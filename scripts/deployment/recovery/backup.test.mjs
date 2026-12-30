@@ -53,31 +53,6 @@ printf '%s\n' "\${CODEXIA_TEST_GATE_STATE:-closed}"
   return { directory, home, stateDir, backupDestination, bin, lockFile };
 }
 
-function invokeBackup(fixture, { apiState, connectorState, gateState, approved = true, lockFile = fixture.lockFile } = {}) {
-  const args = [
-    backupProgram,
-    'backup-locked',
-    fixture.backupDestination,
-    'age1pushfixture',
-    ...(approved ? ['--approved', '--lock-file', lockFile, '--lock-fd', '9'] : []),
-  ]
-    .map(shellQuote)
-    .join(' ');
-  const command = `exec 9>${shellQuote(lockFile)}; flock --exclusive --nonblock 9; exec ${args} 9>&9`;
-  return spawnSync('bash', ['-c', command], {
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      HOME: fixture.home,
-      XDG_STATE_HOME: path.join(fixture.home, '.local/state'),
-      PATH: `${fixture.bin}:${process.env.PATH}`,
-      CODEXIA_TEST_API_STATE: apiState ?? 'inactive',
-      CODEXIA_TEST_CONNECTOR_STATE: connectorState ?? 'active',
-      CODEXIA_TEST_GATE_STATE: gateState ?? 'closed',
-    },
-  });
-}
-
 test('mounted backup extraction preserves the canonical tree and only falls back on unsupported mounts', async t => {
   // The deploy user is unprivileged; GNU tar run as root keeps archive modes, so the 0600 contract is unobservable.
   assert.notEqual(process.getuid(), 0, 'Environment prerequisite: run as a non-root user');
@@ -161,11 +136,11 @@ test('Restic probe initializes once, binds a recoverable repository identity, an
   const revision = path.join(config, 'restic', '7');
   const localBin = path.join(fixture.home, '.local/bin');
   await Promise.all([revision, localBin].map(directory => mkdir(directory, { recursive: true, mode: 0o700 })));
-  await writeFile(path.join(revision, 'repository'), 's3:https://s3.example.test/codexia/backups\n', { mode: 0o600 });
+  await writeFile(path.join(revision, 'repository'), 'rclone:codexia:codexia/backups\n', { mode: 0o600 });
   await writeFile(path.join(revision, 'password'), `${'p'.repeat(32)}\n`, { mode: 0o600 });
   await writeFile(path.join(revision, 'retention.json'), '{"days":30,"generations":7}\n', { mode: 0o600 });
-  await writeFile(path.join(revision, 'aws-credentials'), '[default]\naws_access_key_id = fixture\naws_secret_access_key = fixture\n', { mode: 0o600 });
-  await writeFile(path.join(revision, 'aws-config'), '[default]\nregion = us-east-1\n', { mode: 0o600 });
+  await writeFile(path.join(revision, 'rclone.conf'), '[codexia]\ntype = s3\nprovider = AWS\n', { mode: 0o600 });
+  await writeFile(path.join(localBin, 'rclone'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
   const marker = path.join(fixture.directory, 'remote-initialized');
   const calls = path.join(fixture.directory, 'restic-calls');
   await writeFile(path.join(localBin, 'restic'), `#!/usr/bin/env bash
@@ -685,68 +660,6 @@ test('the protected run shares the deploy lock and recovers the API and its publ
   assert.equal(transfers[0], transfers[1], 'the run UUID, artifact path and manifest digest remain fixed');
 });
 
-async function installFingerprintBackupCommands(fixture, { database }) {
-  const dbCalls = path.join(fixture.directory, 'database-fingerprint-calls');
-  await writeFile(
-    path.join(fixture.bin, 'podman'),
-    String.raw`#!/usr/bin/env bash
-set -u
-next_count() {
-  local file="$1" count=0
-  if [[ -f "$file" ]]; then read -r count < "$file"; fi
-  count=$((count + 1))
-  printf '%s\n' "$count" > "$file"
-  printf '%s' "$count"
-}
-case "$1" in
-  container) exit 1;;
-  secret)
-    [[ "$2" == inspect ]] || exit 2
-    printf '%064d\n' 1
-    ;;
-  exec) printf 'database dump';;
-  *) exit 1;;
-esac
-`,
-  );
-  await writeFile(
-    path.join(fixture.bin, 'psql'),
-    String.raw`#!/usr/bin/env bash
-set -u
-[[ "$(printenv PGPASSWORD)" =~ ^[0-9a-fA-F]{64}$ ]] || exit 98
-[[ "$*" == *codexia-backup-postgres/socket* ]] || exit 99
-cat >/dev/null
-file=${shellQuote(dbCalls)}
-count=0
-if [[ -f "$file" ]]; then read -r count < "$file"; fi
-count=$((count + 1))
-printf '%s\n' "$count" > "$file"
-case ${shellQuote(database)} in
-  empty) :;;
-  nonempty) printf 'database';;
-  mismatch) if (( count == 1 )); then printf 'database'; else printf 'changed database'; fi;;
-  fail-second) if (( count == 2 )); then exit 125; fi;;
-  *) exit 2;;
-esac
-`,
-  );
-  await writeFile(
-    path.join(fixture.bin, 'age'),
-    `#!/usr/bin/env bash
-set -euo pipefail
-output=
-while (($#)); do
-  if [[ "$1" == -o ]]; then output="$2"; shift 2; else shift; fi
-done
-[[ -n "$output" ]]
-cat > "$output"
-`,
-  );
-  await chmod(path.join(fixture.bin, 'podman'), 0o700);
-  await chmod(path.join(fixture.bin, 'psql'), 0o700);
-  await chmod(path.join(fixture.bin, 'age'), 0o700);
-}
-
 function invokeValidation(fixture, operation, artifactPath) {
   return spawnSync('bash', [backupProgram, operation, artifactPath], {
     encoding: 'utf8',
@@ -772,7 +685,7 @@ test('S3 transfer checks canonical checksums, direct HTTPS, and exact-version re
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
 });
 
-test('encrypted backup verification accepts read-only artifacts without weakening destination writes', async () => {
+test('legacy encrypted backups remain readable from an independent remote mount', async () => {
   const fixture = await createFixture();
   const archive = path.join(fixture.backupDestination, 'read-only-archive');
   await mkdir(archive);
@@ -803,105 +716,25 @@ test('encrypted backup verification accepts read-only artifacts without weakenin
       '#!/bin/sh\nfor format do :; done\ncase "$format" in ID) printf 123;; FSTYPE) printf ext4;; *) exit 2;; esac\n',
     );
     assert.notEqual(independent().status, 0, 'a local filesystem cannot satisfy secondary preservation');
-    if (process.getuid?.() !== 0) {
-      const unwritable = invokeValidation(fixture, 'validate-destination', archive);
-      assert.notEqual(unwritable.status, 0, 'Creating a backup still requires a writable destination');
-      assert.match(unwritable.stderr, /not writable/u);
-    }
   } finally {
     await chmod(archive, 0o700);
     await rm(fixture.directory, { recursive: true, force: true });
   }
 });
 
-test('push backup requires a quiesced API, a closed publication gate, and the active management connector', async t => {
+test('the legacy age backup writer is retired while the backup directory stays empty', async t => {
   const fixture = await createFixture();
   t.after(() => rm(fixture.directory, { recursive: true, force: true }));
-  const quiesced = invokeBackup(fixture);
-  assert.notEqual(quiesced.status, 0);
-  for (const [settings, reason] of [
-    [{ apiState: 'active' }, /API service to be inactive/u],
-    [{ gateState: 'open' }, /product publication gate to be closed/u],
-    [{ connectorState: 'inactive' }, /Management Tunnel connector must remain active/u],
-  ]) {
-    const blocked = invokeBackup(fixture, settings);
-    assert.notEqual(blocked.status, 0);
-    assert.match(blocked.stderr, reason);
-  }
-});
-
-test('backup publication writes only the database ciphertext set with a v4 manifest', async () => {
-  for (const databaseMode of ['empty', 'nonempty']) {
-    const fixture = await createFixture();
-    try {
-      await installFingerprintBackupCommands(fixture, { database: databaseMode });
-      const result = invokeBackup(fixture);
-      assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /Encrypted backup committed:/u);
-      const artifacts = await readdir(fixture.backupDestination);
-      assert.equal(artifacts.length, 1);
-      assert.match(artifacts[0], /^codexia-/u);
-      assert.deepEqual((await readdir(path.join(fixture.backupDestination, artifacts[0]))).sort(), [
-        'SHA256SUMS',
-        'database.dump.age',
-        'manifest.age',
-      ]);
-    } finally {
-      await rm(fixture.directory, { recursive: true, force: true });
-    }
-  }
-});
-
-test('backup publication rejects a database fingerprint mismatch', async () => {
-  const fixture = await createFixture();
-  try {
-    await installFingerprintBackupCommands(fixture, { database: 'mismatch' });
-    const result = invokeBackup(fixture);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /Database changed during backup/u);
-    assert.doesNotMatch(result.stdout, /Encrypted backup committed:/u);
-    assert.deepEqual(await readdir(fixture.backupDestination), []);
-  } finally {
-    await rm(fixture.directory, { recursive: true, force: true });
-  }
-});
-
-test('backup publication rejects an exit-125 fingerprint reread with no output', async () => {
-  const fixture = await createFixture();
-  try {
-    await installFingerprintBackupCommands(fixture, { database: 'fail-second' });
-    const result = invokeBackup(fixture);
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /database fingerprint/u);
-    assert.doesNotMatch(result.stdout, /Encrypted backup committed:|Published checksum manifest sha256:/u);
-    assert.deepEqual(await readdir(fixture.backupDestination), []);
-  } finally {
-    await rm(fixture.directory, { recursive: true, force: true });
-  }
-});
-
-test('backup rejects calls without explicit host-lock approval', async () => {
-  const fixture = await createFixture();
-  try {
-    const rejected = invokeBackup(fixture, { approved: false });
-    assert.notEqual(rejected.status, 0);
-    assert.match(rejected.stderr, /explicit approval/u);
-  } finally {
-    await rm(fixture.directory, { recursive: true, force: true });
-  }
-});
-
-test('push backup rejects a locked file other than the canonical host lock', async () => {
-  const fixture = await createFixture();
-  const alternateLock = path.join(fixture.directory, 'alternate.lock');
-  try {
-    await writeFile(alternateLock, '');
-    const rejected = invokeBackup(fixture, { lockFile: alternateLock });
-    assert.notEqual(rejected.status, 0);
-    assert.match(rejected.stderr, /canonical host lock/u);
-  } finally {
-    await rm(fixture.directory, { recursive: true, force: true });
-  }
+  const ageCalled = path.join(fixture.directory, 'age-called');
+  await writeFile(path.join(fixture.bin, 'age'), `#!/bin/sh\ntouch ${shellQuote(ageCalled)}\nexit 0\n`, { mode: 0o700 });
+  const result = spawnSync('bash', [backupProgram, 'backup-locked', fixture.backupDestination, 'age1fixture'], {
+    encoding: 'utf8',
+    env: { ...process.env, HOME: fixture.home, PATH: `${fixture.bin}:${process.env.PATH}` },
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Unsupported backup operation/u);
+  assert.deepEqual(await readdir(fixture.backupDestination), []);
+  await assert.rejects(stat(ageCalled));
 });
 
 test('[TEST-OPS-003-001] restore drill verifies fingerprints before success evidence or candidate-ledger proof', async () => {

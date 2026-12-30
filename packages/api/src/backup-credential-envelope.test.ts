@@ -82,3 +82,29 @@ test('SFTP credentials bind the private key and passphrase to the pinned server 
     ),
   );
 });
+
+test('Google Drive refresh credentials are sealed and bound to the dedicated folder revision', () => {
+  const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const publicPem = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const privatePem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const destination = {
+    provider: 'google-drive',
+    folderId: 'aBcdEF_ghIJklMNopQRsTU',
+    folderName: 'codexia-01234567-89ab-cdef-0123-456789abcdef',
+    prefix: 'restic',
+  };
+  const binding = backupCredentialBinding(destination);
+  const credential = {
+    googleClientId: 'fixture-google-client.apps.googleusercontent.com',
+    googleClientSecret: 'fixture-google-client-secret',
+    googleAccessToken: 'google-access-token-fixture',
+    googleRefreshToken: 'google-refresh-token-fixture',
+    googleTokenExpiry: '2026-12-30T01:00:00.000Z',
+    resticPassword: 'R'.repeat(43),
+  };
+  const envelope = sealBackupCredential(publicPem, credential, binding);
+  assert.equal(envelope.ciphertext.includes(credential.googleRefreshToken), false);
+  assert.deepEqual(openBackupCredential(privatePem, envelope, binding), credential);
+  assert.throws(() => openBackupCredential(privatePem, envelope, backupCredentialBinding({ ...destination, prefix: 'other' })));
+  assert.throws(() => openBackupCredential(privatePem, envelope, backupCredentialBinding({ ...destination, folderId: 'anotherDriveFolderId' })));
+});

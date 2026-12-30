@@ -26,7 +26,14 @@ export interface SftpBackupDestination extends BackupDestinationBase {
   credentialMode: 'sealed-sftp-key';
 }
 
-export type BackupDestination = S3BackupDestination | SftpBackupDestination;
+export interface GoogleDriveBackupDestination extends BackupDestinationBase {
+  provider: 'google-drive';
+  folderId: string;
+  folderName: string;
+  credentialMode: 'google-device';
+}
+
+export type BackupDestination = S3BackupDestination | SftpBackupDestination | GoogleDriveBackupDestination;
 
 type Kind = 'probe' | 'activate' | 'disable';
 type Phase = 'QUEUED' | 'RUNNING' | 'PASSED' | 'FAILED' | 'BLOCKED' | 'APPLIED';
@@ -181,6 +188,17 @@ function viewRevision(row: BackupRevision | null, state: State) {
       credentialConfigured: Boolean(row.key_id && state.executor_key_ids.includes(row.key_id)),
     };
   }
+  if (row.destination.provider === 'google-drive') {
+    return {
+      ...row.destination,
+      endpoint: null,
+      region: null,
+      bucket: null,
+      addressing: null,
+      revision: row.revision,
+      credentialConfigured: Boolean(row.key_id && state.executor_key_ids.includes(row.key_id)),
+    };
+  }
   const { endpoint, bucket, ...destination } = row.destination;
   return {
     ...destination,
@@ -206,7 +224,7 @@ export class BackupConsoleStore {
     const draft = viewRevision(await readBackupRevision(client, state.draft_revision), state);
     const active = viewRevision(await readBackupRevision(client, state.active_revision), state);
     const current = draft ?? active;
-    const s3 = current && current.provider !== 'sftp' ? current : null;
+    const s3 = current && current.provider !== 'sftp' && current.provider !== 'google-drive' ? current : null;
     return {
       provider: current?.provider ?? null,
       endpoint: s3?.endpoint ?? null,
@@ -280,12 +298,14 @@ export class BackupConsoleStore {
         previous.destination.provider === destination.provider &&
         destination.credentialMode !== 'operator-role' &&
         backupCredentialTarget(previous.destination) === backupCredentialTarget(destination);
-      const operatorCredentialChanged =
-        destination.credentialMode === 'operator-role' &&
-        (previous?.destination.provider !== destination.provider ||
-          (destination.provider !== 'sftp' &&
-            previous?.destination.provider !== 'sftp' &&
-            previous?.destination.endpoint !== destination.endpoint));
+      let operatorCredentialChanged = false;
+      if (destination.credentialMode === 'operator-role') {
+        if (!previous || (previous.destination.provider !== 'aws-s3' && previous.destination.provider !== 's3-compatible')) {
+          operatorCredentialChanged = true;
+        } else {
+          operatorCredentialChanged = previous.destination.provider !== destination.provider || previous.destination.endpoint !== destination.endpoint;
+        }
+      }
       if (envelope || previous?.destination.credentialMode !== destination.credentialMode || operatorCredentialChanged) {
         await authorizeCredentialChange();
       }
@@ -466,7 +486,7 @@ export class BackupConsoleStore {
       if (
         kind !== 'disable' &&
         (settings.destination.credentialMode === 'operator-role'
-          ? settings.destination.provider === 'sftp' || state.executor_operator_origin !== settings.destination.endpoint
+          ? state.executor_operator_origin !== settings.destination.endpoint
           : !settings.key_id || !state.executor_key_ids.includes(settings.key_id))
       ) {
         throw conflict('BACKUP_CREDENTIAL_UNAVAILABLE');
@@ -505,6 +525,8 @@ export class BackupConsoleStore {
 function backupCredentialTarget(destination: BackupDestination) {
   return destination.provider === 'sftp'
     ? JSON.stringify([destination.provider, destination.host, destination.port, destination.username, destination.hostKey, destination.prefix])
+    : destination.provider === 'google-drive'
+      ? JSON.stringify([destination.provider, destination.folderId, destination.folderName, destination.prefix])
     : JSON.stringify([
         destination.provider,
         destination.endpoint,

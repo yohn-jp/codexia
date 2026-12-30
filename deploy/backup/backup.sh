@@ -106,12 +106,6 @@ case "$operation" in
     printf '%s\n' "$digest"
     exit 0
     ;;
-  validate-destination)
-    [[ $# == 2 ]] || die 'Usage: validate-destination /absolute/backup/directory'
-    backup_directory "$2"
-    printf '%s\n' 'Backup destination preflight passed'
-    exit 0
-    ;;
 esac
 
 readonly STATE_DIR="${CODEXIA_PUSH_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/codexia-deploy}"
@@ -148,13 +142,6 @@ case "$operation" in
   restic-verify-run)
     [[ $# == 3 && "$2" =~ ^[1-9][0-9]*$ && "$3" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]] ||
       die 'Restic recovery requires a revision and run ID'
-    ;;
-  backup-locked)
-    [[ ( $# == 8 || ( $# == 10 && "${9}" == --artifact-id &&
-      "${10}" =~ ^codexia-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ) ) &&
-      "${4:-}" == --approved && "${5:-}" == --lock-file && "${6:-}" == "$lock_file" && "${7:-}" == --lock-fd ]] ||
-      die 'Push backup requires explicit approval and the canonical host lock'
-    verify_lock_descriptor "$6" "$8"
     ;;
   drill|restic-drill|restore)
     mkdir -p "$STATE_DIR"
@@ -240,34 +227,6 @@ require_quiesced(){
     *) die 'Cannot inspect API writer';;
   esac
 }
-backup_artifact(){
-  local destination="$1" recipient="$2" artifact_id="$3"
-  require_quiesced
-  local staging final db_hash verified_db_hash artifact_hash
-  if [[ -z "$artifact_id" ]]; then
-    artifact_id="codexia-$(date -u +%Y%m%dT%H%M%SZ)-$(cat /proc/sys/kernel/random/uuid)"
-  fi
-  staging="$destination/.$artifact_id.partial"; final="$destination/$artifact_id"
-  [[ ! -e "$final" && ! -L "$final" ]] || die 'Backup already exists'
-  mkdir "$staging"
-  trap 'rm -rf -- "$staging"' EXIT
-  db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint'
-  podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec pg_dump -U codexia_admin -d codexia -Fc' |
-    age -r "$recipient" -o "$staging/database.dump.age"
-  # Recheck the stopped state and the logical fingerprint before publication.
-  require_quiesced
-  verified_db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint during backup verification'
-  [[ "$verified_db_hash" == "$db_hash" ]] || die 'Database changed during backup'
-  printf 'codexia-backup/v4\n%s\n' "$db_hash" | age -r "$recipient" -o "$staging/manifest.age"
-  (cd "$staging"; sha256sum database.dump.age manifest.age > SHA256SUMS)
-  artifact_hash="$(sha256sum "$staging/SHA256SUMS" | cut -d' ' -f1)"
-  sync -f "$staging"
-  [[ ! -e "$final" ]] || die 'Backup already exists'
-  mv -T -- "$staging" "$final"
-  sync -f "$destination"
-  trap - EXIT
-  printf 'Encrypted backup committed: %s\nPublished checksum manifest sha256: %s\n' "$final" "$artifact_hash"
-}
 # The executor selects an approved revision, never a repository URI or shell command
 # supplied by a web request. Native credential files stay with the host execution
 # identity; the API does not mount these files. All calls run under the host lock.
@@ -297,15 +256,6 @@ restic_revision(){
   # The executor owns provider endpoint admission. Reject local, implicit and
   # arbitrary backends, including rclone on-the-fly connection strings.
   case "$repository" in
-    s3:https://*)
-      [[ "$repository" =~ ^s3:https://[a-zA-Z0-9][a-zA-Z0-9.-]*(/[A-Za-z0-9._-]+)+$ ]] ||
-        die 'Invalid protected S3 repository'
-      for file in aws-credentials aws-config; do
-        [[ -f "$directory/$file" && ! -L "$directory/$file" && -O "$directory/$file" &&
-           "$(stat -c %a -- "$directory/$file")" == 600 ]] || die 'S3 credential configuration is missing or unsafe'
-      done
-      restic_env=(AWS_SHARED_CREDENTIALS_FILE="$directory/aws-credentials" AWS_CONFIG_FILE="$directory/aws-config")
-      ;;
     rclone:codexia:*)
       [[ "$repository" =~ ^rclone:codexia:[A-Za-z0-9_-]+(/[A-Za-z0-9._-]+)*$ ]] ||
         die 'Invalid protected rclone repository'
@@ -959,11 +909,6 @@ case "${1:-}" in
       jq -ec '. + {found:true}' <<< "$proof"
     fi
     ;;
-  backup-locked)
-    backup_directory "$2"
-    [[ "$3" =~ ^age1[0-9a-z]+$ ]] || die 'Provide an age public recipient, not a private key'
-    backup_artifact "$2" "$3" "${10:-}"
-    ;;
   drill|restic-drill)
     [[ ( $# == 4 || $# == 8 || $# == 15 ) && "$4" == --approved ]] ||
       die 'Restore drill requires explicit approval'
@@ -1218,5 +1163,5 @@ case "${1:-}" in
     backup_directory "$2" read
     restore_database "$(realpath -- "$2")" "$3"
     ;;
-  *) die 'Use backup-locked, the explicitly approved drill, or the approved restore';;
+  *) die 'Use the Restic runner, the explicitly approved drill, or the approved restore';;
 esac
