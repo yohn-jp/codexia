@@ -175,6 +175,8 @@ export function installedBackend(host) {
     !backend.identity
   )
     return null;
+  // The live DB plan decides remaining work, but the interrupted schema journal must still belong to this writer.
+  if (host.transaction.schemaChange && host.transaction.schemaChange.from !== backend.identity.migrationFingerprint) return null;
   return { image: backend.priorImage, identity: backend.identity, authMode: 'better-auth' };
 }
 

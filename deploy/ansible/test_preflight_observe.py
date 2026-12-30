@@ -461,8 +461,9 @@ class ObserveDatabaseTests(unittest.TestCase):
         with patch.object(observer, "command", return_value=(0, "true")), patch.object(observer, "json_sql", side_effect=[
                 cluster, {"authExists": True, "appRelations": 1, "managedSchemas": 1}, {"empty": False}]), \
                 patch.object(observer, "sql", return_value="auth catalog"):
-            with self.assertRaises(ValueError):
-                self.observe()
+            observed = self.observe()
+        self.assertEqual((observed["state"], observed["authState"]), ("initialized", "recovery"))
+        self.assertNotIn("schemaFingerprint", observed)
 
     def test_observation_uses_current_relations_without_a_stored_schema_marker(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
