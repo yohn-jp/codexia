@@ -166,6 +166,18 @@ function sha256(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
+/** Preserve the HTTP distinction between invalid submitted ranges and persistence boundary errors. */
+function submittedAnchorQuote(markdown: string, fromUtf16: number, toUtf16: number, rangeMessage: string): string {
+  try {
+    return evidenceQuote(markdown, fromUtf16, toUtf16);
+  } catch (error) {
+    // Classify an already rejected quote; the shared quote function remains the only validator.
+    if (error instanceof PersistenceError && error.code === 'validation' && (toUtf16 <= fromUtf16 || toUtf16 > markdown.length))
+      failure(400, 'INVALID_BODY', rangeMessage);
+    throw error;
+  }
+}
+
 function errorResponse(error: unknown): PersistenceRouteResponse {
   if (error instanceof FactReviewError || error instanceof KnowledgeConfirmationError)
     return { status: 409, body: { error: error.message, code: error.code } };
@@ -612,7 +624,7 @@ const handlers: Record<string, PersistenceHandler> = {
     const result = await write(async transaction => {
       const revision = await transaction.getRevision(projectId, documentId, revisionId);
       if (!revision) failure(404, 'PERSISTENCE_NOT_FOUND', 'Document revision was not found');
-      const quote = evidenceQuote(revision.markdown, fromUtf16, toUtf16);
+      const quote = submittedAnchorQuote(revision.markdown, fromUtf16, toUtf16, 'Anchor offsets must select text in the revision');
       const anchor = await transaction.saveEvidenceAnchor({
         projectId,
         id: evidenceId,
@@ -656,7 +668,7 @@ const handlers: Record<string, PersistenceHandler> = {
       if (!revision) failure(404, 'PERSISTENCE_NOT_FOUND', 'Document revision was not found');
       const fromUtf16 = integer(body.fromUtf16, 'fromUtf16');
       const toUtf16 = integer(body.toUtf16, 'toUtf16');
-      const quote = evidenceQuote(revision.markdown, fromUtf16, toUtf16);
+      const quote = submittedAnchorQuote(revision.markdown, fromUtf16, toUtf16, 'Confirmed anchors must select text in the revision');
       const status = allowedStatus(body.status, ['proposed', 'confirmed'] as const, 'status');
       return transaction.saveEvidenceAnchor({
         projectId,

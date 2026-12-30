@@ -257,6 +257,50 @@ test('mention confirmation observes an overlapping edit that holds the project l
   assert.equal(linkStatus, 'proposed');
 });
 
+test('anchor write routes preserve invalid-range and split-surrogate error classifications', async () => {
+  const [projectId, documentId, anchorId, revisionId] = Array.from({ length: 4 }, () => randomUUID());
+  const persistence = {
+    async transaction<T>(work: (tx: unknown) => Promise<T>) {
+      return work({
+        async assertProjectVersion() {},
+        async getProject() {
+          return { version: 1 };
+        },
+        async getEvidenceAnchor() {
+          return { documentId };
+        },
+        async getRevision() {
+          return { markdown: '😀字' };
+        },
+      });
+    },
+  } as unknown as Persistence;
+  for (const [operation, invalidMessage] of [
+    ['persistence_document_anchors_post', 'Anchor offsets must select text in the revision'],
+    ['persistence_document_anchor_patch', 'Confirmed anchors must select text in the revision'],
+  ] as const) {
+    for (const [fromUtf16, toUtf16, code, error] of [
+      [0, 0, 'INVALID_BODY', invalidMessage],
+      [0, 4, 'INVALID_BODY', invalidMessage],
+      [1, 1, 'INVALID_BODY', invalidMessage],
+      [1, 3, 'PERSISTENCE_VALIDATION', 'Text offset splits a UTF-16 surrogate pair'],
+    ] as const) {
+      const result = await handlePersistenceOperation(operation, {
+        persistence,
+        params: { projectId, documentId, anchorId },
+        query: new URLSearchParams(),
+        body: { revisionId, fromUtf16, toUtf16, expectedVersion: 1, status: 'confirmed' },
+        requestHeaders: {},
+        async requireAuthor() {
+          return 'author';
+        },
+      });
+      assert.equal(result?.status, 400);
+      assert.deepEqual(result.body, { code, error });
+    }
+  }
+});
+
 test('a document move with a sibling position is fenced by the project version; a parent change alone is not', async () => {
   const projectId = randomUUID() as ProjectId;
   const calls: string[] = [];
