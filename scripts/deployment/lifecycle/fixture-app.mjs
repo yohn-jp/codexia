@@ -382,13 +382,13 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   const interrupted = await candidate(ctx, 'schema-interrupted', update, interruptedSchema);
   const interruptedPlan = await plan(ctx, interrupted, update);
   assert.equal(interruptedPlan.steps, 2);
-  // Force a later backup admission failure after the migration transaction has committed.
+  // Force a verification failure after the migration transaction has committed.
   await db(ctx, 'CREATE SEQUENCE codexia_lifecycle.post_migration_fault');
   const interruptedFile = await schemaVars(ctx, 'interrupted', interruptedPlan, { omitBackup: true });
-  assert.equal(await db(ctx, 'SELECT active_revision IS NULL FROM codexia_backup.state WHERE singleton'), 't');
+  assert.equal(await db(ctx, "SELECT to_regnamespace('codexia_backup') IS NULL"), 't');
+  await fileMissing(ctx, join(ctx.fixtureHome, '.config/containers/systemd/codexia-api.container.d/10-backup-console.conf'));
   await expectDeployFailure(ctx, 'schema-interrupted', {
     stage: 'deploy-schema-post-migration-fault',
-    message: /Deployment transaction failed during approved schema maintenance/u,
     varsFile: interruptedFile,
   });
   assert.equal(await db(ctx, "SELECT to_regclass('public.lifecycle_schema_probe_c') IS NOT NULL"), 't');

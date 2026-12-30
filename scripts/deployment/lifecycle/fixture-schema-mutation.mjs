@@ -15,7 +15,7 @@ const identity = JSON.parse(readFileSync(file, 'utf8'));
 identity.migrationFingerprint = await packagedSchemaFingerprint();
 writeFileSync(file, `${JSON.stringify(identity)}\n`);
 
-// Interrupt the first certification after the steps committed, before the receipt. The sequence in the fixture
+// Interrupt the first verification after the steps committed. The sequence in the fixture
 // database makes it happen once, so the same image can resume.
 if (process.env.CODEXIA_FIXTURE_INTERRUPT_CERTIFICATION === '1') {
   const auth = '/app/node_modules/@codexia/api/dist/auth-schema.js';
@@ -25,7 +25,7 @@ if (process.env.CODEXIA_FIXTURE_INTERRUPT_CERTIFICATION === '1') {
   const interruption = [
     signature,
     "    const role = (await pool.query('SELECT current_user AS role, current_database() AS database')).rows[0];",
-    '    const next = "SELECT nextval(\'codexia_lifecycle.certification_fault\') AS n";',
+    '    const next = "SELECT nextval(\'codexia_lifecycle.post_migration_fault\') AS n";',
     "    if (role.role === 'codexia_admin' && role.database === 'codexia' && (await pool.query(next)).rows[0].n === '1') process.exit(137);",
   ].join('\n');
   writeFileSync(auth, source.replace(signature, interruption));
