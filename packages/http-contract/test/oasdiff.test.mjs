@@ -125,12 +125,11 @@ test('oasdiff fails closed when a pull request event has no valid base SHA', t =
   const eventPath = path.join(eventDirectory, 'event.json');
   writeFileSync(eventPath, JSON.stringify({ pull_request: { base: { sha: 'main' } } }));
 
-  assert.throws(
-    () =>
-      selectBaseReference({
-        GITHUB_EVENT_NAME: 'pull_request',
-        GITHUB_EVENT_PATH: eventPath,
-      }),
+  assert.throws(() =>
+    selectBaseReference({
+      GITHUB_EVENT_NAME: 'pull_request',
+      GITHUB_EVENT_PATH: eventPath,
+    }),
   );
 });
 

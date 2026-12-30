@@ -36,11 +36,10 @@ test('metadata rejects insecure and ambiguous identifiers', () => {
   assert.throws(() => protectedResourceMetadataUrl('https://api.codexia.example/api?'));
   assert.throws(() => protectedResourceMetadataUrl('https://api.codexia.example/api#'));
   assert.throws(() => protectedResourceMetadataUrl(' https://api.codexia.example/api'));
-  assert.throws(
-    () =>
-      buildMcpProtectedResourceMetadata({
-        resource: 'https://api.codexia.example/api',
-        authorizationServer: 'https://user:pass@api.codexia.example/api/auth',
-      }),
+  assert.throws(() =>
+    buildMcpProtectedResourceMetadata({
+      resource: 'https://api.codexia.example/api',
+      authorizationServer: 'https://user:pass@api.codexia.example/api/auth',
+    }),
   );
 });
