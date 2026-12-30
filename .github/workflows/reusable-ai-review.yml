@@ -15,6 +15,8 @@ on:
         value: ${{ jobs.prepare.outputs.head_sha }}
       merge_base_sha:
         value: ${{ jobs.prepare.outputs.merge_base_sha }}
+      source_artifact_id:
+        value: ${{ jobs.prepare.outputs.source_artifact_id }}
 permissions: {}
 jobs:
   prepare:
@@ -28,6 +30,7 @@ jobs:
       base_sha: ${{ steps.identity.outputs.base_sha }}
       head_sha: ${{ steps.identity.outputs.head_sha }}
       merge_base_sha: ${{ steps.identity.outputs.merge_base_sha }}
+      source_artifact_id: ${{ steps.source.outputs.artifact-id }}
     steps:
       - name: 信頼済み受付元の確認
         shell: bash
@@ -35,6 +38,7 @@ jobs:
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == 'yohn-jp/codexia' ]]
           [[ "$GITHUB_REF" == 'refs/heads/main' ]]
+          [[ "$GITHUB_REF_PROTECTED" == 'true' ]]
           [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]
           [[ "$GITHUB_WORKFLOW_REF" == 'yohn-jp/codexia/.github/workflows/ai-review.yml@refs/heads/main' ]]
       - name: GitHub APIから固定対象を解決
@@ -61,6 +65,7 @@ jobs:
           [[ "$base" =~ ^[0-9a-f]{40}$ ]]
           main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
           [[ "$base" == "$main" ]]
+          [[ "$base" == "$GITHUB_SHA" && "$base" == "$GITHUB_WORKFLOW_SHA" ]]
           merge_base="$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$HEAD_SHA" --jq '.merge_base_commit.sha')"
           [[ "$merge_base" =~ ^[0-9a-f]{40}$ ]]
 
@@ -83,3 +88,44 @@ jobs:
             printf 'base: `%s`\n\nhead: `%s`\n\nmerge-base: `%s`\n\n' "$base" "$HEAD_SHA" "$merge_base"
             printf '受付のみ。AIレビュー、推論、判定、投稿は実施していない。\n'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: 固定Git sourceを非実行データとして準備
+        shell: bash
+        env:
+          BASE_SHA: ${{ steps.identity.outputs.base_sha }}
+          HEAD_SHA: ${{ steps.identity.outputs.head_sha }}
+          MERGE_BASE_SHA: ${{ steps.identity.outputs.merge_base_sha }}
+          GIT_CONFIG_NOSYSTEM: "1"
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_ATTR_NOSYSTEM: "1"
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "${RUNNER_TEMP}/ai-review.XXXXXX")"
+          output="$RUNNER_TEMP/ai-review-input"
+          mkdir "$output"
+          source="$work/source.git"
+
+          # checkoutせず、固定された3つのtreeだけをGit objectとして取得する。
+          git init --bare --template= "$source"
+          git -C "$source" -c core.hooksPath=/dev/null -c fetch.fsckObjects=true \
+            fetch --depth=1 --no-tags --no-recurse-submodules --no-auto-maintenance \
+            "https://github.com/yohn-jp/codexia.git" \
+            "$BASE_SHA:refs/heads/review-base" \
+            "$HEAD_SHA:refs/heads/review-head" \
+            "$MERGE_BASE_SHA:refs/heads/review-merge-base"
+          for entry in "review-base:$BASE_SHA" "review-head:$HEAD_SHA" "review-merge-base:$MERGE_BASE_SHA"; do
+            [[ "$(git -C "$source" rev-parse --verify "refs/heads/${entry%%:*}^{commit}")" == "${entry#*:}" ]]
+          done
+          git -C "$source" diff --no-ext-diff --no-textconv --no-color --find-renames --full-index \
+            "$MERGE_BASE_SHA" "$HEAD_SHA" -- > "$output/changes.patch"
+          git -C "$source" diff --no-ext-diff --no-textconv --find-renames --raw -z \
+            "$MERGE_BASE_SHA" "$HEAD_SHA" -- > "$output/changes.raw"
+          # Git管理領域だけを梱包する。候補treeのパスやsymlinkは展開しない。
+          tar -C "$work" -cf "$output/source.tar" source.git
+      - uses: actions/upload-artifact@v7.0.2
+        id: source
+        with:
+          name: ai-review-input
+          path: ${{ runner.temp }}/ai-review-input/
+          if-no-files-found: error
+          retention-days: 1
