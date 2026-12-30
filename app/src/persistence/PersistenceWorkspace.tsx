@@ -1158,8 +1158,13 @@ export function PersistenceWorkspace({
   const revealManuscript: NonNullable<BrowserModuleContext['revealManuscript']> = range => {
     const current = readManuscript();
     if (current?.documentPath !== range.documentPath || current.text !== range.text) return false;
+    const reveal = () => editorRef.current?.revealRange(range.text, range.start, range.end) ?? false;
     requestPanel({ id: 'editor' });
-    return editorRef.current?.revealRange(range.text, range.start, range.end) ?? false;
+    if (!reading) return reveal();
+    // The editor is hidden while reading; it can only scroll to the range once it is shown again.
+    setReading(false);
+    requestAnimationFrame(reveal);
+    return true;
   };
   const modulePanels = availableModulePanels({
     items: workspaceContributions(contributions, modules),
