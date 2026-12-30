@@ -152,7 +152,7 @@ Object.freeze(
 
 async function runDeploy(
   key,
-  { approved = false, faultPath, stage = `deploy-${key}-${randomUUID()}`, varsFile, allowFailure = false, sourceDirectory } = {},
+  { approved = false, omitBackup = false, faultPath, stage = `deploy-${key}-${randomUUID()}`, varsFile, allowFailure = false, sourceDirectory } = {},
 ) {
   assert.match(stage, /^[a-z0-9-]+$/u);
   assert.equal(typeof approved, 'boolean');
@@ -165,6 +165,7 @@ async function runDeploy(
     codexia_lifecycle_candidate_key: key,
     codexia_initial_install_approved: approved,
     codexia_database_initialization_approved: approved,
+    ...(omitBackup ? { codexia_backup_omission_approved: true } : {}),
     ...(faultPath ? { codexia_lifecycle_fault_path: faultPath } : {}),
   };
   const vars = join(tmp, `${stage}-input.json`);
