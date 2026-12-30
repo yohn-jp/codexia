@@ -357,6 +357,33 @@ test('a failed Cookie Session logout keeps the editor protected and lets the aut
   expect(await session.json()).toBeNull();
 });
 
+// A dispatched pageshow starts the session check of a restored page. It does not restore anything from bfcache.
+test('a pageshow session check gives the manuscript its focus, caret and Undo history back', async ({ page, authorizeAuthor }) => {
+  await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Return focus', 'Manuscript.');
+  await manuscriptEditor(page).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('ab');
+  await page.keyboard.press('ArrowLeft');
+
+  let confirm!: () => void;
+  const confirmed = new Promise<void>(resolve => {
+    confirm = resolve;
+  });
+  await page.route('**/api/session', async route => {
+    await confirmed;
+    await route.continue();
+  });
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(manuscriptEditor(page)).toBeHidden();
+  confirm();
+
+  await expect(manuscriptEditor(page)).toBeFocused();
+  await page.keyboard.type('X');
+  await expect(manuscriptEditor(page)).toHaveText('Manuscript.aXb');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(manuscriptEditor(page)).toHaveText('Manuscript.ab');
+});
+
 test('a failed pageshow session check cannot retry logout while the latest manuscript is unprotected', async ({
   page,
   authorizeAuthor,
