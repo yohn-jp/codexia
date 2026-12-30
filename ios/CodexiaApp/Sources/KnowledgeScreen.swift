@@ -23,7 +23,8 @@ private func typeLabel(_ type: String?) -> String {
 }
 
 struct KnowledgeScreen: View {
-    let account: AccountSession
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject var account: AccountSession
     let projectID: String
 
     @State private var nodes: [Node] = []
@@ -32,10 +33,16 @@ struct KnowledgeScreen: View {
     @State private var message: String?
     @State private var loading = true
     @State private var readGeneration = 0
+    @State private var projectVersion: Int64?
+    @State private var expectedProjectVersion: Int64?
 
-    init(account: AccountSession, projectID: String) {
+    init(account: AccountSession, projectID: String, initialQuery: String = "",
+         expectedProjectVersion: Int64? = nil) {
         self.account = account
         self.projectID = projectID
+        _expectedProjectVersion = State(initialValue: expectedProjectVersion)
+        _query = State(initialValue: initialQuery)
+        _projectVersion = State(initialValue: expectedProjectVersion)
     }
 
     var body: some View {
@@ -46,7 +53,7 @@ struct KnowledgeScreen: View {
             ForEach(Array(nodes.enumerated()), id: \.offset) { _, node in
                 if let id = node.id {
                     NavigationLink {
-                        NodeScreen(account: account, projectID: projectID, nodeID: id)
+                        NodeScreen(account: account, projectID: projectID, nodeID: id, projectVersion: projectVersion)
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(node.name ?? "名称なし")
@@ -71,6 +78,7 @@ struct KnowledgeScreen: View {
             let generation = readGeneration
             nodes = []
             nextCursor = nil
+            projectVersion = expectedProjectVersion
             message = nil
             loading = true
             try? await Task.sleep(for: .milliseconds(query.isEmpty ? 0 : 300))
@@ -78,10 +86,29 @@ struct KnowledgeScreen: View {
             await load(continuing: false)
         }
         .refreshable { await load(continuing: false) }
+        .onChange(of: account.allows("read", projectID: projectID)) { _, allowed in
+            readGeneration += 1
+            nodes = []
+            nextCursor = nil
+            loading = false
+            if allowed { Task { await load(continuing: false) } }
+        }
+        .onChange(of: account.projectEventGeneration) { _, _ in
+            expectedProjectVersion = nil
+            projectVersion = nil
+            Task { await load(continuing: false) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            expectedProjectVersion = nil
+            projectVersion = nil
+            Task { await load(continuing: false) }
+        }
     }
 
     private func load(continuing: Bool) async {
-        guard !continuing || (!loading && nextCursor != nil) else { return }
+        guard account.allows("read", projectID: projectID),
+              !continuing || (!loading && nextCursor != nil) else { return }
         readGeneration += 1
         let generation = readGeneration
         let requestedQuery = query
@@ -92,18 +119,25 @@ struct KnowledgeScreen: View {
         let cursor = continuing ? nextCursor : nil
         let text = requestedQuery.isEmpty ? nil : requestedQuery
         do {
-            let page = try await account.read { client in
-                try await client.persistence_nodes_get(.init(
-                    path: .init(projectId: projectID), query: .init(q: text, limit: 50, cursor: cursor)
-                )).ok.body.json
-            }
-            guard !Task.isCancelled, generation == readGeneration, requestedQuery == query else { return }
+            let page = try await account.loadKnowledge(projectID: projectID, query: text, cursor: cursor,
+                projectVersion: projectVersion ?? expectedProjectVersion)
+            guard !Task.isCancelled, generation == readGeneration, requestedQuery == query,
+                  account.allows("read", projectID: projectID) else { return }
             nodes = continuing ? nodes + page.nodes : page.nodes
             nextCursor = page.nextCursor
-            message = nodes.isEmpty
-                ? (text == nil ? "登録された知識はありません。" : "一致する知識はありません。") : nil
+            projectVersion = page.projectVersion > 0 ? page.projectVersion : nil
+            if page.isOfflineSnapshot && !page.knowledgeAvailable {
+                message = "知識は端末に取得されていません。"
+            } else if page.isOfflineSnapshot && nodes.isEmpty {
+                message = "取得済みの知識に一致する内容はありません。未取得の知識は表示されません。"
+            } else if page.isOfflineSnapshot {
+                message = "オフラインです。端末に取得済みの知識を表示しています。"
+            } else {
+                message = nodes.isEmpty ? (text == nil ? "登録された知識はありません。" : "一致する知識はありません。") : nil
+            }
         } catch {
-            guard !Task.isCancelled, generation == readGeneration, requestedQuery == query else { return }
+            guard !Task.isCancelled, generation == readGeneration, requestedQuery == query,
+                  account.allows("read", projectID: projectID) else { return }
             message = failureMessage(error)
         }
     }
@@ -118,15 +152,18 @@ private struct NodeScreen: View {
     let account: AccountSession
     let projectID: String
     let nodeID: String
+    let projectVersion: Int64?
 
     var body: some View {
         RemoteContent {
             try await account.read { client in
                 let body = try await client.persistence_node_get(.init(
-                    path: .init(projectId: projectID, nodeId: nodeID)
+                    path: .init(projectId: projectID, nodeId: nodeID),
+                    query: .init(projectVersion: projectVersion.flatMap(Int32.init(exactly:)))
                 )).ok.body.json
                 let evidence = try await client.persistence_node_evidence_get(.init(
-                    path: .init(projectId: projectID, nodeId: nodeID)
+                    path: .init(projectId: projectID, nodeId: nodeID),
+                    query: .init(projectVersion: projectVersion.flatMap(Int32.init(exactly:)))
                 )).ok.body.json
                 return NodeDetail(body: body, evidence: evidence.evidence ?? [])
             }
@@ -151,7 +188,8 @@ private struct NodeScreen: View {
                             let other = relation.sourceId == nodeID ? relation.targetId : relation.sourceId
                             if let other {
                                 NavigationLink(relation._type ?? "関係") {
-                                    NodeScreen(account: account, projectID: projectID, nodeID: other)
+                                    NodeScreen(account: account, projectID: projectID, nodeID: other,
+                                        projectVersion: projectVersion)
                                 }
                             }
                         }

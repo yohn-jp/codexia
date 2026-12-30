@@ -244,7 +244,7 @@ actor FixtureServer: ClientTransport {
                       createdAt: Self.date, updatedAt: Self.date),
             ]))
         case "persistence_documents_get":
-            return try json(Schema.PersistenceDocumentListResponse(documents: projectDocuments))
+            return try json(Schema.PersistenceDocumentListResponse(documents: projectDocuments, projectVersion: 1))
         case "persistence_document_get":
             guard let document = projectDocuments.first(where: { $0.id == documentID }) else { return notFound() }
             let wanted = query["revision"] ?? document.headRevisionId
@@ -252,7 +252,7 @@ actor FixtureServer: ClientTransport {
             return try json(Schema.PersistenceDocumentGetResponse(document: document, revision: .init(
                 id: revision.id, projectId: revision.projectId, documentId: revision.documentId,
                 parentRevisionId: revision.parentRevisionId, markdown: revision.markdown,
-                sha256: revision.sha256, authorId: revision.authorId, createdAt: revision.createdAt)))
+                sha256: revision.sha256, authorId: revision.authorId, createdAt: revision.createdAt), projectVersion: 1))
         case "persistence_document_patch":
             let reply: (HTTPResponse, HTTPBody?)
             do { reply = owned ? try patch(documentID, payload) : notFound() }

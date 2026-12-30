@@ -165,6 +165,7 @@ test('generated Fastify document response schema preserves PostgreSQL DTOs and a
         createdAt: '2026-11-23T00:00:00Z',
         projectionMetadata: { source: 'postgres' },
       },
+      projectVersion: 12,
     }),
   });
 
@@ -194,7 +195,7 @@ test('generated document listing validates limit and passes the persistence defa
     schema: documentList.schema as FastifySchema,
     handler: async request => {
       acceptedLimits.push(request.query.limit);
-      return { documents: [] };
+      return { documents: [], projectVersion: 12 };
     },
   });
 

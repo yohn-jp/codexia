@@ -880,7 +880,7 @@ UID: OBL-REQ-UI-001-O01
 TITLE: REQ-UI-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [UX契約](../design/UX-CONTRACT.sdoc)、[iOSアーキテクチャ](../architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/launcher.tsx
-SURFACE_IDENTIFIERS: nativeIosView=LibraryView; nativeIosView=SettingsScreen; nativeIosView=ProjectScreen; nativeIosView=ProductEditorScreen; nativeIosView=OnDeviceSummarySheet; nativeIosView=AuthoringView
+SURFACE_IDENTIFIERS: nativeIosView=LibraryView; nativeIosView=SettingsScreen; nativeIosView=ProjectScreen; nativeIosView=ProductEditorScreen; nativeIosView=OnDeviceSummarySheet; nativeIosView=AuthoringView; nativeIosView=ReadingDictionarySearchScreen
 TEST_IDS: TEST-UI-001-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-UI-001, 親要求] の成立を確認する。
@@ -892,6 +892,8 @@ RELATIONS:
   PATH: app/src/launcher.tsx
 - TYPE: File
   PATH: ios/CodexiaApp/Sources/CodexiaApp.swift
+- TYPE: File
+  PATH: ios/CodexiaApp/Sources/ProjectScreen.swift
 - TYPE: File
   PATH: ios/CodexiaEditor/Sources/CodexiaEditor/AuthoringView.swift
 
