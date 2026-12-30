@@ -167,10 +167,9 @@ function validateWindow(window) {
 // These are prerequisites of changing the DB/Backend, not of publishing a compatible Frontend.
 const backendOnlyBlockers = new Set([
   'database-schema-plan-unverified',
-  'destructive-schema-change-without-backup',
   'missing-backup-destination',
 ]);
-// Ordinary missing backup is a separately approvable risk; it is not itself a hard deferral.
+// A confirmed missing destination is an explicitly approvable risk, including a destructive schema plan.
 const mustDeferBackend = reason => backendOnlyBlockers.has(reason) && reason !== 'missing-backup-destination';
 
 /** A verified same-epoch UI may proceed while the Backend is deferred; retain the actual reasons. */
@@ -282,8 +281,8 @@ export function createDeploymentPlan({
   const requiredApprovals =
     candidateRoute === 'R6' && intent === 'adopt' ? ['database-adoption', 'publication'] : [...mutationApprovals[candidateRoute]];
   if (candidateRoute === 'R3' && restored) requiredApprovals.push('recovery', 'publication');
-  // The pre-change backup of a schema change is made and verified (encrypted, off-VM admission) by the update transaction
-  // itself after the writer stops and before the DDL; no earlier receipt can stand in for it.
+  // Unless omission is explicitly approved, the update transaction makes and verifies the pre-change backup
+  // after the writer stops and before the DDL; no earlier receipt can stand in for it.
   // A physical schema change is an explicit, separately approved change of an otherwise ordinary update.
   if (backupOmission) requiredApprovals.push('backup-omission');
   // The Preflight blocks every epoch difference other than a forward advance.

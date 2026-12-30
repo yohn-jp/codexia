@@ -18,7 +18,7 @@ STATEMENT: >>>
 
 **種別: 正本・規範的設計。** 通常互換更新R8はVMローカルを先行完成させる。運用者が認定済みmain成果物の候補を選択・承認し、共通Preflight・互換性検査・host lock・backup・公開gate・rollbackを実行する。将来のActions起動アダプターでも処理を再実装しない。
 
-R8のBackend/DB更新はConsole設定済みのVM内backup実行主体を用い、GitHubへ資格・復号鍵を渡さない。保存先が未設定と実観測できた場合に限り、その更新Planへの明示省略を承認できる。自動承認不可、host lock下で再観測し、設定済みの失敗・不明を省略へ置換しない。既存journal・配備記録に復元点なしを記録する。破壊的DB操作・API epoch更新の省略は不可。
+R8のBackend/DB更新はConsole設定済みのVM内backup実行主体を用い、GitHubへ資格・復号鍵を渡さない。保存先が未設定と実観測できた場合に限り、その更新Planへの明示省略を承認できる。自動承認不可、host lock下で再観測し、設定済みの失敗・不明を省略へ置換しない。既存journal・配備記録に復元点なしを記録する。破壊的DB操作も保存先の未設定を実観測した場合は、具体的なDB差分とデータ喪失・復元不能のリスクを提示し、既存のDB変更承認に加えて明示省略を承認できる。API epoch更新には引き続き事前保全を要求する。
 
 [LINK: DOC-VERIFICATION-CI-CD, CI/CD 規範]、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment]、[LINK: DOC-DEPLOYMENT-IAC, IaC]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] を補完し、独立した release authority を追加しない。
 <<<

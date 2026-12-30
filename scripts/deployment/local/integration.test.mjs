@@ -160,14 +160,17 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       };
       assert.equal(
         await runLocalBootstrap({ command: 'run', deps: s.deps }),
-        blocker === 'normal' ? EXIT.OK : EXIT.NEEDS_ACTION,
+        ['normal', 'destructive'].includes(blocker) ? EXIT.OK : EXIT.NEEDS_ACTION,
         s.notices.join('\n'),
       );
       assert.deepEqual(approvals, blocker === 'changed' ? ['cloudflare-r8', 'r8-without-backup'] : ['cloudflare-r8']);
       if (blocker === 'schema') assert.match(s.notices.join('\n'), /DBスキーマの変更計画を確認できません/u);
-      if (blocker === 'destructive') assert.match(s.notices.join('\n'), /破壊的DB変更には検証済みバックアップが必要/u);
+      if (blocker === 'destructive') {
+        assert.equal(s.calls()[0].vars.codexia_backup_omission_approved, true);
+        assert.equal(s.calls()[0].vars.codexia_database_schema_change_approved, true);
+      }
       assert.equal(s.readWorld().edge.ingressConverged, blocker !== 'backup');
-      assert.equal(s.calls().length, blocker === 'normal' ? 1 : 0);
+      assert.equal(s.calls().length, ['normal', 'destructive'].includes(blocker) ? 1 : 0);
       assert.equal(s.uploads.length, ['backup', 'changed'].includes(blocker) ? 0 : 1);
     } finally {
       s.cleanup();
