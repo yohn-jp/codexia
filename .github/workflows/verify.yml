@@ -473,7 +473,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Unmount Chromium SquashFS
-        if: always() && matrix.group == 'trace'
+        if: always() && steps.chromium-input.outcome == 'success'
         shell: bash
         run: bash scripts/ci/browser/squashfs.sh unmount
   profile_core:

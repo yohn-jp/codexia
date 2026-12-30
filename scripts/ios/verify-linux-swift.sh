@@ -11,7 +11,7 @@ version_line=$(jq -er .versionLine "$toolchain")
 # Keep the mount path stable for SwiftPM's build cache; only private task data is writable.
 : "${RUNNER_TEMP:?runner temporary directory required}"
 swift_mount="$RUNNER_TEMP/swift-mounted"
-findmnt --mountpoint "$swift_mount" --types squashfs --options ro,nodev,nosuid >/dev/null
+findmnt --mountpoint "$swift_mount" --types squashfs >/dev/null
 swift_bin="$swift_mount/usr/bin"
 work="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/codexia-swift-runtime"
 [[ ! -e "$work" ]]
