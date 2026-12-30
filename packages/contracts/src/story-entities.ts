@@ -71,3 +71,109 @@ export async function readAllStoryEntities(
     error: { code: 'snapshot_mismatch', message: 'The project kept changing while its Story entities were read', retryable: true },
   };
 }
+
+/** Author-facing wording of Story entity types, shared by the Story panels and the Core subject reference. */
+export const STORY_TYPE_LABELS: Readonly<Record<string, string>> = {
+  character: '人物',
+  location: '場所',
+  item: '持ち物・道具',
+  faction: '勢力',
+  event: '出来事',
+  thread: '伏線',
+  scene: '場面',
+  chapter: '章',
+  volume: '巻',
+  arc: '物語の流れ',
+  lore: '設定',
+  dialogue_sketch: '会話スケッチ',
+};
+
+export const STORY_RELATION_LABELS: Readonly<Record<string, string>> = {
+  plants: '仕込む',
+  advances: '進める',
+  payoff: '回収する',
+  planted: '仕込んだ場面',
+  related: '関連',
+  affiliated: '所属',
+};
+
+export interface StoryEntityField {
+  key: string;
+  label: string;
+  kind?: 'text' | 'textarea' | 'list' | 'number' | 'ref' | 'refs';
+  refType?: string;
+}
+
+/** The fields each Story entity type has, in the order they are shown and edited. */
+export const STORY_ENTITY_FIELDS: Readonly<Record<string, readonly StoryEntityField[]>> = {
+  character: [
+    { key: 'aliases', label: '別名', kind: 'list' },
+    { key: 'status', label: '状態' },
+    { key: 'folder', label: '分類フォルダー' },
+  ],
+  location: [
+    { key: 'region', label: '地域' },
+    { key: 'description', label: '説明', kind: 'textarea' },
+    { key: 'tags', label: 'タグ', kind: 'list' },
+  ],
+  item: [
+    { key: 'category', label: '種類' },
+    { key: 'owner', label: '持ち主', kind: 'ref', refType: 'character' },
+    { key: 'status', label: '状態' },
+    { key: 'tags', label: 'タグ', kind: 'list' },
+  ],
+  faction: [
+    { key: 'leader', label: '指導者', kind: 'ref', refType: 'character' },
+    { key: 'members', label: '構成員', kind: 'refs', refType: 'character' },
+    { key: 'status', label: '状態' },
+    { key: 'tags', label: 'タグ', kind: 'list' },
+  ],
+  event: [
+    { key: 'date', label: '物語内の日付' },
+    { key: 'location', label: '場所', kind: 'ref', refType: 'location' },
+    { key: 'summary', label: '要約', kind: 'textarea' },
+    { key: 'tags', label: 'タグ', kind: 'list' },
+  ],
+  thread: [
+    { key: 'status', label: '状態' },
+    { key: 'resolution', label: '回収する場面', kind: 'ref', refType: 'scene' },
+    { key: 'keywords', label: 'キーワード', kind: 'list' },
+    { key: 'tags', label: 'タグ', kind: 'list' },
+  ],
+  scene: [
+    { key: 'title', label: '題名' },
+    { key: 'goal', label: '場面の目的', kind: 'textarea' },
+    { key: 'conflict', label: '葛藤', kind: 'textarea' },
+    { key: 'date', label: '物語内の日付' },
+    { key: 'pov', label: '視点人物', kind: 'ref', refType: 'character' },
+    { key: 'location', label: '場所', kind: 'ref', refType: 'location' },
+    { key: 'appears', label: '登場する項目', kind: 'refs' },
+    { key: 'mentions', label: '言及される項目', kind: 'refs' },
+    { key: 'tags', label: 'タグ', kind: 'list' },
+  ],
+  chapter: [
+    { key: 'title', label: '題名' },
+    { key: 'summary', label: '要約', kind: 'textarea' },
+    { key: 'order', label: '順序', kind: 'number' },
+  ],
+  volume: [
+    { key: 'title', label: '題名' },
+    { key: 'summary', label: '要約', kind: 'textarea' },
+    { key: 'order', label: '順序', kind: 'number' },
+  ],
+  arc: [
+    { key: 'status', label: '状態' },
+    { key: 'resolution', label: '結末' },
+    { key: 'threads', label: '関わる伏線', kind: 'refs', refType: 'thread' },
+    { key: 'tags', label: 'タグ', kind: 'list' },
+  ],
+  lore: [
+    { key: 'aliases', label: '別名', kind: 'list' },
+    { key: 'summary', label: '要約', kind: 'textarea' },
+    { key: 'tags', label: 'タグ', kind: 'list' },
+  ],
+  dialogue_sketch: [
+    { key: 'title', label: '題名' },
+    { key: 'tags', label: 'タグ', kind: 'list' },
+  ],
+};

@@ -1,5 +1,6 @@
+import type { SnapshotId } from '@codexia/contracts';
 import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import type { PersistenceAnchorView } from '../../api';
 import { useWorkAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
@@ -15,6 +16,12 @@ import { persistenceLabels } from '../labels';
 import * as knowledgeStyle from '../PersistenceKnowledge.css';
 import * as linkActions from '../PersistenceLinkActions.css';
 import * as noticeStyle from '../PersistenceNotice.css';
+import { StorySubjectDetail, StorySubjectList, storyName, storyTypeLabel } from '../subject/StorySubjects';
+import { SubjectTabs } from '../subject/SubjectTabs';
+import { linkedKnowledge, soleKnowledgeSubject } from '../subject/subject';
+import * as subjectStyle from '../subject/subject.css';
+import { type StorySubject, useStoryLinks, useStoryList } from '../subject/useStorySubjects';
+import type { SubjectHub } from '../subject/useSubjectHub';
 import type { ActiveStructure, WorkspaceSaveProjection } from '../useAuthoringProjection';
 import type { DocumentEvidence } from '../useDocumentEvidence';
 import type { Knowledge } from '../useKnowledge';
@@ -43,6 +50,13 @@ export function KnowledgePanel({ children }: { children: ReactNode }) {
  * The knowledge of the work: candidates, search, the selected node's inspector and the evidence linked to it. The
  * reads and writes belong to the Knowledge feature; a chosen evidence is opened through the workspace's command.
  */
+/** What the reference surface needs from the workspace to show Story entities; null without the Story module. */
+export interface StorySurface {
+  snapshot: SnapshotId | null;
+  sceneOpener: (scene: StorySubject) => (() => void) | null;
+  onEdit: (entityId: string) => void;
+}
+
 export function KnowledgeSection({
   idPrefix,
   project,
@@ -59,7 +73,14 @@ export function KnowledgeSection({
   documentEvidence,
   openNodeEvidence,
   onReturnToManuscript,
+  hub,
+  story,
+  termReference,
 }: {
+  hub: SubjectHub;
+  story: StorySurface | null;
+  /** The reference document of the manuscript term that led here, if any. */
+  termReference: (() => void) | null;
   idPrefix: string;
   project: { id: string; version: number } | null;
   projectId: string;
@@ -81,6 +102,48 @@ export function KnowledgeSection({
   const { nodes, nodeId, selectedNode } = knowledge;
   const { canWrite } = useWorkAccess(projectId);
   const document = active?.document.projectId === selectedNode?.projectId ? active?.document : undefined;
+  const storyList = useStoryList(projectId, story?.snapshot ?? null);
+  const storyLinks = useStoryLinks(projectId, story?.snapshot ?? null);
+  const storyById = useMemo(
+    () => new Map((storyList.state === 'ready' ? storyList.data : []).map(entity => [entity.id, entity])),
+    [storyList],
+  );
+  const links = story && storyLinks.state === 'ready' ? storyLinks.data : [];
+  const { subject, tab, replace } = hub;
+  const storyEntityId = story && subject?.kind === 'story' ? subject.id : '';
+  // An entity with one explicit association is the same subject as that Knowledge: one detail shows both.
+  const sameKnowledge = storyEntityId ? soleKnowledgeSubject(links, storyEntityId) : null;
+  useEffect(() => {
+    if (sameKnowledge) replace({ kind: 'knowledge', id: sameKnowledge });
+  }, [sameKnowledge]);
+  const linkedEntityIds = subject?.kind === 'knowledge' ? (links.find(link => link.knowledgeId === subject.id)?.storyEntityIds ?? []) : [];
+  const [linkedEntity] = linkedEntityIds.length === 1 ? linkedEntityIds.map(id => storyById.get(id)) : [];
+  const storyOnly = storyEntityId && !sameKnowledge ? storyById.get(storyEntityId) : undefined;
+  const openStory = (entityId: string) => hub.open({ kind: 'story', id: entityId });
+  const linkedName = (id: string): string => {
+    const entity = storyById.get(id);
+    return entity ? storyName(entity) : id;
+  };
+  const storyOptions = useMemo(
+    () =>
+      [...storyById.values()]
+        .filter(entity => !['manuscript', 'volume', 'chapter', 'scene'].includes(entity.type))
+        .map(entity => ({ id: entity.id, label: `${storyName(entity)}（${storyTypeLabel(entity.type)}）` })),
+    [storyById],
+  );
+  const storyDetail = (entity: StorySubject) =>
+    story && (
+      <StorySubjectDetail
+        projectId={projectId}
+        snapshot={story.snapshot}
+        entity={entity}
+        entities={storyById}
+        tab={tab}
+        onOpen={openStory}
+        sceneOpener={story.sceneOpener}
+        onEdit={story.onEdit}
+      />
+    );
   return (
     <section className={knowledgeStyle.panel}>
       <h2 className={knowledgeStyle.heading}>作品内の知識</h2>
@@ -193,11 +256,16 @@ export function KnowledgeSection({
                 <option value="event">出来事</option>
                 <option value="setting">設定</option>
                 <option value="term">用語</option>
-                {knowledge.extraTypes.map(type => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
+                <option value="organization">組織</option>
+                <option value="item">道具</option>
+                <option value="thread">伏線</option>
+                {knowledge.extraTypes
+                  .filter(type => !['organization', 'item', 'thread'].includes(type))
+                  .map(type => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
               </Select>
             </div>
             <div>
@@ -264,7 +332,7 @@ export function KnowledgeSection({
             <button
               type="button"
               className={`${knowledgeStyle.item} ${node.id === nodeId ? 'is-selected' : ''}`}
-              onClick={() => knowledge.select(node)}
+              onClick={() => hub.open({ kind: 'knowledge', id: node.id }, node)}
             >
               <span>{node.name}</span>
               <small className={knowledgeStyle.meta}>
@@ -305,6 +373,58 @@ export function KnowledgeSection({
           </Button>
         </div>
       )}
+      {story ? (
+        <StorySubjectList
+          read={storyList}
+          links={storyLinks}
+          query={knowledge.query}
+          typeFilter={knowledge.typeFilter}
+          statusFilter={knowledge.statusFilter}
+          selectedId={storyEntityId}
+          onOpen={openStory}
+        />
+      ) : null}
+      {subject !== null && (
+        <div className={subjectStyle.header} data-subject-kind={subject.kind} data-subject-id={subject.id}>
+          {hub.canGoBack ? (
+            <Button type="button" tone="ghost" size="compact" onClick={hub.back}>
+              前の対象へ戻る
+            </Button>
+          ) : null}
+          {storyOnly ? <h3 className={subjectStyle.title}>{storyName(storyOnly)}</h3> : null}
+          {termReference && subject.kind === 'knowledge' && (
+            <Button type="button" tone="ghost" size="compact" onClick={termReference}>
+              用語の参照文書を開く
+            </Button>
+          )}
+        </div>
+      )}
+      {storyEntityId && !storyOnly && storyList.state === 'ready' && !sameKnowledge && (
+        <p role="status">このStoryの項目は現在の版にありません。</p>
+      )}
+      {storyOnly ? (
+        <SubjectTabs idPrefix={idPrefix} tab={tab} onTab={hub.setTab}>
+          {linkedKnowledge(links, storyOnly.id).length > 0 ? (
+            <div className={subjectStyle.group}>
+              <p className={subjectStyle.note}>複数の知識が関連付けられています。表示する知識を選んでください。</p>
+              {linkedKnowledge(links, storyOnly.id).map(link => (
+                <Button
+                  key={link.knowledgeId}
+                  type="button"
+                  tone="outline"
+                  size="compact"
+                  onClick={() => hub.open({ kind: 'knowledge', id: link.knowledgeId })}
+                >
+                  知識「{link.name}」を開く
+                </Button>
+              ))}
+            </div>
+          ) : (
+            storyLinks.state === 'ready' && <p className={subjectStyle.note}>関連付けられた知識はありません（Storyのみ）。</p>
+          )}
+          {storyDetail(storyOnly)}
+        </SubjectTabs>
+      ) : null}
       {nodeId &&
         !selectedNode &&
         (knowledge.selectionError ? (
@@ -315,70 +435,86 @@ export function KnowledgeSection({
           <p role="status">知識詳細を読み込んでいます。</p>
         ))}
       {selectedNode !== null && knowledge.draftKey !== null && (
-        <KnowledgeContextInspector
-          key={knowledge.draftKey}
-          node={selectedNode}
-          nodes={nodes}
-          draft={knowledge.draft}
-          onDraftChange={knowledge.updateDraft}
-          documentId={document?.id}
-          revisionId={document ? active?.revision.id : undefined}
-          clean={Boolean(active && !saveProjection.dirty && !hasConflict && saveProjection.save === 'saved')}
-          selectedEvidenceId={selectedEvidenceId ?? ''}
-          anchors={document ? documentEvidence.savedAnchors : noEvidence}
-          anchorsError={document ? (documentEvidence.issue?.message ?? '') : ''}
-          ensureRevision={documentEvidence.ensureRevision}
-          onOpenEvidence={item => void openNodeEvidence(item)}
-          onDataChanged={() => knowledge.refresh({ projectId: selectedNode.projectId })}
-          onChanged={() => {
-            knowledge.reloadSelected({ projectId: selectedNode.projectId, nodeId: selectedNode.id });
-            void documentEvidence.reload({ projectId: selectedNode.projectId });
-          }}
-          detail={knowledge.detail}
-          linked={knowledge.linkedEvidence ?? noEvidence}
-          projectVersion={project?.version}
-          readError={knowledge.detailError || knowledge.evidenceError}
-          documents={outlineReadyProject === projectId ? documents : null}
-          documentsError={outlineError}
-          onNodeUpdate={knowledge.nodeChanged}
-          onMerge={(target, source) => knowledge.merged(target, source)}
-        />
-      )}
-      {selectedNode !== null && (
-        <section className={knowledgeStyle.nested} aria-label={persistenceLabels.nodeEvidence}>
-          <h3>{selectedNode.name}の根拠</h3>
-          {Boolean(knowledge.evidenceError) && <p role="alert">{knowledge.evidenceError}</p>}
-          {!knowledge.evidenceError && selectedNodeEvidence === null && <p role="status">根拠を読み込んでいます。</p>}
-          {selectedNodeEvidence?.length === 0 && <p className={knowledgeStyle.note}>この知識にリンクされた根拠はありません。</p>}
-          <ul className={`pg-node-evidence-list ${knowledgeStyle.list}`}>
-            {selectedNodeEvidence?.map(item => {
-              const { anchor, quote } = item;
-              const link = item.mentions.find(({ link }) => link.nodeId === selectedNode.id)?.link;
-              const title = documents.find(document => document.id === anchor.documentId)?.title;
-              const status =
-                anchor.status === 'confirmed'
-                  ? '確認済みの根拠'
-                  : anchor.status === 'orphaned'
-                    ? orphanedLabel(anchor.fromUtf16, anchor.toUtf16)
-                    : anchor.status === 'needs_review'
-                      ? '位置の再確認が必要'
-                      : '確認待ち';
-              return (
-                <li className={knowledgeStyle.listItem} key={anchor.id}>
-                  <button className={knowledgeStyle.item} type="button" disabled={!title} onClick={() => void openNodeEvidence(item)}>
-                    <span>{title ?? '文書不明'}</span>
-                    <q className={knowledgeStyle.quote}>{quote || '引用なし'}</q>
-                    <small className={knowledgeStyle.meta}>
-                      {link?.status === 'confirmed' ? '確定リンク' : '候補リンク'} · {status}
-                      {item.quoteSource?.historical ? ' · 過去の版からの引用' : ''}
-                      {item.quoteSource === null ? ' · 引用の出典を確認できません' : ''}
-                    </small>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+        <SubjectTabs idPrefix={idPrefix} tab={tab} onTab={hub.setTab}>
+          <KnowledgeContextInspector
+            tab={tab}
+            onOpenNode={node => hub.open({ kind: 'knowledge', id: node.id }, node)}
+            storyOptions={storyOptions}
+            key={knowledge.draftKey}
+            node={selectedNode}
+            nodes={nodes}
+            draft={knowledge.draft}
+            onDraftChange={knowledge.updateDraft}
+            documentId={document?.id}
+            revisionId={document ? active?.revision.id : undefined}
+            clean={Boolean(active && !saveProjection.dirty && !hasConflict && saveProjection.save === 'saved')}
+            selectedEvidenceId={selectedEvidenceId ?? ''}
+            anchors={document ? documentEvidence.savedAnchors : noEvidence}
+            anchorsError={document ? (documentEvidence.issue?.message ?? '') : ''}
+            ensureRevision={documentEvidence.ensureRevision}
+            onOpenEvidence={item => void openNodeEvidence(item)}
+            onDataChanged={() => knowledge.refresh({ projectId: selectedNode.projectId })}
+            onChanged={() => {
+              knowledge.reloadSelected({ projectId: selectedNode.projectId, nodeId: selectedNode.id });
+              void documentEvidence.reload({ projectId: selectedNode.projectId });
+            }}
+            detail={knowledge.detail}
+            linked={knowledge.linkedEvidence ?? noEvidence}
+            projectVersion={project?.version}
+            readError={knowledge.detailError || knowledge.evidenceError}
+            documents={outlineReadyProject === projectId ? documents : null}
+            documentsError={outlineError}
+            onNodeUpdate={knowledge.nodeChanged}
+            onMerge={(target, source) => knowledge.merged(target, source)}
+          />
+          <section hidden={tab !== 'appearances'} className={knowledgeStyle.nested} aria-label={persistenceLabels.nodeEvidence}>
+            <h3>{selectedNode.name}の根拠</h3>
+            {Boolean(knowledge.evidenceError) && <p role="alert">{knowledge.evidenceError}</p>}
+            {!knowledge.evidenceError && selectedNodeEvidence === null && <p role="status">根拠を読み込んでいます。</p>}
+            {selectedNodeEvidence?.length === 0 && <p className={knowledgeStyle.note}>この知識にリンクされた根拠はありません。</p>}
+            <ul className={`pg-node-evidence-list ${knowledgeStyle.list}`}>
+              {selectedNodeEvidence?.map(item => {
+                const { anchor, quote } = item;
+                const link = item.mentions.find(({ link }) => link.nodeId === selectedNode.id)?.link;
+                const title = documents.find(document => document.id === anchor.documentId)?.title;
+                const status =
+                  anchor.status === 'confirmed'
+                    ? '確認済みの根拠'
+                    : anchor.status === 'orphaned'
+                      ? orphanedLabel(anchor.fromUtf16, anchor.toUtf16)
+                      : anchor.status === 'needs_review'
+                        ? '位置の再確認が必要'
+                        : '確認待ち';
+                return (
+                  <li className={knowledgeStyle.listItem} key={anchor.id}>
+                    <button className={knowledgeStyle.item} type="button" disabled={!title} onClick={() => void openNodeEvidence(item)}>
+                      <span>{title ?? '文書不明'}</span>
+                      <q className={knowledgeStyle.quote}>{quote || '引用なし'}</q>
+                      <small className={knowledgeStyle.meta}>
+                        {link?.status === 'confirmed' ? '確定リンク' : '候補リンク'} · {status}
+                        {item.quoteSource?.historical ? ' · 過去の版からの引用' : ''}
+                        {item.quoteSource === null ? ' · 引用の出典を確認できません' : ''}
+                      </small>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+          {linkedEntity ? storyDetail(linkedEntity) : null}
+          {linkedEntityIds.length > 1 && (
+            <div className={subjectStyle.group}>
+              <p className={subjectStyle.note}>
+                Storyの関連先の候補が複数あります。概要の「Storyとの明示的な関連付け」で一つに定めてください。
+              </p>
+              {linkedEntityIds.map(id => (
+                <Button key={id} type="button" tone="outline" size="compact" onClick={() => openStory(id)}>
+                  {linkedName(id)}を開く
+                </Button>
+              ))}
+            </div>
+          )}
+        </SubjectTabs>
       )}
     </section>
   );

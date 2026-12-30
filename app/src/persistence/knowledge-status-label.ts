@@ -19,6 +19,9 @@ const KNOWLEDGE_TYPE_LABELS: Record<string, string> = {
   setting: '設定',
   term: '用語',
   object: '物・道具',
+  organization: '組織',
+  item: '道具',
+  thread: '伏線',
 };
 
 export const ASSERTION_MODALITY_LABELS: Record<string, string> = {

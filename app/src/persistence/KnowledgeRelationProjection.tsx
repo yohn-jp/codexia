@@ -25,12 +25,15 @@ export function KnowledgeRelationProjection({
   relations,
   actionsDisabled,
   onStatusChange,
+  onOpenNode,
 }: {
   node: KnowledgeNode;
   nodes: KnowledgeNode[];
   relations: KnowledgeRelation[];
   actionsDisabled: boolean;
   onStatusChange: (relation: KnowledgeRelation, status: KnowledgeRelation['status']) => void;
+  /** Moves the reference surface to this node. */
+  onOpenNode: (node: KnowledgeNode) => void;
 }) {
   const uniqueElementId = useId();
   const [showInactive, setShowInactive] = useState(false);
@@ -272,6 +275,9 @@ export function KnowledgeRelationProjection({
             </Button>
           </header>
           <p className={styles.guidance}>知識一覧の選択と編集状態は変わっていません。</p>
+          <Button type="button" tone="outline" size="compact" className={styles.button} onClick={() => onOpenNode(openNode)}>
+            この知識の詳細へ移る
+          </Button>
           {Boolean(peekLoading) && (
             <p className={styles.loading} role="status">
               関係先の詳細を読み込んでいます。
