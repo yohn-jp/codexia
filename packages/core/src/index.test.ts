@@ -3290,7 +3290,7 @@ test('a module ChangeSet registers typed writes against the action snapshot and 
   await assert.rejects(
     core.proposeModuleChange('story', snapshot, { ...input, evidence: [], operations: [{ ...write, content: null }] }, author),
     {
-      code: 'idempotency_conflict',
+      code: 'proposal_identity_conflict',
     },
   );
   await assert.rejects(core.proposeModuleChange('nlp', snapshot, input, author), { code: 'invalid_change_set' });
