@@ -112,7 +112,7 @@ function attributionRow(
         dialogueText: attribution.text,
         speakerEntityId: picker.value || null,
       });
-      status.textContent = result.proposal
+      status.textContent = result.changeSet
         ? '確定案をレビューキューに作成しました。承認後に正本へ反映されます。'
         : '確定案を作成できませんでした。';
     } catch (error) {
@@ -766,7 +766,7 @@ function mountEvaluation(root: HTMLElement, context: BrowserModuleContext, form:
     status.textContent = '訂正ログと確定済みの台詞からモデルを学習し、比較しています…';
     try {
       const result = await invoke(context, 'speaker.retraining.run', {});
-      status.textContent = `学習例 ${String(result.trainExampleCount)} · 検証精度 ${(Number(result.accuracyWithoutModel) * 100).toFixed(1)}% → ${(Number(result.accuracyWithModel) * 100).toFixed(1)}%（${Number(result.deltaPt).toFixed(1)} pt） · ${result.adopted ? '採用条件を通過' : '採用条件未達。既存モデルを保持'}${result.adoptionProposal ? '。モデル採用案をレビューキューへ送りました。' : ''}`;
+      status.textContent = `学習例 ${String(result.trainExampleCount)} · 検証精度 ${(Number(result.accuracyWithoutModel) * 100).toFixed(1)}% → ${(Number(result.accuracyWithModel) * 100).toFixed(1)}%（${Number(result.deltaPt).toFixed(1)} pt） · ${result.adopted ? '採用条件を通過' : '採用条件未達。既存モデルを保持'}${result.adoptionChangeSet ? '。モデル採用案をレビューキューへ送りました。' : ''}`;
     } catch (error) {
       appendWarning(status, error);
     } finally {

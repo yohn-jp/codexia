@@ -23,7 +23,7 @@ const actionData = {
     ],
     provider: 'local',
   },
-  'assistant.rewrite.propose': { proposal: { id: 'local-rewrite-proposal' } },
+  'assistant.rewrite.propose': { changeSet: { id: 'local-rewrite-proposal' } },
   'assistant.aspect.review': { findings: [{ aspect: 'tempo', finding: '間を少し短くできます。' }] },
   'assistant.aspect.review.preview': { prompt: '章レビューのローカルプロンプト' },
   'assistant.context.preview': { parts: [{ kind: 'manuscript', value: '実際の原稿' }] },
@@ -127,7 +127,7 @@ try {
       actionId === 'assistant.context.prompt.preview' && input.question === '切り替える前の質問'
         ? { system: '根拠に基づきます。', prompt: '前の場面の入力' }
         : actionData[actionId];
-    return { ok: true, snapshot, data, ...(data.proposal ? { proposals: [data.proposal] } : {}) };
+    return { ok: true, snapshot, data };
   });
   await page.evaluate(async base => {
     const { browserModule } = await import(`${base}/src/browser.ts`);

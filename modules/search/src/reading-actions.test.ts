@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assertChangeOperation, type ChangeOperation, type ModuleActionContext, type SnapshotReader } from '@codexia/contracts';
+import type { ModuleActionContext, ModuleChangeOperation, ModuleChangeSetProposal, SnapshotReader } from '@codexia/contracts';
 import { createReadingActions } from './reading-actions.js';
 import { parseReadingDictionary, READING_DICTIONARY_PATH } from './readings.js';
 
 const snapshot = { projectId: 'reading-fixture', projectVersion: 3 };
 
 function harness(stored: string | null) {
-  const proposed: ChangeOperation[] = [];
+  const proposed: ModuleChangeOperation[] = [];
+  const evidence: NonNullable<ModuleChangeSetProposal['evidence']>[number][] = [];
   const reader = {
     snapshot,
     async read(path: string) {
@@ -18,9 +19,10 @@ function harness(stored: string | null) {
     projectId: snapshot.projectId,
     reader,
     signal: new AbortController().signal,
-    async propose(operations: ChangeOperation[]) {
-      proposed.push(...operations);
-      return { id: 'proposal' };
+    async proposeChangeSet(input: ModuleChangeSetProposal) {
+      proposed.push(...input.operations);
+      evidence.push(...(input.evidence ?? []));
+      return { id: 'change-1', projectId: snapshot.projectId };
     },
   } as unknown as ModuleActionContext;
   const run = async (id: string, input: unknown) => {
@@ -28,20 +30,20 @@ function harness(stored: string | null) {
     assert.ok(action);
     return action.invoke(action.inputSchema.parse(input), context);
   };
-  return { run, proposed };
+  return { run, proposed, evidence };
 }
 
 const stored = JSON.stringify({ schemaVersion: 1, entries: [{ id: 'reading-1', surface: '佳苗', readings: ['かなえ'] }] });
 
 test('a proposal writes the whole dictionary against the revision it read and leaves other entries', async () => {
-  const { run, proposed } = harness(stored);
+  const { run, proposed, evidence } = harness(stored);
   const result = await run('search.readings.propose', { surface: ' エルディア王国 ', readings: ['えるでぃあおうこく'], kind: '国家' });
   assert.equal(result.ok, true);
   const [operation] = proposed;
-  assert.ok(operation);
-  assertChangeOperation(operation);
-  assert.equal(operation.writes[0]?.revision, 'a'.repeat(64));
-  const next = parseReadingDictionary(JSON.parse(operation.writes[0]?.content ?? ''));
+  assert.ok(operation?.type === 'module.artifact.save' && operation.content !== null);
+  assert.equal(operation.path, READING_DICTIONARY_PATH);
+  assert.equal(evidence[0]?.paths[0]?.revision, 'a'.repeat(64));
+  const next = parseReadingDictionary(JSON.parse(operation.content));
   assert.deepEqual(next.entries.map(entry => entry.surface).sort(), ['エルディア王国', '佳苗']);
 });
 

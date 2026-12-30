@@ -350,7 +350,7 @@ function mountLint(root: HTMLElement, context: BrowserModuleContext, form: Panel
     status.textContent = '開いている場面を読み、整形案を作成しています…';
     try {
       const data = await invoke(context, 'diagnostics.proposeLintFix', { path });
-      status.textContent = data.proposal ? '整形案をレビューに送りました。承認後に反映されます。' : '本文に変更はありません。';
+      status.textContent = data.changeSet ? '整形案をレビューに送りました。承認後に反映されます。' : '本文に変更はありません。';
       text.value = String(data.body ?? text.value);
     } catch (error) {
       status.textContent = failure(error, '場面を開き直して、もう一度実行してください。');

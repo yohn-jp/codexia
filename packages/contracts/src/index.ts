@@ -517,6 +517,16 @@ export type ModuleChangeOperation = { effect: EffectClass } & (
     }
   | { type: 'module.record.save'; key: string; value: Record<string, unknown>; expectedVersion: number | null }
 );
+/** Register a module proposal on a host that admits Native ChangeSets. */
+export function registerChangeSet(
+  context: Pick<ModuleActionContext, 'proposeChangeSet'>,
+  input: ModuleChangeSetProposal,
+  signal?: AbortSignal,
+): Promise<NativeChangeSetReference> {
+  if (!context.proposeChangeSet)
+    throw Object.assign(new Error('This host cannot register change proposals'), { code: 'proposal_unavailable' });
+  return context.proposeChangeSet(input, signal);
+}
 /** One indivisible module proposal: it is approved, rejected and applied as a whole. */
 export interface ModuleChangeSetProposal {
   /** Retry identity; the same identity with a different payload is rejected. */

@@ -1,15 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  ActionResult,
-  ChangeOperation,
-  FileRevision,
-  ModuleAction,
-  ModuleActionContext,
-  ModuleContext,
-  ProposalEvidence,
-  SnapshotId,
-} from '@codexia/contracts';
-import { assertProjectPath, codePointLength, snapshotScopeRevision } from '@codexia/contracts';
+import type { ActionResult, ModuleAction, ModuleActionContext, ModuleContext, ProposalEvidence, SnapshotId } from '@codexia/contracts';
+import { assertProjectPath, codePointLength, registerChangeSet } from '@codexia/contracts';
 import {
   buildEmbeddablePassages,
   type CandidateTerm,
@@ -373,27 +364,6 @@ async function readSettings(context: ModuleActionContext): Promise<{ settings: S
   return { settings: { schemaVersion: 1, rerankerEnabled: settings.rerankerEnabled }, revision: file.revision };
 }
 
-function operation(
-  context: ModuleActionContext,
-  path: string,
-  revision: string | null,
-  content: string,
-  message: string,
-  effect: 'metadata' | 'project-settings',
-  additionalReads: FileRevision[] = [],
-): ChangeOperation {
-  return {
-    id: `semantic-${randomUUID()}`,
-    generation: 0,
-    projectId: context.reader.snapshot.projectId,
-    baseProjectVersion: context.reader.snapshot.projectVersion,
-    effect,
-    reads: [{ path, revision }, ...additionalReads],
-    writes: [{ path, revision, content }],
-    message,
-  };
-}
-
 function parseDismissals(content: string): Set<string> {
   const ids = new Set<string>();
   for (const line of content.split('\n')) {
@@ -707,12 +677,6 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
       const sourceReads = await Promise.all(
         uniquePaths.map(async path => ({ path, revision: (await context.reader.read(path))?.revision ?? null })),
       );
-      const readScopes = await Promise.all(
-        ['bible', 'plot'].map(async prefix => ({
-          prefix,
-          revision: await snapshotScopeRevision(context.reader, prefix),
-        })),
-      );
       const evidence: ProposalEvidence = {
         id: randomUUID(),
         snapshot: context.reader.snapshot,
@@ -727,18 +691,15 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
           evidenceB: candidate.evidenceB,
         },
       };
-      const dismissal = operation(
+      const changeSet = await registerChangeSet(
         context,
-        DISMISSALS_PATH,
-        revision,
-        next,
-        'Dismiss semantic contradiction candidate',
-        'metadata',
-        sourceReads,
+        {
+          operations: [{ type: 'module.artifact.save', effect: 'metadata', path: DISMISSALS_PATH, content: next }],
+          evidence: [evidence],
+        },
+        context.signal,
       );
-      dismissal.readScopes = readScopes;
-      const proposal = await context.propose([dismissal], [evidence], undefined, context.signal);
-      return { ok: true, snapshot: context.reader.snapshot, data: { candidateId, dismissed: true, proposal } } as ActionResult;
+      return { ok: true, snapshot: context.reader.snapshot, data: { candidateId, dismissed: true, changeSet } } as ActionResult;
     }),
     defineModuleAction('semantic.settings.read', 'read', emptyInput, async (_raw, context) => {
       const { settings } = await readSettings(context);
@@ -765,22 +726,24 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
       const { revision } = await readSettings(context);
       const settings: SemanticSettings = { schemaVersion: 1, rerankerEnabled: input.rerankerEnabled };
       const content = `${JSON.stringify(settings, null, 2)}\n`;
-      const proposal = await context.propose(
-        [operation(context, SETTINGS_PATH, revision, content, 'Update semantic search settings', 'project-settings')],
-        [
-          {
-            id: randomUUID(),
-            snapshot: context.reader.snapshot,
-            module: 'semantic',
-            kind: 'semantic_settings_update',
-            paths: [{ path: SETTINGS_PATH, revision }],
-            details: settings,
-          },
-        ],
-        undefined,
+      const changeSet = await registerChangeSet(
+        context,
+        {
+          operations: [{ type: 'module.artifact.save', effect: 'project-settings', path: SETTINGS_PATH, content }],
+          evidence: [
+            {
+              id: randomUUID(),
+              snapshot: context.reader.snapshot,
+              module: 'semantic',
+              kind: 'semantic_settings_update',
+              paths: [{ path: SETTINGS_PATH, revision }],
+              details: settings,
+            },
+          ],
+        },
         context.signal,
       );
-      return { ok: true, snapshot: context.reader.snapshot, data: { settings, proposal } } as ActionResult;
+      return { ok: true, snapshot: context.reader.snapshot, data: { settings, changeSet } } as ActionResult;
     }),
     defineModuleAction(
       'semantic.task.status',
