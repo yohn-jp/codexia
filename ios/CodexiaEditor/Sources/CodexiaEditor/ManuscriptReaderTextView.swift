@@ -1,0 +1,240 @@
+#if canImport(UIKit) && canImport(SwiftUI)
+import CoreText
+import Foundation
+import SwiftUI
+import UIKit
+
+private indirect enum ReaderMarkup {
+    case ruby(base: String, reading: String)
+    case emphasis(ReaderMarkdown)
+}
+
+private struct ReaderMarkdown {
+    var source: String
+    var markup: [(token: String, value: ReaderMarkup)]
+}
+
+private func prepareReaderMarkdown(_ source: String, tokenPrefix: String) -> ReaderMarkdown {
+    prepareReaderMarkdown(parseManuscriptMarkup(source), tokenPrefix: tokenPrefix)
+}
+
+private func prepareReaderMarkdown(_ nodes: [ManuscriptMarkupNode], tokenPrefix: String) -> ReaderMarkdown {
+    var parts: [String] = []
+    var markup: [(token: String, value: ReaderMarkup)] = []
+
+    for (index, node) in nodes.enumerated() {
+        if case let .text(value, _) = node {
+            parts.append(value)
+            continue
+        }
+        let token = "\u{E000}\(tokenPrefix)\(index)\u{E001}"
+        switch node {
+        case let .ruby(base, reading, _, _):
+            markup.append((token, .ruby(base: base, reading: reading)))
+        case let .bouten(children, _, _):
+            let nested = prepareReaderMarkdown(children, tokenPrefix: "\(tokenPrefix)E\(index)")
+            markup.append((token, .emphasis(nested)))
+        case .text:
+            break
+        }
+        parts.append(token)
+    }
+    return ReaderMarkdown(source: parts.joined(), markup: markup)
+}
+
+@MainActor
+private func readerFont(size: CGFloat, weight: UIFont.Weight, traits: UIFontDescriptor.SymbolicTraits = []) -> UIFont {
+    let system = UIFont.systemFont(ofSize: size, weight: weight)
+    var descriptor = system.fontDescriptor.withDesign(.serif) ?? system.fontDescriptor
+    if !traits.isEmpty, let styled = descriptor.withSymbolicTraits(traits) { descriptor = styled }
+    return UIFont(descriptor: descriptor, size: size)
+}
+
+@MainActor
+func manuscriptReaderAttributedText(_ source: String, font: UIFont) -> NSAttributedString {
+    renderReaderMarkdown(prepareReaderMarkdown(source, tokenPrefix: UUID().uuidString.replacingOccurrences(of: "-", with: "")), font: font)
+}
+
+@MainActor
+private func renderReaderMarkdown(_ prepared: ReaderMarkdown, font: UIFont) -> NSAttributedString {
+    let markdown = (try? AttributedString(markdown: prepared.source)) ?? AttributedString(prepared.source)
+    let result = NSMutableAttributedString(attributedString: NSAttributedString(markdown))
+    let fullRange = NSRange(location: 0, length: result.length)
+    if result.length > 0 { result.addAttribute(.font, value: font, range: fullRange) }
+
+    var offset = 0
+    for run in markdown.runs {
+        let length = String(markdown[run.range].characters).utf16.count
+        let range = NSRange(location: offset, length: length)
+        offset += length
+        guard let intent = run.inlinePresentationIntent else { continue }
+        let weight: UIFont.Weight = intent.contains(.stronglyEmphasized) ? .bold : .regular
+        var traits: UIFontDescriptor.SymbolicTraits = []
+        if intent.contains(.emphasized) { traits.insert(.traitItalic) }
+        let runFont = readerFont(size: font.pointSize, weight: weight, traits: traits)
+        result.addAttribute(.font, value: runFont, range: range)
+    }
+
+    for item in prepared.markup.reversed() {
+        let range = (result.string as NSString).range(of: item.token)
+        guard range.location != NSNotFound else { continue }
+        switch item.value {
+        case let .ruby(base, reading):
+            let attributes = result.attributes(at: range.location, effectiveRange: nil)
+            let replacement = NSMutableAttributedString(string: base, attributes: attributes)
+            let annotation = CTRubyAnnotationCreateWithAttributes(.auto, .auto, .before, reading as CFString, [:] as CFDictionary)
+            if replacement.length > 0 {
+                replacement.addAttribute(NSAttributedString.Key(kCTRubyAnnotationAttributeName as String), value: annotation,
+                                         range: NSRange(location: 0, length: replacement.length))
+            }
+            result.replaceCharacters(in: range, with: replacement)
+        case let .emphasis(content):
+            let replacement = NSMutableAttributedString(attributedString: renderReaderMarkdown(content, font: font))
+            applyBouten(to: replacement)
+            result.replaceCharacters(in: range, with: replacement)
+        }
+    }
+    return result
+}
+
+/// Place emphasis on the side opposite the reading so nested ruby remains intact.
+private func applyBouten(to text: NSMutableAttributedString) {
+    let key = NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)
+    let original = NSAttributedString(attributedString: text)
+    original.enumerateAttribute(key, in: NSRange(location: 0, length: original.length)) { value, range, _ in
+        let base = (original.string as NSString).substring(with: range)
+        if let value {
+            let ruby = value as! CTRubyAnnotation
+            guard let reading = CTRubyAnnotationGetTextForPosition(ruby, .before) else { return }
+            let marks = String(repeating: "﹅", count: base.count) as CFString
+            var annotations: [Unmanaged<CFString>?] = [
+                Unmanaged.passUnretained(reading), Unmanaged.passUnretained(marks), nil, nil
+            ]
+            let combined = withExtendedLifetime((reading, marks)) {
+                CTRubyAnnotationCreate(.distributeLetter, .auto, 0.5, &annotations)
+            }
+            text.addAttribute(key, value: combined, range: range)
+        } else {
+            var offset = range.location
+            for character in base {
+                let length = String(character).utf16.count
+                if !character.isWhitespace {
+                    let dot = CTRubyAnnotationCreateWithAttributes(.center, .none, .after, "﹅" as CFString, [:] as CFDictionary)
+                    text.addAttribute(key, value: dot, range: NSRange(location: offset, length: length))
+                }
+                offset += length
+            }
+        }
+    }
+}
+
+private final class ManuscriptReaderTextContainer: NSTextContainer {
+    var isVertical = false
+
+    override var layoutOrientation: NSLayoutManager.TextLayoutOrientation {
+        isVertical ? .vertical : .horizontal
+    }
+}
+
+struct ManuscriptReaderTextView: UIViewRepresentable {
+    let text: String
+    let size: CGFloat
+    let layout: ManuscriptReaderLayout
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UITextView {
+        let container = ManuscriptReaderTextContainer(size: .zero)
+        let view = UITextView(usingTextLayoutManager: true)
+        view.textLayoutManager?.textContainer = container
+        view.delegate = context.coordinator
+        view.isEditable = false
+        view.isSelectable = true
+        view.isScrollEnabled = true
+        view.backgroundColor = .clear
+        view.textContainerInset = UIEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
+        view.textContainer.lineFragmentPadding = 0
+        view.adjustsFontForContentSizeCategory = true
+        view.accessibilityIdentifier = "reader.text"
+        context.coordinator.container = container
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        let coordinator = context.coordinator
+        let needsRerender = coordinator.renderedSource != text || coordinator.renderedSize != size
+        if needsRerender {
+            if coordinator.renderedSource != nil {
+                coordinator.position = coordinator.visibleUTF16Offset(in: view)
+            }
+            if coordinator.renderedSource != text {
+                coordinator.prepared = prepareReaderMarkdown(text, tokenPrefix: UUID().uuidString.replacingOccurrences(of: "-", with: ""))
+                coordinator.renderedSource = text
+            }
+            let selection = view.selectedRange
+            guard let prepared = coordinator.prepared else { return }
+            view.attributedText = renderReaderMarkdown(prepared, font: readerFont(size: size, weight: .regular))
+            let textLength = (view.text as NSString).length
+            let selectionStart = min(selection.location, textLength)
+            view.selectedRange = NSRange(location: selectionStart, length: min(selection.length, textLength - selectionStart))
+            coordinator.renderedSize = size
+            coordinator.position = min(coordinator.position, textLength)
+            Task { @MainActor in coordinator.restorePosition(in: view) }
+        }
+
+        let vertical = layout == .vertical
+        if coordinator.isVertical != vertical {
+            if !needsRerender { coordinator.position = coordinator.visibleUTF16Offset(in: view) }
+            coordinator.isVertical = vertical
+            coordinator.container?.isVertical = vertical
+            if let textLayoutManager = view.textLayoutManager {
+                let documentRange = textLayoutManager.documentRange
+                textLayoutManager.invalidateLayout(for: documentRange)
+            }
+            view.semanticContentAttribute = vertical ? .forceRightToLeft : .unspecified
+            view.alwaysBounceHorizontal = vertical
+            view.alwaysBounceVertical = !vertical
+            view.setNeedsLayout()
+            Task { @MainActor in coordinator.restorePosition(in: view) }
+        }
+        coordinator.container?.isVertical = vertical
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        fileprivate var container: ManuscriptReaderTextContainer?
+        fileprivate var prepared: ReaderMarkdown?
+        var renderedSource: String?
+        var renderedSize: CGFloat?
+        var isVertical = false
+        var position = 0
+        private var restoringPosition = false
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            guard !restoringPosition, let view = scrollView as? UITextView else { return }
+            position = visibleUTF16Offset(in: view)
+        }
+
+        func visibleUTF16Offset(in view: UITextView) -> Int {
+            let point = isVertical
+                ? CGPoint(x: view.bounds.maxX - view.textContainerInset.right - 1, y: view.bounds.minY + view.textContainerInset.top + 1)
+                : CGPoint(x: view.bounds.minX + view.textContainerInset.left + 1, y: view.bounds.minY + view.textContainerInset.top + 1)
+            guard let textPosition = view.closestPosition(to: point) else { return position }
+            return view.offset(from: view.beginningOfDocument, to: textPosition)
+        }
+
+        func restorePosition(in view: UITextView) {
+            guard view.bounds.width > 0, view.bounds.height > 0,
+                  let textPosition = view.position(from: view.beginningOfDocument, offset: position) else { return }
+            view.layoutIfNeeded()
+            let caret = view.caretRect(for: textPosition)
+            let inset = view.textContainerInset
+            let point = isVertical
+                ? CGPoint(x: max(-inset.right, caret.maxX - view.bounds.width + inset.right), y: max(-inset.top, caret.minY - inset.top))
+                : CGPoint(x: max(-inset.left, caret.minX - inset.left), y: max(-inset.top, caret.minY - inset.top))
+            restoringPosition = true
+            view.setContentOffset(point, animated: false)
+            restoringPosition = false
+        }
+    }
+}
+#endif
