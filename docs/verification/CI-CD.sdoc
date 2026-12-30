@@ -344,7 +344,7 @@ STATEMENT: >>>
 
 基盤イメージのdigest更新は、Renovateの更新候補が承認制である間、既存のレビューとsmoke testを通じて行う。配布元digestの変更は全対象Browser E2Eの受入を要求する。[LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計] の機能、セキュリティ、アクセシビリティの義務と端末認定の分離を維持する。配布物の更新では既存のブラウザイメージ発行Workflowが固定OCI digestからZstd level 1・256KiBブロックで生成し、生成元・生成手順・SHA-256・Manifest digestを記録する。GHCRのCI専用Packageへの書き込みは公式リポジトリmainの発行処理に限定し、Verifyはpackages:readで固定Manifest digestをORASに渡して取得する。固定版ORAS自体もSHA-256照合してから実行する。製品ReleaseにCI配布物を置かず、既存参照のdigestは保持し、pin更新を別途レビューする。初回配布物の生成元・手順は [固定producer commit](https://github.com/yohn-jp/codexia/blob/8a81179bbbd8fd846373cdb22ccdbb8a6e7facda/scripts/ci/browser/publish-squashfs.sh) と [生成・GHCR登録の実行証跡](https://github.com/yohn-jp/codexia/actions/runs/46987234651) に固定する。取得・マウント・実行・終了処理、PostgreSQL readiness、待機、クリティカルパスと累積Runner時間を既存OCI方式と比較する。実験単体の成功を認定証跡とせず、更新時も同一候補のBrowser E2EとCertificationを要求する。PRのsupersession以外の認定・リリース実行をキャンセルしない。
 
-Linux Swiftのツールチェーン配布も同じCI専用OCI Artifact発行経路を利用する。公式アーカイブのURL、SHA-256、コンパイラ識別を既存の `scripts/ios/swift-linux-toolchain.json` で固定し、版更新時に限り公式リポジトリmainの既存発行Workflowでアーカイブ照合・展開・SquashFS生成を行う。生成元アーカイブSHA-256、配布物SHA-256とManifest digestを束縛し、消費側の切替は実配布物の固定digestを確認した後に行う。通常Verifyでの再圧縮、未検証の配布物使用、Swift package root・試験境界の変更は行わない。
+Linux Swiftのツールチェーン配布も同じCI専用OCI Artifact発行経路を利用する。公式アーカイブのURL、SHA-256、コンパイラ識別を既存の `scripts/ios/swift-linux-toolchain.json` で固定し、版更新時に限り公式リポジトリmainの既存発行Workflowでアーカイブ照合・展開・SquashFS生成を行う。生成元アーカイブSHA-256、配布物SHA-256とManifest digestを束縛し、消費側は固定Manifest digestと配布物SHA-256を同じ正本に保持し、生成元アーカイブSHA-256と一致する配布物だけを既存SquashFS取込処理で検証し、読み取り専用でマウントする。資格情報は取得専用stepに限定し、Swiftの生成・試験には引き継がない。終了時にアンマウントする。通常Verifyでのアーカイブ取得・再圧縮、未検証の配布物使用、Swift package root・試験境界の変更は行わない。
 <<<
 
 [[/SECTION]]

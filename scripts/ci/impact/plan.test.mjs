@@ -1026,6 +1026,8 @@ test('Linux Swift verification follows SwiftPM and generation inputs even in ful
       'pnpm-lock.yaml',
       'pnpm-workspace.yaml',
       ...SWIFT_LINUX_RECIPES,
+      'scripts/ci/browser/squashfs.sh',
+      'scripts/ci/browser/install-oras.sh',
       '.github/workflows/verify.yml',
       'scripts/ci/execution/group.mjs',
       'scripts/ci/execution/parallel.mjs',

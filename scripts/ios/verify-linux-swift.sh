@@ -7,32 +7,29 @@ if [[ ${1:-} == --wait-for-workspace ]]; then wait_for_workspace=true; shift; fi
 [[ "$(uname -s):$(uname -m)" == Linux:x86_64 ]]
 toolchain=scripts/ios/swift-linux-toolchain.json
 version_line=$(jq -er .versionLine "$toolchain")
-url=$(jq -er .url "$toolchain")
-sha256=$(jq -er .sha256 "$toolchain")
-# A stable toolchain and scratch location is required for SwiftPM build cache reuse.
-# The runner is disposable; refuse pre-existing toolchain paths instead of reusing unverified binaries.
+# The workflow verifies and mounts the fixed Swift SquashFS before the task.
+# Keep the mount path stable for SwiftPM's build cache; only private task data is writable.
+: "${RUNNER_TEMP:?runner temporary directory required}"
+swift_mount="$RUNNER_TEMP/swift-mounted"
+findmnt --mountpoint "$swift_mount" --types squashfs --options ro,nodev,nosuid >/dev/null
+swift_bin="$swift_mount/usr/bin"
 work="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/codexia-swift-runtime"
 [[ ! -e "$work" ]]
 mkdir -m 700 "$work"
 trap 'wait; rm -rf -- "$work"' EXIT
 
-# The Python generator environment and Swift archive are independent.
+# Prepare the private Python environment while G5 owns the checkout.
 bash scripts/shared/python-env.sh create python3 "$work/yaml" PyYAML==6.0.3 &
 yaml_pid=$!
 
-curl --fail --location --silent --show-error --retry 2 --connect-timeout 10 --max-time 480 \
-  "$url" --output "$work/swift.tar.gz"
-printf '%s  %s\n' "$sha256" "$work/swift.tar.gz" | sha256sum --check --strict
-tar -xzf "$work/swift.tar.gz" -C "$work" --strip-components=1
-rm "$work/swift.tar.gz"
-export PATH="$work/usr/bin:$PATH"
-swift_version=$(swift --version)
+export PATH="$swift_bin:$PATH"
+swift_version=$("$swift_bin/swift" --version)
 printf '%s\n' "$swift_version"
 grep -Fxq "$version_line" <<< "$swift_version"
 grep -Fxq 'Target: x86_64-unknown-linux-gnu' <<< "$swift_version"
 
-# G5 checks an exact, clean checkout. Only the private toolchain and Python
-# environment above may be prepared before the group runner releases it.
+# G5 checks an exact, clean checkout. Only the mounted compiler check and private
+# Python environment above may be prepared before the group runner releases it.
 if "$wait_for_workspace"; then
   IFS= read -r permission
   [[ "$permission" == workspace-ready ]]
