@@ -214,12 +214,13 @@ export function createDeploymentPlan({
     'Invalid external evidence blockers',
   );
   const restored = intent === 'restore' && observation.recoveryOperationId !== undefined;
-  const migrationAxes = ['api-epoch', 'auth-settings', 'oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
+  const frontendDeferralBlockedAxes = ['api-epoch', 'auth-settings', 'oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
+  const incompatibleOrdinaryUpdateAxes = ['oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
   const deferBackendForFrontend =
     intent === 'update' &&
     evidenceBlockers.includes('database-schema-plan-unverified') &&
     observation.changeAxes.includes('frontend') &&
-    !observation.changeAxes.some(axis => migrationAxes.includes(axis));
+    !observation.changeAxes.some(axis => frontendDeferralBlockedAxes.includes(axis));
   const candidateRoute = selectRoute(
     observation.state,
     intent,
@@ -242,7 +243,7 @@ export function createDeploymentPlan({
     state.F === 'compatible' &&
     !epochUpgrade &&
     observation.changeAxes.includes('frontend') &&
-    !observation.changeAxes.some(axis => migrationAxes.includes(axis)) &&
+    !observation.changeAxes.some(axis => frontendDeferralBlockedAxes.includes(axis)) &&
     evidenceBlockers.some(mustDeferBackend);
   const backupOmission =
     candidateRoute === 'R8' && !epochUpgrade && !frontendOnly && evidenceBlockers.includes('missing-backup-destination');
@@ -267,7 +268,8 @@ export function createDeploymentPlan({
     blockers.push('incomplete-state-evidence');
   const changeAxes = changes.filter(key => observation.changeAxes.includes(key));
   const schemaChange = changeAxes.includes('database-schema');
-  if (candidateRoute === 'R8' && changeAxes.some(key => migrationAxes.includes(key))) blockers.push('incompatible-ordinary-update');
+  if (candidateRoute === 'R8' && changeAxes.some(key => incompatibleOrdinaryUpdateAxes.includes(key)))
+    blockers.push('incompatible-ordinary-update');
   const requiresPreservation =
     ['R3', 'R2'].includes(candidateRoute) ||
     (candidateRoute === 'R4' &&
