@@ -3275,3 +3275,69 @@ test('vocabulary source cannot be applied after its document was deleted', async
   await assert.rejects(applyNativeChangeSet(approved));
   assert.equal((await core.listVocabulary(p.id, { offset: 0, limit: 10 })).total, 0);
 });
+
+test('a module ChangeSet registers typed writes against the action snapshot and replays one identity', async () => {
+  const p = await project();
+  const snapshot = (await core.reader(p.id)).snapshot;
+  const path = 'bible/characters/hero/profile.yaml';
+  const write = { type: 'story.artifact.save' as const, effect: 'metadata' as const, path, content: 'id: hero\n' };
+  const input = { proposalId: 'hero', operations: [write] };
+  const author = { actorId: 'author' };
+
+  const reference = await core.proposeModuleChange('story', snapshot, input, author);
+  assert.deepEqual(await core.proposeModuleChange('story', snapshot, input, author), reference);
+  await assert.rejects(
+    core.proposeModuleChange('story', snapshot, { ...input, evidence: [], operations: [{ ...write, content: null }] }, author),
+    {
+      code: 'idempotency_conflict',
+    },
+  );
+  await assert.rejects(core.proposeModuleChange('nlp', snapshot, input, author), { code: 'invalid_change_set' });
+  const proposed = await persistence.read(reader => reader.getChangeSet(p.id, reference.id as ChangeSet['id']));
+  assert.equal(proposed?.status, 'proposed');
+  assert.equal(proposed.provenance.source, 'native-story-change');
+
+  const applied = await core.proposeModuleChange(
+    'story',
+    snapshot,
+    { ...input, proposalId: 'delegated' },
+    { actorId: 'mcp:client:owner', coauthor: { clientId: 'client', subject: 'owner', grantRevision: 1, assertActive() {} } },
+  );
+  assert.equal((await persistence.read(reader => reader.getChangeSet(p.id, applied.id as ChangeSet['id'])))?.status, 'applied');
+  await assert.rejects(core.proposeModuleChange('story', snapshot, { ...input, proposalId: 'late' }, author), {
+    code: 'conflict',
+  });
+});
+
+test('a module ChangeSet creates hierarchy with its Story attributes in one indivisible set', async () => {
+  const p = await project();
+  const snapshot = (await core.reader(p.id)).snapshot;
+  const reference = await core.proposeModuleChange(
+    'story',
+    snapshot,
+    {
+      operations: [
+        { type: 'document.create', effect: 'structure', kind: 'volume', logicalId: 'v1', title: 'Volume' },
+        { type: 'document.create', effect: 'structure', kind: 'chapter', logicalId: 'c1', title: 'Chapter', volumeId: 'v1' },
+        {
+          type: 'document.create',
+          effect: 'structure',
+          kind: 'scene',
+          logicalId: 's1',
+          title: 'Scene',
+          volumeId: 'v1',
+          chapterId: 'c1',
+          markdown: 'body',
+          attributes: { pov: 'hero' },
+        },
+      ],
+    },
+    { actorId: 'mcp:client:owner', coauthor: { clientId: 'client', subject: 'owner', grantRevision: 1, assertActive() {} } },
+  );
+  const changeSet = await persistence.read(reader => reader.getChangeSet(p.id, reference.id as ChangeSet['id']));
+  assert.equal(changeSet?.status, 'applied');
+  const scene = (await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'scene');
+  assert.ok(scene);
+  const mapping = await persistence.read(reader => reader.getModuleRecord(p.id, 'core.document-paths', scene.id));
+  assert.deepEqual(mapping?.value.metadata, { pov: 'hero', id: 's1', title: 'Scene', order: scene.orderKey });
+});

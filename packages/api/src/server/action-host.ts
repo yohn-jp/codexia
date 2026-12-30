@@ -4,6 +4,7 @@ import {
   type ActionResult,
   type ChangeOperation,
   type ChangeProposal,
+  COAUTHOR_EFFECTS,
   isPublishingRecordKey,
   type ModuleAction,
   type ModuleActionContext,
@@ -192,6 +193,38 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
       },
       access,
     };
+    if (access !== 'public') {
+      host.proposeChangeSet = async (moduleId, input, proposalSignal) => {
+        if (source === 'mcp' && authorizeProposal) await authorizeProposal();
+        if (input.proposalId !== undefined && !/^[A-Za-z0-9_-]{1,128}$/u.test(input.proposalId))
+          throw httpFailure(400, 'INVALID_PROPOSAL_ID', 'Proposal ID must contain 1 to 128 letters, numbers, underscores, or hyphens');
+        const assertActive = () => {
+          if (signal.aborted || proposalSignal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
+        };
+        assertActive();
+        const author = source === 'mcp' && receiptReader ? `mcp:${receiptReader.clientId}:${receiptReader.userId}` : actorId;
+        const register = (grant?: CoauthorGrant) =>
+          store.proposeModuleChange(moduleId, reader.snapshot, input, { actorId: author, ...(grant ? { coauthor: grant } : {}) });
+        const reference =
+          source === 'mcp' && withCoauthorGrant
+            ? await withCoauthorGrant((grant, mayApply) => {
+                const delegated =
+                  mayApply(input.operations) &&
+                  input.operations.every(operation => (COAUTHOR_EFFECTS as readonly string[]).includes(operation.effect));
+                if (!grant || !delegated) return register();
+                return register({
+                  ...grant,
+                  assertActive: () => {
+                    assertActive();
+                    grant.assertActive();
+                  },
+                });
+              })
+            : await register();
+        assertActive();
+        return reference;
+      };
+    }
     type RecordScope = Parameters<NonNullable<ActionHostContext['readOwnModuleRecord']>>[0];
     const sameRecordScope = (scope: RecordScope): boolean =>
       scope.access === access && snapshotKey(scope.snapshot) === snapshotKey(reader.snapshot);

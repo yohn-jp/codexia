@@ -63,6 +63,7 @@ import {
   type KnowledgeRelation,
   type LinkAssertionEvidenceCommand,
   type MentionLink,
+  MODULE_CHANGESET_SOURCE,
   type ModuleRecord,
   NOTE_CHANGESET_SOURCE,
   type OpenWorkExportRows,
@@ -1879,6 +1880,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       command.provenance.source === HIERARCHY_UPDATE_SOURCE ||
       command.provenance.source === NOTE_CHANGESET_SOURCE ||
       command.provenance.source === STORY_CHANGESET_SOURCE ||
+      command.provenance.source === MODULE_CHANGESET_SOURCE ||
       scopedModuleRecord
     ) {
       const sourceVersion = command.provenance.details.projectVersion;
@@ -1890,18 +1892,34 @@ export class PostgresTransaction implements PersistenceTransaction {
       readSet = await this.prepareNativeChangeSetReadSet(command.projectId, command.operations, command.readSet);
       await this.assertChangeSetReadSet(command.projectId, readSet);
     }
-    if (scopedModuleRecord || command.provenance.source === STORY_CHANGESET_SOURCE)
+    if (scopedModuleRecord || command.provenance.source === STORY_CHANGESET_SOURCE || command.provenance.source === MODULE_CHANGESET_SOURCE)
       await this.assertChangeSetReadSet(command.projectId, readSet);
     const firstOperation = command.operations[0];
     if (command.provenance.source === VOCABULARY_CHANGESET_SOURCE && firstOperation?.type === 'module.record.save')
       await this.assertVocabularySource(firstOperation.command, true);
-    if (firstOperation?.type === 'document.create' && firstOperation.hierarchy) {
+    if (command.provenance.source === STORY_CHANGESET_SOURCE) {
+      // Parents created earlier in the set exist only at application, which repeats each ordinary check.
+      const pending = new Set<DocumentId>();
+      for (const operation of command.operations) {
+        if (operation.type !== 'document.create' || !operation.hierarchy || !operation.command.documentId) continue;
+        await this.checkHierarchyCreate(operation.command, operation.hierarchy, pending);
+        pending.add(operation.command.documentId);
+      }
+    } else if (firstOperation?.type === 'document.create' && firstOperation.hierarchy) {
       const { documents, mappingRows } = await this.checkHierarchyCreate(firstOperation.command, firstOperation.hierarchy);
       // The validator bound every following operation to this new chapter. Check child identities and paths now,
       // then repeat the ordinary parent check at application once the earlier operation has created the chapter.
       for (const child of command.operations.slice(1)) {
         if (child.type !== 'document.create' || !child.hierarchy) throw validationError('Invalid hierarchy batch');
-        await this.checkHierarchyCreate(child.command, child.hierarchy, firstOperation.command.documentId, { documents, mappingRows });
+        await this.checkHierarchyCreate(
+          child.command,
+          child.hierarchy,
+          new Set(firstOperation.command.documentId ? [firstOperation.command.documentId] : []),
+          {
+            documents,
+            mappingRows,
+          },
+        );
       }
     }
     const id = command.id ?? (randomUUID() as ChangeSetId);
@@ -2005,7 +2023,8 @@ export class PostgresTransaction implements PersistenceTransaction {
       changeSet.provenance.source === 'native-knowledge-service' ||
       changeSet.provenance.source === HIERARCHY_UPDATE_SOURCE ||
       changeSet.provenance.source === NOTE_CHANGESET_SOURCE ||
-      changeSet.provenance.source === STORY_CHANGESET_SOURCE
+      changeSet.provenance.source === STORY_CHANGESET_SOURCE ||
+      changeSet.provenance.source === MODULE_CHANGESET_SOURCE
     ) {
       const sourceVersion = changeSet.provenance.details.projectVersion;
       if (typeof sourceVersion !== 'number' || !Number.isInteger(sourceVersion))
@@ -2307,7 +2326,7 @@ export class PostgresTransaction implements PersistenceTransaction {
   private async checkHierarchyCreate(
     command: CreateDocumentCommand,
     hierarchy: HierarchyDocumentCreate,
-    pendingChapterId?: DocumentId,
+    pending?: ReadonlySet<DocumentId>,
     scope?: { documents: readonly Document[]; mappingRows: readonly ModuleRecord[] },
   ) {
     const { projectId, documentId } = command;
@@ -2351,9 +2370,11 @@ export class PostgresTransaction implements PersistenceTransaction {
     const currentVolume = volume && documentById.get(volume.documentId);
     const currentChapter = chapter && documentById.get(chapter.documentId);
     if (
-      (volume && (currentVolume?.kind !== 'volume' || currentVolume.parentId !== null || !matchesLookup(currentVolume, volume.lookupId))) ||
+      (volume &&
+        !pending?.has(volume.documentId) &&
+        (currentVolume?.kind !== 'volume' || currentVolume.parentId !== null || !matchesLookup(currentVolume, volume.lookupId))) ||
       (chapter &&
-        chapter.documentId !== pendingChapterId &&
+        !pending?.has(chapter.documentId) &&
         (currentChapter?.kind !== 'chapter' ||
           currentChapter.parentId !== volume?.documentId ||
           !matchesLookup(currentChapter, chapter.lookupId)))

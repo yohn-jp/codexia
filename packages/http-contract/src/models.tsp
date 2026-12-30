@@ -974,6 +974,7 @@ model DesktopActionSuccessBody {
   snapshot: SnapshotIdBody;
   data: unknown;
   proposals?: CoreChangeProposalBody[];
+  changeSets?: { id: string; projectId: string; }[];
   ...Record<unknown>;
 }
 

@@ -19,6 +19,8 @@ import {
   FACT_REVIEW_MODULE,
   HIERARCHY_CREATE_SOURCE,
   HIERARCHY_UPDATE_SOURCE,
+  type HierarchyDocumentCreate,
+  hierarchyDocumentPaths,
   type JsonObject,
   type KnowledgeMergeChangeCommand,
   type ProjectId,
@@ -281,7 +283,30 @@ export function validateChangeSetOperations(
       throw validationError('Vocabulary ChangeSets require one versioned vocabulary record update');
     }
   }
+  const createdDocuments = new Map<string, HierarchyDocumentCreate>();
+  const createdLogicalIds = new Set<string>();
   for (const operation of operations) {
+    if (provenance.source === STORY_CHANGESET_SOURCE && operation.type === 'document.create' && operation.hierarchy) {
+      const { documentId } = operation.command;
+      if (!documentId || createdDocuments.has(documentId) || createdLogicalIds.has(operation.hierarchy.logicalId))
+        throw validationError('A Story ChangeSet must create distinct hierarchy documents');
+      createdDocuments.set(documentId, operation.hierarchy);
+      createdLogicalIds.add(operation.hierarchy.logicalId);
+    }
+    // Attributes saved beside a creation replace its initial record, so they keep its identity and paths.
+    if (operation.type === 'story.hierarchy.save') {
+      const created = createdDocuments.get(operation.command.documentId);
+      if (created) {
+        const paths = hierarchyDocumentPaths(created);
+        if (
+          operation.command.expectedVersion !== null ||
+          operation.command.metadataPath !== paths.metadataPath ||
+          operation.command.manuscriptPath !== paths.manuscriptPath ||
+          operation.command.metadata.id !== created.logicalId
+        )
+          throw validationError('Attributes of a new hierarchy document must keep its identity and paths');
+      }
+    }
     if (operation.type === 'story.artifact.save' || operation.type === 'story.hierarchy.save') {
       if (provenance.source !== STORY_CHANGESET_SOURCE || !provenance.actorId?.trim())
         throw validationError('Story source operations require a Story ChangeSet');
@@ -296,7 +321,12 @@ export function validateChangeSetOperations(
       if (operation.type === 'story.artifact.save' && !isStoryArtifactPath(operation.command.path))
         throw validationError('A Story source file must be Story metadata');
     }
-    if (operation.type === 'document.create' && operation.hierarchy !== undefined && provenance.source !== HIERARCHY_CREATE_SOURCE) {
+    if (
+      operation.type === 'document.create' &&
+      operation.hierarchy !== undefined &&
+      provenance.source !== HIERARCHY_CREATE_SOURCE &&
+      provenance.source !== STORY_CHANGESET_SOURCE
+    ) {
       throw validationError('Hierarchy documents require a native hierarchy ChangeSet');
     }
     if (

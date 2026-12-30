@@ -447,7 +447,7 @@ export interface ValueSchema<T = unknown> {
   toJSONSchema?(): object;
 }
 export type ActionResult<T = unknown> =
-  | { ok: true; snapshot: SnapshotId; data: T; proposals?: ChangeProposal[] }
+  | { ok: true; snapshot: SnapshotId; data: T; proposals?: ChangeProposal[]; changeSets?: NativeChangeSetReference[] }
   | { ok: false; snapshot: SnapshotId; error: MachineError };
 /** Optional host-owned history for a source domain task; never grants author approval. */
 export interface DomainJobDescriptor {
@@ -474,6 +474,42 @@ export interface OwnModuleRecordProposal {
 export interface NativeChangeSetReference {
   id: string;
   projectId: string;
+}
+/**
+ * One typed write a module asks Core to register. Observed record versions are resolved by Core against the
+ * action's snapshot; `effect` selects the delegation the write needs.
+ */
+export type ModuleChangeOperation = { effect: EffectClass } & (
+  | { type: 'story.artifact.save'; path: string; content: string | null }
+  | { type: 'story.hierarchy.save'; documentId: string; metadata: Record<string, unknown> }
+  /**
+   * A new volume, chapter or scene with its Story attributes. Parents are named by their author-facing ID and
+   * may be created earlier in the same proposal.
+   */
+  | {
+      type: 'document.create';
+      kind: 'volume' | 'chapter' | 'scene';
+      logicalId: string;
+      title: string;
+      volumeId?: string;
+      chapterId?: string;
+      markdown?: string;
+      attributes?: Record<string, unknown>;
+    }
+  | {
+      type: 'document.save';
+      documentId: string;
+      baseRevisionId: string;
+      changes: readonly { fromUtf16: number; toUtf16: number; insert: string }[];
+    }
+  | { type: 'module.record.save'; key: string; value: Record<string, unknown>; expectedVersion: number | null }
+);
+/** One indivisible module proposal: it is approved, rejected and applied as a whole. */
+export interface ModuleChangeSetProposal {
+  /** Retry identity; the same identity with a different payload is rejected. */
+  proposalId?: string;
+  operations: readonly ModuleChangeOperation[];
+  evidence?: readonly ProposalEvidence[];
 }
 export {
   PUBLISHING_EPISODES_KEY,
@@ -515,6 +551,8 @@ export interface ModuleActionContext {
   propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string, signal?: AbortSignal): Promise<ChangeProposal>;
   /** The proposal already registered under this identity, so a retry can return it. Propose actions only. */
   findProposal?(proposalId: string): Promise<ChangeProposal | undefined>;
+  /** Register one Native ChangeSet for author review; delegated writers may apply it in the same transaction. */
+  proposeChangeSet?(input: ModuleChangeSetProposal, signal?: AbortSignal): Promise<NativeChangeSetReference>;
   /** Read a record owned by this module at the enclosing snapshot. */
   readOwnModuleRecord?(key: string): Promise<OwnModuleRecord | undefined>;
   /** Propose an update to this module's own record under the existing author approval boundary. */
