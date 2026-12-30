@@ -189,9 +189,10 @@ test('v2 floating records retain their original layout slot', () => {
   assert.deepEqual(loadWorkspaceSnapshot(storage, 'legacy', 'desktop', panelIds).floating, floating);
 });
 
-test('recently opened panels stay with their author', () => {
+test('recently opened panels stay with their author and survive unavailable storage', () => {
   const storage = new MemoryStorage();
-  recordRecentPanel(storage, 'author-a', 'desktop', 'history');
-  assert.deepEqual(recordRecentPanel(storage, 'author-a', 'desktop', 'review'), ['review', 'history']);
+  recordRecentPanel(storage, 'author-a', 'desktop', [], 'history');
+  assert.deepEqual(loadRecentPanelIds(storage, 'author-a', 'desktop'), ['history']);
   assert.deepEqual(loadRecentPanelIds(storage, 'author-b', 'desktop'), []);
+  assert.deepEqual(recordRecentPanel(null, 'author-a', 'desktop', ['history'], 'review'), ['review', 'history']);
 });

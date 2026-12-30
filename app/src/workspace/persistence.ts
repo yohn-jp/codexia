@@ -92,8 +92,15 @@ export function loadRecentPanelIds(storage: WorkspaceStorage | null, scope: stri
   }
 }
 
-export function recordRecentPanel(storage: WorkspaceStorage | null, scope: string, mode: 'desktop', panelId: string): string[] {
-  const next = [panelId, ...loadRecentPanelIds(storage, scope, mode).filter(id => id !== panelId)].slice(0, 4);
+/** `current` is the list the page holds, so the order survives a storage that cannot be read or written. */
+export function recordRecentPanel(
+  storage: WorkspaceStorage | null,
+  scope: string,
+  mode: 'desktop',
+  current: readonly string[],
+  panelId: string,
+): string[] {
+  const next = [panelId, ...current.filter(id => id !== panelId)].slice(0, 4);
   try {
     storage?.setItem(recentPanelsStorageKey(scope, mode), JSON.stringify(next));
   } catch {

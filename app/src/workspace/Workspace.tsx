@@ -725,6 +725,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     [panels, retainedContainers],
   );
   const [recentPanelIds, setRecentPanelIds] = useState(() => loadRecentPanelIds(browserStorage(), scope, mode));
+  const recentPanelIdsRef = useRef(recentPanelIds);
   const panelGroups = useMemo(() => groupPanels(panels, panelQuery, recentPanelIds), [panels, panelQuery, recentPanelIds]);
 
   const previous = useRef({ scope, mode, layout, floating });
@@ -741,7 +742,8 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     setLayoutEditing(false);
     setPanelQuery('');
     setMessage('');
-    setRecentPanelIds(loadRecentPanelIds(browserStorage(), scope, mode));
+    recentPanelIdsRef.current = loadRecentPanelIds(browserStorage(), scope, mode);
+    setRecentPanelIds(recentPanelIdsRef.current);
     onActivePanelChange?.(firstActivePanel(loaded.layout.root));
   }, [scope, mode, onActivePanelChange]);
 
@@ -817,7 +819,10 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           return floatingTarget ? [...others, target] : others;
         });
         setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
-        if (fromMenu) setRecentPanelIds(recordRecentPanel(browserStorage(), scope, mode, panelId));
+        if (fromMenu) {
+          recentPanelIdsRef.current = recordRecentPanel(browserStorage(), scope, mode, recentPanelIdsRef.current, panelId);
+          setRecentPanelIds(recentPanelIdsRef.current);
+        }
         if (fromMenu || inPlace) {
           if (panelMenuRef.current) panelMenuRef.current.open = false;
           setPanelQuery('');
