@@ -233,7 +233,7 @@ export const knowledgeApi = {
         return invalidResponse();
       }
     }
-    return { ...response, items };
+    return { items, ...(response.nextCursor ? { nextCursor: response.nextCursor } : {}) };
   },
 
   nativeChangeSet: async (
