@@ -26,7 +26,7 @@ export function extractMarkdownHeadings(markdown: string): MarkdownHeading[] {
     paragraphLine = undefined;
     if (line.from < frontmatterEnd) continue;
 
-    const openingFence = /^ {0,3}(`{3,}|~{3,})/u.exec(line.content)?.[1];
+    const openingFence = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/u.exec(line.content)?.[1];
     if (fence) {
       const closingFence = new RegExp(`^ {0,3}${fence.marker}{${fence.length},}[ \\t]*$`, 'u');
       if (closingFence.test(line.content)) fence = null;

@@ -76,3 +76,8 @@ test("only valid YAML mappings hide headings inside the metadata block", () => {
     ]);
   }
 });
+
+test("inline backticks leave later headings visible and tilde fences accept backticks", () => {
+  const markdown = "```abc```\n# chapter\n~~~ `example`\n# hidden\n~~~";
+  assert.deepEqual(extractMarkdownHeadings(markdown), [{ offset: 10, line: 2, level: 1, title: "chapter" }]);
+});
