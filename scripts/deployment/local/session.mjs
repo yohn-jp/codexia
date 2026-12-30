@@ -1263,6 +1263,7 @@ export async function runLocalBootstrap({ command, deps }) {
           const reviewed = first.plan;
           const batch =
             reviewed.candidateRoute === 'R8' &&
+            !observed.edge?.publicProtocolEnabled &&
             reviewed.observation.changeAxes.length > 0 &&
             reviewed.blockers.every(code => ['approval-required', 'unconverged-tunnel-ingress'].includes(code))
               ? {

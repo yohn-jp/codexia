@@ -361,14 +361,14 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   assert.equal((await rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status'])).stdout.trim(), 'open');
   await ctx.assertManagement();
 
+  await ctx.verifyPrivateBackupSocket();
+  await ctx.activateBackupDestination();
   await runDeploy('auth-primary', { stage: 'auth-same-digest' });
   await matchesLog('auth-same-digest', /Verified already active image /u);
   assert.equal(await checksums(release, quadlet), prior);
   await observe('better-auth-same-digest', 'auth-primary', primary);
   await setState('better_auth_same_digest', 'PASS', 'same release, settings, auth schema and owner session');
-  await ctx.verifyPrivateBackupSocket();
   await observeRuntime('private-backup-socket-restart', 'auth-primary');
-  await ctx.activateBackupDestination();
   token = bearer((await authFixture(['refresh', ios, owner], session)).stdout);
   assert.deepEqual(await authProof(primary), proof);
 

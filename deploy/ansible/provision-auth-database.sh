@@ -173,8 +173,10 @@ application_schema(){
     --entrypoint=node "$image" --input-type=module -e '
       import { readFileSync, realpathSync } from "node:fs";
       import { createRequire } from "node:module";
+      import { fileURLToPath } from "node:url";
       import * as schema from "@codexia/persistence-postgres";
       const identity = JSON.parse(readFileSync("/app/update-identity.json", "utf8"));
+      const schemaDirectory = fileURLToPath(new URL("../schema/", import.meta.resolve("@codexia/persistence-postgres")));
       if (identity.format !== "codexia-backend-identity/v1" || identity.profile !== "full") {
         throw new Error("Application initialization requires a packaged Full image");
       }
@@ -207,7 +209,7 @@ application_schema(){
           ownerRole: "codexia_owner", authRole: "codexia_auth_runtime", materializeAuth,
         };
         if (operation === "plan") {
-          const migration = await schema.planPostgresMigration(adminConnection(), options);
+          const migration = await schema.planPostgresMigration(adminConnection(), options, schemaDirectory);
           if (migration.target !== identity.migrationFingerprint) throw new Error("Packaged image and planned release differ");
           console.log(JSON.stringify({ digest: migration.digest, from: migration.from, target: migration.target,
             steps: migration.steps.length, changes: migration.steps, operations: migration.operations, auth: migration.auth, destructive: migration.destructive, stepsDigest: migration.stepsDigest,
@@ -215,7 +217,7 @@ application_schema(){
         } else {
           const { applied } = await schema.applyPostgresMigration(adminConnection(), {
             ...options, digest, applicationRole: "codexia", verify: verifyCurrentAuth,
-          });
+          }, schemaDirectory);
           console.log(applied.length ? "MAINTAINED_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
         }
       } else if (operation === "apply") {

@@ -586,23 +586,23 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
           await recovery.dispose();
         }
       }
+      f.seams.planSchema = async ({ candidateImage }) => {
+        assert.equal(candidateImage, currentCertificate.image);
+        return {
+          from: `sha256:${'1'.repeat(64)}`,
+          target: currentCertificate.identity.migrationFingerprint,
+          steps: 0,
+          digest: `sha256:${'2'.repeat(64)}`,
+          stepsDigest: `sha256:${'3'.repeat(64)}`,
+          auth: false,
+          destructive: false,
+          changes: [],
+          operations: [],
+        };
+      };
       const deps = await buildDeps(parseCli(repairArgs), { ui: { notice() {} }, seams: f.seams });
       try {
         currentCertificate = (await deps.acquireRelease()).admission.certificate;
-        f.seams.planSchema = async ({ candidateImage }) => {
-          assert.equal(candidateImage, currentCertificate.image);
-          return {
-            from: `sha256:${'1'.repeat(64)}`,
-            target: currentCertificate.identity.migrationFingerprint,
-            steps: 0,
-            digest: `sha256:${'2'.repeat(64)}`,
-            stepsDigest: `sha256:${'3'.repeat(64)}`,
-            auth: false,
-            destructive: false,
-            changes: [],
-            operations: [],
-          };
-        };
         catalog = deps.authSchemas[0];
         if (preparedPriorMode) {
           const messages = [];
@@ -884,25 +884,26 @@ async function checkAdoption(t, deployed) {
       backend: null,
     }),
   });
+  let candidate;
+  f.seams.planSchema = async ({ candidateImage }) => {
+    assert.equal(candidateImage, candidate.image);
+    return {
+      from: `sha256:${'1'.repeat(64)}`,
+      target: candidate.identity.migrationFingerprint,
+      steps: 0,
+      digest: `sha256:${'2'.repeat(64)}`,
+      stepsDigest: `sha256:${'3'.repeat(64)}`,
+      auth: false,
+      destructive: false,
+      changes: [],
+      operations: [],
+    };
+  };
   const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
   try {
     const release = await deps.acquireRelease();
-    const candidate = release.admission.certificate;
+    candidate = release.admission.certificate;
     authSchemaSha256 = deps.authSchemas[0];
-    f.seams.planSchema = async ({ candidateImage }) => {
-      assert.equal(candidateImage, candidate.image);
-      return {
-        from: `sha256:${'1'.repeat(64)}`,
-        target: candidate.identity.migrationFingerprint,
-        steps: 0,
-        digest: `sha256:${'2'.repeat(64)}`,
-        stepsDigest: `sha256:${'3'.repeat(64)}`,
-        auth: false,
-        destructive: false,
-        changes: [],
-        operations: [],
-      };
-    };
     await deps.cloudflare.select();
     const { adoption } = await deps.observeWorld({ inspectAdoption: true });
     const calls = [];

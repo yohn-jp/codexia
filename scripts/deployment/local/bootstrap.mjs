@@ -1167,6 +1167,12 @@ export async function buildDeps(
             /^[a-f0-9]{64}$/u.test(binding.hostPinSha256 ?? ''),
           'probe資格修復には同一VM・管理接続・未完了操作の不存在の証明が必要です',
         );
+        const tokenId = observation.existing[PROBE_TOKEN_ADDRESS] ?? null;
+        const recorded = await readProbeRecord();
+        assert.ok(
+          tokenId !== null ? !recorded?.client_secret && recorded?.id === tokenId : observation.absent.includes(PROBE_TOKEN_ADDRESS),
+          'probe資格が欠損したStateと実Tokenの同一性を再確認できません',
+        );
         assert.ok(
           probeBackendExpectation(host.host) !== null,
           'probe資格修復でBackend/setup-onlyの認定状態を証明できません。既存setup imageの認定候補と復旧経路を確認してください',
@@ -1188,12 +1194,6 @@ export async function buildDeps(
           await observer.assertTunnelConnectors(state.selection.accountId, tunnel);
           binding.connectorId = null;
         }
-        const tokenId = observation.existing[PROBE_TOKEN_ADDRESS] ?? null;
-        const recorded = await readProbeRecord();
-        assert.ok(
-          tokenId !== null ? !recorded?.client_secret && recorded?.id === tokenId : observation.absent.includes(PROBE_TOKEN_ADDRESS),
-          'probe資格が欠損したStateと実Tokenの同一性を再確認できません',
-        );
         return {
           ...host,
           probeRepair: {

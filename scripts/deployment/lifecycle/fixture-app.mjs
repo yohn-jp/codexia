@@ -552,9 +552,12 @@ export async function runApplicationLifecycle(ctx) {
   );
   if (evidence.transition.kind === 'published-incompatible') {
     const installed = await inspectApi(ctx, '{{.Id}} {{.State.StartedAt}}');
+    const incompatiblePlan = await plan(ctx, updateImage, priorImage);
+    const incompatibleVars = await schemaVars(ctx, 'incompatible-published', incompatiblePlan);
     await expectDeployFailure(ctx, to, {
       stage: 'deploy-incompatible-published',
       message: /API epoch or persistence format changed/u,
+      varsFile: incompatibleVars,
     });
     await fileMissing(ctx, journalFile(ctx));
     assert.equal(await inspectApi(ctx, '{{.Id}} {{.State.StartedAt}}'), installed);
