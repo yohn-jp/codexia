@@ -4405,7 +4405,12 @@ preparedAuthorTest(
 preparedAuthorTest(
   'Knowledge and Story lists reach one subject detail, walk relations back, and keep same-named subjects apart',
   async ({ page, authorizeAuthor }) => {
-    const fixture = await seedOAuthWritingFixture(authorizeAuthor, 'desktop', `Subject reference ${crypto.randomUUID()}`);
+    const fixture = await seedOAuthWritingFixture(
+      authorizeAuthor,
+      'desktop',
+      `Subject reference ${crypto.randomUUID()}`,
+      '蒼井が港を歩く。',
+    );
     const projectId = fixture.project.id;
     const aoi = crypto.randomUUID() as KnowledgeNodeId;
     const ren = crypto.randomUUID() as KnowledgeNodeId;
@@ -4441,11 +4446,15 @@ preparedAuthorTest(
       await persistence.close();
     }
     // A linked entity, and another person of the same name that nothing associates with Knowledge.
-    for (const id of ['char-aoi', 'char-other']) {
-      const created = await fixture.author.fetch(`/api/projects/${projectId}/actions/story.entities.create`, {
-        method: 'POST',
-        data: { input: { type: 'character', id, name: '蒼井', operationId: `seed-${id}` } },
-      });
+    const seeds = [
+      ...['char-aoi', 'char-other'].map(
+        id => ['story.entities.create', { type: 'character', id, name: '蒼井', operationId: `seed-${id}` }] as const,
+      ),
+      // The manuscript term of a Knowledge node exists once the author links the node to a reference document.
+      ['search.terms.linkKnowledge', { knowledgeId: aoi, targetPath: `documents/${fixture.scene.id}.md` }] as const,
+    ];
+    for (const [action, input] of seeds) {
+      const created = await fixture.author.fetch(`/api/projects/${projectId}/actions/${action}`, { method: 'POST', data: { input } });
       expect(created.ok(), await created.text()).toBe(true);
       const { proposals } = (await created.json()) as { proposals: Array<{ id: string; operations: Array<{ id: string }> }> };
       const proposal = present(proposals[0]);
@@ -4465,6 +4474,12 @@ preparedAuthorTest(
     const knowledgeList = page.locator('.pg-knowledge-list');
     const storyList = page.getByRole('region', { name: 'Storyの人物・設定' });
     const tabs = page.getByRole('tablist', { name: '対象の情報' });
+
+    await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
+    await page.getByRole('button', { name: '蒼井、用語を開く', exact: true }).click();
+    await expect(detail.getByRole('heading', { name: '蒼井', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '用語の参照文書を開く' })).toBeVisible();
+    await page.getByRole('button', { name: persistenceLabels.backToEditing, exact: true }).click();
 
     await storyList.getByRole('button', { name: /知識と関連あり/u }).click();
     await expect(detail.getByRole('heading', { name: '蒼井', exact: true })).toBeVisible();
