@@ -1401,7 +1401,7 @@ preparedAuthorTest(
       await editor.focus();
       await expect(editor).toBeFocused();
       refreshed = Promise.all(
-        ['modules', 'contributions', 'snapshot', 'proposals'].map(path =>
+        ['modules', 'contributions', 'snapshot'].map(path =>
           page
             .waitForResponse(response => new URL(response.url()).pathname === `/api/projects/${project.id}/${path}`)
             .then(response => response.finished()),
