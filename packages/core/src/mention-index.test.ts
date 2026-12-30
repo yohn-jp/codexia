@@ -33,3 +33,16 @@ test('mention candidates preserve same-name ambiguity, longest match, normalizat
   assert.equal(unicode.toUtf16, 7);
   assert.equal(unicode.surface, 'Ｍａｒｙ');
 });
+
+test('Greek final sigma matches across dictionary and manuscript casing without shifting spans', () => {
+  const dictionary = buildMentionDictionary([authorNode('one', 'ΟΣ')]);
+  const matches = findMentionCandidates(dictionary, '😀 ΟΣ ος οσ');
+  assert.deepEqual(
+    matches.map(({ surface, fromUtf16, toUtf16 }) => [surface, fromUtf16, toUtf16]),
+    [
+      ['ΟΣ', 3, 5],
+      ['ος', 6, 8],
+      ['οσ', 9, 11],
+    ],
+  );
+});

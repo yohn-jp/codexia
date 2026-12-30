@@ -1,9 +1,9 @@
 function normalizeKnowledgeName(value: string): string {
-  return value.normalize('NFKC').toLocaleLowerCase('ja').trim();
+  return normalizeKnowledgeSurface(value).trim();
 }
 
 function normalizeKnowledgeSurface(value: string): string {
-  return value.normalize('NFKC').toLocaleLowerCase('ja');
+  return value.normalize('NFKC').toLocaleLowerCase('ja').replaceAll('ς', 'σ');
 }
 
 const MIN_TOKEN_LENGTH = 2;
