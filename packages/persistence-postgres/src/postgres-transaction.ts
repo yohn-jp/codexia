@@ -1598,6 +1598,44 @@ export class PostgresTransaction implements PersistenceTransaction {
     return mapDocument(result.rows[0]);
   }
 
+  /** Update existing positions and append history from the same rows, including a one-anchor explicit save. */
+  private async updateAnchorPositions(
+    projectId: ProjectId,
+    documentId: DocumentId,
+    revisionId: RevisionId,
+    positions: readonly (Pick<EvidenceAnchor, 'id' | 'fromUtf16' | 'toUtf16' | 'quoteSha256' | 'status'> & {
+      expectedVersion: number;
+      recordsHistory: boolean;
+    })[],
+  ) {
+    return this.query(
+      `WITH advanced AS (
+         UPDATE text_anchor AS anchor SET current_revision_id = $3, from_utf16 = next.from_utf16, to_utf16 = next.to_utf16,
+           quote_sha256 = next.quote_sha256, status = next.status, version = anchor.version + 1, updated_at = clock_timestamp()
+         FROM unnest($4::uuid[], $5::integer[], $6::integer[], $7::text[], $8::text[], $9::integer[], $10::boolean[])
+           AS next(id, from_utf16, to_utf16, quote_sha256, status, expected_version, records_history)
+         WHERE anchor.project_id = $1 AND anchor.document_id = $2 AND anchor.id = next.id AND anchor.version = next.expected_version
+         RETURNING anchor.*, next.records_history
+       ), history AS (
+         INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
+         SELECT project_id, id, document_id, version, current_revision_id, from_utf16, to_utf16, status FROM advanced WHERE records_history
+       )
+       SELECT * FROM advanced`,
+      [
+        projectId,
+        documentId,
+        revisionId,
+        positions.map(anchor => anchor.id),
+        positions.map(anchor => anchor.fromUtf16),
+        positions.map(anchor => anchor.toUtf16),
+        positions.map(anchor => anchor.quoteSha256),
+        positions.map(anchor => anchor.status),
+        positions.map(anchor => anchor.expectedVersion),
+        positions.map(anchor => anchor.recordsHistory),
+      ],
+    );
+  }
+
   private async advanceEvidenceAnchors(
     projectId: ProjectId,
     documentId: DocumentId,
@@ -1614,31 +1652,13 @@ export class PostgresTransaction implements PersistenceTransaction {
     );
     if (result.rows.length === 0) return;
     const edits = narrowTextChanges(base.markdown, changes);
-    const advanced = result.rows.map(row => advanceTextAnchor(mapEvidenceAnchor(row), edits, nextMarkdown));
-    // The rows stay locked by the SELECT above, so one statement can move every anchor and record its new position.
-    await this.query(
-      `WITH advanced AS (
-         UPDATE text_anchor AS anchor SET current_revision_id = $2, from_utf16 = next.from_utf16, to_utf16 = next.to_utf16,
-           quote_sha256 = next.quote_sha256, status = next.status, version = anchor.version + 1, updated_at = clock_timestamp()
-         FROM unnest($3::uuid[], $4::integer[], $5::integer[], $6::text[], $7::text[])
-           AS next(id, from_utf16, to_utf16, quote_sha256, status)
-         WHERE anchor.project_id = $1 AND anchor.id = next.id
-         RETURNING anchor.*
-       )
-       INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
-       SELECT project_id, id, document_id, version, current_revision_id, from_utf16, to_utf16, status FROM advanced
-       WHERE id = ANY($8::uuid[])`,
-      [
-        projectId,
-        nextRevisionId,
-        advanced.map(anchor => anchor.id),
-        advanced.map(anchor => anchor.fromUtf16),
-        advanced.map(anchor => anchor.toUtf16),
-        advanced.map(anchor => anchor.quoteSha256),
-        advanced.map(anchor => anchor.status),
-        advanced.filter(anchor => anchor.recordsHistory).map(anchor => anchor.id),
-      ],
-    );
+    const advanced = result.rows.map(row => ({
+      ...advanceTextAnchor(mapEvidenceAnchor(row), edits, nextMarkdown),
+      expectedVersion: asNumber(row.version),
+    }));
+    // The preceding SELECT locks the entire batch. The shared writer retains one statement for the whole batch.
+    const updated = await this.updateAnchorPositions(projectId, documentId, nextRevisionId, advanced);
+    if (updated.rows.length !== advanced.length) throw new Error('Locked evidence anchor batch changed during revision update');
     const unconfirmed = advanced.filter(anchor => anchor.revokesMentions).map(anchor => anchor.id);
     if (unconfirmed.length === 0) return;
     await this.query(
@@ -1894,22 +1914,9 @@ export class PostgresTransaction implements PersistenceTransaction {
         ],
       );
     } else {
-      result = await this.query(
-        `UPDATE text_anchor SET current_revision_id = $4, from_utf16 = $5, to_utf16 = $6, quote_sha256 = $7,
-           status = $8, version = version + 1, updated_at = clock_timestamp()
-         WHERE project_id = $1 AND id = $2 AND document_id = $3 AND version = $9 RETURNING *`,
-        [
-          command.projectId,
-          command.id,
-          command.documentId,
-          command.revisionId,
-          command.fromUtf16,
-          command.toUtf16,
-          command.quoteSha256,
-          command.status,
-          command.expectedVersion,
-        ],
-      );
+      result = await this.updateAnchorPositions(command.projectId, command.documentId, command.revisionId, [
+        { ...command, expectedVersion: command.expectedVersion, recordsHistory: true },
+      ]);
       if (!result.rows[0]) {
         const current = await this.query('SELECT document_id, version FROM text_anchor WHERE project_id = $1 AND id = $2', [
           command.projectId,
@@ -1923,20 +1930,22 @@ export class PostgresTransaction implements PersistenceTransaction {
       }
     }
     const anchor = mapEvidenceAnchor(firstRow(result));
-    await this.query(
-      `INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [
-        command.projectId,
-        command.id,
-        command.documentId,
-        anchor.version,
-        command.revisionId,
-        command.fromUtf16,
-        command.toUtf16,
-        command.status,
-      ],
-    );
+    if (command.expectedVersion === null) {
+      await this.query(
+        `INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          command.projectId,
+          command.id,
+          command.documentId,
+          anchor.version,
+          command.revisionId,
+          command.fromUtf16,
+          command.toUtf16,
+          command.status,
+        ],
+      );
+    }
     this.markChanged(command.projectId);
     return anchor;
   }
