@@ -21,7 +21,7 @@ def read_json(path, limit=MAX_REPORT):
     path = Path(path)
     require(path.resolve(strict=True) == path.absolute(), "unexpected report path")
     info = path.stat()
-    require(stat.S_ISREG(info.st_mode) and info.st_size <= limit, "invalid report file")
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= limit, "invalid report file")
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -64,10 +64,11 @@ def validate(run, stdout, repo, base, head, merge_base):
             "wrong CE diff endpoints")
     require(scope["head_sha"] == metadata["head_sha"] == report["scope"]["head_sha"] == base,
             "trusted checkout changed")
-    require(finish["mode"]["agent"] is True and finish["mode"]["apply_local"] is False,
+    require(finish["mode"]["agent"] is True and finish["mode"]["apply_local"] is False
+            and finish["mode"]["depth"] == "full",
             "review-only mode required")
-    require(not finish["collection"]["failed_reviewers"] and
-            not finish["collection"]["bound_exceeded"], "reviewer did not complete")
+    require(finish["collection"]["failed_reviewers"] == [] and
+            finish["collection"]["bound_exceeded"] == [], "reviewer did not complete")
     require(finish["peer"]["target"] is None and
             finish["peer"]["outcome"] != "folded", "external model selected")
     require(isinstance(report["findings"], list), "invalid CE findings")
@@ -87,7 +88,7 @@ def right_lines(patch):
     """GitHub's own diff is the authority for valid RIGHT-side inline locations."""
     lines = set()
     current = None
-    for line in patch.splitlines():
+    for line in patch.split("\n"):
         if line.startswith("@@"):
             match = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
             current = int(match[1]) if match else None
@@ -109,7 +110,7 @@ def source_line(repo, sha, name, line):
         if int(git(repo, "cat-file", "-s", oid)) > 2 * 1024 * 1024:
             return False
         content = git(repo, "cat-file", "blob", oid)
-        return b"\0" not in content and line <= len(content.splitlines())
+        return b"\0" not in content and line <= content.count(b"\n") + bool(content and not content.endswith(b"\n"))
     except (subprocess.CalledProcessError, ValueError):
         return False
 
@@ -117,11 +118,13 @@ def source_line(repo, sha, name, line):
 def payload(report, repo, base, head, files):
     require(report["status"] == "complete" and report["coverage"]["depth"] == "full",
             "incomplete report")
+    require(report["verdict"] in ("Ready to merge", "Ready with fixes", "Not ready"), "invalid verdict")
+    require(isinstance(report["findings"], list) and len(report["findings"]) <= 100, "invalid findings")
     marker = f"<!-- codexia-ai-review:v1:{base}:{head} -->"
-    body = [marker, "## 独立AIレビュー（助言のみ）", f"対象: \`{head}\`",
+    body = [marker, "## 独立AIレビュー（助言のみ）", f"対象: `{head}`",
             "方式: Compound Engineering / SWE-2.1 Max",
             "これはApprove・Verify・マージ判定ではありません。",
-            "CE判定: " + quote(report["verdict"]).lstrip(),
+            "CE判定: " + report["verdict"],
             "### レビュー範囲", quote(", ".join(report["reviewers"]))]
     diff_lines = {f["filename"]: right_lines(f.get("patch") or "")
                   for f in files if f.get("status") != "removed"}
@@ -133,6 +136,7 @@ def payload(report, repo, base, head, files):
         detail = item["why_it_matters"]
         evidence = item.get("first_evidence", "")
         fix = item.get("suggested_fix") or ""
+        require(all(isinstance(v, str) for v in (title, detail, evidence, fix)), "invalid finding text")
         name, line = item["file"], item["line"]
         text = f"{severity} {title}\n{detail}\n根拠: {evidence}\n修正: {fix}"
         if item.get("validation_status") == "unresolved":
@@ -146,14 +150,16 @@ def payload(report, repo, base, head, files):
             body.extend(["", quote(where + "\n" + text)])
     if not report["findings"]:
         body.append("指摘なし（レビュー範囲・残存リスクに依存）。")
-    for key, label in (("testing_gaps", "テスト未確認範囲"),
+    for key, label in (("coverage", "カバレッジ"),
+                       ("testing_gaps", "テスト未確認範囲"),
                        ("residual_risks", "残存リスク"),
                        ("requirements_completeness", "要求の確認結果")):
         body.extend(["### " + label, quote(json.dumps(report.get(key), ensure_ascii=False))])
     result = {"commit_id": head, "event": "COMMENT", "body": "\n\n".join(body),
               "comments": comments}
     require(len(result["body"].encode("utf-8")) <= MAX_BODY and
-            len(comments) <= 100 and all(len(c["body"].encode("utf-8")) <= MAX_BODY for c in comments),
+            len(comments) <= 100 and all(len(c["body"].encode("utf-8")) <= MAX_BODY for c in comments)
+            and len(json.dumps(result, ensure_ascii=False).encode("utf-8")) <= MAX_REPORT,
             "report exceeds GitHub review limits")
     return result
 
@@ -176,6 +182,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError):
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError, subprocess.CalledProcessError):
         # Untrusted report contents and credentials must never enter public logs.
         sys.exit("AI review report rejected; no publication")
