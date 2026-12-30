@@ -39,6 +39,7 @@ interface DeviceSession {
   intervalSeconds: number;
   pollNotBefore: number;
   status: 'pending' | 'authorized' | 'denied' | 'failed' | 'expired';
+  polling: boolean;
   credential?: GoogleDeviceCredential;
 }
 
@@ -72,6 +73,7 @@ function validToken(value: unknown): value is string {
 
 export class GoogleDriveDeviceFlow {
   private readonly sessions = new Map<string, DeviceSession>();
+  private readonly starting = new Set<string>();
   private readonly client: oauth.Client;
   private readonly clientAuthentication: oauth.ClientAuth;
 
@@ -101,72 +103,110 @@ export class GoogleDriveDeviceFlow {
     if (folder.folderId !== undefined && !/^[A-Za-z0-9_-]{10,256}$/u.test(folder.folderId)) {
       throw new TypeError('Google Drive folder ID is invalid');
     }
+    const startKey = `${ownerBinding}:${revision}`;
+    if (this.starting.has(startKey)) throw new Error('Google Drive authorization is already pending');
     this.prune();
-    for (const [id, session] of this.sessions) {
-      if (session.ownerBinding === ownerBinding && session.revision === revision) this.sessions.delete(id);
+    const replacing = [...this.sessions.values()].some(session => session.ownerBinding === ownerBinding && session.revision === revision);
+    if (this.sessions.size >= 128 && !replacing) throw new Error('Too many Google Drive authorization attempts are active');
+    this.starting.add(startKey);
+    try {
+      const response = await oauth.deviceAuthorizationRequest(
+        authorizationServer,
+        this.client,
+        oauth.None(),
+        { scope: googleDriveFileScope },
+        { [oauth.customFetch]: this.fetchImpl },
+      );
+      const deviceResponse = await oauth.processDeviceAuthorizationResponse(
+        authorizationServer,
+        this.client,
+        await normalizedGoogleDeviceResponse(response),
+      );
+      if (!/^[A-Za-z0-9-]{4,32}$/u.test(deviceResponse.user_code) || deviceResponse.expires_in < 30 || deviceResponse.expires_in > 3600) {
+        throw new Error('Google Drive device authorization response is invalid');
+      }
+      const now = this.now();
+      const intervalSeconds = Math.max(5, Math.min(60, deviceResponse.interval ?? 5));
+      const session: DeviceSession = {
+        id: randomUUID(),
+        ownerBinding,
+        revision,
+        deviceCode: deviceResponse.device_code,
+        userCode: deviceResponse.user_code,
+        verificationUrl: 'https://www.google.com/device',
+        folderName: folder.folderName,
+        ...(folder.folderId ? { existingFolderId: folder.folderId } : {}),
+        expiresAt: now + deviceResponse.expires_in * 1000,
+        intervalSeconds,
+        pollNotBefore: now + intervalSeconds * 1000,
+        status: 'pending',
+        polling: false,
+      };
+      this.prune();
+      for (const [id, previous] of this.sessions) {
+        if (previous.ownerBinding === ownerBinding && previous.revision === revision) {
+          previous.status = 'denied';
+          previous.deviceCode = '';
+          previous.credential = undefined;
+          this.sessions.delete(id);
+        }
+      }
+      if (this.sessions.size >= 128) throw new Error('Too many Google Drive authorization attempts are active');
+      this.sessions.set(session.id, session);
+      return {
+        flowId: session.id,
+        verificationUrl: session.verificationUrl,
+        userCode: session.userCode,
+        expiresAt: new Date(session.expiresAt).toISOString(),
+        intervalSeconds,
+      };
+    } finally {
+      this.starting.delete(startKey);
     }
-    if (this.sessions.size >= 128) throw new Error('Too many Google Drive authorization attempts are active');
-    const response = await oauth.deviceAuthorizationRequest(
-      authorizationServer,
-      this.client,
-      oauth.None(),
-      { scope: googleDriveFileScope },
-      { [oauth.customFetch]: this.fetchImpl },
-    );
-    const deviceResponse = await oauth.processDeviceAuthorizationResponse(
-      authorizationServer,
-      this.client,
-      await normalizedGoogleDeviceResponse(response),
-    );
-    if (!/^[A-Za-z0-9-]{4,32}$/u.test(deviceResponse.user_code) || deviceResponse.expires_in < 30 || deviceResponse.expires_in > 3600) {
-      throw new Error('Google Drive device authorization response is invalid');
-    }
-    const intervalSeconds = Math.max(5, Math.min(60, deviceResponse.interval ?? 5));
-    const session: DeviceSession = {
-      id: randomUUID(),
-      ownerBinding,
-      revision,
-      deviceCode: deviceResponse.device_code,
-      userCode: deviceResponse.user_code,
-      verificationUrl: 'https://www.google.com/device',
-      folderName: folder.folderName,
-      ...(folder.folderId ? { existingFolderId: folder.folderId } : {}),
-      expiresAt: this.now() + deviceResponse.expires_in * 1000,
-      intervalSeconds,
-      pollNotBefore: this.now() + intervalSeconds * 1000,
-      status: 'pending',
-    };
-    this.sessions.set(session.id, session);
-    return {
-      flowId: session.id,
-      verificationUrl: session.verificationUrl,
-      userCode: session.userCode,
-      expiresAt: new Date(session.expiresAt).toISOString(),
-      intervalSeconds,
-    };
   }
 
   async poll(ownerBinding: string, revision: number, id: string): Promise<GoogleDevicePoll> {
     const session = this.get(ownerBinding, revision, id);
+    const inactive = this.inactiveResult(session);
+    if (inactive) return inactive;
     if (session.status !== 'pending') return { state: session.status };
-    if (this.now() >= session.expiresAt) {
-      session.status = 'expired';
-      session.deviceCode = '';
-      return { state: 'expired' };
+    const now = this.now();
+    if (session.polling || now < session.pollNotBefore) {
+      return { state: 'pending', retryAfterSeconds: Math.max(1, Math.ceil((session.pollNotBefore - now) / 1000)) };
     }
-    if (this.now() < session.pollNotBefore) {
-      return { state: 'pending', retryAfterSeconds: Math.max(1, Math.ceil((session.pollNotBefore - this.now()) / 1000)) };
-    }
-    session.pollNotBefore = this.now() + session.intervalSeconds * 1000;
-    const response = await oauth.deviceCodeGrantRequest(
-      authorizationServer,
-      this.client,
-      this.clientAuthentication,
-      session.deviceCode,
-      { [oauth.customFetch]: this.fetchImpl },
-    );
+    session.polling = true;
+    session.pollNotBefore = now + session.intervalSeconds * 1000;
     try {
-      const token = await oauth.processDeviceCodeResponse(authorizationServer, this.client, response);
+      const response = await oauth.deviceCodeGrantRequest(
+        authorizationServer,
+        this.client,
+        this.clientAuthentication,
+        session.deviceCode,
+        { [oauth.customFetch]: this.fetchImpl },
+      );
+      const afterGrant = this.inactiveResult(session);
+      if (afterGrant) return afterGrant;
+      let token: Awaited<ReturnType<typeof oauth.processDeviceCodeResponse>>;
+      try {
+        token = await oauth.processDeviceCodeResponse(authorizationServer, this.client, response);
+      } catch (error) {
+        const afterResponse = this.inactiveResult(session);
+        if (afterResponse) return afterResponse;
+        if (!(error instanceof oauth.ResponseBodyError)) throw new Error('Google Drive authorization could not be checked');
+        if (error.error === 'authorization_pending') return { state: 'pending', retryAfterSeconds: session.intervalSeconds };
+        if (error.error === 'slow_down') {
+          session.intervalSeconds = Math.min(60, session.intervalSeconds + 5);
+          session.pollNotBefore = this.now() + session.intervalSeconds * 1000;
+          return { state: 'pending', retryAfterSeconds: session.intervalSeconds };
+        }
+        if (error.error === 'access_denied') session.status = 'denied';
+        else if (error.error === 'expired_token') session.status = 'expired';
+        else throw new Error('Google Drive authorization could not be checked');
+        session.deviceCode = '';
+        return { state: session.status };
+      }
+      const afterToken = this.inactiveResult(session);
+      if (afterToken) return afterToken;
       const grantedScopes = typeof token.scope === 'string' ? token.scope.split(/\s+/u).filter(Boolean) : [];
       if (
         !validToken(token.access_token) ||
@@ -187,10 +227,14 @@ export class GoogleDriveDeviceFlow {
       try {
         folderId = await this.bindDriveFolder(session, token.access_token);
       } catch {
+        const afterFolderFailure = this.inactiveResult(session);
+        if (afterFolderFailure) return afterFolderFailure;
         session.status = 'failed';
         session.deviceCode = '';
         return { state: 'failed' };
       }
+      const afterFolder = this.inactiveResult(session);
+      if (afterFolder) return afterFolder;
       session.credential = {
         clientId: this.clientId,
         clientSecret: this.clientSecret,
@@ -204,23 +248,18 @@ export class GoogleDriveDeviceFlow {
       session.deviceCode = '';
       return { state: 'authorized' };
     } catch (error) {
-      if (!(error instanceof oauth.ResponseBodyError)) throw new Error('Google Drive authorization could not be checked');
-      if (error.error === 'authorization_pending') return { state: 'pending', retryAfterSeconds: session.intervalSeconds };
-      if (error.error === 'slow_down') {
-        session.intervalSeconds = Math.min(60, session.intervalSeconds + 5);
-        session.pollNotBefore = this.now() + session.intervalSeconds * 1000;
-        return { state: 'pending', retryAfterSeconds: session.intervalSeconds };
-      }
-      if (error.error === 'access_denied') session.status = 'denied';
-      else if (error.error === 'expired_token') session.status = 'expired';
-      else throw new Error('Google Drive authorization could not be checked');
-      session.deviceCode = '';
-      return { state: session.status };
+      const afterError = this.inactiveResult(session);
+      if (afterError) return afterError;
+      throw error instanceof Error ? error : new Error('Google Drive authorization could not be checked');
+    } finally {
+      session.polling = false;
     }
   }
 
   consume(ownerBinding: string, revision: number, id: string): GoogleDeviceCredential {
     const session = this.get(ownerBinding, revision, id);
+    const inactive = this.inactiveResult(session);
+    if (inactive) throw new Error('Google Drive authorization is not complete');
     if (session.status !== 'authorized' || !session.credential) throw new Error('Google Drive authorization is not complete');
     const { credential } = session;
     this.sessions.delete(id);
@@ -229,9 +268,22 @@ export class GoogleDriveDeviceFlow {
 
   cancel(ownerBinding: string, revision: number, id: string) {
     const session = this.get(ownerBinding, revision, id);
+    session.status = 'denied';
     session.deviceCode = '';
     session.credential = undefined;
     this.sessions.delete(id);
+  }
+
+  private inactiveResult(session: DeviceSession): GoogleDevicePoll | undefined {
+    if (this.sessions.get(session.id) !== session && session.status === 'pending') return { state: 'denied' };
+    if (this.now() >= session.expiresAt) {
+      session.status = 'expired';
+      session.deviceCode = '';
+      session.credential = undefined;
+      return { state: 'expired' };
+    }
+    if (session.status !== 'pending' && session.status !== 'authorized') return { state: session.status };
+    return undefined;
   }
 
   private get(ownerBinding: string, revision: number, id: string) {

@@ -285,6 +285,11 @@ export function registerBackupConsole(
     });
     const configuration = () => options ?? reject(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
     const store = () => configuration().store;
+    const requireCurrentRevision = async (revision: number) => {
+      const current = await store().config();
+      if (current.revision !== revision) reject(412, 'BACKUP_REVISION_CHANGED');
+      return current;
+    };
     app.get<{ Querystring: { requestId?: string } }>(`${path}/status`, wire('status_get'), async request => {
       if (request.validationError) return invalid();
       return store().status(request.query.requestId);
@@ -335,6 +340,7 @@ export function registerBackupConsole(
             (rule.prefix === fields.prefix || fields.prefix.startsWith(`${rule.prefix}/`)),
         );
         if (!prefixRule) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
+        await requireCurrentRevision(expected);
         let googleCredential;
         try {
           googleCredential = flow.consume(ownerDeviceBinding(request.headers.cookie), expected, googleFlowId);
@@ -391,18 +397,30 @@ export function registerBackupConsole(
       if (request.validationError) return invalid();
       const flow = configuration().googleDeviceFlow;
       if (!flow) return reject(503, 'BACKUP_GOOGLE_OAUTH_UNAVAILABLE');
+      const current = await requireCurrentRevision(request.body.revision);
+      const ownerBinding = ownerDeviceBinding(request.headers.cookie);
+      let created: Awaited<ReturnType<typeof flow.start>>;
       try {
-        const current = await store().config();
         const currentDrive = [current.draft, current.active].find(candidate => candidate?.provider === 'google-drive');
         const folder = currentDrive?.provider === 'google-drive'
           ? { folderName: currentDrive.folderName, folderId: currentDrive.folderId }
           : { folderName: `codexia-${randomUUID()}` };
-        const created = await flow.start(ownerDeviceBinding(request.headers.cookie), request.body.revision, folder);
-        return reply.code(202).send(created);
+        created = await flow.start(ownerBinding, request.body.revision, folder);
       } catch (error) {
         if (error instanceof Error && error.message.includes('already pending')) return reject(409, 'BACKUP_GOOGLE_FLOW_IN_PROGRESS');
         return reject(503, 'BACKUP_GOOGLE_AUTHORIZATION_UNAVAILABLE');
       }
+      try {
+        await requireCurrentRevision(request.body.revision);
+      } catch (error) {
+        try {
+          flow.cancel(ownerBinding, request.body.revision, created.flowId);
+        } catch {
+          // A concurrent cancellation already removed the transient flow.
+        }
+        throw error;
+      }
+      return reply.code(202).send(created);
     });
     app.post<{ Params: { flowId: string }; Body: { revision: number } }>(
       `${path}/google/device/:flowId/poll`,
@@ -411,9 +429,23 @@ export function registerBackupConsole(
         if (request.validationError) return invalid();
         const flow = configuration().googleDeviceFlow;
         if (!flow) return reject(503, 'BACKUP_GOOGLE_OAUTH_UNAVAILABLE');
+        await requireCurrentRevision(request.body.revision);
+        const ownerBinding = ownerDeviceBinding(request.headers.cookie);
         try {
-          return reply.send(await flow.poll(ownerDeviceBinding(request.headers.cookie), request.body.revision, request.params.flowId));
-        } catch {
+          const result = await flow.poll(ownerBinding, request.body.revision, request.params.flowId);
+          try {
+            await requireCurrentRevision(request.body.revision);
+          } catch (error) {
+            try {
+              flow.cancel(ownerBinding, request.body.revision, request.params.flowId);
+            } catch {
+              // The flow may already be terminal or canceled.
+            }
+            throw error;
+          }
+          return reply.send(result);
+        } catch (error) {
+          if (error instanceof BackupConsoleError) throw error;
           return reject(503, 'BACKUP_GOOGLE_AUTHORIZATION_UNAVAILABLE');
         }
       },
