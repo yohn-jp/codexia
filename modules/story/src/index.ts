@@ -28,6 +28,8 @@ export function createModule(context: ModuleContext): ModuleDefinition {
         contexts: ['workspace'],
         multipleInstances: false,
         title: '物語の構成',
+        category: 'story',
+        summary: '巻・章・場面を並べ替える',
         action: 'story.volumes.tree',
       },
       {
@@ -38,6 +40,8 @@ export function createModule(context: ModuleContext): ModuleDefinition {
         contexts: ['workspace'],
         multipleInstances: false,
         title: '作品の設定',
+        category: 'story',
+        summary: '人物や場所などの設定を作って直す',
         action: 'story.entities.get',
       },
       {
@@ -48,6 +52,8 @@ export function createModule(context: ModuleContext): ModuleDefinition {
         contexts: ['workspace'],
         multipleInstances: false,
         title: '伏線と時系列',
+        category: 'story',
+        summary: '伏線の回収状況と場面の時系列を見る',
         action: 'story.threads.lifecycle',
       },
       {
@@ -58,6 +64,8 @@ export function createModule(context: ModuleContext): ModuleDefinition {
         contexts: ['workspace'],
         multipleInstances: false,
         title: '作中世界の状態',
+        category: 'story',
+        summary: '場面の時点の人物や世界の状態を確かめる',
         action: 'story.world-state.workbench',
       },
       {
@@ -68,6 +76,8 @@ export function createModule(context: ModuleContext): ModuleDefinition {
         contexts: ['workspace'],
         multipleInstances: false,
         title: '図鑑への提案',
+        category: 'story',
+        summary: '本文から出た設定の提案を確認する',
         action: 'story.zukan-suggestions.list',
       },
       {
@@ -78,6 +88,8 @@ export function createModule(context: ModuleContext): ModuleDefinition {
         contexts: ['workspace'],
         multipleInstances: false,
         title: 'シリーズ設定',
+        category: 'story',
+        summary: '作品をまたぐ設定を共有する',
         action: 'story.series.list',
       },
     ],

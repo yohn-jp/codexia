@@ -21,7 +21,7 @@ import { StatusMessage } from '../ui/StatusMessage';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from './contracts';
 import { FrameActions } from './FrameActions';
 import type { FloatingPanelLayout } from './floating';
-import { workspaceLabels } from './labels';
+import { panelGroupLabels, workspaceLabels } from './labels';
 import {
   activateWorkspacePanel,
   createWorkspacePreset,
@@ -348,65 +348,78 @@ function WorkspaceTree({
   if (node.type === 'stack') {
     return (
       <div className={`${styles.stack} st-workspace-stack`}>
-        <div
-          className={`${styles.tabs} st-workspace-tabs${maximizedPanelId ? ` ${styles.coveredByMaximized}` : ''}`}
-          role="tablist"
-          aria-label={workspaceLabels.panelTabs}
-          inert={maximizedPanelId !== null}
-          ref={stackTabsRef}
-        >
-          {node.children.map(child => {
-            const panel = catalog.get(child.panelId);
-            const title = panel?.title ?? child.panelId;
-            const selected = node.activePanelId === child.panelId;
-            const tabId = domId('st-workspace-tab', child.panelId);
-            return (
-              <button
-                className={`${styles.tab} st-workspace-tab`}
-                id={tabId}
-                key={child.panelId}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                tabIndex={selected ? 0 : -1}
-                data-panel-tab={child.panelId}
-                onClick={event => {
-                  // Mouse-down on the selected tab defers focus until we know this was a click, not a drag.
-                  if (selected) {
-                    event.currentTarget.focus({ preventScroll: true });
-                    return;
-                  }
-                  const tablist = event.currentTarget.closest<HTMLElement>('[role="tablist"]');
-                  void onActivate(child.panelId).then(allowed => {
-                    if (!allowed && tablist?.isConnected) {
-                      tablist.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
+        <div className={`${styles.tabBar}${maximizedPanelId ? ` ${styles.coveredByMaximized}` : ''}`} inert={maximizedPanelId !== null}>
+          <div className={`${styles.tabs} st-workspace-tabs`} role="tablist" aria-label={workspaceLabels.panelTabs} ref={stackTabsRef}>
+            {node.children.map(child => {
+              const panel = catalog.get(child.panelId);
+              const title = panel?.title ?? child.panelId;
+              const selected = node.activePanelId === child.panelId;
+              const tabId = domId('st-workspace-tab', child.panelId);
+              return (
+                <button
+                  className={`${styles.tab} st-workspace-tab`}
+                  id={tabId}
+                  key={child.panelId}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  tabIndex={selected ? 0 : -1}
+                  data-panel-tab={child.panelId}
+                  onClick={event => {
+                    // Mouse-down on the selected tab defers focus until we know this was a click, not a drag.
+                    if (selected) {
+                      event.currentTarget.focus({ preventScroll: true });
+                      return;
                     }
-                  });
-                }}
-                onKeyDown={event => {
-                  const currentIndex = node.children.findIndex(item => item.panelId === child.panelId);
-                  let nextIndex = currentIndex;
-                  if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % node.children.length;
-                  else if (event.key === 'ArrowLeft') nextIndex = (currentIndex + node.children.length - 1) % node.children.length;
-                  else if (event.key === 'Home') nextIndex = 0;
-                  else if (event.key === 'End') nextIndex = node.children.length - 1;
-                  else return;
-                  event.preventDefault();
-                  const next = node.children[nextIndex];
-                  if (!next) return;
-                  const trigger = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role=tab]')[nextIndex];
-                  void onActivate(next.panelId).then(allowed => {
-                    if (!allowed || !trigger?.isConnected) return;
-                    // The guard and React's DOM commit can settle in either order.
-                    keyboardTabFocus.current = trigger;
-                    focusCommittedTab();
-                  });
-                }}
-              >
-                {title}
-              </button>
-            );
-          })}
+                    const tablist = event.currentTarget.closest<HTMLElement>('[role="tablist"]');
+                    void onActivate(child.panelId).then(allowed => {
+                      if (!allowed && tablist?.isConnected) {
+                        tablist.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
+                      }
+                    });
+                  }}
+                  onKeyDown={event => {
+                    const currentIndex = node.children.findIndex(item => item.panelId === child.panelId);
+                    let nextIndex = currentIndex;
+                    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % node.children.length;
+                    else if (event.key === 'ArrowLeft') nextIndex = (currentIndex + node.children.length - 1) % node.children.length;
+                    else if (event.key === 'Home') nextIndex = 0;
+                    else if (event.key === 'End') nextIndex = node.children.length - 1;
+                    else return;
+                    event.preventDefault();
+                    const next = node.children[nextIndex];
+                    if (!next) return;
+                    const trigger = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role=tab]')[nextIndex];
+                    void onActivate(next.panelId).then(allowed => {
+                      if (!allowed || !trigger?.isConnected) return;
+                      // The guard and React's DOM commit can settle in either order.
+                      keyboardTabFocus.current = trigger;
+                      focusCommittedTab();
+                    });
+                  }}
+                >
+                  {title}
+                </button>
+              );
+            })}
+          </div>
+          {node.children.length > 3 ? (
+            <select
+              className={styles.tabPicker}
+              aria-label="開いているパネルを選ぶ"
+              value=""
+              onChange={event => void onActivate(event.target.value)}
+            >
+              <option value="" disabled>
+                一覧
+              </option>
+              {node.children.map(child => (
+                <option key={child.panelId} value={child.panelId}>
+                  {catalog.get(child.panelId)?.title ?? child.panelId}
+                </option>
+              ))}
+            </select>
+          ) : null}
         </div>
         <div
           className={`${styles.tabPanel} st-workspace-tab-panel`}
@@ -625,6 +638,48 @@ function FloatingFrame({
   );
 }
 
+const RECENT_PANELS_KEY = 'codexia-recent-panels';
+const RECENT_GROUP = '最近使った';
+
+function readRecentPanelIds(): string[] {
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(RECENT_PANELS_KEY) ?? '[]');
+    return Array.isArray(stored) ? stored.filter(id => typeof id === 'string').slice(0, 4) : [];
+  } catch {
+    // Without readable storage the list simply has no recent group.
+    return [];
+  }
+}
+
+function rememberPanel(current: string[], panelId: string): string[] {
+  const next = [panelId, ...current.filter(id => id !== panelId)].slice(0, 4);
+  try {
+    window.localStorage.setItem(RECENT_PANELS_KEY, JSON.stringify(next));
+  } catch {
+    // The order is a convenience; keep it for this page only.
+  }
+  return next;
+}
+
+/** Matching panels under their headings, in the heading order of the labels. A recent panel moves up, never repeats. */
+function groupPanels(panels: readonly WorkspacePanel[], search: string, recent: readonly string[]): [string, WorkspacePanel[]][] {
+  const query = search.trim().toLocaleLowerCase('ja-JP');
+  const matching = query
+    ? panels.filter(panel => `${panel.title}\n${panel.summary ?? ''}`.toLocaleLowerCase('ja-JP').includes(query))
+    : panels;
+  const basic: string = panelGroupLabels.basic;
+  const groups = new Map<string, WorkspacePanel[]>([basic, RECENT_GROUP, ...Object.values(panelGroupLabels)].map(name => [name, []]));
+  for (const panel of matching) {
+    const group = panel.group ?? 'その他';
+    const name = !query && group !== basic && recent.includes(panel.id) ? RECENT_GROUP : group;
+    const list = groups.get(name);
+    if (list) list.push(panel);
+    else groups.set(name, [panel]);
+  }
+  groups.get(RECENT_GROUP)?.sort((left, right) => recent.indexOf(left.id) - recent.indexOf(right.id));
+  return [...groups].filter(([, list]) => list.length > 0);
+}
+
 export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayoutChange, commands }: WorkspaceProps): ReactNode {
   const panelIds = useMemo(() => [...new Set(panels.map(panel => panel.id))], [panels]);
   const [initial] = useState(() => loadFor(scope, mode, panelIds));
@@ -688,10 +743,8 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       ),
     [panels, retainedContainers],
   );
-  const matchingPanels = useMemo(() => {
-    const query = panelQuery.trim().toLocaleLowerCase('ja-JP');
-    return query ? panels.filter(panel => panel.title.toLocaleLowerCase('ja-JP').includes(query)) : panels;
-  }, [panels, panelQuery]);
+  const [recentPanelIds, setRecentPanelIds] = useState(readRecentPanelIds);
+  const panelGroups = useMemo(() => groupPanels(panels, panelQuery, recentPanelIds), [panels, panelQuery, recentPanelIds]);
 
   const previous = useRef({ scope, mode, layout, floating });
   const pendingPersistence = useRef(false);
@@ -782,6 +835,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           return floatingTarget ? [...others, target] : others;
         });
         setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
+        if (fromMenu) setRecentPanelIds(current => rememberPanel(current, panelId));
         if (fromMenu || inPlace) {
           if (panelMenuRef.current) panelMenuRef.current.open = false;
           setPanelQuery('');
@@ -1098,55 +1152,61 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
               onChange={event => setPanelQuery(event.target.value)}
             />
           </label>
-          {matchingPanels.length === 0 && <p role="status">一致するパネルはありません。</p>}
-          {matchingPanels.map(panel => {
-            const visible = visibleIds.includes(panel.id);
-            const isFloating = floating.some(item => item.panelId === panel.id);
-            return (
-              <div className={`${styles.panelMenuItem} st-workspace-panel-menu-item`} data-panel-menu-id={panel.id} key={panel.id}>
-                <div className={styles.panelMenuIdentity}>
-                  <span className={styles.panelMenuItemTitle}>{panel.title}</span>
-                  <span className={styles.panelMenuState}>{isFloating ? '浮動表示中' : visible ? '配置中' : '非表示'}</span>
-                </div>
-                <div className={styles.panelMenuActions}>
-                  <Button
-                    tone="outline"
-                    size="inline"
-                    type="button"
-                    aria-label={isFloating ? `${panel.title}をドックに戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`}
-                    disabled={changing}
-                    onClick={() => revealPanel({ id: panel.id }, 'menu')}
-                  >
-                    {isFloating ? 'ドックに戻す' : visible ? '開く' : '表示'}
-                  </Button>
-                  {visible && (
-                    <Button
-                      tone="quietMuted"
-                      size="inline"
-                      type="button"
-                      aria-label={`${panel.title}を隠す`}
-                      disabled={changing || visibleIds.length <= 1}
-                      onClick={() => hidePanel(panel.id)}
-                    >
-                      隠す
-                    </Button>
-                  )}
-                  {visible && visibleIds.length > 1 ? (
-                    <Button
-                      tone="quietMuted"
-                      size="inline"
-                      type="button"
-                      aria-label={`${panel.title}を浮かせる`}
-                      disabled={changing}
-                      onClick={event => placeFromButton(panel.id, event.currentTarget, floatPanel)}
-                    >
-                      浮かせる
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })}
+          {panelGroups.length === 0 && <p role="status">一致するパネルはありません。</p>}
+          {panelGroups.map(([group, grouped]) => (
+            <section className={styles.panelMenuGroup} key={group} aria-label={group}>
+              <h2 className={styles.panelMenuHeading}>{group}</h2>
+              {grouped.map(panel => {
+                const visible = visibleIds.includes(panel.id);
+                const isFloating = floating.some(item => item.panelId === panel.id);
+                return (
+                  <div className={`${styles.panelMenuItem} st-workspace-panel-menu-item`} data-panel-menu-id={panel.id} key={panel.id}>
+                    <div className={styles.panelMenuIdentity}>
+                      <span className={styles.panelMenuItemTitle}>{panel.title}</span>
+                      {panel.summary ? <span className={styles.panelMenuState}>{panel.summary}</span> : null}
+                      <span className={styles.panelMenuState}>{isFloating ? '浮動表示中' : visible ? '配置中' : '非表示'}</span>
+                    </div>
+                    <div className={styles.panelMenuActions}>
+                      <Button
+                        tone="outline"
+                        size="inline"
+                        type="button"
+                        aria-label={isFloating ? `${panel.title}をドックに戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`}
+                        disabled={changing}
+                        onClick={() => revealPanel({ id: panel.id }, 'menu')}
+                      >
+                        {isFloating ? 'ドックに戻す' : visible ? '開く' : '表示'}
+                      </Button>
+                      {visible && (
+                        <Button
+                          tone="quietMuted"
+                          size="inline"
+                          type="button"
+                          aria-label={`${panel.title}を隠す`}
+                          disabled={changing || visibleIds.length <= 1}
+                          onClick={() => hidePanel(panel.id)}
+                        >
+                          隠す
+                        </Button>
+                      )}
+                      {visible && visibleIds.length > 1 ? (
+                        <Button
+                          tone="quietMuted"
+                          size="inline"
+                          type="button"
+                          aria-label={`${panel.title}を浮かせる`}
+                          disabled={changing}
+                          onClick={event => placeFromButton(panel.id, event.currentTarget, floatPanel)}
+                        >
+                          浮かせる
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
+          ))}
         </div>
       </details>
       <div className={styles.layoutActions}>

@@ -35,6 +35,8 @@ test('generated browser responses accept exactly the canonical built-in module I
       kind: 'panel',
       contexts: ['workspace'],
       multipleInstances: false,
+      category: 'story',
+      summary: '',
       title: 'Test',
       action: 'test.run',
     },

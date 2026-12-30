@@ -529,6 +529,8 @@ export const MODULE_EFFECTS = ['read', 'propose', 'compute'] as const;
 export type ModuleEffect = (typeof MODULE_EFFECTS)[number];
 export const UI_CONTRIBUTION_KINDS = ['panel', 'editor-adornment', 'context-action'] as const;
 export const UI_CONTRIBUTION_CONTEXTS = ['workspace', 'editor', 'reading'] as const;
+/** What the author wants to do with a contribution; the host groups its list of panels by this. */
+export const UI_CONTRIBUTION_CATEGORIES = ['research', 'story', 'proofreading', 'speaker', 'publishing', 'assistant'] as const;
 export interface ModuleAction {
   id: string;
   effect: ModuleEffect;
@@ -550,6 +552,9 @@ export interface UiContribution {
   id: string;
   module: ModuleId;
   title: string;
+  category: (typeof UI_CONTRIBUTION_CATEGORIES)[number];
+  /** One line saying what the author can do there. */
+  summary: string;
   action: string;
 }
 export interface ModuleManifest {
