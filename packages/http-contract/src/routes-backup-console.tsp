@@ -37,7 +37,7 @@ op putBackupConsoleConfigDraft(
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-admission", #{ kind: "backup", reauth: "fresh" })
 @route("/api/console/backups/google/device") @post @operationId("backup_console_google_device_post")
-op startBackupGoogleDeviceAuthorization(@body body: BackupGoogleDeviceRequest, @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue):
+op startBackupGoogleDeviceAuthorization(@body body: BackupGoogleDeviceStartRequest, @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue):
   | { @statusCode _: 202; @body body: BackupGoogleDeviceResponse; }
   | BackupConsoleAdmissionFailure
   | BackupConsoleInvalidInput;

@@ -1,4 +1,19 @@
 ---
+- name: Create the private backup settings directory
+  ansible.builtin.file:
+    path: "{{ backup_config }}"
+    state: directory
+    mode: '0700'
+  when: codexia_initial_install_approved | default(false) | bool or codexia_backup_dormant_provision | default(false) | bool
+
+- name: Declare the dormant Owner-managed backup configuration without replacing an existing policy
+  ansible.builtin.copy:
+    dest: "{{ backup_config }}/policy.json"
+    mode: '0644'
+    force: false
+    content: "{{ {'ownerManagedDestinations': true, 'destinations': [], 'maintenanceWindows': []} | to_json }}\n"
+  when: codexia_initial_install_approved | default(false) | bool or codexia_backup_dormant_provision | default(false) | bool
+
 - name: Observe the protected VM policy without transferring its contents
   ansible.builtin.stat:
     path: "{{ backup_config }}/policy.json"
@@ -6,13 +21,13 @@
     follow: false
   register: backup_policy_file
 
-- name: Require the approved provider boundaries and public recovery recipient
+- name: Require the admitted backup policy
   ansible.builtin.assert:
     that:
-      - codexia_stage == 'base'
-      - backup_policy_file.stat.isreg | default(false) and backup_policy_file.stat.pw_name == codexia_service_user
+      - codexia_stage | default('') == 'base' or (codexia_stage | default('') == 'deploy' and codexia_initial_install_approved | default(false) | bool) or codexia_backup_dormant_provision | default(false) | bool
+      - backup_policy_file.stat.isreg | default(false) and not (backup_policy_file.stat.islnk | default(false)) and backup_policy_file.stat.pw_name == codexia_service_user
       - not ansible_check_mode
-    fail_msg: Supply the protected operator policy after activation.
+    fail_msg: The declared backup policy is absent or not owned by the runtime identity.
 
 # enable-backup は承認した値を渡す。承認後に入力が変わった場合は、何も変更せずに停止する。
 - name: Require the inputs to be the ones the operator approved

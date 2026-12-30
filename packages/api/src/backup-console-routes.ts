@@ -86,7 +86,11 @@ const allowedDestination = z.discriminatedUnion('provider', [s3AllowedDestinatio
 const maintenanceWindow = z
   .strictObject({
     id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u),
-    timeZone: z.string().min(1).max(128),
+    timeZone: z
+      .string()
+      .min(1)
+      .max(128)
+      .regex(/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/u),
     daysOfWeek: z.array(z.number().int().min(0).max(6)).min(1).max(7),
     start: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u),
     durationMinutes: z.number().int().min(1).max(360),
@@ -100,7 +104,8 @@ const maintenanceWindow = z
   });
 export const backupPolicySchema = z
   .strictObject({
-    destinations: z.array(allowedDestination).min(1),
+    ownerManagedDestinations: z.literal(true).optional(),
+    destinations: z.array(allowedDestination),
     maintenanceWindows: z.array(maintenanceWindow).max(16).default([]),
     scheduleWindowId: z
       .string()
@@ -108,6 +113,8 @@ export const backupPolicySchema = z
       .optional(),
   })
   .superRefine((policy, context) => {
+    if (!policy.ownerManagedDestinations && policy.destinations.length === 0)
+      context.addIssue({ code: 'custom', message: 'A destination policy is required' });
     const ids = policy.maintenanceWindows.map(window => window.id);
     if (new Set(ids).size !== ids.length) context.addIssue({ code: 'custom', message: 'Maintenance window IDs must be unique' });
     if (policy.scheduleWindowId && !ids.includes(policy.scheduleWindowId))
@@ -115,8 +122,25 @@ export const backupPolicySchema = z
   });
 export type BackupPolicy = z.infer<typeof backupPolicySchema>;
 
-export function allowedBackupMaintenanceWindow(policy: BackupPolicy, id: string, at = new Date()) {
-  const window = policy.maintenanceWindows.find(candidate => candidate.id === id);
+export function resolveBackupMaintenanceWindow(
+  policy: BackupPolicy,
+  id: string | undefined,
+  revisionWindow?: BackupDestination['maintenanceWindow'],
+) {
+  if (policy.ownerManagedDestinations && revisionWindow) {
+    const admitted = maintenanceWindow.safeParse(revisionWindow);
+    return admitted.success && (id === undefined || admitted.data.id === id) ? admitted.data : undefined;
+  }
+  return policy.maintenanceWindows.find(candidate => candidate.id === (id ?? policy.scheduleWindowId));
+}
+
+export function allowedBackupMaintenanceWindow(
+  policy: BackupPolicy,
+  id: string,
+  at = new Date(),
+  revisionWindow?: BackupDestination['maintenanceWindow'],
+) {
+  const window = resolveBackupMaintenanceWindow(policy, id, revisionWindow);
   if (!window) return false;
   const now = Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(window.timeZone);
   // A window lasts at most six hours, so only one that started today or yesterday can still be open.
@@ -132,8 +156,26 @@ export function allowedBackupMaintenanceWindow(policy: BackupPolicy, id: string,
 
 export function allowedBackupDestination(destination: BackupDestination, policy: BackupPolicy) {
   const prefixAllowed = (allowed: string) => allowed === destination.prefix || destination.prefix.startsWith(`${allowed}/`);
-  if (destination.schedule !== 'disabled' && policy.scheduleWindowId === undefined) return false;
+  if (destination.schedule !== 'disabled' && !resolveBackupMaintenanceWindow(policy, undefined, destination.maintenanceWindow))
+    return false;
+  if (
+    destination.maintenanceWindow !== undefined &&
+    (!policy.ownerManagedDestinations || !maintenanceWindow.safeParse(destination.maintenanceWindow).success)
+  )
+    return false;
+  const ownerManaged = policy.ownerManagedDestinations === true && prefix.safeParse(destination.prefix).success;
   if (destination.provider === 'sftp') {
+    if (
+      ownerManaged &&
+      destination.credentialMode === 'sealed-sftp-key' &&
+      sftpHost.safeParse(destination.host).success &&
+      sftpHostKey.safeParse(destination.hostKey).success &&
+      Number.isInteger(destination.port) &&
+      destination.port > 0 &&
+      destination.port <= 65535 &&
+      /^[A-Za-z0-9._-]{1,64}$/u.test(destination.username)
+    )
+      return true;
     return policy.destinations.some(
       rule =>
         rule.provider === 'sftp' &&
@@ -151,8 +193,11 @@ export function allowedBackupDestination(destination: BackupDestination, policy:
       !/^codexia-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(destination.folderName)
     )
       return false;
-    return policy.destinations.some(
-      rule => rule.provider === 'google-drive' && prefixAllowed(rule.prefix) && rule.credentialModes.includes(destination.credentialMode),
+    return (
+      ownerManaged ||
+      policy.destinations.some(
+        rule => rule.provider === 'google-drive' && prefixAllowed(rule.prefix) && rule.credentialModes.includes(destination.credentialMode),
+      )
     );
   }
   if (
@@ -161,6 +206,13 @@ export function allowedBackupDestination(destination: BackupDestination, policy:
     new URL(destination.endpoint).hostname.includes('amazonaws')
   )
     return false;
+  if (
+    ownerManaged &&
+    destination.credentialMode === 'sealed-access-key' &&
+    bucket.safeParse(destination.bucket).success &&
+    region.safeParse(destination.region).success
+  )
+    return true;
   return policy.destinations.some(
     rule =>
       rule.provider === destination.provider &&
@@ -201,7 +253,9 @@ export function loadBackupConsole(): BackupConsoleOptions | undefined {
     policy,
     store: new BackupConsoleStore(pool),
     ...(publicKeyPem ? { publicKeyPem } : {}),
-    ...(googleClientId && googleClientSecret ? { googleDeviceFlow: new GoogleDriveDeviceFlow(googleClientId, googleClientSecret) } : {}),
+    ...(policy.ownerManagedDestinations || (googleClientId && googleClientSecret)
+      ? { googleDeviceFlow: new GoogleDriveDeviceFlow(googleClientId, googleClientSecret) }
+      : {}),
     closeStoreOnShutdown: true,
   };
 }
@@ -215,6 +269,8 @@ type DraftCommon = {
   retentionRequest?: BackupDestination['retentionRequest'];
   schedule?: BackupDestination['schedule'];
   resticPassword: string;
+  confirmed?: true;
+  maintenanceWindow?: BackupDestination['maintenanceWindow'];
 };
 type S3DraftBody = DraftCommon & {
   provider: 's3-compatible';
@@ -232,6 +288,7 @@ type SftpDraftBody = DraftCommon & {
   host: string;
   port: number;
   username: string;
+  hostKey?: string;
   credentialMode: 'sealed-sftp-key';
   sftpPrivateKey: string;
   sftpKeyPassphrase?: string;
@@ -309,26 +366,35 @@ export function registerBackupConsole(
       const config = await store().config();
       return reply.header('ETag', `"${config.revision}"`).send({
         ...config,
-        scheduleWindowAvailable: configuration().policy.scheduleWindowId !== undefined,
+        scheduleWindowAvailable:
+          configuration().policy.ownerManagedDestinations === true || configuration().policy.scheduleWindowId !== undefined,
         googleDriveAvailable: configuration().googleDeviceFlow !== undefined,
+        ownerManagedDestinations: configuration().policy.ownerManagedDestinations === true,
       });
     });
     app.put<{ Body: DraftBody }>(`${path}/config/draft`, { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
       const expected = expectedRevision(request);
       if (request.validationError) return invalid();
+      let freshlyAuthorized = false;
       const authorizeCredentialChange = async () => {
+        if (freshlyAuthorized) return;
         const { backupReauth } = request.routeOptions.config;
         if (backupReauth !== 'credentials') reject(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
         const freshOwner = await auth.checkOwnerSession(auth.toHeaders(request.raw.headers), { write: true, fresh: true });
         if (freshOwner.status !== 200) reject(freshOwner.status, 'BACKUP_OWNER_SESSION_REQUIRED');
+        freshlyAuthorized = true;
       };
-      if (!/^[\x21-\x7e]{32,512}$/u.test(request.body.resticPassword)) return reject(422, 'BACKUP_RESTIC_PASSWORD_REQUIRED');
+      const { confirmed, ...draft } = request.body;
+      const ownerManaged = configuration().policy.ownerManagedDestinations === true;
+      if (ownerManaged && (confirmed !== true || !maintenanceWindow.safeParse(draft.maintenanceWindow).success)) return invalid();
+      if (ownerManaged) await authorizeCredentialChange();
+      if (!/^[\x21-\x7e]{32,512}$/u.test(draft.resticPassword)) return reject(422, 'BACKUP_RESTIC_PASSWORD_REQUIRED');
       const publicKey = configuration().publicKeyPem;
       if (!publicKey) return reject(503, 'BACKUP_EXECUTOR_KEY_UNAVAILABLE');
       let destination: BackupDestination;
       let credential: Parameters<typeof sealBackupCredential>[1];
-      if (request.body.provider === 'sftp') {
-        const { provider, resticPassword, schedule, sftpPrivateKey, sftpKeyPassphrase, ...fields } = request.body;
+      if (draft.provider === 'sftp') {
+        const { provider, resticPassword, schedule, sftpPrivateKey, sftpKeyPassphrase, hostKey, ...fields } = draft;
         const matchingRule = configuration().policy.destinations.find(
           (rule): rule is Extract<BackupPolicy['destinations'][number], { provider: 'sftp' }> =>
             rule.provider === 'sftp' &&
@@ -337,24 +403,27 @@ export function registerBackupConsole(
             rule.username === fields.username &&
             (rule.prefix === fields.prefix || fields.prefix.startsWith(`${rule.prefix}/`)),
         );
-        if (!matchingRule) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
+        const approvedKey = ownerManaged ? (hostKey ?? matchingRule?.hostKey) : matchingRule?.hostKey;
+        if (!approvedKey || !sftpHostKey.safeParse(approvedKey).success) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
         destination = {
           ...fields,
           provider,
-          hostKey: matchingRule.hostKey,
+          hostKey: approvedKey,
           schedule: schedule ?? 'disabled',
         };
         credential = { sftpPrivateKey, ...(sftpKeyPassphrase ? { sftpKeyPassphrase } : {}), resticPassword };
-      } else if (request.body.provider === 'google-drive') {
-        const { provider, resticPassword, schedule, googleFlowId, credentialMode: _credentialMode, ...fields } = request.body;
+      } else if (draft.provider === 'google-drive') {
+        const { provider, resticPassword, schedule, googleFlowId, credentialMode: _credentialMode, ...fields } = draft;
         const flow = configuration().googleDeviceFlow;
         if (!flow) return reject(503, 'BACKUP_GOOGLE_OAUTH_UNAVAILABLE');
-        const prefixRule = configuration().policy.destinations.some(
-          rule =>
-            rule.provider === 'google-drive' &&
-            rule.credentialModes.includes('google-device') &&
-            (rule.prefix === fields.prefix || fields.prefix.startsWith(`${rule.prefix}/`)),
-        );
+        const prefixRule =
+          ownerManaged ||
+          configuration().policy.destinations.some(
+            rule =>
+              rule.provider === 'google-drive' &&
+              rule.credentialModes.includes('google-device') &&
+              (rule.prefix === fields.prefix || fields.prefix.startsWith(`${rule.prefix}/`)),
+          );
         if (!prefixRule) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
         await requireCurrentRevision(expected);
         let googleCredential: ReturnType<typeof flow.consume>;
@@ -381,7 +450,7 @@ export function registerBackupConsole(
           resticPassword,
         };
       } else {
-        const { accessKeyId, secretAccessKey, sessionToken, resticPassword, endpoint, region: inputRegion, ...fields } = request.body;
+        const { accessKeyId, secretAccessKey, sessionToken, resticPassword, endpoint, region: inputRegion, ...fields } = draft;
         const destinationRegion = inputRegion ?? 'us-east-1';
         destination = {
           ...fields,
@@ -405,11 +474,13 @@ export function registerBackupConsole(
       const config = await store().saveDraft(expected, destination, authorizeCredentialChange, envelope);
       return reply.header('ETag', `"${config.revision}"`).send({
         ...config,
-        scheduleWindowAvailable: configuration().policy.scheduleWindowId !== undefined,
+        scheduleWindowAvailable:
+          configuration().policy.ownerManagedDestinations === true || configuration().policy.scheduleWindowId !== undefined,
         googleDriveAvailable: configuration().googleDeviceFlow !== undefined,
+        ownerManagedDestinations: configuration().policy.ownerManagedDestinations === true,
       });
     });
-    app.post<{ Body: { revision: number } }>(
+    app.post<{ Body: { revision: number; clientId?: string; clientSecret?: string } }>(
       `${path}/google/device`,
       { ...wire('google_device_post'), bodyLimit: 4096 },
       async (request, reply) => {
@@ -418,6 +489,8 @@ export function registerBackupConsole(
         if (!flow) return reject(503, 'BACKUP_GOOGLE_OAUTH_UNAVAILABLE');
         const current = await requireCurrentRevision(request.body.revision);
         const ownerBinding = ownerDeviceBinding(request.headers.cookie);
+        const { clientId, clientSecret } = request.body;
+        if (Boolean(clientId) !== Boolean(clientSecret) || (clientId && !configuration().policy.ownerManagedDestinations)) return invalid();
         let created: Awaited<ReturnType<typeof flow.start>>;
         try {
           const currentDrive = [current.draft, current.active].find(candidate => candidate?.provider === 'google-drive');
@@ -425,7 +498,12 @@ export function registerBackupConsole(
             currentDrive?.provider === 'google-drive'
               ? { folderName: currentDrive.folderName, folderId: currentDrive.folderId }
               : { folderName: `codexia-${randomUUID()}` };
-          created = await flow.start(ownerBinding, request.body.revision, folder);
+          created = await flow.start(
+            ownerBinding,
+            request.body.revision,
+            folder,
+            clientId && clientSecret ? { clientId, clientSecret } : undefined,
+          );
         } catch (error) {
           if (error instanceof GoogleDevicePendingError) return reject(409, 'BACKUP_GOOGLE_FLOW_IN_PROGRESS');
           return reject(503, 'BACKUP_GOOGLE_AUTHORIZATION_UNAVAILABLE');
@@ -532,7 +610,11 @@ export function registerBackupConsole(
         if (typeof requestId !== 'string') return invalid();
         const { maintenanceWindowId } = request.body;
         const previous = await store().existingRun(requestId, maintenanceWindowId);
-        if (!previous && !allowedBackupMaintenanceWindow(configuration().policy, maintenanceWindowId))
+        const current = previous ? null : await store().config();
+        if (
+          !previous &&
+          !allowedBackupMaintenanceWindow(configuration().policy, maintenanceWindowId, new Date(), current?.active?.maintenanceWindow)
+        )
           return reject(409, 'BACKUP_MAINTENANCE_WINDOW_CLOSED');
         const run = await store().enqueueRun(requestId, maintenanceWindowId);
         return reply.code(202).send({ runId: run.id, state: 'queued', createdAt: run.created_at.toISOString() });

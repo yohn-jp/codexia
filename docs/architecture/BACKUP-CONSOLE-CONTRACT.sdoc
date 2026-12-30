@@ -14,7 +14,7 @@ MID: 4d894a40d11383e320294292729b533a
 STATEMENT: >>>
 **種別: 採用済みの機能・安全設計。** 本書は `/console/backups` の**運用設定・Restic保存先・実行要求・監視**についての責務境界、バックエンド契約、受入条件を所有する。画面のIDと操作は [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面操作カタログ]、状態遷移図は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態図]、権限の正本は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約]、生成する暗号化アーティファクトと実復旧は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧]、初期配備/更新とhost lockは [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push型の配備] に従う。
 
-対象は**単一ownerのインストール**。BKC-001〜010のAPIと固定型実行境界はオペレーターによる明示的な設定で有効になる。導入条件と運用手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, バックアップ管理画面の設定] を参照。
+対象は**単一ownerのインストール**。BKC-001〜010のAPIと固定型実行境界はR6で休止状態として配備する。導入条件と運用手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, バックアップ管理画面の設定] を参照。
 
 Desktop Web の OWNER-SESSION 向け画面は、バックアップ先の指定、検証、有効化、保全状態と証拠の参照に対応する。
 実providerでの保全および独立復旧の運用受入には、それぞれの環境での証拠を要する。
@@ -29,7 +29,7 @@ TITLE: 配備との一意の責務分担
 [TEXT]
 MID: 6d391c8a329151d8a394d3377150116e
 STATEMENT: >>>
-純新規R4〜R6ではバックアップ先、保存資格、復号鍵、復元証拠を要求しない。R6が通常Consoleを利用可能にする。配備運用者は必要な既存Ansibleで制限付き実行主体とRestic/rcloneを配備する（独自の手製bundleや新Environmentは作らない）。所有者はACTIVE後に本画面で保存先・資格・scheduleを設定し、手動保全を実行する。復旧担当は別ホストで復元を実証して運用受入に進む。詳細の時点・責務は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番配備のライフサイクル] に従う。
+純新規R4〜R6ではバックアップ先、保存資格、復号鍵、復元証拠を要求しない。R6が通常Consoleと未設定の保全制御面を利用可能にする。既存の保護policyは上書きしない。新規の明示的Owner管理policyではOwnerの再認証済みdraft revisionが保存先境界の正本となる。空allowlistは暗黙全許可を意味しない。配備運用者は必要な既存Ansibleで制限付き実行主体とRestic/rcloneを配備する（独自の手製bundleや新Environmentは作らない）。所有者はACTIVE後に本画面で保存先・資格・scheduleを設定し、手動保全を実行する。復旧担当は別ホストで復元を実証して運用受入に進む。詳細の時点・責務は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番配備のライフサイクル] に従う。
 
 | 対象 | 正本・実行主体 | Webからの許可 |
 | --- | --- | --- |
@@ -71,8 +71,8 @@ STATEMENT: >>>
 | フィールド | 入力・制約 |
 | --- | --- |
 | provider | `s3-compatible`（R2を含む固定HTTPS Origin。AWS自動endpoint構成は別途検証するまで対象外） |
-| endpoint | S3互換先は運用者が承認した**正規HTTPS Origin**のみ。URLのuserinfo、query、fragment、リダイレクトを拒否する。宛先と送信経路の拘束は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-decision-and-trust-boundaries, 通信・信頼の境界]に従う |
-| region / bucket / prefix | 非空の正規化値。bucket/prefixは固定したallowlist・権限境界を越えない。prefixに `..`、先頭 `/`、制御文字、別環境の領域を含めない |
+| endpoint | S3互換先はOwnerが再認証して明示承認した**正規HTTPS Origin**のみ。URLのuserinfo、query、fragment、リダイレクトを拒否する。宛先と送信経路の拘束は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-decision-and-trust-boundaries, 通信・信頼の境界]に従う |
+| region / bucket / prefix | 非空の正規化値。bucket/prefixは承認したrevision・権限境界を越えない。prefixに `..`、先頭 `/`、制御文字、別環境の領域を含めない |
 | addressing | path-style / virtual-hosted-style。providerとTLSホスト名に適合する組合せのみ |
 | credentialMode | `operator-role` または `sealed-access-key`。前者はoperatorが明示的にpreprovisionしたservice identityのみ。後者は画面から**一回だけwrite-only**で資格情報を提出する |
 | offVmPolicy | `required` または `secondary`。requiredの場合にはS3の保全未成立はdeploymentを停止。secondaryでも代替の独立オフVM保全が証明されない場合、DRの「保護済み」と表示しない |
@@ -95,13 +95,13 @@ TITLE: Web APIの目標契約
 [TEXT]
 MID: 46c5f53ad5173728fb564390c62800d7
 STATEMENT: >>>
-**BKC-001〜010はoperatorによる明示的な有効化が必要。** `/api/console/backups/*` はCloudflare Tunnelを経由するFastify上の**OWNER-SESSION専用のcookie/CSRF保護経路**。OWNER-API bearer、MCP bearer、SETUP、ANON、SHARE-READER、EDGE-CIには権限を与えない。fresh reauthenticationはcredentialの登録/再設定、activate、disable、手動バックアップ要求時に**API側で**検査する。新しい外部管理APIやshell実行RPCは作らない。
+**BKC-001〜010はR6完了後に利用できる。** `/api/console/backups/*` はCloudflare Tunnelを経由するFastify上の**OWNER-SESSION専用のcookie/CSRF保護経路**。OWNER-API bearer、MCP bearer、SETUP、ANON、SHARE-READER、EDGE-CIには権限を与えない。fresh reauthenticationはcredentialの登録/再設定、activate、disable、手動バックアップ要求時に**API側で**検査する。新しい外部管理APIやshell実行RPCは作らない。
 
 | 要求ID | 行為・意味 | 必須の拒否条件 |
 | --- | --- | --- |
 | BKC-001 | active revision、有効・劣化状態、最後に確認したオフVM保全、復元演習の有無・日時、stagingの非機密状態を参照できる。未観測を成功として扱わない | 認可範囲外、資格情報の露出 |
 | BKC-002 | active/draft、版、資格設定の有無だけを参照できる | 資格、秘密値、署名済みS3 URLの露出 |
-| BKC-003 | 対象revisionの一致と入力の妥当性を確認してdraftを保存する。秘密値はwrite-only | 古いrevision、無効な入力、認可範囲外、operator allowlist外、送信中の二重操作 |
+| BKC-003 | 対象revisionの一致と入力の妥当性を確認してdraftを保存する。秘密値はwrite-only | 古いrevision、無効な入力、認可範囲外、承認済み保存先の境界外、送信中の二重操作 |
 | BKC-004 | draft revisionを固定してexecutorにrepository検査を要求する。標準Restic checkで照合する | 未設定・古いrevision、実運用prefixの既存object上書き、未知endpoint、資格失効 |
 | BKC-005 | 指定したprobeの状態と証拠分類を資格情報なしで参照できる | 他owner・別run、不明ID、安全情報を超える例外の露出 |
 | BKC-006 | draft revisionと合格したprobeの一致、fresh再認証、再承認を確かめてactiveへの適用を要求する。受付は有効化成功ではない | 古いrevision、未検証・失効したprobe、認可範囲外、実policyと矛盾 |

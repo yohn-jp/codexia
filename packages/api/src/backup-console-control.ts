@@ -9,7 +9,12 @@ import { promisify } from 'node:util';
 import { Pool, type PoolClient } from 'pg';
 import { z } from 'zod';
 import { backupExecutorLock, readPrivateBackupFile, restoredBackupUnknownReason } from './backup-console-executor.js';
-import { allowedBackupDestination, allowedBackupMaintenanceWindow, backupPolicySchema } from './backup-console-routes.js';
+import {
+  allowedBackupDestination,
+  allowedBackupMaintenanceWindow,
+  backupPolicySchema,
+  resolveBackupMaintenanceWindow,
+} from './backup-console-routes.js';
 import { backupTransaction, readBackupRevision } from './backup-console-store.js';
 import { readCodexiaEnvironment } from './environment.js';
 
@@ -235,7 +240,16 @@ export class BackupConsoleControl {
           image_digest: string | null;
         }>(SQL_MANUAL_START_SELECT_RUNS, [runId]);
         if (!run || !['QUEUED', 'RUNNING'].includes(run.state)) throw new Error('Manual run is not claimable');
-        if (!allowedBackupMaintenanceWindow(this.options.policy, run.maintenance_window_id)) {
+        const revision = await readBackupRevision(client, run.revision);
+        if (
+          !revision ||
+          !allowedBackupMaintenanceWindow(
+            this.options.policy,
+            run.maintenance_window_id,
+            new Date(),
+            revision.destination.maintenanceWindow,
+          )
+        ) {
           if (run.state === 'RUNNING' && run.phase === 'starting' && run.source_sha === null) {
             await client.query(SQL_MANUAL_START_UPDATE_RUNS, [runId]);
           }
@@ -261,15 +275,6 @@ export class BackupConsoleControl {
     const revisionNumber = Number(revisionValue);
     this.validateStart(runId, sourceSha, imageDigest);
     if (!Number.isSafeInteger(revisionNumber) || revisionNumber < 1) throw new Error('Scheduled revision is invalid');
-    const windowId = this.options.policy.scheduleWindowId;
-    const window = this.options.policy.maintenanceWindows.find(candidate => candidate.id === windowId);
-    if (!window) throw new TerminalControlError('Scheduled backup window is not configured');
-    const now = new Date();
-    const slotKey = scheduledBackupSlot(window, now);
-    if (!slotKey || !allowedBackupMaintenanceWindow(this.options.policy, window.id, now)) {
-      throw new TerminalControlError('Scheduled backup window is closed');
-    }
-
     const client = await this.options.pool.connect();
     try {
       await client.query('BEGIN');
@@ -288,6 +293,13 @@ export class BackupConsoleControl {
         !allowedBackupDestination(revision.destination, this.options.policy)
       ) {
         throw new TerminalControlError('Scheduled backup configuration is unavailable');
+      }
+      const window = resolveBackupMaintenanceWindow(this.options.policy, undefined, revision.destination.maintenanceWindow);
+      if (!window) throw new TerminalControlError('Scheduled backup window is not configured');
+      const now = new Date();
+      const slotKey = scheduledBackupSlot(window, now);
+      if (!slotKey || !allowedBackupMaintenanceWindow(this.options.policy, window.id, now, revision.destination.maintenanceWindow)) {
+        throw new TerminalControlError('Scheduled backup window is closed');
       }
       const existing = await client.query<{ id: string }>(SQL_SCHEDULED_READ_SLOT, [slotKey]);
       if (existing.rowCount) {

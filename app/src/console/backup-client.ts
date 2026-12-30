@@ -168,8 +168,8 @@ export function createBackupConsoleClient(fetcher: typeof fetch = fetch) {
     },
     config: (signal?: AbortSignal) => backupConsoleConfigGet(options(signal)),
     saveDraft: (body: BackupDraftInput, revision: number) => backupConsoleConfigDraftPut(body, write({ 'If-Match': `"${revision}"` })),
-    async startGoogleDevice(revision: number) {
-      return displayData(googleDevice, await backupConsoleGoogleDevicePost({ revision }, write({})));
+    async startGoogleDevice(revision: number, credentials?: { clientId: string; clientSecret: string }) {
+      return displayData(googleDevice, await backupConsoleGoogleDevicePost({ revision, ...credentials }, write({})));
     },
     async pollGoogleDevice(flowId: string, revision: number) {
       return displayData(googleDevicePoll, await backupConsoleGoogleDevicePollPost(flowId, { revision }, write({})));

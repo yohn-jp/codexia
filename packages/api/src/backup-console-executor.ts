@@ -1,13 +1,18 @@
 import { execFile } from 'node:child_process';
 import { createPublicKey, randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { link, lstat, mkdir, open, readFile, readdir, rename, unlink } from 'node:fs/promises';
+import { constants, existsSync } from 'node:fs';
+import { link, lstat, mkdir, open, readdir, readFile, rename, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import { z } from 'zod';
-import { allowedBackupDestination, type BackupPolicy, backupPolicySchema } from './backup-console-routes.js';
+import {
+  allowedBackupDestination,
+  type BackupPolicy,
+  backupPolicySchema,
+  resolveBackupMaintenanceWindow,
+} from './backup-console-routes.js';
 import {
   type BackupOperation,
   type BackupRevision,
@@ -178,7 +183,7 @@ export class BackupConsoleExecutor {
           await this.reconcileSystemdSchedule(active);
           this.scheduleReconciled = true;
         } catch {
-          return false;
+          // Keep the status and recovery operations available, but do not run backups before reconciliation.
         }
       }
       const unresolved = await client.query(SQL_PROCESS_NEXT_SELECT_RUNS, [restoredBackupUnknownReason]);
@@ -187,6 +192,7 @@ export class BackupConsoleExecutor {
         const { active_revision } = await readBackupState(client);
         const active = await readBackupRevision(client, active_revision);
         const usable =
+          this.scheduleReconciled &&
           active &&
           allowedBackupDestination(active.destination, this.options.policy) &&
           (active.destination.credentialMode === 'operator-role'
@@ -207,7 +213,7 @@ export class BackupConsoleExecutor {
         return queued;
       });
       if (!operation) {
-        if (!this.options.run) return false;
+        if (!this.scheduleReconciled || !this.options.run) return false;
         try {
           await this.options.recoverRuns?.();
           // The fixed host runner acquires the host lock and repairs its durable intent first.
@@ -288,7 +294,7 @@ export class BackupConsoleExecutor {
           verdict = { state: 'BLOCKED', reason: 'backup_schedule_disable_failed' };
         }
       }
-      await backupTransaction(client, async () => {
+      const applied = await backupTransaction(client, async () => {
         const after = await this.blockedReason(client, operation, revision);
         const evidence = 'evidence' in verdict ? verdict.evidence : undefined;
         const blocked = after;
@@ -300,7 +306,7 @@ export class BackupConsoleExecutor {
             ]);
           }
           await this.record(client, operation.id, blocked ? 'BLOCKED' : verdict.state, blocked ?? verdict.reason, evidence);
-          return;
+          return false;
         }
         // The executor owns the applied pointer. Commit the result and the pointer together.
         await client.query(
@@ -308,7 +314,9 @@ export class BackupConsoleExecutor {
           operation.kind === 'activate' ? [operation.revision, 'ready'] : [null, 'unknown'],
         );
         await this.record(client, operation.id, 'APPLIED', null, evidence);
+        return true;
       });
+      if (applied) this.scheduleReconciled = true;
       return true;
     } finally {
       let discard = false;
@@ -521,13 +529,17 @@ export class BackupConsoleExecutor {
     if (!metadata.isDirectory() || metadata.isSymbolicLink() || metadata.uid !== process.getuid?.() || (metadata.mode & 0o777) !== 0o700) {
       throw new Error('User systemd unit directory is unsafe');
     }
-    const windowId = this.options.policy.scheduleWindowId;
-    const window = this.options.policy.maintenanceWindows.find(candidate => candidate.id === windowId);
+    const window = resolveBackupMaintenanceWindow(this.options.policy, undefined, next?.destination.maintenanceWindow);
     const nextEnabled = next?.destination.schedule === 'maintenance-window' && window !== undefined;
     const revision = next?.revision;
     if (nextEnabled && revision && window) {
       const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      const calendars = window.daysOfWeek.map(day => `OnCalendar=${weekdays[day]} *-*-* ${window.start}:00 ${window.timeZone}`);
+      // ICU can canonicalize a newer IANA name back to an alias absent from the host's systemd tzdata.
+      const timeZone = existsSync(join('/usr/share/zoneinfo', window.timeZone))
+        ? window.timeZone
+        : new Intl.DateTimeFormat('en', { timeZone: window.timeZone }).resolvedOptions().timeZone;
+      if (!existsSync(join('/usr/share/zoneinfo', timeZone))) throw new Error('Maintenance window timezone is unavailable on this host');
+      const calendars = window.daysOfWeek.map(day => `OnCalendar=${weekdays[day]} *-*-* ${window.start}:00 ${timeZone}`);
       const contents = [
         '[Unit]',
         `Description=Codexia Restic backup schedule for revision ${revision}`,

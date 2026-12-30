@@ -1400,9 +1400,8 @@ export async function buildDeps(
     progress,
     acquireRelease,
     configureTarget,
-    // Only an opted-in host has a selected executor release; the playbook decides whether it lags or is stopped.
+    // The existing playbook converges an absent or incomplete dormant runtime and follows an enabled executor.
     async followBackupRelease({ onStart }) {
-      if (!fs.lstatSync(path.join(serviceHome, '.local/share/codexia-backup/current'), { throwIfNoEntry: false })) return false;
       onStart();
       await ports.ansible.playbook('follow-backup-release.yml', { target });
       return true;

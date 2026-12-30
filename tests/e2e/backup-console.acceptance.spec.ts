@@ -68,6 +68,8 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
       bucket: 'co…',
       prefix: 'testing',
       credentialConfigured: true,
+      scheduleWindowAvailable: false,
+      googleDriveAvailable: false,
       revision,
       draft: {
         provider: 's3-compatible',
@@ -243,9 +245,11 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
 
     await page.goto(`${origin}/console/backups`);
     await expect(page.getByRole('heading', { name: '保全状況' })).toBeVisible();
-    await expect(page.getByText('手動バックアップには有効な保存先が必要です。')).toBeVisible();
+    await expect(page.locator('form[aria-labelledby$="-manual-backup-heading"]')).toHaveCount(0);
     const nav = page.getByRole('navigation', { name: 'バックアップ管理' });
-    await nav.getByRole('link', { name: '保存先設定' }).click();
+    const destinationLink = nav.locator('a[href$="/console/backups/destination"]');
+    await expect(destinationLink).toBeVisible();
+    await destinationLink.click();
     await expect(page.getByLabel('アクセスキー ID')).toHaveValue('');
     await expect(page.getByLabel('シークレットアクセスキー')).toHaveValue('');
     await expect(page.getByLabel('バケット（必須）')).toHaveValue('');

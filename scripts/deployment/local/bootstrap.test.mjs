@@ -2148,7 +2148,6 @@ test('enable-backup runs the base stage from the verified deployment set with on
     fs.mkdirSync(state, { recursive: true });
     fs.mkdirSync(config, { recursive: true });
     fs.writeFileSync(path.join(state, 'deployed-release.json'), '{}');
-    fs.writeFileSync(path.join(config, 'age-recipient.txt'), 'age1example\n');
     fs.writeFileSync(path.join(config, 'policy.json'), '{}');
     const inventories = [];
     let expected;
@@ -2171,7 +2170,6 @@ test('enable-backup runs the base stage from the verified deployment set with on
         repository: source[1],
       },
     ]);
-    assert.equal(expected.codexia_backup_expected_age_recipient, 'age1example');
     assert.match(expected.codexia_backup_expected_policy_sha256, /^[a-f0-9]{64}$/u);
   } finally {
     f.cleanup();

@@ -147,17 +147,17 @@ function RunResults({ run }: { run: BackupRun }) {
                 ['DB 論理 fingerprint', backupValue(run.offVmConfirmation.databaseFingerprint ?? '未確認')],
               ] as const)
             : run.offVmConfirmation?.offVmMethod === 's3'
-            ? ([
-                ['遠隔照合', 'S3'],
-                ['独立した保全証拠の SHA-256', backupValue(run.offVmConfirmation.receiptSha256 ?? '未確認')],
-                ['コミットマーカーの SHA-256', backupValue(run.offVmConfirmation.markerSha256 ?? '未確認')],
-              ] as const)
-            : run.offVmConfirmation?.offVmMethod === 'independent_mount'
               ? ([
-                  ['遠隔照合', '独立マウントの照合。S3 では保全失敗'],
-                  ['独立保管物の SHA-256', backupValue(run.offVmConfirmation.independentArtifactSha256 ?? '未確認')],
+                  ['遠隔照合', 'S3'],
+                  ['独立した保全証拠の SHA-256', backupValue(run.offVmConfirmation.receiptSha256 ?? '未確認')],
+                  ['コミットマーカーの SHA-256', backupValue(run.offVmConfirmation.markerSha256 ?? '未確認')],
                 ] as const)
-              : []),
+              : run.offVmConfirmation?.offVmMethod === 'independent_mount'
+                ? ([
+                    ['遠隔照合', '独立マウントの照合。S3 では保全失敗'],
+                    ['独立保管物の SHA-256', backupValue(run.offVmConfirmation.independentArtifactSha256 ?? '未確認')],
+                  ] as const)
+                : []),
           ['観測日時', backupTime(run.observedAt)],
           ...(run.reasonCode ? ([['理由コード', backupValue(run.reasonCode)]] as const) : []),
         ]}

@@ -24,11 +24,20 @@ const SQL_UPDATE_DRAFT_REVISION = readQueryAsset('backup-console-store/update-dr
 const SQL_INSERT_OPERATION = readQueryAsset('backup-console-store/insert-operation');
 const SQL_FIND_OPERATION_BY_REQUEST = readQueryAsset('backup-console-store/find-operation-by-request');
 
+export interface BackupMaintenanceWindow {
+  id: string;
+  timeZone: string;
+  daysOfWeek: number[];
+  start: string;
+  durationMinutes: number;
+}
+
 interface BackupDestinationBase {
   prefix: string;
   offVmPolicy: 'required' | 'secondary';
   retentionRequest?: { generations?: number; days?: number };
   schedule: 'disabled' | 'maintenance-window';
+  maintenanceWindow?: BackupMaintenanceWindow;
 }
 
 export interface S3BackupDestination extends BackupDestinationBase {

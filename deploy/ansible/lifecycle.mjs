@@ -697,7 +697,9 @@ async function attachBackup(image) {
     return observed.ok;
   };
   await confirmAPI();
-  await checked(backupControl, ['deploy-check'], { inheritLock: true });
+  const configured = await readAdminSql('SELECT active_revision IS NOT NULL FROM codexia_backup.state WHERE singleton;');
+  requireState(['t', 'f'].includes(configured), 'Backup configuration observation is unknown');
+  if (configured === 't') await checked(backupControl, ['deploy-check'], { inheritLock: true });
   const staged = path.join(HOME, '.config/codexia-backup/api-quadlet.conf');
   requireState(regular(staged), 'Missing protected backup API settings');
   const content = read(staged);

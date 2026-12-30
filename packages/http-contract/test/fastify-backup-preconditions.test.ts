@@ -113,6 +113,8 @@ test('generated backup draft schema requires If-Match and serializes the stale r
     bucket: payload.bucket,
     prefix: payload.prefix,
     credentialConfigured: true,
+    scheduleWindowAvailable: false,
+    googleDriveAvailable: false,
     revision: 3,
   };
   const staleRevision = { error: 'The backup configuration revision changed', code: 'STALE_REVISION', details: { revision: 2 } };

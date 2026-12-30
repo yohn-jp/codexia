@@ -30,6 +30,8 @@ interface DeviceSession {
   id: string;
   ownerBinding: string;
   revision: number;
+  clientId: string;
+  clientSecret: string;
   deviceCode: string;
   userCode: string;
   verificationUrl: 'https://www.google.com/device';
@@ -79,28 +81,31 @@ export class GoogleDevicePendingError extends Error {}
 export class GoogleDriveDeviceFlow {
   private readonly sessions = new Map<string, DeviceSession>();
   private readonly starting = new Set<string>();
-  private readonly client: oauth.Client;
-  private readonly clientAuthentication: oauth.ClientAuth;
-
   constructor(
-    clientId: string,
-    clientSecret: string,
+    private readonly clientId?: string,
+    private readonly clientSecret?: string,
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly now: () => number = Date.now,
   ) {
-    if (!/^[\x21-\x7e]{8,512}$/u.test(clientId) || !/^[\x21-\x7e]{8,512}$/u.test(clientSecret)) {
+    if ((clientId !== undefined || clientSecret !== undefined) && !this.validClient(clientId, clientSecret))
       throw new TypeError('Google OAuth client credentials are invalid');
-    }
-    this.client = { client_id: clientId };
-    this.clientAuthentication = oauth.ClientSecretPost(clientSecret);
-    this.clientId = clientId;
-    this.clientSecret = clientSecret;
   }
 
-  private readonly clientId: string;
-  private readonly clientSecret: string;
+  private validClient(id?: string, secret?: string) {
+    return id !== undefined && secret !== undefined && /^[\x21-\x7e]{8,512}$/u.test(id) && /^[\x21-\x7e]{8,512}$/u.test(secret);
+  }
 
-  async start(ownerBinding: string, revision: number, folder: { folderName: string; folderId?: string }) {
+  async start(
+    ownerBinding: string,
+    revision: number,
+    folder: { folderName: string; folderId?: string },
+    credentials?: { clientId: string; clientSecret: string },
+  ) {
+    const clientId = credentials?.clientId ?? this.clientId;
+    const clientSecret = credentials?.clientSecret ?? this.clientSecret;
+    if (!clientId || !clientSecret || !this.validClient(clientId, clientSecret))
+      throw new TypeError('Google OAuth client credentials are invalid');
+    const client: oauth.Client = { client_id: clientId };
     if (!ownerBinding || !Number.isSafeInteger(revision) || revision < 0) throw new TypeError('Google Drive flow binding is invalid');
     if (!/^codexia-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(folder.folderName)) {
       throw new TypeError('Google Drive folder name is invalid');
@@ -117,14 +122,14 @@ export class GoogleDriveDeviceFlow {
     try {
       const response = await oauth.deviceAuthorizationRequest(
         authorizationServer,
-        this.client,
+        client,
         oauth.None(),
         { scope: googleDriveFileScope },
         { [oauth.customFetch]: this.fetchImpl },
       );
       const deviceResponse = await oauth.processDeviceAuthorizationResponse(
         authorizationServer,
-        this.client,
+        client,
         await normalizedGoogleDeviceResponse(response),
       );
       if (!/^[A-Za-z0-9-]{4,32}$/u.test(deviceResponse.user_code) || deviceResponse.expires_in < 30 || deviceResponse.expires_in > 3600) {
@@ -136,6 +141,8 @@ export class GoogleDriveDeviceFlow {
         id: randomUUID(),
         ownerBinding,
         revision,
+        clientId,
+        clientSecret,
         deviceCode: deviceResponse.device_code,
         userCode: deviceResponse.user_code,
         verificationUrl: 'https://www.google.com/device',
@@ -187,14 +194,21 @@ export class GoogleDriveDeviceFlow {
     session.polling = true;
     session.pollNotBefore = now + session.intervalSeconds * 1000;
     try {
-      const response = await oauth.deviceCodeGrantRequest(authorizationServer, this.client, this.clientAuthentication, session.deviceCode, {
-        [oauth.customFetch]: this.fetchImpl,
-      });
+      const client: oauth.Client = { client_id: session.clientId };
+      const response = await oauth.deviceCodeGrantRequest(
+        authorizationServer,
+        client,
+        oauth.ClientSecretPost(session.clientSecret),
+        session.deviceCode,
+        {
+          [oauth.customFetch]: this.fetchImpl,
+        },
+      );
       const afterGrant = this.inactiveResult(session);
       if (afterGrant) return afterGrant;
       let token: Awaited<ReturnType<typeof oauth.processDeviceCodeResponse>>;
       try {
-        token = await oauth.processDeviceCodeResponse(authorizationServer, this.client, response);
+        token = await oauth.processDeviceCodeResponse(authorizationServer, client, response);
       } catch (error) {
         const afterResponse = this.inactiveResult(session);
         if (afterResponse) return afterResponse;
@@ -245,8 +259,8 @@ export class GoogleDriveDeviceFlow {
       const afterFolder = this.inactiveResult(session);
       if (afterFolder) return afterFolder;
       session.credential = {
-        clientId: this.clientId,
-        clientSecret: this.clientSecret,
+        clientId: session.clientId,
+        clientSecret: session.clientSecret,
         accessToken: token.access_token,
         refreshToken: token.refresh_token,
         expiry: new Date(this.now() + token.expires_in * 1000).toISOString(),

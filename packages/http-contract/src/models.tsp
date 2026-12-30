@@ -1778,6 +1778,15 @@ model DocumentRevisionPageResponse {
   ...Record<unknown>;
 }
 
+model BackupMaintenanceWindow {
+  @pattern("^[A-Za-z0-9_-]{1,64}$") id: string;
+  @minLength(1) @maxLength(128) timeZone: string;
+  @minItems(1) @maxItems(7) daysOfWeek: int32[];
+  @pattern("^(?:[01][0-9]|2[0-3]):[0-5][0-9]$") start: string;
+  @minValue(1) @maxValue(360) durationMinutes: int32;
+  ...Record<never>;
+}
+
 model BackupDestinationView {
   provider: "s3-compatible" | "sftp" | "google-drive";
   endpoint: string | null;
@@ -1794,6 +1803,7 @@ model BackupDestinationView {
   credentialConfigured: boolean;
   offVmPolicy: "required" | "secondary";
   retentionRequest?: JsonObject;
+  maintenanceWindow?: BackupMaintenanceWindow;
   schedule: "disabled" | "maintenance-window";
   revision: int32;
   ...Record<never>;
@@ -1808,6 +1818,7 @@ model BackupConfigView {
   credentialConfigured: boolean;
   scheduleWindowAvailable: boolean;
   googleDriveAvailable: boolean;
+  ownerManagedDestinations?: boolean;
   revision: int32;
   draft?: BackupDestinationView | null;
   active?: BackupDestinationView | null;
@@ -1843,6 +1854,8 @@ model BackupRetentionRequest {
 }
 
 model CompatibleS3BackupConfigDraft {
+  confirmed?: true;
+  maintenanceWindow?: BackupMaintenanceWindow;
   provider: "s3-compatible";
   endpoint: BackupEndpointOrigin;
   region?: BackupRegion;
@@ -1879,6 +1892,10 @@ scalar BackupSftpHost extends string;
 scalar BackupSftpUsername extends string;
 
 model SftpBackupConfigDraft {
+  confirmed?: true;
+  maintenanceWindow?: BackupMaintenanceWindow;
+  @maxLength(16384) @pattern("^ssh-(?:ed25519|rsa|ecdsa-sha2-nistp256) [A-Za-z0-9+/]{32,}={0,2}$")
+  hostKey?: string;
   provider: "sftp";
   host: BackupSftpHost;
   @minValue(1) @maxValue(65535)
@@ -1905,6 +1922,8 @@ model SftpBackupConfigDraft {
 }
 
 model GoogleDriveBackupConfigDraft {
+  confirmed?: true;
+  maintenanceWindow?: BackupMaintenanceWindow;
   provider: "google-drive";
   prefix: BackupPrefix;
   credentialMode: "google-device";
@@ -1933,6 +1952,18 @@ union BackupConfigDraftRequest {
 model BackupGoogleDeviceRequest {
   @minValue(0) @maxValue(2147483646)
   revision: int32;
+  ...Record<never>;
+}
+
+model BackupGoogleDeviceStartRequest {
+  @minValue(0) @maxValue(2147483646)
+  revision: int32;
+  @minLength(8) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
+  clientId?: string;
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
+  @minLength(8) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
+  clientSecret?: string;
   ...Record<never>;
 }
 

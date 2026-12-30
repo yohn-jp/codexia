@@ -60,11 +60,24 @@ function readDraft(form: HTMLFormElement, googleFlowId?: string): BackupDraftInp
   }
   const resticPassword = readText(data, 'resticPassword');
   const prefix = readText(data, 'prefix').trim();
+  const windowId = readText(data, 'maintenanceWindowId');
   const common = {
     prefix,
     offVmPolicy,
     schedule,
     resticPassword,
+    ...(data.get('destinationConfirmed') ? { confirmed: true as const } : {}),
+    ...(windowId
+      ? {
+          maintenanceWindow: {
+            id: windowId,
+            timeZone: readText(data, 'windowTimeZone'),
+            start: readText(data, 'windowStart'),
+            durationMinutes: Number(readText(data, 'windowDuration')),
+            daysOfWeek: data.getAll('windowDay').map(Number),
+          },
+        }
+      : {}),
     ...(days || generations
       ? { retentionRequest: { ...(days ? { days: Number(days) } : {}), ...(generations ? { generations: Number(generations) } : {}) } }
       : {}),
@@ -83,6 +96,7 @@ function readDraft(form: HTMLFormElement, googleFlowId?: string): BackupDraftInp
       host: readText(data, 'host').trim().toLowerCase(),
       port,
       username: readText(data, 'username').trim(),
+      ...(readText(data, 'hostKey') ? { hostKey: readText(data, 'hostKey').trim() } : {}),
       credentialMode: 'sealed-sftp-key',
       sftpPrivateKey: readText(data, 'sftpPrivateKey'),
       ...(sftpKeyPassphrase ? { sftpKeyPassphrase } : {}),
@@ -128,7 +142,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
     current?.provider === 'sftp' || current?.provider === 'google-drive' ? current.provider : 's3-compatible',
   );
   const [credentialMode, setCredentialMode] = useState<'operator-role' | 'sealed-access-key'>(
-    current?.credentialMode === 'sealed-access-key' ? 'sealed-access-key' : 'operator-role',
+    config.ownerManagedDestinations || current?.credentialMode === 'sealed-access-key' ? 'sealed-access-key' : 'operator-role',
   );
   const [latest, setLatest] = useState<BackupConfiguration | null>(null);
   const [revision, setRevision] = useState(config.revision);
@@ -157,13 +171,20 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
     });
   }
 
-  async function startGoogleAuthorization() {
+  async function startGoogleAuthorization(form: HTMLFormElement | null) {
     if (!config.googleDriveAvailable || googleBusy) return;
     setGoogleBusy(true);
     setGoogleError(false);
     try {
       await requireFreshBackupOwner();
-      setGoogleFlow(await backupConsoleClient.startGoogleDevice(revision));
+      const data = form ? new FormData(form) : null;
+      const credentials =
+        data && config.ownerManagedDestinations
+          ? { clientId: readText(data, 'googleClientId'), clientSecret: readText(data, 'googleClientSecret') }
+          : undefined;
+      const secret = form?.elements.namedItem('googleClientSecret');
+      if (secret instanceof HTMLInputElement) secret.value = '';
+      setGoogleFlow(await backupConsoleClient.startGoogleDevice(revision, credentials));
       setGoogleState('pending');
     } catch {
       setGoogleError(true);
@@ -268,9 +289,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
           </label>
           {provider === 'google-drive' ? (
             <div className={styles.section}>
-              <p className={styles.hint}>
-                Google の公式デバイス認可画面で接続します。OAuth クライアントが運用設定されている場合に利用できます。
-              </p>
+              <p className={styles.hint}>Google の公式デバイス認可画面で接続します。</p>
               {current?.provider === 'google-drive' && (
                 <BackupDetails
                   items={[
@@ -280,6 +299,18 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
                 />
               )}
               {!config.googleDriveAvailable && <p role="status">Google OAuth クライアントが未設定のため接続できません。</p>}
+              {config.ownerManagedDestinations && !googleFlow && (
+                <>
+                  <label className={styles.field}>
+                    Google OAuth クライアント ID
+                    <TextInput name="googleClientId" maxLength={512} autoComplete="off" />
+                  </label>
+                  <label className={styles.field}>
+                    Google OAuth クライアントシークレット
+                    <TextInput name="googleClientSecret" type="password" maxLength={512} autoComplete="new-password" />
+                  </label>
+                </>
+              )}
               {googleFlow ? (
                 <>
                   <p>Google の画面で次のコードを入力してください。</p>
@@ -311,7 +342,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
                   tone="quiet"
                   type="button"
                   disabled={!config.googleDriveAvailable || googleBusy}
-                  onClick={() => void startGoogleAuthorization()}
+                  onClick={event => void startGoogleAuthorization(event.currentTarget.closest('form'))}
                 >
                   パスキーで再認証して Google Drive に接続
                 </Button>
@@ -334,6 +365,12 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
                   defaultValue={current?.provider === 'sftp' ? current.host : ''}
                 />
               </label>
+              {config.ownerManagedDestinations === true && (
+                <label className={styles.field}>
+                  SSH サーバーのホスト公開鍵
+                  <TextArea name="hostKey" required maxLength={16384} rows={3} spellCheck={false} />
+                </label>
+              )}
               <label className={styles.field}>
                 ポート
                 <TextInput
@@ -400,7 +437,9 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
                   setCredentialMode(event.currentTarget.value === 'sealed-access-key' ? 'sealed-access-key' : 'operator-role')
                 }
               >
-                <option value="operator-role">運用担当者が設定したロール</option>
+                <option value="operator-role" disabled={config.ownerManagedDestinations}>
+                  運用担当者が設定したロール
+                </option>
                 <option value="sealed-access-key">アクセスキー</option>
               </Select>
             </label>
@@ -518,12 +557,59 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
             <Select name="schedule" defaultValue={config.scheduleWindowAvailable ? (current?.schedule ?? 'disabled') : 'disabled'}>
               <option value="disabled">無効</option>
               <option value="maintenance-window" disabled={!config.scheduleWindowAvailable}>
-                運用者が許可した保守時間帯
+                {config.ownerManagedDestinations ? 'この設定で承認する保守時間帯' : '運用者が許可した保守時間帯'}
               </option>
             </Select>
           </label>
           {!config.scheduleWindowAvailable && <p className={styles.hint}>定期実行は運用者が保守時間帯を設定した後に選択できます。</p>}
         </fieldset>
+        {config.ownerManagedDestinations === true && (
+          <fieldset className={styles.fieldGroup} disabled={mutation.busy}>
+            <legend>バックアップの保守時間帯</legend>
+            <p className={styles.hint}>バックアップ中は執筆・閲覧 API が一時停止します。実行を許可する時間帯を指定してください。</p>
+            <input type="hidden" name="maintenanceWindowId" value="owner-approved" />
+            <label className={styles.field}>
+              タイムゾーン
+              <TextInput
+                name="windowTimeZone"
+                required
+                defaultValue={current?.maintenanceWindow?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone}
+                maxLength={128}
+              />
+            </label>
+            <label className={styles.field}>
+              開始時刻
+              <TextInput name="windowStart" type="time" required defaultValue={current?.maintenanceWindow?.start} />
+            </label>
+            <label className={styles.field}>
+              時間（分）
+              <TextInput
+                name="windowDuration"
+                type="number"
+                required
+                min={1}
+                max={360}
+                defaultValue={current?.maintenanceWindow?.durationMinutes ?? 60}
+              />
+            </label>
+            {['日', '月', '火', '水', '木', '金', '土'].map((day, index) => (
+              <label key={day} className={styles.check}>
+                <CheckInput
+                  name="windowDay"
+                  type="checkbox"
+                  value={index}
+                  defaultChecked={current?.maintenanceWindow?.daysOfWeek.includes(index) ?? false}
+                />
+                {day}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {config.ownerManagedDestinations === true && (
+          <label className={styles.check}>
+            <CheckInput name="destinationConfirmed" type="checkbox" required /> この保存先と認証情報の利用を承認する
+          </label>
+        )}
         <div className={consoleStyles.actions}>
           <Button
             type="submit"

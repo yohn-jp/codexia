@@ -26,7 +26,6 @@ const fixture = t => {
     });
   const activate = () => write(path.join(stateDirectory, 'deployed-release.json'), '{}');
   const supply = () => {
-    write(path.join(config, 'age-recipient.txt'), 'age1example\n');
     write(path.join(config, 'policy.json'), '{}');
   };
   return { stages, run, activate, supply };
@@ -54,7 +53,6 @@ test('enable-backup runs only the base stage with the backup runtime approval', 
       stage: 'base',
       approvals: { codexia_backup_runtime_approved: true, codexia_database_initialization_approved: false },
       variables: {
-        codexia_backup_expected_age_recipient: 'age1example',
         codexia_backup_expected_policy_sha256: '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a',
       },
     },

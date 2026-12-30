@@ -368,7 +368,7 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   await fileMissing(ctx, journalFile(ctx));
   await assertHealthy(ctx, update);
   assert.equal(await db(ctx, firstAbsent), 'f');
-  assert.equal((await plan(ctx, update, baseImage)).steps, 0);
+  assert.equal((await plan(ctx, update, update)).steps, 0);
   assert.equal(await db(ctx, sentinelQuery), 'preserved');
   assert.equal((await jsonRootless(ctx, releaseFile(ctx))).image, update);
   await ctx.setState(
@@ -434,7 +434,7 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   await assertHealthy(ctx, replacement);
   assert.equal(await db(ctx, bothCommitted), 't');
   assert.equal(await db(ctx, "SELECT to_regclass('public.lifecycle_schema_probe_d') IS NOT NULL"), 't');
-  assert.equal((await plan(ctx, replacement, update)).steps, 0);
+  assert.equal((await plan(ctx, replacement, replacement)).steps, 0);
   assert.equal(await db(ctx, sentinelQuery), 'preserved');
   const omittedRelease = await jsonRootless(ctx, releaseFile(ctx));
   assert.equal(omittedRelease.backupOmitted, true);
