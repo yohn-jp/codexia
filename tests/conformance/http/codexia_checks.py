@@ -16,6 +16,7 @@ OPERATIONS = {
     "GET /api/v1/persistence/projects",
     "GET /api/v1/persistence/projects/{projectId}/audit",
     "GET /api/v1/persistence/projects/{projectId}/nodes",
+    "GET /api/v1/persistence/projects/{projectId}/review-feed",
     "POST /api/v1/persistence/import",
     "POST /api/v1/persistence/projects/{projectId}/changesets",
     "PATCH /api/v1/persistence/projects/{projectId}/documents/{documentId}",
