@@ -278,6 +278,8 @@ model DesktopContributionResponseItem {
   id: string;
   module: "story" | "diagnostics" | "nlp" | "semantic" | "speaker" | "assistant" | "publishing" | "mcp" | "search";
   title: string;
+  category: "research" | "story" | "proofreading" | "speaker" | "publishing" | "assistant";
+  summary: string;
   action: string;
   ...Record<never>;
 }

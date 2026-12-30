@@ -29,6 +29,8 @@ export async function createModule(): Promise<ModuleDefinition> {
         contexts: ['workspace'],
         multipleInstances: false,
         title: 'ローカル言い換え',
+        category: 'proofreading',
+        summary: '選んだ文の言い換え案を端末内のモデルで作る',
         action: 'assistant.rewrite',
       },
       {
@@ -39,6 +41,8 @@ export async function createModule(): Promise<ModuleDefinition> {
         contexts: ['workspace'],
         multipleInstances: false,
         title: '章のローカルレビュー',
+        category: 'proofreading',
+        summary: '章を端末内のモデルで観点別に読み返す',
         action: 'assistant.aspect.review',
       },
       {
@@ -49,6 +53,8 @@ export async function createModule(): Promise<ModuleDefinition> {
         contexts: ['workspace'],
         multipleInstances: false,
         title: 'AIに依頼',
+        category: 'assistant',
+        summary: '目的を選んで原稿についての依頼を組み立てる',
         action: 'assistant.context.preview',
       },
     ],

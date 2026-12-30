@@ -1,15 +1,17 @@
 import type { ProjectDelegations } from '@codexia/contracts';
-import { useId, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
 import { useSessionPrincipal } from '../session-access';
 import { Button } from '../ui/Button';
-import { dialog as dialogStyle } from '../ui/dialog.css';
 import { Select } from '../ui/Field';
+import { Modal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
-import { DelegationEditor } from './DelegationEditor';
+import { DelegationEditor, DelegationReview } from './DelegationEditor';
 import { delegationSummary, delegationWire, limitDelegation } from './delegation-editor';
 import * as styles from './identity-management.css';
-import { mcpEndpointUrl } from './mcp-endpoint';
+import { McpConnectionGuide } from './McpConnectionGuide';
+import { mcpClientGuide, mcpClientName } from './mcp-client-presets';
+import { probeMcpPublication } from './mcp-endpoint';
 import { fetchMemberMcpClients, type MemberMcpList, removeMemberMcpClient, saveMemberMcpClient } from './member-client';
 
 interface Draft {
@@ -29,8 +31,19 @@ export function MemberMcpButton() {
   const [list, setList] = useState<MemberMcpList | null>(null);
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map());
   const [draft, setDraft] = useState<Draft>(EMPTY);
+  const [guide, setGuide] = useState<{ clientId: string; saved: boolean } | null>(null);
+  const [published, setPublished] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Set by the actions that move between the list, the confirmation and the guide, or remove the focused row.
+  const moveFocus = useRef(false);
+  useEffect(() => {
+    if (!moveFocus.current || busy) return;
+    moveFocus.current = false;
+    heading.current?.focus();
+  });
 
   async function load() {
     try {
@@ -43,14 +56,17 @@ export function MemberMcpButton() {
     }
   }
 
-  async function run(action: () => Promise<MemberMcpList>, done: string) {
+  async function run(action: () => Promise<MemberMcpList>, done: string, onDone?: () => void) {
     if (busy) return;
+    // The focused control is disabled or removed by this; the heading takes over once it settles.
+    moveFocus.current = true;
     setBusy(true);
     setMessage('');
     try {
       setList(await action());
       setDraft(EMPTY);
       setMessage(done);
+      onDone?.();
     } catch {
       setDraft(EMPTY);
       setMessage('操作できませんでした。権限と一覧を確認してください。');
@@ -58,6 +74,24 @@ export function MemberMcpButton() {
     }
     setBusy(false);
   }
+
+  const save = () => {
+    const { clientId, delegations } = draft;
+    return run(
+      () => saveMemberMcpClient({ clientId, delegations: delegationWire(delegations) }),
+      '許可を保存しました。',
+      () => setGuide({ clientId, saved: true }),
+    );
+  };
+  const remove = (clientId: string) => run(() => removeMemberMcpClient(clientId), '許可を削除し、接続を失効しました。');
+  const showGuide = (next: { clientId: string; saved: boolean } | null) => {
+    moveFocus.current = true;
+    setGuide(next);
+  };
+  const showConfirmation = (confirming: boolean) => {
+    moveFocus.current = true;
+    setDraft({ ...draft, confirming });
+  };
 
   const works = member?.projects ?? [];
   const titleOf = (projectId: string) => titles.get(projectId) ?? '作品';
@@ -71,6 +105,15 @@ export function MemberMcpButton() {
     );
     setDraft({ clientId, delegations, confirming: false });
   };
+  const review = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!draft.clientId || Object.keys(draft.delegations).length === 0) setMessage('クライアントと作品を選んでください。');
+    else {
+      setMessage('');
+      showConfirmation(true);
+    }
+  };
+  const editing = guide === null && Boolean(list?.availableClientIds.length) && !draft.confirming;
 
   return (
     <>
@@ -80,109 +123,122 @@ export function MemberMcpButton() {
         size="dense"
         onClick={() => {
           setDraft(EMPTY);
+          setGuide(null);
           setList(null);
           setMessage('');
+          setPublished(null);
           dialogRef.current?.showModal();
           void load();
+          void probeMcpPublication().then(setPublished);
         }}
       >
         外部AI
       </Button>
-      <dialog ref={dialogRef} className={dialogStyle} aria-labelledby={`${id}-title`}>
-        <h2 id={`${id}-title`}>外部AI（MCP）</h2>
-        <p className={styles.hint}>接続先URL: {mcpEndpointUrl(window.location.origin)}</p>
-        {list?.clients.map(client => (
-          <div className={styles.listItem} key={client.clientId}>
-            <p className={styles.meta}>{client.clientId}</p>
-            {Object.entries(client.delegations).map(([projectId, delegation]) => (
-              <p className={styles.meta} key={projectId}>
-                {titleOf(projectId)}（{delegationSummary(delegation)}）
-              </p>
-            ))}
-            <Button tone="quiet" type="button" disabled={busy} onClick={() => edit(client.clientId)}>
-              作品・権限を変更
+      <Modal
+        ref={dialogRef}
+        size="settings"
+        title="外部AI（MCP）"
+        dismiss={busy ? 'none' : 'request'}
+        footer={
+          <>
+            <Button tone="quiet" type="button" disabled={busy} onClick={() => dialogRef.current?.close()}>
+              閉じる
             </Button>
-            <Button
-              tone="dangerOutline"
-              type="button"
-              disabled={busy}
-              onClick={() => void run(() => removeMemberMcpClient(client.clientId), '許可を削除し、接続を失効しました。')}
-            >
-              許可を削除
-            </Button>
-          </div>
-        ))}
-        {list && list.availableClientIds.length === 0 && <p className={styles.empty}>管理者が登録したクライアントはありません。</p>}
-        {list && list.availableClientIds.length > 0 && !draft.confirming && (
-          <form
-            className={styles.providerForm}
-            onSubmit={event => {
-              event.preventDefault();
-              if (!draft.clientId || Object.keys(draft.delegations).length === 0) setMessage('クライアントと作品を選んでください。');
-              else {
-                setMessage('');
-                setDraft({ ...draft, confirming: true });
-              }
-            }}
-          >
-            <label htmlFor={`${id}-client`}>クライアント</label>
-            <Select id={`${id}-client`} value={draft.clientId} onChange={event => edit(event.target.value)}>
-              <option value="">選択してください</option>
-              {list.availableClientIds.map(clientId => (
-                <option key={clientId} value={clientId}>
-                  {clientId}
-                </option>
-              ))}
-            </Select>
-            <DelegationEditor
-              works={editableWorks}
-              value={draft.delegations}
-              disabled={busy}
-              onChange={delegations => setDraft({ ...draft, delegations })}
-            />
-            <Button type="submit" disabled={busy}>
-              内容を確認
-            </Button>
-          </form>
-        )}
-        {draft.confirming === true && (
-          <div className={styles.providerForm}>
-            <p className={styles.confirmText}>{draft.clientId} に次の権限を許可します:</p>
-            <ul>
-              {Object.entries(draft.delegations).map(([projectId, delegation]) => (
-                <li key={projectId}>
-                  {titleOf(projectId)}（{delegationSummary(delegation)}）
-                </li>
-              ))}
-            </ul>
-            {Object.values(draft.delegations).some(delegation => Object.values(delegation.effects).includes('apply')) && (
-              <p className={styles.confirmText}>直接反映を許可した操作は個別承認なしで変更できます。</p>
+            {guide !== null && (
+              <Button key="back" tone="outline" type="button" onClick={() => showGuide(null)}>
+                一覧に戻る
+              </Button>
             )}
-            <p className={styles.hint}>権限の変更により既存の接続は失効します。</p>
-            <div className={styles.providerActions}>
-              <Button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void run(
-                    () => saveMemberMcpClient({ clientId: draft.clientId, delegations: delegationWire(draft.delegations) }),
-                    '許可を保存しました。',
-                  )
-                }
-              >
-                保存
+            {guide === null && draft.confirming && (
+              <>
+                <Button tone="outline" type="button" disabled={busy} onClick={() => showConfirmation(false)}>
+                  戻る
+                </Button>
+                <Button key="save" type="button" disabled={busy} onClick={() => void save()}>
+                  保存
+                </Button>
+              </>
+            )}
+            {editing ? (
+              <Button key="review" type="submit" form={`${id}-form`} disabled={busy}>
+                内容を確認
               </Button>
-              <Button tone="quiet" type="button" disabled={busy} onClick={() => setDraft({ ...draft, confirming: false })}>
-                戻る
-              </Button>
-            </div>
-          </div>
-        )}
+            ) : null}
+          </>
+        }
+      >
         {Boolean(message) && <StatusMessage role="status">{message}</StatusMessage>}
-        <Button tone="quiet" type="button" disabled={busy} onClick={() => dialogRef.current?.close()}>
-          閉じる
-        </Button>
-      </dialog>
+        {guide !== null ? (
+          <>
+            <h3 ref={heading} tabIndex={-1} className={styles.stepHeading}>
+              {guide.saved ? 'Codexiaでの許可が保存されました' : `${mcpClientName(guide.clientId)} の接続方法`}
+            </h3>
+            <McpConnectionGuide
+              client={mcpClientGuide(guide.clientId)}
+              published={published}
+              publicationHelp="外部公開は管理者が行います。接続できない場合は管理者に確認してください。"
+            />
+          </>
+        ) : (
+          <>
+            <h3 ref={heading} tabIndex={-1} className={styles.stepHeading}>
+              {draft.confirming ? '許可の内容を確認してください' : '許可の一覧と設定'}
+            </h3>
+            {list?.clients.map(client => (
+              <div className={styles.listItem} key={client.clientId}>
+                <div className={styles.itemMain}>
+                  <h3 className={styles.heading({ level: 'h4' })}>{mcpClientName(client.clientId)}</h3>
+                  <p className={styles.meta}>{client.clientId}</p>
+                  {Object.entries(client.delegations).map(([projectId, delegation]) => (
+                    <p className={styles.meta} key={projectId}>
+                      {titleOf(projectId)}（{delegationSummary(delegation)}）
+                    </p>
+                  ))}
+                </div>
+                <div className={styles.providerActions}>
+                  <Button tone="quiet" type="button" disabled={busy} onClick={() => edit(client.clientId)}>
+                    作品・権限を変更
+                  </Button>
+                  <Button tone="quiet" type="button" disabled={busy} onClick={() => showGuide({ clientId: client.clientId, saved: false })}>
+                    接続方法を表示
+                  </Button>
+                  <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => void remove(client.clientId)}>
+                    許可を削除
+                  </Button>
+                </div>
+              </div>
+            ))}
+            {list && list.availableClientIds.length === 0 && <p className={styles.empty}>管理者が登録したクライアントはありません。</p>}
+            {editing && list ? (
+              <form id={`${id}-form`} className={styles.providerForm} onSubmit={review}>
+                <label htmlFor={`${id}-client`}>クライアント</label>
+                <Select id={`${id}-client`} value={draft.clientId} onChange={event => edit(event.target.value)}>
+                  <option value="">選択してください</option>
+                  {list.availableClientIds.map(clientId => (
+                    <option key={clientId} value={clientId}>
+                      {mcpClientName(clientId)}（{clientId}）
+                    </option>
+                  ))}
+                </Select>
+                <DelegationEditor
+                  works={editableWorks}
+                  value={draft.delegations}
+                  disabled={busy}
+                  onChange={delegations => setDraft({ ...draft, delegations })}
+                />
+              </form>
+            ) : null}
+            {draft.confirming === true && (
+              <div className={styles.providerForm}>
+                <p className={styles.confirmText}>{mcpClientName(draft.clientId)} に次の権限を許可します:</p>
+                <p className={styles.meta}>{draft.clientId}</p>
+                <DelegationReview delegations={draft.delegations} titleOf={titleOf} />
+                <p className={styles.hint}>権限の変更により既存の接続は失効します。</p>
+              </div>
+            )}
+          </>
+        )}
+      </Modal>
     </>
   );
 }

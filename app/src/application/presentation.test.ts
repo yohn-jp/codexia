@@ -33,6 +33,8 @@ test('an available panel keeps its workspace identity and explains a missing pro
     kind: 'panel',
     contexts: ['workspace'],
     multipleInstances: false,
+    category: 'story',
+    summary: '',
     title: 'Story tools',
     action: 'story.search',
   };

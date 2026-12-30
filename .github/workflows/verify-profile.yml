@@ -237,7 +237,7 @@ jobs:
         if: always()
         run: docker compose down --volumes
       - name: Unmount Chromium SquashFS
-        if: always()
+        if: always() && steps.chromium-input.outcome == 'success'
         shell: bash
         run: bash scripts/ci/browser/squashfs.sh unmount
     env:

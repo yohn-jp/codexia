@@ -3,8 +3,8 @@ import type { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { type FormEvent, forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
-import { dialog, dialogActions, dialogTitle } from '../ui/dialog.css';
 import { TextInput } from '../ui/Field';
+import { Modal } from '../ui/Modal';
 import { isViewComposing } from './cm/compositionGuard';
 import * as styles from './MarkupCommands.css';
 import { type MarkupEdit, planBouten, planRuby, type RubyDraft, rubyDraft } from './markupEdits';
@@ -113,7 +113,7 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
   { view: readView, onRegisterTerm, onSaveExpression },
   ref,
 ) {
-  const titleId = useId();
+  const formId = useId();
   const menuRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const offerRef = useRef<SelectionOffer | null>(null);
@@ -350,20 +350,27 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
           </button>
         )}
       </div>
-      <dialog
+      <Modal
         ref={dialogRef}
-        className={dialog}
-        aria-labelledby={titleId}
+        size="confirm"
+        title="ルビ"
         onClose={() => {
           setRequest(null);
           setNotice('');
         }}
+        footer={
+          <>
+            <Button tone="outline" size="control" type="button" onClick={() => dialogRef.current?.close()}>
+              キャンセル
+            </Button>
+            <Button tone="outline" size="control" type="submit" form={formId}>
+              挿入
+            </Button>
+          </>
+        }
       >
         {request !== null && (
-          <form className={styles.form} onSubmit={submit}>
-            <h2 className={dialogTitle} id={titleId}>
-              ルビ
-            </h2>
+          <form id={formId} className={styles.form} onSubmit={submit}>
             <label className={styles.field}>
               親文字
               <TextInput name="base" defaultValue={request.draft.base} autoFocus={!request.draft.base} />
@@ -377,17 +384,9 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
                 {notice}
               </p>
             )}
-            <div className={dialogActions}>
-              <Button tone="outline" size="control" type="submit">
-                挿入
-              </Button>
-              <Button tone="outline" size="control" type="button" onClick={() => dialogRef.current?.close()}>
-                キャンセル
-              </Button>
-            </div>
           </form>
         )}
-      </dialog>
+      </Modal>
       {!request && notice !== '' && (
         <p className={styles.notice} role="status">
           {notice}

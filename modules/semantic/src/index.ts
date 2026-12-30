@@ -32,6 +32,8 @@ export function createModule(context: ModuleContext): ModuleDefinition {
         contexts: ['workspace'],
         multipleInstances: false,
         title: '意味検索',
+        category: 'research',
+        summary: '意味の近い場面や文章を探す',
         action: 'semantic.search',
       },
       {
@@ -42,6 +44,8 @@ export function createModule(context: ModuleContext): ModuleDefinition {
         contexts: ['workspace'],
         multipleInstances: false,
         title: '表現の在庫',
+        category: 'research',
+        summary: 'これまでに使った表現を探す',
         action: 'semantic.expressions.search',
       },
       {
@@ -52,6 +56,8 @@ export function createModule(context: ModuleContext): ModuleDefinition {
         contexts: ['workspace'],
         multipleInstances: false,
         title: '矛盾候補',
+        category: 'story',
+        summary: '食い違っていそうな記述を探す',
         action: 'semantic.contradictions.rebuild',
       },
       {
@@ -62,6 +68,8 @@ export function createModule(context: ModuleContext): ModuleDefinition {
         contexts: ['workspace'],
         multipleInstances: false,
         title: '意味インデックスとプライバシー',
+        category: 'research',
+        summary: '意味検索の索引と扱う情報を管理する',
         action: 'semantic.index.status',
       },
     ],
