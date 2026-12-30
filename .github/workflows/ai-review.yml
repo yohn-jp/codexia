@@ -1,0 +1,25 @@
+name: AI review preparation
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 対象PR番号
+        required: true
+        type: string
+      head_sha:
+        description: 承認するPR head SHA（40桁）
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: devin-review
+  cancel-in-progress: false
+jobs:
+  prepare:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/reusable-ai-review.yml
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      head_sha: ${{ inputs.head_sha }}
