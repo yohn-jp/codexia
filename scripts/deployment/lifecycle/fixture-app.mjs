@@ -158,19 +158,24 @@ async function expectDeployFailure(ctx, key, { stage, message, varsFile, faultPa
 async function plan(ctx, candidateImage, priorImage, held) {
   const prior = await jsonRootless(ctx, releaseFile(ctx));
   assert.equal(prior.image, priorImage);
+  const lock = join(stateDir(ctx), 'host.lock');
   const result = await ctx.rootless(
     'bash',
     [
-      '-s',
-      '--',
+      '-c',
+      // The background executor also observes recovery under host.lock. Share the acquired FD with the planner.
+      'exec 9<>"$1"; flock --exclusive --timeout 3 9 || exit 75; shift; exec bash "$@"',
+      'schema-plan',
+      lock,
+      join(ctx.repoRoot, 'deploy/ansible/provision-auth-database.sh'),
       'plan-maintenance',
-      join(stateDir(ctx), 'host.lock'),
+      lock,
       candidateImage,
       prior.identity.migrationFingerprint,
       String(prior.identity.apiEpoch),
       ...(held ? [held.fingerprint, held.stepsDigest, String(held.apiEpoch ?? prior.identity.apiEpoch)] : []),
     ],
-    { allowFailure: true, input: await readFile(join(ctx.repoRoot, 'deploy/ansible/provision-auth-database.sh')) },
+    { allowFailure: true },
   );
   if (result.code !== 0) {
     // Planning runs outside Ansible, so its cause is kept with the other bounded logs.
@@ -315,7 +320,11 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   await ctx.systemctl(['start', apiService], { allowFailure: true });
   await assertHold(ctx);
   const killed = await jsonRootless(ctx, journalFile(ctx));
-  const committed = await plan(ctx, update, baseImage);
+  const committed = await plan(ctx, update, baseImage, {
+    fingerprint: killed.schemaChange.target,
+    stepsDigest: killed.schemaChange.stepsDigest,
+  });
+  assert.equal(committed.from, approved.from);
   assert.equal(committed.steps, 0);
   const committedHeld = { from: approved.from, target: approved.target, prior: baseImage, backupRunId: killed.backupRunId };
   const committedResume = await schemaVars(ctx, 'committed-resume', committed, { held: committedHeld });
