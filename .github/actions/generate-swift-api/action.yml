@@ -11,13 +11,21 @@ runs:
     - uses: actions/cache@v6.1.0
       with:
         path: ios/CodexiaTransport/.build
-        key: ios-generator-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'ios/CodexiaTransport/Package.swift', 'ios/CodexiaTransport/Package.resolved') }}
+        key: ios-generator-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'scripts/ci/browser/squashfs.sh', 'scripts/ci/browser/install-oras.sh', 'scripts/ios/verify-linux-swift.sh', 'ios/CodexiaTransport/generate.sh', 'ios/CodexiaTransport/Package.swift', 'ios/CodexiaTransport/Package.resolved') }}
+    - id: swift_toolchain
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash scripts/ci/browser/squashfs.sh mount swift
     - shell: bash
       run: |
         test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-        # Install JS dependencies while the pinned Swift toolchain is fetched and verified.
+        # Install JS dependencies before generating from the verified mounted toolchain.
         { pnpm --filter @codexia/http-contract install --frozen-lockfile >&2 && echo workspace-ready; } |
           bash scripts/ios/verify-linux-swift.sh --wait-for-workspace --generate-only
+    - if: always() && steps.swift_toolchain.outcome == 'success'
+      shell: bash
+      run: bash scripts/ci/browser/squashfs.sh unmount swift
     - id: upload
       uses: actions/upload-artifact@v7.0.2
       with:

@@ -36,6 +36,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { visuallyHidden } from '../ui/visually-hidden.css';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from '../workspace/contracts';
+import { panelGroupLabels } from '../workspace/labels';
 import { availableModulePanels } from './AvailableModulePanels';
 import { readWorkspaceEvidence, type WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { revealableEvidence } from './evidence-source';
@@ -149,7 +150,6 @@ export function PersistenceWorkspace({
   const loadingDocument = useSyncExternalStore(coordinator.subscribe, coordinator.getLoadingDocument);
   const [revisionConfirmation, setRevisionConfirmation] = useState<RevisionConfirmation | null>(null);
   const revisionDialogRef = useRef<HTMLDialogElement>(null);
-  const revisionDialogTitle = useId();
   useEffect(() => {
     if (sessionBlocked) revisionDialogRef.current?.close('cancel');
   }, [sessionBlocked]);
@@ -909,12 +909,7 @@ export function PersistenceWorkspace({
           </button>
         </div>
       )}
-      <RevisionConfirmationDialog
-        dialogRef={revisionDialogRef}
-        titleId={revisionDialogTitle}
-        kind={revisionConfirmation?.kind}
-        onFinish={finishRevisionConfirmation}
-      />
+      <RevisionConfirmationDialog dialogRef={revisionDialogRef} kind={revisionConfirmation?.kind} onFinish={finishRevisionConfirmation} />
       <EditorNotices
         pageError={pageError}
         libraryError={library.error}
@@ -1073,6 +1068,8 @@ export function PersistenceWorkspace({
     {
       id: 'outline',
       title: '作品と構成',
+      group: panelGroupLabels.basic,
+      summary: '作品を選び、巻・章・場面の構成を編集する',
       destination: {
         label: '構成へ',
         focusTarget: () => outlineHandle.current?.focusEntry() ?? libraryHandle.current?.focusEntry(),
@@ -1082,6 +1079,8 @@ export function PersistenceWorkspace({
     {
       id: 'editor',
       title: '原稿',
+      group: panelGroupLabels.basic,
+      summary: '本文を書く',
       destination: manuscriptDestination,
       preserveContainer: editorPortalContainer ?? undefined,
       preserveParkingRef: editorPortalParkingRef,
@@ -1091,6 +1090,8 @@ export function PersistenceWorkspace({
     {
       id: 'inspector',
       title: '知識と根拠',
+      group: panelGroupLabels.basic,
+      summary: '人物や設定と、その根拠になる本文を調べる',
       destination: project
         ? {
             label: '知識を参照',
@@ -1159,6 +1160,8 @@ export function PersistenceWorkspace({
   panels.push({
     id: 'vocabulary',
     title: '語彙庫',
+    group: panelGroupLabels.basic,
+    summary: '作品で使う表現を残して探す',
     render: () => (
       <VocabularyPanel
         idPrefix={uniqueElementId}
@@ -1174,6 +1177,8 @@ export function PersistenceWorkspace({
     {
       id: 'review',
       title: persistenceLabels.proposalReview,
+      group: panelGroupLabels.basic,
+      summary: '変更提案を確認して承認・適用する',
       render: () => (
         <>
           {Boolean(moduleFeature.error) && (

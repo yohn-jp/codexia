@@ -34,6 +34,8 @@ export async function createModule(_context: ModuleContext): Promise<ModuleDefin
         contexts: ['workspace'],
         multipleInstances: false,
         title: 'プレーンテキスト書き出し',
+        category: 'publishing',
+        summary: '投稿用のプレーンテキストを作る',
         action: 'publishing.export.plaintext',
       },
       {
@@ -44,6 +46,8 @@ export async function createModule(_context: ModuleContext): Promise<ModuleDefin
         contexts: ['workspace'],
         multipleInstances: false,
         title: 'EPUB 書き出し',
+        category: 'publishing',
+        summary: '電子書籍のEPUBを作る',
         action: 'publishing.export.epub',
       },
       {
@@ -54,6 +58,8 @@ export async function createModule(_context: ModuleContext): Promise<ModuleDefin
         contexts: ['workspace'],
         multipleInstances: false,
         title: '縦書き PDF',
+        category: 'publishing',
+        summary: '縦書きのPDFを印刷する',
         action: 'publishing.export.vertical-print',
       },
       {
@@ -64,6 +70,8 @@ export async function createModule(_context: ModuleContext): Promise<ModuleDefin
         contexts: ['workspace'],
         multipleInstances: false,
         title: '公開回マッピング',
+        category: 'publishing',
+        summary: '投稿の話数と章の対応を記録する',
         action: 'publishing.episodes.read',
       },
       {
@@ -74,6 +82,8 @@ export async function createModule(_context: ModuleContext): Promise<ModuleDefin
         contexts: ['workspace'],
         multipleInstances: false,
         title: '読み取り専用共有リンク',
+        category: 'publishing',
+        summary: '読者向けの閲覧リンクを発行・失効する',
         action: 'publishing.shares.list',
       },
     ],

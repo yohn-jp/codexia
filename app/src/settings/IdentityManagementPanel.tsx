@@ -5,6 +5,7 @@ import { fetchAuthMethodAvailability } from '../oauth-login';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
 import { TextInput } from '../ui/Field';
+import { Modal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
 import { OwnerIdentityPanel } from './OwnerIdentityPanel';
@@ -67,6 +68,7 @@ async function isPasskeyAuthRuntimeAvailable(): Promise<boolean> {
 export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 'console' }) {
   const [access, setAccess] = useState<OwnerAccess>({ status: 'checking' });
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [identityBusy, setIdentityBusy] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [passkeys, setPasskeys] = useState<PasskeyRecord[]>([]);
   const [sessions, setSessions] = useState<BetterAuthSession[]>([]);
@@ -351,6 +353,9 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
     );
   }
 
+  // Closing is refused while anything inside the modal is writing or re-authenticating.
+  const busy =
+    reauthenticating || addingPasskey || busyPasskeyId !== null || busySessionId !== null || revokingOtherSessions || identityBusy;
   const headingLevel = placement === 'console' ? 'h2' : 'h3';
   const SectionHeading = headingLevel;
   const currentSessionListed = sessions.some(session => session.token === access.currentSessionToken);
@@ -534,7 +539,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
         )}
       </section>
 
-      {placement !== 'console' && panelVisible && <OwnerIdentityPanel />}
+      {placement !== 'console' && panelVisible && <OwnerIdentityPanel onBusyChange={setIdentityBusy} />}
     </div>
   );
 
@@ -545,17 +550,21 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
       <Button tone="chrome" size="dense" type="button" onClick={openDialog}>
         認証・セキュリティ
       </Button>
-      <dialog ref={dialogRef} className={styles.dialog} aria-labelledby={`${panelId}-title`} onClose={() => setDialogOpen(false)}>
-        <div className={styles.dialogHeader}>
-          <h2 className={styles.heading({ level: 'h2' })} id={`${panelId}-title`}>
-            認証とセキュリティ
-          </h2>
-          <Button tone="quiet" type="button" autoFocus onClick={() => dialogRef.current?.close()}>
+      <Modal
+        ref={dialogRef}
+        className={styles.dialog}
+        size="settings"
+        title="認証とセキュリティ"
+        dismiss={busy ? 'none' : 'request'}
+        onClose={() => setDialogOpen(false)}
+        headerActions={
+          <Button tone="quiet" type="button" autoFocus disabled={busy} onClick={() => dialogRef.current?.close()}>
             閉じる
           </Button>
-        </div>
+        }
+      >
         {content}
-      </dialog>
+      </Modal>
     </div>
   );
 }
