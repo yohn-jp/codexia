@@ -127,6 +127,12 @@ case "$operation" in
       die 'Restored target fingerprint requires the inherited canonical host lock'
     verify_lock_descriptor "$3" "$5"
     ;;
+  restic-init-locked|restic-check-locked|restic-snapshots-locked)
+    [[ $# == 7 && "$2" =~ ^[1-9][0-9]*$ && "$3" == --approved &&
+       "$4" == --lock-file && "$5" == "$lock_file" && "$6" == --lock-fd ]] ||
+      die 'Restic repository operation requires the approved revision and canonical host lock'
+    verify_lock_descriptor "$5" "$7"
+    ;;
   restic-backup-locked)
     [[ $# == 8 && "$2" =~ ^[1-9][0-9]*$ &&
        "$3" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ &&
@@ -257,20 +263,27 @@ backup_artifact(){
 # supplied by a web request. Native credential files stay with the host execution
 # identity; the API does not mount these files. All calls run under the host lock.
 restic_revision(){
-  local revision="$1" directory file repository
+  local revision="$1" initialize="${2:-false}" directory file repository part
   local root="$HOME/.config/codexia-backup/restic"
   [[ "$revision" =~ ^[1-9][0-9]*$ ]] || die 'Invalid backup revision'
   directory="$root/$revision"
-  for file in "$root" "$directory"; do
+  for file in "$HOME/.config/codexia-backup" "$root" "$directory"; do
     [[ -d "$file" && ! -L "$file" && -O "$file" && "$(stat -c %a -- "$file")" == 700 ]] ||
       die 'Restic configuration requires a private revision directory'
   done
-  for file in repository password repository-id; do
+  for file in repository password; do
     [[ -f "$directory/$file" && ! -L "$directory/$file" && -O "$directory/$file" &&
        "$(stat -c %a -- "$directory/$file")" == 600 && -s "$directory/$file" ]] ||
       die 'Restic configuration is missing or unsafe'
   done
   repository="$(< "$directory/repository")"
+  # Reject traversal in every repository path component even when the protected
+  # revision has been produced by the authorized executor.
+  local -a components
+  IFS=/ read -r -a components <<< "$repository"
+  for part in "${components[@]}"; do
+    [[ "$part" != . && "$part" != .. ]] || die 'Invalid Restic repository path'
+  done
   # The executor owns provider endpoint admission. Reject local, implicit and
   # arbitrary backends, including rclone on-the-fly connection strings.
   case "$repository" in
@@ -284,7 +297,7 @@ restic_revision(){
       restic_env=(AWS_SHARED_CREDENTIALS_FILE="$directory/aws-credentials" AWS_CONFIG_FILE="$directory/aws-config")
       ;;
     rclone:codexia:*)
-      [[ "$repository" =~ ^rclone:codexia:([A-Za-z0-9_-]+(/[A-Za-z0-9._-]+)*)?$ ]] ||
+      [[ "$repository" =~ ^rclone:codexia:[A-Za-z0-9_-]+(/[A-Za-z0-9._-]+)*$ ]] ||
         die 'Invalid protected rclone repository'
       [[ -f "$directory/rclone.conf" && ! -L "$directory/rclone.conf" && -O "$directory/rclone.conf" &&
          "$(stat -c %a -- "$directory/rclone.conf")" == 600 ]] || die 'rclone configuration is missing or unsafe'
@@ -294,7 +307,14 @@ restic_revision(){
     *) die 'Unsupported protected Restic backend';;
   esac
   restic_env+=(RESTIC_REPOSITORY_FILE="$directory/repository" RESTIC_PASSWORD_FILE="$directory/password")
-  restic_repository_id="$(< "$directory/repository-id")"
+  restic_identity_file="$directory/repository-id"
+  if [[ "$initialize" == true ]]; then
+    [[ ! -e "$restic_identity_file" && ! -L "$restic_identity_file" ]] || die 'Restic repository identity is already recorded'
+    return
+  fi
+  [[ -f "$restic_identity_file" && ! -L "$restic_identity_file" && -O "$restic_identity_file" &&
+     "$(stat -c %a -- "$restic_identity_file")" == 600 ]] || die 'Restic repository identity is missing or unsafe'
+  restic_repository_id="$(< "$restic_identity_file")"
   [[ "$restic_repository_id" =~ ^[a-f0-9]{64}$ ]] || die 'Invalid protected Restic repository identity'
 }
 restic_command(){
@@ -305,18 +325,64 @@ restic_command(){
     DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}" \
     "${restic_env[@]}" restic --no-cache "$@" 2>/dev/null
 }
+restic_observed_id(){
+  restic_command cat config | jq -er '.id | select(test("^[a-f0-9]{64}$"))'
+}
+restic_require_identity(){
+  local actual
+  actual="$(restic_observed_id)" || die 'Cannot open the approved Restic repository'
+  [[ "$actual" == "$restic_repository_id" ]] || die 'Restic repository identity changed'
+}
+restic_initialize(){
+  local revision="$1" actual temporary
+  local -a restic_env
+  local restic_identity_file
+  restic_revision "$revision" true
+  # Only an explicit initialization can create a repository. Failure to open an
+  # existing repository is never a signal to initialize or overwrite it.
+  restic_command init --repository-version 2 >/dev/null || die 'Restic repository initialization failed'
+  actual="$(restic_observed_id)" || die 'Cannot identify the initialized Restic repository'
+  temporary="$(mktemp "${restic_identity_file}.XXXXXXXX")"
+  trap 'rm -f -- "$temporary"' EXIT
+  printf '%s\n' "$actual" > "$temporary"
+  sync -f "$temporary"
+  ln -- "$temporary" "$restic_identity_file" || die 'Restic repository identity already exists'
+  sync -f "${restic_identity_file%/*}"
+  rm -- "$temporary"
+  trap - EXIT
+  jq -cn --arg repositoryId "$actual" '{repositoryId:$repositoryId}'
+}
+restic_inspect(){
+  local action="$1" revision="$2" snapshots
+  local -a restic_env
+  local restic_repository_id restic_identity_file
+  restic_revision "$revision"
+  restic_require_identity
+  case "$action" in
+    check)
+      restic_command check >/dev/null || die 'Restic repository check failed'
+      restic_require_identity
+      jq -cn --arg repositoryId "$restic_repository_id" '{repositoryId:$repositoryId,checked:true}'
+      ;;
+    snapshots)
+      snapshots="$(restic_command snapshots --json --tag codexia)" || die 'Cannot observe Restic snapshots'
+      restic_require_identity
+      jq -ec 'select(type == "array") | map({id,time,paths,tags})' <<< "$snapshots" || die 'Invalid Restic snapshot response'
+      ;;
+    *) die 'Unsupported Restic repository inspection';;
+  esac
+}
 restic_snapshot_for_run(){
   restic_command snapshots --json --tag "$1"
 }
 backup_restic(){
-  local revision="$1" run_id="$2" db_hash after_hash actual_id snapshots snapshot_id readback
+  local revision="$1" run_id="$2" db_hash after_hash snapshots snapshot_id readback
   local tag="codexia-run-$run_id"
   local -a restic_env
-  local restic_repository_id
+  local restic_repository_id restic_identity_file
   require_quiesced
   restic_revision "$revision"
-  actual_id="$(restic_command cat config | jq -er '.id')" || die 'Cannot open the approved Restic repository'
-  [[ "$actual_id" == "$restic_repository_id" ]] || die 'Restic repository identity changed'
+  restic_require_identity
   snapshots="$(restic_snapshot_for_run "$tag")" || die 'Cannot observe Restic snapshots'
   jq -e 'type == "array" and length == 0' <<< "$snapshots" >/dev/null ||
     die 'Backup run already has a snapshot or cannot be observed'
@@ -337,10 +403,9 @@ backup_restic(){
   # drill verifies PostgreSQL restoration and the database fingerprint.
   readback="$(restic_command dump "$snapshot_id" /database.dump | sha256sum | cut -d' ' -f1)" ||
     die 'Restic snapshot readback failed'
-  actual_id="$(restic_command cat config | jq -er '.id')" || die 'Cannot reobserve the approved Restic repository'
-  [[ "$actual_id" == "$restic_repository_id" && "$readback" =~ ^[a-f0-9]{64}$ ]] ||
-    die 'Restic repository changed during backup'
-  jq -cn --arg repositoryId "$actual_id" --arg snapshotId "$snapshot_id" \
+  restic_require_identity
+  [[ "$readback" =~ ^[a-f0-9]{64}$ ]] || die 'Invalid Restic readback digest'
+  jq -cn --arg repositoryId "$restic_repository_id" --arg snapshotId "$snapshot_id" \
     --arg databaseFingerprint "$db_hash" --arg dumpSha256 "$readback" \
     '{repositoryId:$repositoryId,snapshotId:$snapshotId,databaseFingerprint:$databaseFingerprint,dumpSha256:$dumpSha256}'
 }
@@ -763,6 +828,15 @@ case "${1:-}" in
     database_hash="$(db_fingerprint)" || die 'Could not fingerprint restored database'
     require_quiesced
     printf '{"databaseFingerprint":"%s"}\n' "$database_hash"
+    ;;
+  restic-init-locked)
+    restic_initialize "$2"
+    ;;
+  restic-check-locked)
+    restic_inspect check "$2"
+    ;;
+  restic-snapshots-locked)
+    restic_inspect snapshots "$2"
     ;;
   restic-backup-locked)
     backup_restic "$2" "$3"
