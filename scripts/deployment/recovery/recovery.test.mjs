@@ -483,6 +483,7 @@ test('recovery restores the prior helpers without depending on the defective can
       candidateImage: image,
       env: {
         ...proven.env,
+        CODEXIA_DISPOSABLE_HOST: 'base-integration',
         CODEXIA_TEST_NATIVE_PLAN: JSON.stringify({ digest: schema.planDigest, from: schema.from, target: schema.target }),
       },
     });

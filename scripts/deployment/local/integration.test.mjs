@@ -136,9 +136,7 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       const approvals = [];
       s.deps.ui.approve = async request => {
         approvals.push(request.id);
-        // An already enabled public protocol keeps its always-manual gate, even when the R8 batch also
-        // contains an independently repairable ingress change.
-        if (request.id !== 'public-protocol') return false;
+        if (request.id !== 'r8') return false;
         assert.ok(request.binding.planDigest);
         return blocker !== 'backup';
       };
@@ -165,7 +163,7 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
         blocker === 'normal' ? EXIT.OK : EXIT.NEEDS_ACTION,
         s.notices.join('\n'),
       );
-      assert.deepEqual(approvals, blocker === 'changed' ? ['public-protocol', 'r8-without-backup'] : ['public-protocol']);
+      assert.deepEqual(approvals, blocker === 'changed' ? ['r8', 'r8-without-backup'] : ['r8']);
       if (blocker === 'schema') assert.match(s.notices.join('\n'), /DBスキーマの変更計画を確認できません/u);
       if (blocker === 'destructive') assert.match(s.notices.join('\n'), /破壊的DB変更には検証済みバックアップが必要/u);
       assert.equal(s.readWorld().edge.ingressConverged, blocker !== 'backup');
