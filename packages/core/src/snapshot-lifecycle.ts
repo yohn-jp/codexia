@@ -1,5 +1,5 @@
 import type { SnapshotId } from '@codexia/contracts';
-import { type Persistence, PersistenceError, type PersistenceReader } from '@codexia/persistence-contracts';
+import { type ModuleRecord, type Persistence, PersistenceError, type PersistenceReader } from '@codexia/persistence-contracts';
 import { canonicalJson, fail, hash, pid } from './core-primitives.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 import type { Manifest } from './snapshot-manifest.js';
@@ -35,8 +35,14 @@ function storedManifest(value: unknown, projectId: string, projectVersion: numbe
   return manifest;
 }
 
-async function readManifest(reader: PersistenceReader, value: unknown, projectId: string, projectVersion: number): Promise<Manifest> {
-  return storedManifest(await joinManifest(reader, pid(projectId), value), projectId, projectVersion);
+async function readManifest(
+  reader: PersistenceReader,
+  value: unknown,
+  projectId: string,
+  projectVersion: number,
+  savedParts?: readonly ModuleRecord[],
+): Promise<Manifest> {
+  return storedManifest(await joinManifest(reader, pid(projectId), value, savedParts), projectId, projectVersion);
 }
 
 function manifestFingerprint(manifest: Manifest): string {
@@ -112,17 +118,18 @@ export class SnapshotLifecycle {
     const version = manifest.snapshot.projectVersion;
     const key = `snapshot:${version}`;
     return this.persistence.transaction(async tx => {
-      let record: Awaited<ReturnType<PersistenceReader['getModuleRecord']>>;
+      let record: ModuleRecord | undefined;
+      let savedParts: readonly ModuleRecord[] | undefined;
       const { head, parts } = splitManifest(manifest);
       try {
         record = await tx.saveModuleRecord({ projectId, moduleId: SNAPSHOT_MODULE, key, value: head, expectedVersion: null });
-        await saveParts(tx, projectId, parts);
+        savedParts = await saveParts(tx, projectId, parts);
       } catch (error) {
         if (!(error instanceof PersistenceError) || error.code !== 'conflict') throw error;
         record = await tx.getModuleRecord(projectId, SNAPSHOT_MODULE, key);
         if (!record) throw error;
       }
-      const saved = await readManifest(tx, record.value, projectId, version);
+      const saved = await readManifest(tx, record.value, projectId, version, savedParts);
       if (manifestFingerprint(saved) !== manifestFingerprint(manifest)) {
         fail(409, 'snapshot_unavailable', 'Concurrent snapshot builders produced different immutable project snapshots');
       }

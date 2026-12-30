@@ -49,6 +49,10 @@ import {
 import { createOwnerOidcHandler } from './owner-oidc-handler.js';
 import { ownerSecurity } from './owner-security.js';
 
+import { readQueryAsset } from './query-assets.js';
+
+const SQL_CREATE_BETTER_AUTH_RUNTIME_INSERT_MEMBER_AUDIT = readQueryAsset('better-auth/create-better-auth-runtime-insert-member-audit');
+
 export {
   assertBetterAuthClientRegistrations,
   type BetterAuthClientRegistry,
@@ -93,11 +97,10 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
           memberAccess: config.memberAccess,
           onMemberDenied: async ({ issuer, accountId }) => {
             // Only identity values reach the audit; never a token, code or claim set.
-            await pool.query(
-              `INSERT INTO codexia_auth.member_audit (id, actor_id, user_id, operation, detail, created_at)
-               VALUES ($1, 'anonymous', NULL, 'member.sign-in.denied', $2, now())`,
-              [randomUUID(), JSON.stringify({ issuer, subject: accountId })],
-            );
+            await pool.query(SQL_CREATE_BETTER_AUTH_RUNTIME_INSERT_MEMBER_AUDIT, [
+              randomUUID(),
+              JSON.stringify({ issuer, subject: accountId }),
+            ]);
           },
         }
       : {}),

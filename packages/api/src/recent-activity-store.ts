@@ -8,6 +8,20 @@ import type { PoolClient } from 'pg';
 import type { JobHistoryDatabase } from './job-history-store.js';
 import { isPostgresRevisionId } from './postgres-revision-id.js';
 
+import { readQueryAsset } from './query-assets.js';
+
+const SQL_UPSERT_SELECT_STATEMENT = readQueryAsset('recent-activity-store/upsert-select-statement');
+const SQL_APPLY_UPSERT_SELECT_CURSOR = readQueryAsset('recent-activity-store/apply-upsert-select-cursor');
+const SQL_APPLY_UPSERT_SELECT_WRITER = readQueryAsset('recent-activity-store/apply-upsert-select-writer');
+const SQL_APPLY_UPSERT_UPDATE_CURSOR = readQueryAsset('recent-activity-store/apply-upsert-update-cursor');
+const SQL_APPLY_UPSERT_UPDATE_WRITER = readQueryAsset('recent-activity-store/apply-upsert-update-writer');
+const SQL_APPLY_UPSERT_INSERT_CURSOR = readQueryAsset('recent-activity-store/apply-upsert-insert-cursor');
+const SQL_APPLY_UPSERT_INSERT_WRITER = readQueryAsset('recent-activity-store/apply-upsert-insert-writer');
+const SQL_APPLY_UPSERT_SET_CURRENT_WRITER = readQueryAsset('recent-activity-store/apply-upsert-set-current-writer');
+const SQL_TRANSACTION_SELECT_STATEMENT = readQueryAsset('recent-activity-store/transaction-select-statement');
+const SQL_ASSERT_WITHIN_CAPACITY_SELECT_CURSOR = readQueryAsset('recent-activity-store/assert-within-capacity-select-cursor');
+const SQL_LOAD_CURSORS_SELECT_CURSOR = readQueryAsset('recent-activity-store/load-cursors-select-cursor');
+
 export type RecentActivityInput = ContractRecentActivityInput;
 export type RecentActivityItem = ContractRecentActivityItem;
 
@@ -73,7 +87,7 @@ export class RecentActivityStore {
       const rows = await loadCursors(client, ownerKey, identity);
       // One global lock (always taken after the partition lock) makes the partition, cursor-size and order-size
       // decisions atomic with their writes, including writes to other partitions.
-      await client.query("SELECT pg_advisory_xact_lock(hashtext('codexia.activity.partitions'))");
+      await client.query(SQL_UPSERT_SELECT_STATEMENT);
       const items = await this.applyUpsert(client, ownerKey, identity, normalizedInput, order, rows);
       await assertWithinCapacity(client);
       return items;
@@ -90,9 +104,7 @@ export class RecentActivityStore {
   ): Promise<RecentActivityItem[]> {
     {
       if (rows.length === 0) {
-        const counted = await client.query<{ n: string }>(
-          'SELECT count(*) AS n FROM (SELECT DISTINCT owner_key, project_id FROM codexia_activity.cursor) partitions',
-        );
+        const counted = await client.query<{ n: string }>(SQL_APPLY_UPSERT_SELECT_CURSOR);
         if (Number(counted.rows[0]?.n) >= MAX_PARTITIONS) {
           throw new RecentActivityStoreError('recent_activity_history_full', 'Recent activity history exceeds its entry limit');
         }
@@ -102,11 +114,12 @@ export class RecentActivityStore {
       const previous =
         writerKey && existing
           ? (
-              await client.query<{ sequence: string; page_sequence: string }>(
-                `SELECT sequence, page_sequence FROM codexia_activity.writer
-                 WHERE owner_key=$1 AND project_id=$2 AND device_type=$3 AND writer_key=$4`,
-                [ownerKey, identity, normalizedInput.deviceType, writerKey],
-              )
+              await client.query<{ sequence: string; page_sequence: string }>(SQL_APPLY_UPSERT_SELECT_WRITER, [
+                ownerKey,
+                identity,
+                normalizedInput.deviceType,
+                writerKey,
+              ])
             ).rows[0]
           : undefined;
       const previousSequence = previous ? Number(previous.sequence) : undefined;
@@ -129,17 +142,8 @@ export class RecentActivityStore {
           existing.scene_id === normalizedInput.sceneId &&
           existing.current_writer === writerKey
         ) {
-          await client.query(`UPDATE codexia_activity.cursor SET page_index=$4 WHERE owner_key=$1 AND project_id=$2 AND device_type=$3`, [
-            ownerKey,
-            identity,
-            normalizedInput.deviceType,
-            normalizedInput.pageIndex,
-          ]);
-          await client.query(
-            `UPDATE codexia_activity.writer SET page_sequence=$5
-             WHERE owner_key=$1 AND project_id=$2 AND device_type=$3 AND writer_key=$4`,
-            [ownerKey, identity, normalizedInput.deviceType, writerKey, order.sequence],
-          );
+          await client.query(SQL_APPLY_UPSERT_UPDATE_CURSOR, [ownerKey, identity, normalizedInput.deviceType, normalizedInput.pageIndex]);
+          await client.query(SQL_APPLY_UPSERT_UPDATE_WRITER, [ownerKey, identity, normalizedInput.deviceType, writerKey, order.sequence]);
         }
         return (await loadCursors(client, ownerKey, identity)).map(toItem).sort(newestFirst);
       }
@@ -149,23 +153,16 @@ export class RecentActivityStore {
           : existing?.scene_id === normalizedInput.sceneId && existing.page_index !== null
             ? Number(existing.page_index)
             : null;
-      await client.query(
-        `INSERT INTO codexia_activity.cursor (owner_key, project_id, device_type, scene_id, sentence_offset, page_index, updated_at, current_writer, base_revision_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8)
-         ON CONFLICT (owner_key, project_id, device_type) DO UPDATE SET
-           scene_id=EXCLUDED.scene_id, sentence_offset=EXCLUDED.sentence_offset, page_index=EXCLUDED.page_index,
-           updated_at=EXCLUDED.updated_at, current_writer=NULL, base_revision_id=EXCLUDED.base_revision_id`,
-        [
-          ownerKey,
-          identity,
-          normalizedInput.deviceType,
-          normalizedInput.sceneId,
-          normalizedInput.sentenceOffset,
-          pageIndex,
-          new Date().toISOString(),
-          normalizedInput.baseRevisionId ?? null,
-        ],
-      );
+      await client.query(SQL_APPLY_UPSERT_INSERT_CURSOR, [
+        ownerKey,
+        identity,
+        normalizedInput.deviceType,
+        normalizedInput.sceneId,
+        normalizedInput.sentenceOffset,
+        pageIndex,
+        new Date().toISOString(),
+        normalizedInput.baseRevisionId ?? null,
+      ]);
       if (order && writerKey) {
         // A document transition closes the previous visit. A report newer than that
         // visit may still supply an omitted page for this one.
@@ -175,18 +172,15 @@ export class RecentActivityStore {
             : existing && existing.scene_id !== normalizedInput.sceneId
               ? (previousSequence ?? 0)
               : (previousPageSequence ?? 0);
-        await client.query(
-          `INSERT INTO codexia_activity.writer (owner_key, project_id, device_type, writer_key, sequence, page_sequence)
-           VALUES ($1,$2,$3,$4,$5,$6)
-           ON CONFLICT (owner_key, project_id, device_type, writer_key) DO UPDATE SET sequence=EXCLUDED.sequence, page_sequence=EXCLUDED.page_sequence`,
-          [ownerKey, identity, normalizedInput.deviceType, writerKey, order.sequence, pageSequence],
-        );
-        await client.query(`UPDATE codexia_activity.cursor SET current_writer=$4 WHERE owner_key=$1 AND project_id=$2 AND device_type=$3`, [
+        await client.query(SQL_APPLY_UPSERT_INSERT_WRITER, [
           ownerKey,
           identity,
           normalizedInput.deviceType,
           writerKey,
+          order.sequence,
+          pageSequence,
         ]);
+        await client.query(SQL_APPLY_UPSERT_SET_CURRENT_WRITER, [ownerKey, identity, normalizedInput.deviceType, writerKey]);
       }
       return (await loadCursors(client, ownerKey, identity)).map(toItem).sort(newestFirst);
     }
@@ -201,7 +195,7 @@ export class RecentActivityStore {
     }
     try {
       return await runClientTransaction(client, async () => {
-        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`codexia.activity|${ownerKey}|${projectId}`]);
+        await client.query(SQL_TRANSACTION_SELECT_STATEMENT, [`codexia.activity|${ownerKey}|${projectId}`]);
         return work(client);
       });
     } catch (error) {
@@ -213,10 +207,7 @@ export class RecentActivityStore {
 
 /** Fails the whole transaction (cursor, writer fence and current writer unchanged) when a logical bound is exceeded. */
 async function assertWithinCapacity(client: PoolClient): Promise<void> {
-  const sizes = await client.query<{ cursor_bytes: string; order_bytes: string }>(
-    `SELECT (SELECT COALESCE(sum(octet_length(to_jsonb(c)::text) + 1), 0) FROM codexia_activity.cursor c) AS cursor_bytes,
-            (SELECT COALESCE(sum(octet_length(to_jsonb(w)::text) + 1), 0) FROM codexia_activity.writer w) AS order_bytes`,
-  );
+  const sizes = await client.query<{ cursor_bytes: string; order_bytes: string }>(SQL_ASSERT_WITHIN_CAPACITY_SELECT_CURSOR);
   const row = sizes.rows[0];
   if (Number(row?.cursor_bytes) > MAX_STATE_BYTES || Number(row?.order_bytes) > MAX_STATE_BYTES) {
     throw new RecentActivityStoreError('recent_activity_history_full', 'Recent activity history exceeds its storage limit');
@@ -224,13 +215,7 @@ async function assertWithinCapacity(client: PoolClient): Promise<void> {
 }
 
 async function loadCursors(client: PoolClient, ownerKey: string, projectId: string): Promise<CursorRow[]> {
-  return (
-    await client.query<CursorRow>(
-      `SELECT device_type, scene_id, base_revision_id, sentence_offset::text, page_index::text, updated_at, current_writer
-       FROM codexia_activity.cursor WHERE owner_key=$1 AND project_id=$2`,
-      [ownerKey, projectId],
-    )
-  ).rows;
+  return (await client.query<CursorRow>(SQL_LOAD_CURSORS_SELECT_CURSOR, [ownerKey, projectId])).rows;
 }
 
 function toItem(row: CursorRow): RecentActivityItem {

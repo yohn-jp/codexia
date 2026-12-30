@@ -55,6 +55,7 @@ test('the host observation entrypoint loads from a clean checkout without eviden
       'scripts/deployment/engine/host-observation.mjs',
       'scripts/deployment/engine/ansible-process.mjs',
       'packages/api/src/auth-schema.ts',
+      'packages/api/queries/auth-schema/auth-schema-fingerprint-with-pg-class.sql',
     ]) {
       const target = join(root, path);
       mkdirSync(dirname(target), { recursive: true });

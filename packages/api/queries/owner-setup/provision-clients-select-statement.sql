@@ -1,0 +1,1 @@
+SELECT pg_try_advisory_xact_lock(7149924356031231) AS acquired

@@ -35,9 +35,6 @@ public struct WorkCompletionLookup: Equatable, Sendable {
 
 private let maximumQueryCharacters = 64
 private let maximumCandidates = 3
-// The notation of packages/contracts/src/manuscript.ts, in the same order of precedence.
-private let rubyOrEmphasis = try! NSRegularExpression(
-    pattern: "[|｜]([^《|\\n｜]+?)《([^《》\\n]+)》|《《((?:[^《》\\n]|《[^《》\\n]+》)+)》》")
 
 private struct Ruby {
     let base: String
@@ -69,13 +66,16 @@ private func isKana(_ character: Character) -> Bool {
     return true
 }
 
-private func rubies(in source: NSString, range: NSRange) -> [Ruby] {
-    rubyOrEmphasis.matches(in: source as String, range: range).flatMap { match -> [Ruby] in
-        let emphasized = match.range(at: 3)
-        if emphasized.location != NSNotFound { return rubies(in: source, range: emphasized) }
-        return [Ruby(base: source.substring(with: match.range(at: 1)),
-                     key: readingKey(source.substring(with: match.range(at: 2))),
-                     start: match.range.location, end: NSMaxRange(match.range))]
+private func rubies(in nodes: [ManuscriptMarkupNode]) -> [Ruby] {
+    nodes.flatMap { node -> [Ruby] in
+        switch node {
+        case let .ruby(base, reading, start, end):
+            return [Ruby(base: base, key: readingKey(reading), start: start, end: end)]
+        case let .bouten(children, _, _):
+            return rubies(in: children)
+        case .text:
+            return []
+        }
     }
 }
 
@@ -169,13 +169,18 @@ public func lookupWorkCompletion(
     }
 
     let from = starts[0]
-    let whole = NSRange(location: 0, length: text.length)
-    let insideMarkup = rubyOrEmphasis.matches(in: source, range: whole).contains {
-        from < NSMaxRange($0.range) && end > $0.range.location
+    let markup = parseManuscriptMarkup(source)
+    let insideMarkup = markup.contains { node in
+        switch node {
+        case .text:
+            return false
+        case .ruby, .bouten:
+            return from < node.end && end > node.start
+        }
     }
     if insideMarkup { return refuse(.insideMarkup) }
 
-    let lexemes = rubies(in: text, range: whole)
+    let lexemes = rubies(in: markup)
     let entries = registered.flatMap { item in
         item.readings.map { Entry(id: item.id, surface: item.surface, kind: item.kind, key: readingKey($0)) }
     }.sorted(by: Entry.ordered)

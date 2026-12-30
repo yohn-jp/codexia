@@ -977,7 +977,12 @@
       "plugins": ["./scripts/ci/biome/plugins/no-render-ref-write.grit"]
     },
     {
-      "includes": ["packages/persistence-postgres/src/postgres-transaction.ts"],
+      "includes": [
+        "packages/persistence-postgres/src/postgres-transaction.ts",
+        "packages/persistence-postgres/src/postgres-store.ts",
+        "packages/api/src/**/*.ts",
+        "!packages/api/src/**/*.test.ts"
+      ],
       "plugins": ["./scripts/ci/biome/plugins/no-inline-postgres-sql.grit"]
     }
   ]

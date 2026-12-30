@@ -89,14 +89,14 @@ STATEMENT: >>>
 | 軸 | 正しい意味 | 表示上の禁止 |
 | --- | --- | --- |
 | 入力と保護 | 現在の入力、journal書込み中／成功／失敗、復旧照合中 | タイピングしただけでDraft保存済みとする |
-| Draft | 同じbrowser・author・originの回復journalに保持された内容 | サーバーや別端末にも保存済みと示す |
+| Draft | 同じ端末・作者・接続先の保護領域に永続化された未確定内容 | サーバーや別端末にも保存済みと示す |
 | 保存中 | observed Revisionと操作IDに結び付くDB保存要求 | 要求の受付だけで保存完了とする |
 | 保存済みRevision | PostgreSQLが確定した本文と対応するreceipt | 後続の未保存入力まで保存済みとする |
 | 接続と応答 | DBの利用可否、結果を照合できた範囲 | 応答不明を成功や原稿消失と即断する |
 
 これらの状態は同時に存在する。
 保存要求を送った後の入力は、その要求で確定したRevisionに含まれない。
-通常表示は短くても、どの範囲がブラウザーとPostgreSQLに残っているかを確認できること。
+通常表示は短くても、どの範囲が端末とPostgreSQLに残っているかを確認できること。
 <<<
 
 [[/SECTION]]
@@ -481,7 +481,7 @@ TITLE: 10. 実装の責務と非目標
 [TEXT]
 MID: 1ef48cef02448047bec496b98bdb924c
 STATEMENT: >>>
-WebのSharedApplicationはDesktop Reactの作業状態とcommandを調整する。iOSは独立したSwift native authoring coordinatorと保護draft journalを持つ。両者ともサーバー側CoreStore/HTTP admissionと同じRevision・冪等・receipt契約を守るが、UI/クライアント実装を共有しない。サーバーに第二のwriterやDB正本を作らない。
+WebのSharedApplicationはDesktop Reactの作業状態とcommandを調整する。iOSは独立したSwift native authoring coordinatorと保護された端末内永続化を持つ。取得済みデータのオフライン利用と同期は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-6-draft-journal-and-recovery-contract, 端末内永続化・同期と復旧]に従う。両者ともサーバー側CoreStore/HTTP admissionと同じRevision・冪等・receipt契約を守るが、UI/クライアント実装を共有しない。サーバーに第二のwriterやDB正本を作らない。
 
 本書は新規NLP機能、任意外部plugin sandbox、Git互換運用、別のcloud同期、共同編集、完全offline保証、CI省略、公開・本番デプロイを追加しない。既存能力の不足は最小の正規境界の差分として示し、モックの成功値や架空の操作で埋めない。
 <<<

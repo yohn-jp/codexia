@@ -293,6 +293,14 @@ final class AuthoringFlowUITests: XCTestCase {
         expect(line)
         capture(app, "13-reading-dark")
 
+        let layout = app.buttons["reader.layout"]
+        expect(layout)
+        XCTAssertEqual(layout.value as? String, "横書き")
+        tap(layout)
+        XCTAssertEqual(layout.value as? String, "縦書き")
+        tap(layout)
+        XCTAssertEqual(layout.value as? String, "横書き")
+
         // Zoom shares the text with scrolling and selection. The navigation bar button exposes no
         // value, so the size is read from the reset button.
         tap(app.buttons["reader.size"])
@@ -358,7 +366,7 @@ final class AuthoringFlowUITests: XCTestCase {
         let app = launch()
         let editor = openEditor(app, scene: letter)
         editor.tap()
-        let input = "\n｜銀河《ぎんが》\nぎん"
+        let input = "\n｜星喰いの獣《アストラヴォルフ》が目を覚ました。\nその夜、あすとら"
         editor.typeText(input)
         let typed = editor.value as? String ?? ""
         let inserted = try XCTUnwrap(typed.range(of: input))
@@ -366,14 +374,24 @@ final class AuthoringFlowUITests: XCTestCase {
 
         app.buttons["editor.work-completion"].tap()
         // The candidates sit below the manuscript while the software keyboard stays up.
-        let candidate = app.buttons["銀河（ぎんが）"]
+        let candidate = app.buttons["星喰いの獣（アストラヴォルフ）"]
         XCTAssertTrue(candidate.waitForExistence(timeout: 10))
         XCTAssertEqual(editor.value as? String, typed)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         candidate.tap()
 
         var replaced = typed
-        replaced.replaceSubrange(inserted, with: "\n｜銀河《ぎんが》\n銀河")
+        replaced.replaceSubrange(inserted, with: "\n｜星喰いの獣《アストラヴォルフ》が目を覚ました。\nその夜、星喰いの獣")
         wait(editor, "value == %@", replaced)
+        editor.typeText("。")
+        replaced += "。"
+        wait(editor, "value == %@", replaced)
+
+        app.buttons["サーバーへ保存"].tap()
+        wait(app.staticTexts["save.status"], "label CONTAINS %@", "サーバーに保存済み")
+        tap(app.buttons["戻る"])
+
+        let reopened = openEditor(app, scene: letter)
+        wait(reopened, "value == %@", replaced)
     }
 }
