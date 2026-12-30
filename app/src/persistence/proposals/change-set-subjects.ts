@@ -53,13 +53,30 @@ export function pendingChangeSets(changeSets: readonly ChangeSet[]): ChangeSet[]
   return changeSets.filter(changeSet => changeSet.status === 'proposed' || changeSet.status === 'approved');
 }
 
-export function changeSetsFor(changeSets: readonly ChangeSet[], target: ProposalSubject): ChangeSet[] {
-  return changeSets.filter(changeSet =>
-    changeSet.operations.some(operation => operationSubjects(operation).some(candidate => same(candidate, target))),
-  );
+export const subjectKey = ({ kind, id }: ProposalSubject): string => JSON.stringify([kind, id]);
+
+/** 対象ごとの提案は一覧一回の走査で索引にし、対象ごとの追加読取や走査をしない。 */
+export function indexBySubject(changeSets: readonly ChangeSet[]): ReadonlyMap<string, readonly ChangeSet[]> {
+  const index = new Map<string, ChangeSet[]>();
+  for (const changeSet of changeSets) {
+    for (const key of new Set(changeSet.operations.flatMap(operation => operationSubjects(operation).map(subjectKey)))) {
+      const entry = index.get(key);
+      if (entry) entry.push(changeSet);
+      else index.set(key, [changeSet]);
+    }
+  }
+  return index;
 }
 
-/** 対象ごとの件数は一覧一回の走査で求め、対象ごとの追加読取をしない。 */
+/**
+ * カードで現在値と前提を示せる操作。本文は基準Revisionと照合し、新規登録には変更前がない。
+ * 既存の値を置き換える他の操作は変更前を表示できないため、全体の確認面で決める。
+ */
+function confirmable(operation: ChangeSetOperation): boolean {
+  if (operation.type === 'document.save' || operation.type === 'document.restore' || operation.type === 'document.create') return true;
+  return (operation.command as { expectedVersion?: unknown }).expectedVersion === null;
+}
+
 export function otherOperationCount(changeSet: ChangeSet, target: ProposalSubject): number {
   return changeSet.operations.filter(operation => {
     const subjects = operationSubjects(operation);
@@ -75,6 +92,8 @@ export function decidableNearSubject(changeSet: ChangeSet, target: ProposalSubje
   return (
     changeSet.operations.length > 0 &&
     otherOperationCount(changeSet, target) === 0 &&
-    changeSet.operations.every(operation => operation.type !== 'knowledge.merge' && operation.type !== 'evidence.anchor.save')
+    changeSet.operations.every(
+      operation => confirmable(operation) && operation.type !== 'knowledge.merge' && operation.type !== 'evidence.anchor.save',
+    )
   );
 }

@@ -70,7 +70,7 @@ import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
 import { VocabularyPanel } from './panels/VocabularyPanel';
 import { PROFILE_DESCRIPTION, profileLabel } from './profile-label';
 import { operationSubjects } from './proposals/change-set-subjects';
-import { type SubjectMarkerMount, SubjectProposalsProvider } from './proposals/SubjectProposals';
+import { ProposalReadStatus, type SubjectMarkerMount, SubjectProposalsProvider } from './proposals/SubjectProposals';
 import { usePendingProposals } from './proposals/usePendingProposals';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage } from './saveMessages';
@@ -1338,6 +1338,7 @@ export function PersistenceWorkspace({
                 </Button>
               )}
               <JobInbox sessionBlocked={sessionBlocked} />
+              <ProposalReadStatus onOpenList={() => requestPanel({ id: 'review', getFocusTarget: panel => panel })} />
               <ThemeControl
                 mode={theme}
                 placement="header"

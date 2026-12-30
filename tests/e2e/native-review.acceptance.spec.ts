@@ -875,6 +875,13 @@ test('a proposal is reviewed and applied beside the manuscript with the same Cha
   await mark.click();
   await card.getByRole('button', { name: persistenceLabels.approve }).click();
   await expect(card).toContainText('承認済み・未適用');
+  // A lost apply response leaves the outcome unknown; the card decides again only after reading the state.
+  await page.route('**/changesets/*/apply', route => route.abort(), { times: 1 });
+  await card.getByRole('button', { name: persistenceLabels.applyApproved }).click();
+  await expect(card.getByRole('button', { name: persistenceLabels.applyApproved })).toBeDisabled();
+  await card.getByRole('button', { name: '最新状態を再確認' }).click();
+  await expect(card.getByRole('button', { name: persistenceLabels.applyApproved })).toBeEnabled();
+
   // Closing the card while the apply is in flight must not drop the reconciliation of its result.
   let release = () => {};
   const held = new Promise<void>(resolve => {

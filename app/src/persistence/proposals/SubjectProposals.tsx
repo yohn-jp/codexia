@@ -7,7 +7,7 @@ import { StatusMessage } from '../../ui/StatusMessage';
 import { changeActor, OperationDiff, operationIdentity, operationLabel, operationTarget, statusLabel } from '../change-set-operation-view';
 import type { NativeReviewActor } from '../useNativeReview';
 import { ChangeSetDecision } from './ChangeSetDecision';
-import { changeSetsFor, decidableNearSubject, otherOperationCount, type ProposalSubject } from './change-set-subjects';
+import { decidableNearSubject, indexBySubject, otherOperationCount, type ProposalSubject, subjectKey } from './change-set-subjects';
 import { manuscriptMarks } from './manuscript-marks';
 import * as styles from './SubjectProposals.css';
 import type { PendingProposals } from './usePendingProposals';
@@ -54,33 +54,44 @@ export function ProposalMarker({ subject, label, tabIndex }: { subject: Proposal
 /** 原稿の上に置く文書単位の入口。本文の位置を照合できない提案もここから確認する。 */
 export function ManuscriptProposalBar({ documentId, title }: { documentId: string; title: string }) {
   const context = useContext(SubjectProposalsContext);
-  if (!context) return null;
-  const { proposals } = context;
-  const count = context.count({ kind: 'document', id: documentId });
-  if (proposals.state === 'error')
-    return (
-      <div className={styles.bar} role="status">
-        <span>この原稿への提案を確認できません。</span>
-        <Button type="button" tone="outline" size="dense" onClick={proposals.refresh}>
-          再確認
-        </Button>
-      </div>
-    );
-  if (count === 0 && !proposals.capped) return null;
+  if (!context || context.count({ kind: 'document', id: documentId }) === 0) return null;
   return (
     <div className={styles.bar}>
-      {count > 0 && (
-        <>
-          <span>この原稿への未確認の提案</span>
-          <ProposalMarker subject={{ kind: 'document', id: documentId }} label={title} />
-        </>
-      )}
-      {Boolean(proposals.capped) && <span>{CAPPED_NOTICE}</span>}
+      <span>この原稿への未確認の提案</span>
+      <ProposalMarker subject={{ kind: 'document', id: documentId }} label={title} />
     </div>
   );
 }
 
 const CAPPED_NOTICE = '対象近傍の提案は直近100件の範囲で確認しています。';
+
+/** 全対象に共通する取得状態・上限と、全体一覧への導線。対象ごとの表示がない理由をここで区別する。 */
+export function ProposalReadStatus({ onOpenList }: { onOpenList(): void }) {
+  const proposals = useContext(SubjectProposalsContext)?.proposals;
+  if (!proposals) return null;
+  const { state, changeSets, capped } = proposals;
+  if (state === 'ready' && changeSets.length === 0 && !capped) return null;
+  return (
+    <span className={styles.bar} role="status">
+      {state === 'loading' && <span>提案を確認中</span>}
+      {state === 'error' && (
+        <>
+          <span>提案を確認できません</span>
+          <Button type="button" tone="chrome" size="dense" onClick={proposals.refresh}>
+            再確認
+          </Button>
+        </>
+      )}
+      <Button type="button" tone="chrome" size="dense" title={capped ? CAPPED_NOTICE : undefined} onClick={onOpenList}>
+        {state !== 'ready'
+          ? '提案一覧'
+          : capped
+            ? `未確認の提案 ${changeSets.length}件（直近100件内）`
+            : `未確認の提案 ${changeSets.length}件`}
+      </Button>
+    </span>
+  );
+}
 
 export interface SubjectMarkerMount {
   element: HTMLElement;
@@ -128,12 +139,13 @@ export function SubjectProposalsProvider({
   const [target, setTarget] = useState<OpenTarget | null>(null);
   // 別の作品へ移ったカードは閉じる。
   useEffect(() => setTarget(null), [projectId]);
+  const index = useMemo(() => indexBySubject(proposals.changeSets), [proposals.changeSets]);
   const value = useMemo<SubjectProposalsValue>(
     () => ({
       proposals,
-      count: subject => changeSetsFor(proposals.changeSets, subject).length,
+      count: subject => index.get(subjectKey(subject))?.length ?? 0,
       open: (subject, label, invoker, changeSetId) => {
-        const ids = changeSetsFor(proposals.changeSets, subject).map(item => item.id);
+        const ids = (index.get(subjectKey(subject)) ?? []).map(item => item.id);
         if (changeSetId) ids.sort((left, right) => Number(right === changeSetId) - Number(left === changeSetId));
         const first = ids[0];
         if (!first) return;
@@ -142,7 +154,7 @@ export function SubjectProposalsProvider({
         else setTarget({ subject, label, ids, invoker });
       },
     }),
-    [proposals, onOpenReview],
+    [index, proposals, onOpenReview],
   );
   return (
     <SubjectProposalsContext.Provider value={value}>
@@ -213,8 +225,13 @@ function ProposalCard({
   const snapshot = useSelector(review, state => state);
   const { detail, selectedId } = snapshot.context;
   const busy = snapshot.matches('working') || snapshot.matches('loading') || snapshot.matches('inspecting');
+  // 結果不明のdetailは旧versionの可能性があるため、再取得で確定するまで採否・適用を止める。
   const needsRefresh =
-    snapshot.matches('readFailed') || snapshot.matches('conflict') || snapshot.matches('unauthorized') || snapshot.matches('forbidden');
+    snapshot.matches('unknown') ||
+    snapshot.matches('readFailed') ||
+    snapshot.matches('conflict') ||
+    snapshot.matches('unauthorized') ||
+    snapshot.matches('forbidden');
   const id = target.ids[index] ?? '';
   const current = detail?.changeSet.id === id ? detail.changeSet : undefined;
   const message = selectedId === id ? snapshot.context.message : '';
@@ -308,7 +325,7 @@ function ProposalCard({
         </StatusMessage>
       ) : null}
       {Boolean(busy) && <p role="status">提案を確認しています。</p>}
-      {!busy && (needsRefresh || snapshot.matches('unknown') || current === undefined) && (
+      {!busy && (needsRefresh || current === undefined) && (
         <Button type="button" tone="outline" size="control" onClick={inspect}>
           最新状態を再確認
         </Button>

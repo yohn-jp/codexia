@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import type { ChangeSet, ChangeSetOperation } from '@codexia/persistence-contracts';
-import { changeSetsFor, decidableNearSubject, otherOperationCount, pendingChangeSets } from './change-set-subjects';
+import { decidableNearSubject, indexBySubject, otherOperationCount, pendingChangeSets, subjectKey } from './change-set-subjects';
 
 const operation = (type: ChangeSetOperation['type'], command: Record<string, unknown>) =>
   ({ type, command }) as unknown as ChangeSetOperation;
@@ -22,8 +22,8 @@ describe('対象近傍の提案投影', () => {
   test('型付き操作の対象IDで該当提案を選び、作成予定は親に表示する', () => {
     const create = changeSet([operation('document.create', { parentId: 'chapter', title: '場面' })]);
     const alias = changeSet([operation('knowledge.alias.save', { nodeId: 'person' })]);
-    assert.deepEqual(changeSetsFor([create, alias], chapter), [create]);
-    assert.deepEqual(changeSetsFor([create, alias], { kind: 'knowledge', id: 'person' }), [alias]);
+    assert.deepEqual(indexBySubject([create, alias]).get(subjectKey(chapter)), [create]);
+    assert.deepEqual(indexBySubject([create, alias]).get(subjectKey({ kind: 'knowledge', id: 'person' })), [alias]);
   });
 
   test('全操作が一つの対象に閉じる場合だけ近傍で採否を決められる', () => {
@@ -38,5 +38,12 @@ describe('対象近傍の提案投影', () => {
     assert.equal(decidableNearSubject(unknown, chapter), false);
     const relation = changeSet([operation('knowledge.relation.save', { sourceId: 'a', targetId: 'b' })]);
     assert.equal(decidableNearSubject(relation, { kind: 'knowledge', id: 'a' }), false);
+  });
+
+  test('変更前を示せない既存の値の置換は全体確認へ回し、新規登録は近傍で決められる', () => {
+    const person = { kind: 'knowledge', id: 'person' } as const;
+    const node = (expectedVersion: number | null) => changeSet([operation('knowledge.node.save', { id: 'person', expectedVersion })]);
+    assert.equal(decidableNearSubject(node(2), person), false);
+    assert.equal(decidableNearSubject(node(null), person), true);
   });
 });
