@@ -37,8 +37,11 @@ export async function storyChangeOperations(
     if (content === null) throw new TypeError(`Story does not remove hierarchy documents: ${path}`);
     const metadata: unknown = YAML.parse(content);
     if (!isRecord(metadata)) throw new TypeError(`Story hierarchy metadata is invalid: ${path}`);
-    if (await reader.read(path)) {
-      operations.push({ type: 'story.metadata.save', effect: 'metadata', path, content });
+    const current = await reader.read(path);
+    if (current) {
+      // Moving a document among its siblings is a structural change, not an attribute edit.
+      const moved = (YAML.parse(current.content) as Record<string, unknown>).order !== metadata.order;
+      operations.push({ type: 'story.metadata.save', effect: moved ? 'structure' : 'metadata', path, content });
       continue;
     }
     if (!match) throw new TypeError(`Story hierarchy path is not canonical: ${path}`);

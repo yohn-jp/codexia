@@ -3340,7 +3340,8 @@ test('a module ChangeSet creates hierarchy with its Story attributes in one indi
   const scene = (await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'scene');
   assert.ok(scene);
   const mapping = await persistence.read(reader => reader.getModuleRecord(p.id, 'core.document-paths', scene.id));
-  assert.deepEqual(mapping?.value.metadata, { pov: 'hero', id: 's1', title: 'Scene', order: scene.orderKey });
+  // The document row owns title and order, so the record keeps only Story's own attributes.
+  assert.deepEqual(mapping?.value.metadata, { pov: 'hero', id: 's1' });
 
   const reader = await core.reader(p.id);
   const stored = present(reader.nativeStoryDocuments?.find(document => document.id === 's1'));
@@ -3447,7 +3448,7 @@ test('a Story change retitles, reorders and positions hierarchy documents and re
         scene('s0', { order: orderKeyAt(1) }),
         {
           type: 'story.metadata.save',
-          effect: 'metadata',
+          effect: 'structure',
           path: first.metadataPath,
           content: YAML.stringify({ ...first.metadata, title: 'Second', order: orderKeyAt(2) }),
         },
