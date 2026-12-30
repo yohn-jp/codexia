@@ -387,7 +387,8 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
         writer?.image === admitted.certificate.image &&
         state.T === 'none' &&
         authConverged &&
-        !fresh.observation.changeAxes.includes('sql-ledger')
+        !fresh.observation.changeAxes.includes('sql-ledger') &&
+        fresh.host.database?.schemaPlan?.receiptRequired !== true
       ) {
         return gate === 'open' && fresh.edge?.ingressConverged !== false ? 'converged' : 'unknown';
       }
@@ -406,7 +407,12 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     const verdict = phaseState(phase, fresh);
     // The preliminary look deliberately skips native planning. Do not skip an approved
     // same-image physical change: the locked preflight will regenerate its exact Plan.
-    if (phase === 'backend' && checkpoint === null && verdict === 'converged' && first.observation.changeAxes.includes('sql-ledger'))
+    if (
+      phase === 'backend' &&
+      checkpoint === null &&
+      verdict === 'converged' &&
+      (first.observation.changeAxes.includes('sql-ledger') || first.host.database?.schemaPlan?.receiptRequired === true)
+    )
       return 'pending';
     return verdict;
   };
