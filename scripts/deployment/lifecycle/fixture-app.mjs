@@ -157,7 +157,7 @@ async function expectDeployFailure(
   if (message) assert.ok(message.test(`${result.stdout}\n${result.stderr}`), `Unexpected failure at ${stage}`);
 }
 
-async function plan(ctx, candidateImage, priorImage) {
+async function plan(ctx, candidateImage, priorImage, sourceDirectory = ctx.repoRoot) {
   const prior = await jsonRootless(ctx, releaseFile(ctx));
   assert.equal(prior.image, priorImage);
   const lock = join(stateDir(ctx), 'host.lock');
@@ -169,7 +169,7 @@ async function plan(ctx, candidateImage, priorImage) {
       'exec 9<>"$1"; flock --exclusive --timeout 3 9 || exit 75; shift; exec bash "$@"',
       'schema-plan',
       lock,
-      join(ctx.repoRoot, 'deploy/ansible/provision-auth-database.sh'),
+      join(sourceDirectory, 'deploy/ansible/provision-auth-database.sh'),
       'plan-maintenance',
       lock,
       candidateImage,
@@ -234,12 +234,12 @@ async function schemaVars(
   return file;
 }
 
-export async function schemaBindingsForDeploy(ctx, key) {
+export async function schemaBindingsForDeploy(ctx, key, sourceDirectory) {
   const evidence = await readJSON(ctx.evidencePath);
   const candidateImage = evidence.candidates[key]?.image;
   assert.match(candidateImage ?? '', /^[^\s@]+@sha256:[a-f0-9]{64}$/u, `No immutable candidate image is recorded for ${key}`);
   const prior = await jsonRootless(ctx, releaseFile(ctx));
-  const directPlan = await plan(ctx, candidateImage, prior.image);
+  const directPlan = await plan(ctx, candidateImage, prior.image, sourceDirectory);
   return {
     codexia_database_schema_change_approved: false,
     codexia_expected_schema_change: schemaChangeBinding(directPlan),
@@ -362,7 +362,6 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   // The installed unit is still the prior one; neither a start nor a reboot may run it on the changed database.
   await ctx.systemctl(['start', apiService], { allowFailure: true });
   await assertHold(ctx);
-  const killed = await jsonRootless(ctx, journalFile(ctx));
   const committed = await plan(ctx, update, baseImage);
   assert.equal(committed.steps, 0);
   const committedHeld = { from: approved.from, target: approved.target, prior: baseImage, backupOmitted: true };
