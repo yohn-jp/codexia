@@ -165,7 +165,7 @@ export class GoogleDriveDeviceFlow {
     }
   }
 
-  async poll(ownerBinding: string, revision: number, id: string): Promise<GoogleDevicePoll> {
+  async poll(ownerBinding: string, revision: number, id: string, requireCurrentRevision?: () => Promise<unknown>): Promise<GoogleDevicePoll> {
     const session = this.get(ownerBinding, revision, id);
     const inactive = this.inactiveResult(session);
     if (inactive) return inactive;
@@ -223,6 +223,9 @@ export class GoogleDriveDeviceFlow {
         session.deviceCode = '';
         return { state: 'denied' };
       }
+      await requireCurrentRevision?.();
+      const beforeFolder = this.inactiveResult(session);
+      if (beforeFolder) return beforeFolder;
       let folderId: string;
       try {
         folderId = await this.bindDriveFolder(session, token.access_token);
@@ -297,7 +300,7 @@ export class GoogleDriveDeviceFlow {
     if (session.existingFolderId) {
       const response = await this.fetchImpl(
         `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(session.existingFolderId)}?fields=id,name,mimeType`,
-        { headers },
+        { headers, redirect: 'error' },
       );
       if (!response.ok) throw new Error('Existing Google Drive folder is unavailable');
       const body: unknown = await response.json();
@@ -312,6 +315,7 @@ export class GoogleDriveDeviceFlow {
     }
     const response = await this.fetchImpl('https://www.googleapis.com/drive/v3/files?fields=id,name,mimeType', {
       method: 'POST',
+      redirect: 'error',
       headers,
       body: JSON.stringify({ name: session.folderName, mimeType: 'application/vnd.google-apps.folder' }),
     });

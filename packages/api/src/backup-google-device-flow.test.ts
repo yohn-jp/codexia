@@ -335,3 +335,26 @@ test('Google device flow rejects concurrent starts for the same owner and revisi
   assert.equal((await firstStart).intervalSeconds, 5);
   assert.equal(calls, 1);
 });
+
+// A configuration edit during the token exchange must not create a remote folder.
+test('Google Drive rechecks the configuration before creating a folder', async () => {
+  let now = 0;
+  let folderCalls = 0;
+  const flow = new GoogleDriveDeviceFlow(clientId, clientSecret, async url => {
+    const pathname = new URL(String(url)).pathname;
+    if (pathname === '/device/code') {
+      return response({ device_code: 'private-device-code', user_code: 'ABCD-EFGH', verification_url: 'https://www.google.com/device', expires_in: 900 });
+    }
+    if (pathname === '/token') {
+      return response({ access_token: 'google-access-token-fixture', refresh_token: 'google-refresh-token-fixture', token_type: 'Bearer', expires_in: 3600, scope: googleDriveFileScope });
+    }
+    folderCalls += 1;
+    return response({ id: folderId, name: folderName, mimeType: 'application/vnd.google-apps.folder' });
+  }, () => now);
+  const started = await flow.start(owner, 4, { folderName });
+  now = 5_000;
+  const stale = new Error();
+  await assert.rejects(flow.poll(owner, 4, started.flowId, async () => { throw stale; }), error => error === stale);
+  assert.equal(folderCalls, 0);
+  assert.throws(() => flow.consume(owner, 4, started.flowId));
+});

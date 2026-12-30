@@ -432,7 +432,7 @@ export function registerBackupConsole(
         await requireCurrentRevision(request.body.revision);
         const ownerBinding = ownerDeviceBinding(request.headers.cookie);
         try {
-          const result = await flow.poll(ownerBinding, request.body.revision, request.params.flowId);
+          const result = await flow.poll(ownerBinding, request.body.revision, request.params.flowId, () => requireCurrentRevision(request.body.revision));
           try {
             await requireCurrentRevision(request.body.revision);
           } catch (error) {
@@ -445,7 +445,14 @@ export function registerBackupConsole(
           }
           return reply.send(result);
         } catch (error) {
-          if (error instanceof BackupConsoleError) throw error;
+          if (error instanceof BackupConsoleError) {
+            try {
+              flow.cancel(ownerBinding, request.body.revision, request.params.flowId);
+            } catch {
+              // A concurrent cancellation may already have removed the flow.
+            }
+            throw error;
+          }
           return reject(503, 'BACKUP_GOOGLE_AUTHORIZATION_UNAVAILABLE');
         }
       },
