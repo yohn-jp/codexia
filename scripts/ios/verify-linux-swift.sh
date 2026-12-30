@@ -56,7 +56,7 @@ scratch="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/codexia-swift-build"
 swift package --package-path ios/CodexiaEditor --scratch-path "$scratch-editor" --force-resolved-versions resolve &
 editor_resolve_pid=$!
 wait "$yaml_pid"
-PATH="$work/yaml/bin:$PATH" ios/CodexiaTransport/generate.sh --check "${cache_flags[@]}"
+PATH="$work/yaml/bin:$PATH" ios/CodexiaTransport/generate.sh --check --scratch-path "$scratch" "${cache_flags[@]}"
 wait "$editor_resolve_pid"
 swift test --package-path ios/CodexiaTransport --scratch-path "$scratch" --force-resolved-versions --jobs 4 "${cache_flags[@]}"
 swift test --package-path ios/CodexiaEditor --scratch-path "$scratch-editor" --force-resolved-versions --jobs 4 "${cache_flags[@]}"
