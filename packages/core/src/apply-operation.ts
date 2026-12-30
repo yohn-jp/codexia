@@ -8,10 +8,10 @@ import {
 } from '@codexia/contracts';
 import { isStoryMetadataPath } from '@codexia/contracts/story-notes';
 import {
+  assertHierarchyPathReservations,
   claimedHierarchyPaths,
   type Document,
   type DocumentId,
-  hierarchyPathConflict,
   type JsonObject,
   type ModuleRecord,
   PersistenceError,
@@ -21,7 +21,7 @@ import {
   textReplacementChanges,
 } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
-import { ARTIFACTS, assertDocumentTitle, fail, hash, pid, safePath, stableId } from './core-primitives.js';
+import { ARTIFACTS, assertDocumentTitle, fail, hash, pid, rethrowHierarchyConflict, safePath, stableId } from './core-primitives.js';
 import { isJsonValue } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
 import { createSnapshotIndex } from './snapshot-index.js';
@@ -243,14 +243,11 @@ export async function assertStaticallyApplicable(
     readHierarchyTitle(data, existing);
     if (existing) continue;
     if (write.revision === null) {
-      const conflict = hierarchyPathConflict(
+      await assertHierarchyPathReservations(
         await hierarchyMappings(),
         claimedHierarchyPaths({ metadataPath: write.path, manuscriptPath }),
-      );
-      if (conflict) {
-        const active = manifest.documents.some(document => document.id === conflict.mapping.key);
-        fail(409, active ? 'hierarchy_path_exists' : 'hierarchy_path_reserved', 'The hierarchy path is already claimed');
-      }
+        id => manifest.documents.some(document => document.id === id),
+      ).catch(rethrowHierarchyConflict);
     }
     const manuscript = operation.writes.find(candidate => candidate.path === manuscriptPath);
     if (manuscript && manuscript.content !== null) assertUtf8Manuscript(manuscript);
@@ -415,20 +412,15 @@ export class ApplyOperation {
     write: ChangeOperation['writes'][number],
     context: HierarchyWriteContext,
   ): Promise<void> {
-    try {
-      await tx.saveHierarchyPathMapping({
+    await tx
+      .saveHierarchyPathMapping({
         projectId,
         documentId: context.id,
         metadataPath: write.path,
         ...(context.manuscriptPath ? { manuscriptPath: context.manuscriptPath } : {}),
         metadata: context.data,
-      });
-    } catch (error) {
-      if (error instanceof PersistenceError && error.details?.resource?.startsWith('hierarchy_path_')) {
-        fail(409, error.details.resource, error.message);
-      }
-      throw error;
-    }
+      })
+      .catch(rethrowHierarchyConflict);
   }
 
   private async applyHierarchyWrite(

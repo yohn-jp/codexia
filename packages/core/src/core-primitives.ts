@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { assertProjectPath, codePointLength, DOCUMENT_TITLE_MAX_LENGTH } from '@codexia/contracts';
-import type { DocumentId, ProjectId } from '@codexia/persistence-contracts';
+import { type DocumentId, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
 
 export class CoreError extends Error {
   constructor(
@@ -22,6 +22,16 @@ export const hash = (value: string | Uint8Array) => createHash('sha256').update(
 export const pid = (value: string) => value as ProjectId;
 export function fail(status: number, code: string, message: string): never {
   throw new CoreError(status, code, message);
+}
+
+export function rethrowHierarchyConflict(error: unknown): never {
+  if (error instanceof PersistenceError) {
+    const resource = error.details?.resource;
+    if (resource === 'hierarchy_id_exists' || resource === 'hierarchy_path_exists' || resource === 'hierarchy_path_reserved') {
+      fail(409, resource, error.message);
+    }
+  }
+  throw error;
 }
 
 export function safePath(value: string): void {

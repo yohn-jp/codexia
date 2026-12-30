@@ -40,7 +40,7 @@ import {
   storyMetadata,
   type UpdateDocumentCommand,
 } from '@codexia/persistence-contracts';
-import { assertDocumentTitle, canonicalJson, fail, hash, pid, stableId } from './core-primitives.js';
+import { assertDocumentTitle, canonicalJson, fail, hash, pid, rethrowHierarchyConflict, stableId } from './core-primitives.js';
 import { isJsonValue } from './operation-records.js';
 import type { SnapshotLifecycle } from './snapshot-lifecycle.js';
 
@@ -431,13 +431,7 @@ export class NativeChangeSets {
         return finishCoauthorChangeSet(tx, proposed, coauthor);
       });
     } catch (error) {
-      if (error instanceof PersistenceError) {
-        const resource = error.details?.resource;
-        if (resource === 'hierarchy_id_exists' || resource === 'hierarchy_path_exists' || resource === 'hierarchy_path_reserved') {
-          fail(409, resource, error.message);
-        }
-      }
-      throw error;
+      rethrowHierarchyConflict(error);
     }
   }
   async proposeHierarchyDelete(project: string, input: HierarchyTarget, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {

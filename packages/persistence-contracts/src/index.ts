@@ -554,13 +554,23 @@ export function claimedHierarchyPaths(paths: HierarchyPathMapping, previous?: Js
 }
 
 /** Retained mappings reserve both kinds of path, independently of their document's active state. */
-export function hierarchyPathConflict(mappings: readonly ModuleRecord[], paths: readonly string[], documentId?: DocumentId) {
+export async function assertHierarchyPathReservations(
+  mappings: readonly ModuleRecord[],
+  paths: readonly string[],
+  isActive: (documentId: DocumentId) => boolean | Promise<boolean>,
+  documentId?: DocumentId,
+): Promise<void> {
   for (const mapping of mappings) {
     if (mapping.key === documentId) continue;
     const path = paths.find(path => mapping.value.metadataPath === path || mapping.value.manuscriptPath === path);
-    if (path) return { mapping, path };
+    if (!path) continue;
+    const active = await isActive(mapping.key as DocumentId);
+    throw new PersistenceError(
+      'conflict',
+      active ? 'The hierarchy path already exists' : 'The hierarchy path is reserved by retained document history',
+      { resource: active ? 'hierarchy_path_exists' : 'hierarchy_path_reserved', id: path },
+    );
   }
-  return undefined;
 }
 
 export function storyMetadata(mapping: JsonObject | undefined): JsonObject {
