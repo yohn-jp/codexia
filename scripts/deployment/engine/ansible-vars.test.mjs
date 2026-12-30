@@ -104,6 +104,17 @@ test('a schema change is applied only by an ordinary update, with a tagged diges
   );
 });
 
+test('a zero-diff schema observation is valid during first activation without schema-change approval', () => {
+  const vars = deployAnsibleVariables({
+    ...updateBase,
+    admitted: admittedFor('activation'),
+    evidence: {},
+    schemaPlan: { ...schemaPlan, steps: 0 },
+  });
+  assert.equal(vars.codexia_database_schema_change_approved, false);
+  assert.equal(vars.codexia_expected_schema_change.steps, 0);
+});
+
 test('a destructive schema plan never omits backup', () => {
   assert.throws(
     () =>
@@ -142,17 +153,15 @@ test('a held schema change resumes only as the residual plan of the exact retain
     () => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), heldSchemaChange: held }),
     /re-planned residual change/u,
   );
-  assert.throws(
-    () =>
-      deployAnsibleVariables({
-        ...updateBase,
-        admitted: admittedFor('update'),
-        schemaPlan,
-        schemaChangeApproved: true,
-        heldSchemaChange: { ...held, from: `sha256:${'3'.repeat(64)}` },
-      }),
-    /start from the held release/u,
-  );
+  const interrupted = deployAnsibleVariables({
+    ...updateBase,
+    admitted: admittedFor('update'),
+    schemaPlan: { ...schemaPlan, from: `sha256:${'3'.repeat(64)}` },
+    schemaChangeApproved: true,
+    heldSchemaChange: held,
+  });
+  assert.equal(interrupted.codexia_expected_schema_change.from, `sha256:${'3'.repeat(64)}`);
+  assert.equal(interrupted.codexia_expected_held_schema_change.from, held.from);
   assert.throws(
     () =>
       deployAnsibleVariables({

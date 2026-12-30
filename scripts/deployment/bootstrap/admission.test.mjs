@@ -186,7 +186,14 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
         database: {
           state: 'initialized',
           clusterId: installation.clusterId,
-          schemaPlan: { from: `sha256:${'1'.repeat(64)}`, target: schemaFingerprint, steps: 0 },
+          schemaPlan: {
+            from: `sha256:${'1'.repeat(64)}`,
+            target: schemaFingerprint,
+            steps: 0,
+            digest: `sha256:${'2'.repeat(64)}`,
+            stepsDigest: `sha256:${'3'.repeat(64)}`,
+            destructive: false,
+          },
           ...database,
         },
       },

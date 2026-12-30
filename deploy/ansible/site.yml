@@ -14,7 +14,7 @@
       CODEXIA_IMAGE_REPOSITORY: "{{ codexia_image_repository }}"
       # Passed only by the guarded disposable integration fixture. Runtime helpers may use it to admit a locally built
       # immutable test image by image ID; production paths always require the GHCR candidate digest above.
-      CODEXIA_DISPOSABLE_HOST: "{{ lookup('ansible.builtin.env', 'CODEXIA_DISPOSABLE_HOST') }}"
+      CODEXIA_DISPOSABLE_HOST: "{{ lookup('ansible.builtin.env', 'CODEXIA_DISPOSABLE_HOST') if lookup('ansible.builtin.env', 'GITHUB_ACTIONS') == 'true' else '' }}"
       CODEXIA_TARGET_REPOSITORY: "{{ codexia_target_repository }}"
       CODEXIA_TARGET_REPOSITORY_ID: "{{ codexia_target_repository_id }}"
       CODEXIA_TARGET_OWNER_ID: "{{ codexia_target_owner_id }}"
@@ -27,7 +27,7 @@
       # Set only when the common engine already holds the host lock; nested tasks verify that holder instead of taking a second lock.
       CODEXIA_HOST_LOCK_HOLDER_PID: "{{ codexia_host_lock_holder_pid | default('') }}"
       CODEXIA_HOST_LOCK_VERIFIER: "{{ repo_root }}/deploy/ansible/host-lock-held.py"
-  environment: "{{ service_runtime_env if (codexia_stage | default('')) in ['secrets', 'base', 'deploy', 'deploy-lifecycle-fixture'] and ansible_facts.user_uid is defined else {} }}"
+  environment: "{{ service_runtime_env if (codexia_stage | default('')) in ['secrets', 'base', 'auth-runtime', 'deploy', 'deploy-lifecycle-fixture'] and ansible_facts.user_uid is defined else {} }}"
   tasks:
     - name: Reject unsupported or obsolete deployment operations
       ansible.builtin.assert:

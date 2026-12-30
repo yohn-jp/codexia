@@ -120,6 +120,7 @@ test('physical drift is detected and refused, never adopted or repaired automati
   await assert.rejects(assertPostgresSchemaConverged(url));
   await pool.query('DROP TABLE codexia_activity.rogue');
   // A table lost after convergence is a drift too: it is not silently recreated as if it were an approved change.
+  await pool.query("INSERT INTO public.project (id, title) VALUES ('10101010-1010-4010-8010-101010101010', 'preserve')");
   await pool.query('DROP TABLE codexia_speaker_state.evaluation');
   await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner }));
   assert.equal((await pool.query("SELECT to_regclass('codexia_speaker_state.evaluation') AS t")).rows[0].t, null);

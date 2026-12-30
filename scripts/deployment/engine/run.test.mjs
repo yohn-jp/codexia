@@ -107,7 +107,14 @@ function build({ mode = 'update', sources, git, main, mutateCertificate, candida
   const database = {
     state: 'initialized',
     clusterId: '123',
-    schemaPlan: { from: digest('4'), target: schemaFingerprint, steps: 0 },
+    schemaPlan: {
+      from: digest('4'),
+      target: schemaFingerprint,
+      steps: 0,
+      digest: digest('5'),
+      stepsDigest: digest('6'),
+      destructive: false,
+    },
     authState: 'ready',
     authSchemaSha256: schema,
     ownerBindingSha256: digest('d'),
@@ -358,7 +365,14 @@ function ports(s, calls, hooks = {}) {
               ...s.world.host.database,
               state: 'initialized',
               clusterId: '123',
-              schemaPlan: { from: digest('4'), target: schemaFingerprint, steps: 0 },
+              schemaPlan: {
+                from: digest('4'),
+                target: schemaFingerprint,
+                steps: 0,
+                digest: digest('5'),
+                stepsDigest: digest('6'),
+                destructive: false,
+              },
               authSchemaSha256: schema,
               ownerBindingSha256: digest('d'),
               authState: 'pending',
@@ -1325,7 +1339,14 @@ test('host configuration rejects a newly observed, unapproved bootstrap checkpoi
       state: 'initialized',
       authState: 'pending',
       authSchemaSha256: schema,
-      schemaPlan: { from: digest('4'), target: schemaFingerprint, steps: 0 },
+      schemaPlan: {
+        from: digest('4'),
+        target: schemaFingerprint,
+        steps: 0,
+        digest: digest('5'),
+        stepsDigest: digest('6'),
+        destructive: false,
+      },
       clusterId: '123',
       databaseOid: '456',
       setupImage: s.certificate.image,
@@ -1565,7 +1586,15 @@ test('a stage cannot report VERIFIED if Owner readiness or the certified Auth ca
             if (authState === 'wrong-catalog') {
               // A planned Auth change is only permission to apply it, not evidence of successful convergence.
               s.world.host.database.authSchemaSha256 = digest('7');
-              s.world.host.database.schemaPlan = { auth: true, steps: 1 };
+              s.world.host.database.schemaPlan = {
+                from: digest('4'),
+                target: schemaFingerprint,
+                steps: 1,
+                digest: digest('5'),
+                stepsDigest: digest('6'),
+                auth: true,
+                destructive: false,
+              };
             } else if (authState === 'wrong-owner') s.world.host.database.ownerBindingSha256 = digest('8');
             else if (authState === 'unconverged-ingress') s.world.edge.ingressConverged = false;
             else if (authState === 'management-unknown') s.world.host.M = 'unknown';

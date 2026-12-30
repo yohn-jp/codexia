@@ -98,9 +98,9 @@ export function deployAnsibleVariables({
     vars.codexia_api_epoch_upgrade_approved = true;
   }
   if (schemaPlan !== null) {
-    assert.equal(mode, 'update', 'Only an ordinary update applies an approved schema change');
     assert.equal(typeof schemaPlan.destructive, 'boolean', 'The schema plan destructive classification is required');
     assert.ok(Number.isSafeInteger(schemaPlan.steps) && schemaPlan.steps >= 0, 'The schema plan step count is required');
+    assert.ok(schemaPlan.steps === 0 || mode === 'update', 'Only an ordinary update applies an approved schema change');
     assert.ok(
       schemaPlan.steps === 0 || schemaChangeApproved === true,
       'A schema plan with steps needs the explicit database-schema-change approval',

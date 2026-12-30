@@ -594,12 +594,16 @@ async function completedTransforms(client: PoolClient, release: MigrationRelease
   if (!shapes.some(shape => shape.old && !shape.coauthor)) completed.push('mcp-coauthor-mode');
   if (!shapes.some(shape => shape.old)) completed.push('mcp-project-delegation');
   if (shapes.some(shape => shape.new) && shapes.some(shape => shape.old)) throw new Error('Interrupted MCP delegation data shape');
-  const resource = await client.query<{ present: boolean; legacy: boolean }>(`SELECT
-      to_regclass('codexia_auth."oauthResource"') IS NOT NULL AS present,
-      CASE WHEN to_regclass('codexia_auth."oauthResource"') IS NULL THEN false ELSE EXISTS (
+  const resourceCatalog = await client.query<{ present: boolean }>(
+    `SELECT to_regclass('codexia_auth."oauthResource"') IS NOT NULL AS present`,
+  );
+  const resourcePresent = resourceCatalog.rows[0]?.present === true;
+  const resource = resourcePresent
+    ? await client.query<{ legacy: boolean }>(`SELECT EXISTS (
         SELECT 1 FROM codexia_auth."oauthResource" WHERE identifier LIKE 'https://%/api'
-      ) END AS legacy`);
-  if (resource.rows[0]?.present && resource.rows[0]?.legacy) {
+      ) AS legacy`)
+    : undefined;
+  if (resourcePresent && resource?.rows[0]?.legacy) {
     const links = await client.query<{ present: boolean }>(`SELECT
       to_regclass('codexia_auth."oauthClientResource"') IS NOT NULL
       AND to_regclass('codexia_auth."oauthClient"') IS NOT NULL AS present`);

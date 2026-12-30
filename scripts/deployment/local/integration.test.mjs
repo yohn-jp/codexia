@@ -1145,7 +1145,15 @@ test('R5 only confirms the expected protected publication and the same installat
     },
     'different Auth catalog under schema plan': world => {
       world.host.database.authSchemaSha256 = `sha256:${h('f')}`;
-      world.host.database.schemaPlan = { auth: true, steps: 1 };
+      world.host.database.schemaPlan = {
+        from: `sha256:${h('1')}`,
+        target: `sha256:${h('2')}`,
+        steps: 1,
+        digest: `sha256:${h('3')}`,
+        stepsDigest: `sha256:${h('4')}`,
+        auth: true,
+        destructive: false,
+      };
     },
     'different DB OID': world => {
       world.host.database.databaseOid = '789';

@@ -46,7 +46,8 @@
       - (codexia_auth_bootstrap_image | default('')) is string
       - >-
         (codexia_auth_bootstrap_image | default('')) is match(codexia_image_pattern) or
-        (lookup('ansible.builtin.env', 'CODEXIA_DISPOSABLE_HOST') in ['base-integration', 'push-app-lifecycle'] and
+        (lookup('ansible.builtin.env', 'GITHUB_ACTIONS') == 'true' and
+         lookup('ansible.builtin.env', 'CODEXIA_DISPOSABLE_HOST') in ['base-integration', 'push-app-lifecycle'] and
          (codexia_auth_bootstrap_image | default('')) is match('^sha256:[a-f0-9]{64}$'))
       - codexia_service_user is string and codexia_service_user is match('^[a-z_][a-z0-9_-]{0,31}$')
       - codexia_service_uid is integer and codexia_service_uid > 0
@@ -237,7 +238,7 @@
     argv: ["{{ home }}/.local/bin/codexia-auth-runtime-bootstrap", inspect, "{{ home }}/.local/state/codexia-deploy/host.lock", "{{ codexia_auth_bootstrap_image }}"]
   register: codexia_auth_database_state
   changed_when: false
-  no_log: true
+  no_log: "{{ lookup('ansible.builtin.env', 'GITHUB_ACTIONS') != 'true' or lookup('ansible.builtin.env', 'CODEXIA_DISPOSABLE_HOST') not in ['base-integration', 'push-app-lifecycle'] }}"
 
 - name: Parse the nonsecret database bootstrap state
   ansible.builtin.set_fact:

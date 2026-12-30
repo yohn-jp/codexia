@@ -408,6 +408,8 @@ test('a database schema change is an approved axis of an ordinary update, never 
     from: `sha256:${h('1')}`,
     target: f.candidateBackend.identity.migrationFingerprint,
     steps: 0,
+    stepsDigest: `sha256:${h('8')}`,
+    destructive: false,
   };
   const zero = planFromObservations(withoutSteps).plan;
   assert.ok(!zero.observation.changeAxes.includes('database-schema'));
@@ -454,7 +456,14 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
       backupRunId: '00000000-0000-4000-8000-000000000001',
     },
   };
-  f.host.database.schemaPlan = { digest: `sha256:${h('7')}`, from: `sha256:${h('1')}`, target, steps: 3 };
+  f.host.database.schemaPlan = {
+    digest: `sha256:${h('7')}`,
+    from: `sha256:${h('1')}`,
+    target,
+    steps: 3,
+    stepsDigest: `sha256:${h('8')}`,
+    destructive: false,
+  };
   const plan = planFromObservations(f).plan;
   assert.deepEqual([plan.observation.state.T, plan.observation.state.B, plan.observation.state.D], ['held', 'held', 'compatible']);
   assert.equal(plan.candidateRoute, 'R8');
@@ -597,7 +606,12 @@ test('noncompatible epoch, persistence and auth changes are observed but never a
   assert.ok(planFromObservations(changed).plan.observation.changeAxes.includes('auth-schema'));
   // Pending auth SQL explains the observed Auth difference; the direct plan binds the changes.
   const migrating = structuredClone(changed);
-  migrating.host.database.schemaPlan = { auth: true, steps: 1 };
+  migrating.host.database.schemaPlan = {
+    ...changed.host.database.schemaPlan,
+    auth: true,
+    steps: 1,
+    destructive: false,
+  };
   assert.ok(!planFromObservations(migrating).plan.observation.changeAxes.includes('auth-schema'));
   // The observer also reports the catalog while the owner needs recovery: an uncertified one is not recoverable (R3).
   changed.host.database.authState = 'recovery';

@@ -63,12 +63,12 @@ rc=0; podman image exists "$auth_fixture_image_tag" || rc=$?
 test "$rc" = 1
 backend_version=$(node "$repo_root/scripts/release/components/version.mjs" backend)
 producer_revision=$(git -C "$repo_root" rev-parse HEAD)
-podman build --pull --format docker --platform linux/amd64 \
-  --file "$repo_root/Dockerfile.backend" \
+git -C "$repo_root" archive --format=tar HEAD | podman build --pull --format docker --platform linux/amd64 \
+  --file Dockerfile.backend \
   --build-arg PROFILE=full \
   --build-arg "CODEXIA_RELEASE_VERSION=$backend_version" \
   --build-arg "CODEXIA_PRODUCER_REVISION=$producer_revision" \
-  --tag "$auth_fixture_image_tag" "$repo_root"
+  --tag "$auth_fixture_image_tag" -
 auth_fixture_image_built=true
 auth_fixture_image_id=$(podman image inspect --format '{{.Id}}' "$auth_fixture_image_tag")
 [[ "$auth_fixture_image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
