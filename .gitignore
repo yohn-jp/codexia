@@ -34,6 +34,8 @@ playwright-report/
 /app/src/generated/http/
 /app/src/generated/auth-methods/
 /ios/CodexiaTransport/Sources/CodexiaAPI/Generated/
+# Generated Xcode workspace lock copies of ios/Package.resolved.
+/ios/**/xcshareddata/swiftpm/Package.resolved
 /packages/http-contract/openapi/.generate-*/
 /packages/api/src/generated/.generate-*/
 /app/src/generated/.http-*/

@@ -234,12 +234,9 @@ jobs:
         if: matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux')
         uses: actions/cache/restore@v6.1.0
         with:
-          path: |
-            ${{ runner.temp }}/codexia-swift-build
-            ${{ runner.temp }}/codexia-swift-build-appcore
-            ${{ runner.temp }}/codexia-swift-build-fixture/CodexiaFixtureTests/build
+          path: ${{ runner.temp }}/codexia-swift-build
           # Exact-source key only: fallback to unrelated compiled outputs can accept stale SwiftPM objects.
-          key: swiftpm-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'scripts/ios/verify-linux-swift.sh', 'scripts/ios/test-fixture.sh', 'scripts/shared/python-env.sh', 'ios/*/Package.*', 'ios/CodexiaTransport/*.sh', 'ios/CodexiaTransport/*.py', 'ios/CodexiaTransport/openapi-generator-config.yaml', 'ios/CodexiaTransport/Sources/**', 'ios/CodexiaEditor/Sources/**', 'ios/CodexiaAppCore/Sources/**', 'ios/CodexiaApp/Sources/FixtureServer.swift', 'ios/*/Tests/**', 'packages/http-contract/src/**/*.tsp', 'packages/http-contract/scripts/*.mjs', 'packages/http-contract/tspconfig.yaml', 'packages/http-contract/package.json', '.node-version', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml') }}
+          key: swiftpm-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'scripts/ios/verify-linux-swift.sh', 'scripts/ios/test-fixture.sh', 'scripts/shared/python-env.sh', 'ios/Package.swift', 'ios/Package.resolved', 'ios/CodexiaTransport/*.sh', 'ios/CodexiaTransport/*.py', 'ios/CodexiaTransport/openapi-generator-config.yaml', 'ios/CodexiaTransport/Sources/**', 'ios/CodexiaEditor/Sources/**', 'ios/CodexiaAppCore/Sources/**', 'ios/CodexiaApp/Sources/FixtureServer.swift', 'ios/*/Tests/**', 'packages/http-contract/src/**/*.tsp', 'packages/http-contract/scripts/*.mjs', 'packages/http-contract/tspconfig.yaml', 'packages/http-contract/package.json', '.node-version', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml') }}
       - name: Materialize pinned DB contract restore image
         id: db_contract_image
         if: matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'db-contract')
@@ -319,10 +316,7 @@ jobs:
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
-          path: |
-            ${{ runner.temp }}/codexia-swift-build
-            ${{ runner.temp }}/codexia-swift-build-appcore
-            ${{ runner.temp }}/codexia-swift-build-fixture/CodexiaFixtureTests/build
+          path: ${{ runner.temp }}/codexia-swift-build
           key: ${{ steps.swiftpm_cache.outputs.cache-primary-key }}
       - name: Report SwiftPM cache status
         if: matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux') && always()

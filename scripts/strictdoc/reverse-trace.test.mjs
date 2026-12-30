@@ -122,7 +122,7 @@ test('reverse discovery inventories native iOS views and declared IaC resources'
     path.join(root, 'ios/CodexiaEditor/Sources/AuthoringView.swift'),
     `import SwiftUI\npublic struct AuthoringView: View { public var body: some View { Text("Authoring") } }\n`,
   );
-  for (const directory of ['ios/CodexiaTransport/.build/checkouts/vendor/Sources', 'ios/CodexiaTransport/Sources/CodexiaAPI/Generated']) {
+  for (const directory of ['ios/.build/checkouts/vendor/Sources', 'ios/CodexiaTransport/Sources/CodexiaAPI/Generated']) {
     await mkdir(path.join(root, directory), { recursive: true });
     await writeFile(path.join(root, directory, 'BuildProduct.swift'), 'struct BuildProduct: View {}');
   }

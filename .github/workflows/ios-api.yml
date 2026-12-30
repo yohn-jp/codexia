@@ -49,7 +49,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ios-api-evidence"
           {
             git rev-parse HEAD
-            git rev-parse HEAD:ios/CodexiaTransport
+            git rev-parse HEAD:ios
             git rev-parse HEAD:packages/http-contract
             xcodebuild -version
             swift --version
@@ -61,7 +61,7 @@ jobs:
       - name: Record generated OpenAPI digest
         run: shasum -a 256 packages/http-contract/openapi/codexia.openapi.yaml >> "$RUNNER_TEMP/ios-api-evidence/identity.txt"
       - name: Resolve and build exact test products before Simulator boot
-        working-directory: ios/CodexiaTransport
+        working-directory: ios
         env:
           LANE: ${{ matrix.lane }}
         run: |
@@ -74,20 +74,20 @@ jobs:
             -showBuildTimingSummary -resultBundlePath "$evidence/build.xcresult")
           case "$LANE" in
             keychain-simulator)
-              workspace=KeychainProbe/KeychainProbe.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+              workspace=CodexiaTransport/KeychainProbe/KeychainProbe.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
               mkdir -p "$workspace"
               cp Package.resolved "$workspace/Package.resolved"
-              args=(-project KeychainProbe/KeychainProbe.xcodeproj -scheme KeychainProbe "${args[@]}")
+              args=(-project CodexiaTransport/KeychainProbe/KeychainProbe.xcodeproj -scheme KeychainProbe "${args[@]}")
               ;;
             transport-simulator)
-              args=(-scheme CodexiaTransport-Package "${args[@]}")
+              args=(-scheme Codexia-Package -only-testing:CodexiaTransportTests "${args[@]}")
               ;;
             *) exit 1 ;;
           esac
           xcodebuild "${args[@]}" build-for-testing 2>&1 | tee "$evidence/build.log"
           git diff --exit-code -- Package.resolved
           if [[ "$LANE" == keychain-simulator ]]; then
-            cmp Package.resolved "$workspace/Package.resolved"
+            python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["pins"] == json.load(open(sys.argv[2]))["pins"]' Package.resolved "$workspace/Package.resolved"
             host="$derived/Build/Products/Debug-iphonesimulator/KeychainHost.app"
             test -d "$host"
             codesign --verify "$host"
@@ -109,14 +109,17 @@ jobs:
       - name: Execute complete same-scheme tests without rebuilding
         env:
           NSUnbufferedIO: 'YES'
+          LANE: ${{ matrix.lane }}
         run: |
           set -euo pipefail
           test -f "$NATIVE_TEST_RUN"
           evidence="$RUNNER_TEMP/ios-api-evidence"
+          selection=()
+          if [[ "$LANE" == transport-simulator ]]; then selection=(-only-testing:CodexiaTransportTests); fi
           xcodebuild -xctestrun "$NATIVE_TEST_RUN" \
             -destination "platform=iOS Simulator,id=$CODEXIA_IOS_DEVICE_ID" \
             -parallel-testing-enabled NO -resultBundlePath "$evidence/tests.xcresult" \
-            test-without-building 2>&1 | tee "$evidence/tests.log"
+            "${selection[@]}" test-without-building 2>&1 | tee "$evidence/tests.log"
           test -d "$evidence/tests.xcresult"
           xcrun xcresulttool get test-results summary --path "$evidence/tests.xcresult" > "$evidence/test-summary.json"
           xcrun xcresulttool get test-results tests --path "$evidence/tests.xcresult" > "$evidence/test-inventory.json"

@@ -21,13 +21,17 @@ if [[ ${CODEXIA_IOS_TEST_AFTER_BUILD:-0} == 1 ]]; then
   [[ $command != build ]] || usage
 else
   rm -f "$derived"/Build/Products/*.xctestrun
-  lock=ios/CodexiaApp/CodexiaApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+  lock=ios/Package.resolved
+  workspace=ios/CodexiaApp/CodexiaApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+  mkdir -p "$(dirname "$workspace")"
+  cp "$lock" "$workspace"
   cp "$lock" "$out/Package.resolved"
 
   xcodebuild -project ios/CodexiaApp/CodexiaApp.xcodeproj -scheme CodexiaAppUI \
     -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$derived" \
     -onlyUsePackageVersionsFromResolvedFile -parallel-testing-enabled NO \
     -resultBundlePath "$out/build.xcresult" build-for-testing 2>&1 | tee "$out/build.log"
+  python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["pins"] == json.load(open(sys.argv[2]))["pins"]' "$lock" "$workspace"
   cmp "$lock" "$out/Package.resolved" || { echo 'dev-mac: the build changed the SwiftPM lock' >&2; exit 1; }
 fi
 runs=("$derived"/Build/Products/*.xctestrun)

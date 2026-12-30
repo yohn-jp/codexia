@@ -116,7 +116,7 @@ TITLE: 5. APIクライアントとOAuth
 MID: 5f81093155879f1347810e55267e53e9
 STATEMENT: >>>
 - **wire契約の正本は一つ。** Apple Swift OpenAPI Generatorは、[TypeSpecの起点](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/main.tsp)から生成したOpenAPI 3.1を読み込む。
-  [Swift Packageのlockfile](https://github.com/yohn-jp/codexia/blob/main/ios/CodexiaTransport/Package.resolved)で、generator、runtime、URLSession通信層の版を固定する。
+  [Swift Packageのlockfile](https://github.com/yohn-jp/codexia/blob/main/ios/Package.resolved)で、generator、runtime、URLSession通信層の版を固定する。
   新しいcheckoutでは`pnpm install --frozen-lockfile`でworkspace dependencyを導入し、Swift 6.2以降とPyYAML 6.0.3を備えたPythonを用意する。Xcodeを開く、またはSwiftPMを実行する前に`ios/CodexiaTransport/generate.sh`を実行する。契約またはgenerator入力を変更した後にも再実行する。scriptは生成した各operation ID、method、pathを検査する。`--check`では新しいdirectoryを二つ用いて生成し、出力全体が一致することを確認してからclientを配置する。
   ネイティブ受入suiteではtransportとstatus／receiptの挙動を検証する。
   schema互換性と既存のnullable値の正規化は[LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP基盤契約]が定める。

@@ -18,9 +18,7 @@ case ${1:-} in
     ;;
   test)
     bash scripts/ios/generate-api.sh
-    for package in CodexiaTransport CodexiaEditor CodexiaAppCore; do
-      swift test --package-path "ios/$package" --force-resolved-versions
-    done
+    swift test --package-path ios --force-resolved-versions
     ;;
   fixture)
     bash scripts/ios/generate-api.sh

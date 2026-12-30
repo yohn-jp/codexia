@@ -4,7 +4,7 @@
  classes = {};
  objectVersion = 56;
  objects = {
-  A00000000000000000000001 = {isa = PBXProject; attributes = {LastUpgradeCheck = 1600; TargetAttributes = {A00000000000000000000040 = {TestTargetID = A00000000000000000000005;};};}; buildConfigurationList = A00000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base,); mainGroup = A00000000000000000000003; productRefGroup = A00000000000000000000004; projectDirPath = ""; projectRoot = ""; packageReferences = (A00000000000000000000057,A00000000000000000000058,A00000000000000000000059,); targets = (A00000000000000000000005,A00000000000000000000040,);};
+  A00000000000000000000001 = {isa = PBXProject; attributes = {LastUpgradeCheck = 1600; TargetAttributes = {A00000000000000000000040 = {TestTargetID = A00000000000000000000005;};};}; buildConfigurationList = A00000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base,); mainGroup = A00000000000000000000003; productRefGroup = A00000000000000000000004; projectDirPath = ""; projectRoot = ""; packageReferences = (A00000000000000000000057,); targets = (A00000000000000000000005,A00000000000000000000040,);};
   A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000010,A00000000000000000000110,A00000000000000000000100,A00000000000000000000101,A00000000000000000000102,A00000000000000000000103,A00000000000000000000104,A00000000000000000000105,A00000000000000000000106,A00000000000000000000107,A00000000000000000000108,A00000000000000000000109,A00000000000000000000050,A00000000000000000000051,A00000000000000000000045,A00000000000000000000004,); sourceTree = "<group>";};
   A00000000000000000000004 = {isa = PBXGroup; children = (A00000000000000000000014,A00000000000000000000046,); name = Products; sourceTree = "<group>";};
   A00000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000006; buildPhases = (A00000000000000000000007,A00000000000000000000008,A00000000000000000000009,); buildRules = (); dependencies = (); packageProductDependencies = (A00000000000000000000053,A00000000000000000000054,A00000000000000000000070,A00000000000000000000071,); name = CodexiaApp; productName = CodexiaApp; productReference = A00000000000000000000014; productType = "com.apple.product-type.application";};
@@ -38,11 +38,9 @@
   A00000000000000000000054 = {isa = XCSwiftPackageProductDependency; productName = CodexiaTransport; package = A00000000000000000000057;};
   A00000000000000000000055 = {isa = PBXBuildFile; productRef = A00000000000000000000053;};
   A00000000000000000000056 = {isa = PBXBuildFile; productRef = A00000000000000000000054;};
-  A00000000000000000000057 = {isa = XCLocalSwiftPackageReference; relativePath = ../CodexiaTransport;};
-  A00000000000000000000058 = {isa = XCLocalSwiftPackageReference; relativePath = ../CodexiaEditor;};
-  A00000000000000000000059 = {isa = XCLocalSwiftPackageReference; relativePath = ../CodexiaAppCore;};
-  A00000000000000000000070 = {isa = XCSwiftPackageProductDependency; productName = CodexiaEditor; package = A00000000000000000000058;};
-  A00000000000000000000071 = {isa = XCSwiftPackageProductDependency; productName = CodexiaAppCore; package = A00000000000000000000059;};
+  A00000000000000000000057 = {isa = XCLocalSwiftPackageReference; relativePath = ..;};
+  A00000000000000000000070 = {isa = XCSwiftPackageProductDependency; productName = CodexiaEditor; package = A00000000000000000000057;};
+  A00000000000000000000071 = {isa = XCSwiftPackageProductDependency; productName = CodexiaAppCore; package = A00000000000000000000057;};
   A00000000000000000000072 = {isa = PBXBuildFile; productRef = A00000000000000000000070;};
   A00000000000000000000073 = {isa = PBXBuildFile; productRef = A00000000000000000000071;};
   A00000000000000000000100 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/AccountSession.swift; sourceTree = "<group>";};

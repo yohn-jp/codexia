@@ -9,17 +9,7 @@ if [[ ! -f $root/ios/CodexiaTransport/Sources/CodexiaAPI/Generated/Client.swift 
   exit 1
 fi
 
-# 毎回同じ場所へコピーし、SwiftPMの差分ビルドを効かせる。
-work=$root/ios/CodexiaFixtureTests/.build
-if [[ -n ${CODEXIA_IOS_SCRATCH:-} ]]; then work=$CODEXIA_IOS_SCRATCH/CodexiaFixtureTests; fi
-stage=$work/package
-
-rm -rf "$stage"
-mkdir -p "$stage/Sources/CodexiaFixture"
-cp -Rp "$root/ios/CodexiaFixtureTests/Package.swift" "$root/ios/CodexiaFixtureTests/Package.resolved" \
-  "$root/ios/CodexiaFixtureTests/Tests" "$stage/"
-cp -p "$root/ios/CodexiaApp/Sources/FixtureServer.swift" "$stage/Sources/CodexiaFixture/"
-
-CODEXIA_IOS_ROOT=$root/ios swift test --package-path "$stage" --scratch-path "$work/build" \
-  --force-resolved-versions \
+# The fixture target reads the original app source directly.
+swift test --package-path "$root/ios" --scratch-path "${CODEXIA_IOS_SCRATCH:-$root/ios/.build}" \
+  --force-resolved-versions --filter CodexiaFixtureTests \
   ${CODEXIA_IOS_JOBS:+--jobs "$CODEXIA_IOS_JOBS"}

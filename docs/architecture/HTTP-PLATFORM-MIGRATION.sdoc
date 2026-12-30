@@ -173,7 +173,7 @@ STATEMENT: >>>
 
 バージョン選定の根拠は [LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, 仕様ツールチェーン] が所有する。
 TypeSpec、Redocly、Orval、Fastifyと検証・シリアライズの依存は `pnpm-lock.yaml` で固定する。直接依存の役割と連動条件は [LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部ライブラリ選定・連動更新規約] を参照する。
-Swiftは `ios/CodexiaTransport/Package.resolved` を使用し、oasdiffは取得する公式バイナリのバージョンとSHA-256を検査する。
+Swiftは `ios/Package.resolved` を使用し、oasdiffは取得する公式バイナリのバージョンとSHA-256を検査する。
 <<<
 
 [[/SECTION]]

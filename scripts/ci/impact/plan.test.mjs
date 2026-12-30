@@ -660,7 +660,7 @@ test('certification rejects tampered PR base or changed-file inventory without h
   assert.throws(() => assertExactPrImpact(full, 'c'.repeat(40), null), /PR base/);
   const knownFull = createVerificationPlan({ ...input, files: ['pnpm-lock.yaml'] });
   assert.throws(
-    () => assertExactPrImpact(knownFull, input.base, ['pnpm-lock.yaml', 'ios/CodexiaEditor/Package.swift']),
+    () => assertExactPrImpact(knownFull, input.base, ['pnpm-lock.yaml', 'ios/Package.swift']),
     /exact PR diff/,
     'Full plans must not omit a changed Swift input',
   );
@@ -977,9 +977,9 @@ test('native Swift-only PR inputs select owner contract without unrelated Deskto
     'scripts/ios/app-inventory.py',
     'scripts/ios/boot-ci-simulator.sh',
     'scripts/ios/dev-mac.sh',
-    'ios/CodexiaTransport/.gitignore',
-    'ios/CodexiaTransport/Package.swift',
-    'ios/CodexiaTransport/Package.resolved',
+    'ios/.gitignore',
+    'ios/Package.swift',
+    'ios/Package.resolved',
     'ios/CodexiaTransport/check-operation-manifest.py',
     'ios/CodexiaTransport/generate.sh',
     'ios/CodexiaTransport/normalize-openapi.py',
@@ -991,8 +991,6 @@ test('native Swift-only PR inputs select owner contract without unrelated Deskto
     'ios/CodexiaTransport/Tests/CodexiaTransportTests/OAuthTests.swift',
     'ios/CodexiaApp/CodexiaApp.xcodeproj/project.pbxproj',
     'ios/CodexiaApp/UITests/AuthoringFlowUITests.swift',
-    'ios/CodexiaEditor/.gitignore',
-    'ios/CodexiaEditor/Package.swift',
     'ios/CodexiaEditor/Sources/CodexiaEditor/ManuscriptEditor.swift',
   ];
   for (const file of owned) {
@@ -1001,7 +999,9 @@ test('native Swift-only PR inputs select owner contract without unrelated Deskto
     const expected = file.endsWith('.swift') ? ['unit-root', 'coverage', 'requirements-trace'] : ['unit-root', 'coverage'];
     if (
       !file.endsWith('/.gitignore') &&
-      (file.startsWith('ios/CodexiaEditor/') || (file.startsWith('ios/CodexiaTransport/') && !file.includes('/KeychainProbe/')))
+      (file.startsWith('ios/Package.') ||
+        file.startsWith('ios/CodexiaEditor/') ||
+        (file.startsWith('ios/CodexiaTransport/') && !file.includes('/KeychainProbe/')))
     ) {
       expected.push('swift-linux');
     }
@@ -1014,7 +1014,7 @@ test('native Swift-only PR inputs select owner contract without unrelated Deskto
 test('Linux Swift verification follows SwiftPM and generation inputs even in full plans', async () => {
   for (const event of ['pull_request', 'push']) {
     for (const file of [
-      'ios/CodexiaEditor/Package.resolved',
+      'ios/Package.resolved',
       'ios/CodexiaEditor/Tests/CodexiaEditorTests/EditorStateTests.swift',
       'ios/CodexiaFixtureTests/Tests/CodexiaFixtureTests/FixtureServerTests.swift',
       'ios/CodexiaApp/Sources/FixtureServer.swift',

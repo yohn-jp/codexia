@@ -28,7 +28,7 @@ STATEMENT: >>>
 | 段階 | 実行環境 | コマンド | 内容 |
 | --- | --- | --- | --- |
 | L1 | Linux | `pnpm ios:check` | Swiftの構文検査と、`CodexiaAppCore`の直接importの境界確認。型検査ではない |
-| L1 | Linux | `pnpm ios:test` | Transport、Editor、AppCoreの順に、固定した依存でSwiftPM試験を実行 |
+| L1 | Linux | `pnpm ios:test` | 単一SwiftPMルートの固定依存でTransport、Editor、AppCore、Fixtureの全試験を一度実行 |
 | L1 | Linux | `pnpm ios:fixture` | FixtureServerと生成型の契約試験 |
 | L2 | Mac | `pnpm ios:build` | アプリとUI試験の成果物をビルド。Simulatorは起動せず、IPAは作らない |
 | L3 | Mac | `pnpm ios:smoke` | `AuthoringFlowUITests/testAppSmoke`を実行 |
@@ -122,7 +122,7 @@ STATEMENT: >>>
 
 1. 生成APIの不足や不整合が原因なら、生成物の`ios/CodexiaTransport/Sources/CodexiaAPI/Generated/`を削除し、Linuxは`pnpm ios:test`、Macは`pnpm ios:build`を実行して作り直す。
 2. ビルド成果物が原因なら、そのcheckoutが使ったDerivedDataだけを削除し、`pnpm ios:build`を実行する。場所は`artifacts/ios/derived-data`である。
-3. SwiftPMの解決や取得が原因なら、対象packageの`.build`を削除して再実行する。`Package.resolved`は削除も更新もしない。
+3. SwiftPMの解決や取得が原因なら、単一ルートの`ios/.build`を削除して再実行する。`Package.resolved`は削除も更新もしない。
 4. Simulatorの状態が原因なら、検証用の端末をUDIDで指定して`xcrun simctl erase <UDID>`を実行する。
 5. 解消しなければ、変更ごとのcheckoutを作り直す。
 

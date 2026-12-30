@@ -6,19 +6,21 @@ package=$(cd "$(dirname "$0")" && pwd)
 workspace=$(cd "$package/../.." && pwd)
 contract="$workspace/packages/http-contract/openapi/codexia.openapi.yaml"
 sources="$package/Sources/CodexiaAPI/Generated"
-mkdir -p "$package/.build"
-scratch=$(mktemp -d "$package/.build/codexia-generate.XXXXXXXX")
+swift_package="$workspace/ios"
+swift_scratch="${CODEXIA_IOS_SCRATCH:-$swift_package/.build}"
+mkdir -p "$swift_package/.build"
+scratch=$(mktemp -d "$swift_package/.build/codexia-generate.XXXXXXXX")
 trap 'wait; rm -rf "$scratch"' EXIT
 
 # Build the locked executable while TypeSpec prepares its input.
-swift build --package-path "$package" --force-resolved-versions --jobs 4 --product swift-openapi-generator &
+swift build --package-path "$swift_package" --scratch-path "$swift_scratch" --force-resolved-versions --jobs 4 --product swift-openapi-generator &
 generator_pid=$!
 
 (cd "$workspace" && pnpm --filter @codexia/http-contract generate:openapi)
 python3 "$package/normalize-openapi.py" "$contract" "$scratch/openapi.yaml" "$scratch/expected"
 
 wait "$generator_pid"
-bin_path=$(swift build --package-path "$package" --force-resolved-versions --show-bin-path)
+bin_path=$(swift build --package-path "$swift_package" --scratch-path "$swift_scratch" --force-resolved-versions --show-bin-path)
 generate() {
   mkdir "$1"
   "$bin_path/swift-openapi-generator" generate \

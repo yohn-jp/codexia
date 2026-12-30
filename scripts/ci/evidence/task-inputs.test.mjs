@@ -373,7 +373,6 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
     }),
   );
   await cp(new URL('../../ios/verify-linux-swift.sh', import.meta.url), path.join(root, 'scripts/ios/verify-linux-swift.sh'));
-  await shell(path.join(root, 'scripts/ios/test-fixture.sh'), 'echo fixture >>"$STATE/tested"');
   await shell(path.join(root, 'scripts/shared/python-env.sh'), 'mkdir -p "$3/bin"');
   await shell(path.join(root, 'ios/CodexiaTransport/generate.sh'), 'test -f "$STATE/g5-finished"');
   await writeFile(
@@ -423,11 +422,7 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
       ],
     );
     assert.deepEqual(results[1].invocations, [taskInvocation('swift-linux')]);
-    if (mode !== 'swift')
-      assert.equal(
-        await readFile(path.join(state, 'tested'), 'utf8'),
-        'ios/CodexiaTransport\nios/CodexiaEditor\nios/CodexiaAppCore\nfixture\n',
-      );
+    if (mode !== 'swift') assert.equal(await readFile(path.join(state, 'tested'), 'utf8'), 'ios\n');
     assert.equal(await git(root, 'status', '--porcelain'), '');
   }
   // Standalone verification never reads stdin. A CI process losing its parent fails closed.

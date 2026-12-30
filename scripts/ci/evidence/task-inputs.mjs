@@ -124,7 +124,7 @@ export function taskUsesPostgresFixture(task) {
 }
 const SWIFT_LINUX_TOOLCHAIN_PATH = 'scripts/ios/swift-linux-toolchain.json';
 const swiftTestPath = /^ios\/(?:CodexiaAppCore|CodexiaEditor|CodexiaFixtureTests|CodexiaTransport)\/Tests\//u;
-const swiftDependencyPath = /^ios\/(?:CodexiaAppCore|CodexiaEditor|CodexiaFixtureTests|CodexiaTransport)\/Package\.(?:swift|resolved)$/u;
+const swiftDependencyPath = /^ios\/Package\.(?:swift|resolved)$/u;
 
 export function taskGroup(task) {
   const groups = Object.keys(VERIFICATION_GROUPS).filter(group => VERIFICATION_GROUPS[group].includes(task));

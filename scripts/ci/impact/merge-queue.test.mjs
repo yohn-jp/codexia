@@ -147,7 +147,7 @@ test('a real generated queue candidate binds base, head, diff and full plan; reg
     const changedUnit = commit('Swift runner change');
     assert.equal(readSwiftWorkflowUnchanged({ ...impact, sha: changedUnit }), false);
     assert.throws(() => assertExactSwiftWorkflowImpact(narrowed, { ...impact, sha: changedUnit }), /exact source/u);
-    assert.equal(readSwiftWorkflowUnchanged({ ...impact, files: [verifyPath, 'ios/CodexiaEditor/Package.swift'] }), false);
+    assert.equal(readSwiftWorkflowUnchanged({ ...impact, files: [verifyPath, 'ios/Package.swift'] }), false);
     git('reset', '--hard', main0);
     git('checkout', '-qb', 'pr-a');
     write('docs/a.md', 'a\n');

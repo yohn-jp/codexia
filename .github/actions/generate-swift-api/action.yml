@@ -10,8 +10,8 @@ runs:
     - uses: $/.github/actions/setup-node-pnpm
     - uses: actions/cache@v6.1.0
       with:
-        path: ios/CodexiaTransport/.build
-        key: ios-generator-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'ios/CodexiaTransport/Package.swift', 'ios/CodexiaTransport/Package.resolved') }}
+        path: ios/.build
+        key: ios-generator-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'ios/Package.swift', 'ios/Package.resolved') }}
     - shell: bash
       run: |
         test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

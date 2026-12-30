@@ -131,7 +131,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/native-evidence"
           derived="$RUNNER_TEMP/native-derived"
-          cd ios/CodexiaEditor
+          cd ios
           # The generic ARM64 build avoids contention with cold Simulator startup.
           xcodebuild -scheme CodexiaEditor -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
             -derivedDataPath "$derived" -onlyUsePackageVersionsFromResolvedFile \
@@ -217,6 +217,10 @@ jobs:
           API_ORIGIN: ${{ inputs.api_origin }}
           OAUTH_CLIENT_ID: ${{ inputs.oauth_client_id }}
         run: |
+          lock=ios/Package.resolved
+          workspace=ios/CodexiaApp/CodexiaApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          mkdir -p "$(dirname "$workspace")"
+          cp "$lock" "$workspace"
           xcodebuild -project ios/CodexiaApp/CodexiaApp.xcodeproj -scheme CodexiaAppUI \
             -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/CodexiaNative.xcarchive" \
@@ -230,9 +234,11 @@ jobs:
           EXPECTED_API_ORIGIN: ${{ inputs.api_origin }}
           EXPECTED_OAUTH_CLIENT_ID: ${{ inputs.oauth_client_id }}
         run: |
-          lock=ios/CodexiaApp/CodexiaApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          lock=ios/Package.resolved
+          workspace=ios/CodexiaApp/CodexiaApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
           git ls-files --error-unmatch "$lock" >/dev/null
           git diff --exit-code -- "$lock"
+          python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["pins"] == json.load(open(sys.argv[2]))["pins"]' "$lock" "$workspace"
           swift ios/CodexiaApp/Scripts/package-unsigned-ipa.swift \
             "$RUNNER_TEMP/CodexiaNative.xcarchive/Products/Applications/CodexiaApp.app" \
             "$RUNNER_TEMP/codexia-native-ipa" "$EXPECTED_SHA" "$(xcodebuild -version)" "$(swift --version)" "$lock"

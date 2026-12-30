@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-yaml=$PWD/ios/CodexiaTransport/.build/pyyaml-6.0.3
+yaml=$PWD/ios/.build/pyyaml-6.0.3
 unset PYTHONPATH PYTHONHOME
 [[ -x $yaml/bin/python ]] || bash scripts/shared/python-env.sh create python3 "$yaml" PyYAML==6.0.3
 PATH="$yaml/bin:$PATH" bash ios/CodexiaTransport/generate.sh

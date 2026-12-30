@@ -125,7 +125,7 @@
             remoteGlobalIDString = B00000000000000000000011;
             remoteInfo = KeychainHost;
         };
-        B00000000000000000000051 = { isa = XCLocalSwiftPackageReference; relativePath = ..; };
+        B00000000000000000000051 = { isa = XCLocalSwiftPackageReference; relativePath = ../..; };
         B00000000000000000000052 = { isa = XCSwiftPackageProductDependency; package = B00000000000000000000051; productName = CodexiaTransport; };
     };
     rootObject = B00000000000000000000001;

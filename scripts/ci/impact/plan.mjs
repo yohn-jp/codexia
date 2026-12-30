@@ -329,7 +329,7 @@ const NATIVE_IOS_GENERATOR_INPUTS = new Set([
   'ios/CodexiaTransport/openapi-generator-config.yaml',
 ]);
 export function isNativeIosOwnedInput(file) {
-  if (NATIVE_IOS_WORKFLOW_INPUTS.has(file)) return true;
+  if (NATIVE_IOS_WORKFLOW_INPUTS.has(file) || file === 'ios/.gitignore' || /^ios\/Package\.(?:swift|resolved)$/u.test(file)) return true;
   if (!NATIVE_IOS_ROOTS.some(root => file.startsWith(root))) return false;
   return (
     /\.(?:swift|entitlements|pbxproj|xcscheme|plist|xcconfig)$/u.test(file) ||
@@ -362,10 +362,9 @@ const SWIFT_LINUX_INPUTS = new Set([
 function isSwiftLinuxInput(file) {
   return (
     SWIFT_LINUX_INPUTS.has(file) ||
+    /^ios\/Package\.(?:swift|resolved)$/u.test(file) ||
     isOpenApiGenerationInput(file) ||
-    /^ios\/(?:CodexiaAppCore|CodexiaEditor|CodexiaFixtureTests|CodexiaTransport)\/(?:Sources\/|Tests\/|Package\.(?:swift|resolved)$)/u.test(
-      file,
-    ) ||
+    /^ios\/(?:CodexiaAppCore|CodexiaEditor|CodexiaFixtureTests|CodexiaTransport)\/(?:Sources\/|Tests\/)/u.test(file) ||
     file.startsWith('packages/http-contract/openapi/')
   );
 }

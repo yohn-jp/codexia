@@ -150,7 +150,7 @@ test('Swift Linux evidence is required only for a selected task in the shared un
     architecture.results.push({ task: 'swift-linux', status: 'passed' });
     assert.throws(() => assertPlanEvidence(unrelated.plan, unrelated.jobs, unrelated.reports), /omitted or duplicated/);
 
-    const selected = fixture(event, [...source, 'ios/CodexiaTransport/Package.swift']);
+    const selected = fixture(event, [...source, 'ios/Package.swift']);
     const shared = selected.reports.find(report => report.group === 'unit-architecture');
     assert.deepEqual(
       shared.results.map(result => result.task),
