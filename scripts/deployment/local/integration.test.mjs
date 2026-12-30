@@ -123,6 +123,8 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       else if (blocker === 'destructive') {
         world.host.backupDestination = false;
         world.host.database.schemaPlan = {
+          from: world.host.database.schemaFingerprint,
+          target: world.host.database.schemaFingerprint,
           steps: 1,
           destructive: true,
           auth: true,
