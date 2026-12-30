@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type SubjectVisit, soleKnowledgeSubject, subjectCategory, visitSubject } from './subject.js';
+import { type SubjectVisit, soleKnowledgeSubject, soleStorySubject, subjectCategory, visitSubject } from './subject.js';
 
 const visit = (id: string): SubjectVisit => ({ subject: { kind: 'knowledge', id }, tab: 'relations' });
 
@@ -16,10 +16,19 @@ test('the history keeps the subject and tab that were left, and ignores reopenin
   assert.deepEqual(visitSubject([], null, { kind: 'knowledge', id: 'a' }), []);
 });
 
-test('a Story entity is one subject with Knowledge only through a single explicit association', () => {
+test('Knowledge and Story are one subject only through a single association seen from both sides', () => {
   const link = (knowledgeId: string, storyEntityIds: string[]) => ({ knowledgeId, name: '同じ名前', storyEntityIds });
-  assert.equal(soleKnowledgeSubject([link('k1', ['e1']), link('k2', [])], 'e1'), 'k1');
-  assert.equal(soleKnowledgeSubject([link('k1', ['e1']), link('k2', ['e1'])], 'e1'), null);
-  assert.equal(soleKnowledgeSubject([link('k1', ['e1', 'e2'])], 'e1'), null);
-  assert.equal(soleKnowledgeSubject([link('k1', [])], 'e1'), null);
+  const all = (...links: ReturnType<typeof link>[]) => ({ links, complete: true });
+  const one = all(link('k1', ['e1']), link('k2', []));
+  assert.equal(soleKnowledgeSubject(one, 'e1'), 'k1');
+  assert.equal(soleStorySubject(one, 'k1'), 'e1');
+  const shared = all(link('k1', ['e1']), link('k2', ['e1']));
+  assert.equal(soleKnowledgeSubject(shared, 'e1'), null);
+  assert.equal(soleStorySubject(shared, 'k1'), null);
+  const several = all(link('k1', ['e1', 'e2']));
+  assert.equal(soleKnowledgeSubject(several, 'e1'), null);
+  assert.equal(soleStorySubject(several, 'k1'), null);
+  const incomplete = { ...one, complete: false };
+  assert.equal(soleKnowledgeSubject(incomplete, 'e1'), null);
+  assert.equal(soleStorySubject(incomplete, 'k1'), null);
 });

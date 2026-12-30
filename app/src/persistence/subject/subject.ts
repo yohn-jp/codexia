@@ -53,13 +53,28 @@ export interface SubjectLink {
   readonly storyEntityIds: readonly string[];
 }
 
-/** The Knowledge node a Story entity is the same subject as: only a single explicit association, never a name. */
+/** The associations read for one version of the work. `complete` is false when the read may have left some out. */
+export interface SubjectAssociations {
+  readonly links: readonly SubjectLink[];
+  readonly complete: boolean;
+}
+
 export function linkedKnowledge(links: readonly SubjectLink[], entityId: string): SubjectLink[] {
   return links.filter(link => link.storyEntityIds.includes(entityId));
 }
 
-export function soleKnowledgeSubject(links: readonly SubjectLink[], entityId: string): string | null {
+/**
+ * The Knowledge node a Story entity is the same subject as: only a single explicit association in both directions,
+ * never a name, and never decided from an incomplete read.
+ */
+export function soleKnowledgeSubject({ links, complete }: SubjectAssociations, entityId: string): string | null {
   const matches = linkedKnowledge(links, entityId);
   const [first] = matches;
-  return matches.length === 1 && first && first.storyEntityIds.length === 1 ? first.knowledgeId : null;
+  return complete && matches.length === 1 && first && first.storyEntityIds.length === 1 ? first.knowledgeId : null;
+}
+
+/** The same rule seen from the Knowledge side. */
+export function soleStorySubject(associations: SubjectAssociations, knowledgeId: string): string | null {
+  const entityId = associations.links.find(link => link.knowledgeId === knowledgeId)?.storyEntityIds[0];
+  return entityId !== undefined && soleKnowledgeSubject(associations, entityId) === knowledgeId ? entityId : null;
 }

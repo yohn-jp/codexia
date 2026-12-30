@@ -2,7 +2,7 @@ import { type ActionResult, type SnapshotId, snapshotKey } from '@codexia/contra
 import { readAllStoryEntities } from '@codexia/contracts/story-entities';
 import { useEffect, useState } from 'react';
 import { api } from '../../api';
-import type { SubjectLink } from './subject';
+import type { SubjectAssociations, SubjectLink, SubjectTab } from './subject';
 
 export interface StorySubject {
   readonly id: string;
@@ -69,19 +69,23 @@ export function useStoryList(projectId: string, snapshot: SnapshotId | null): St
     dataOf<StorySubject[]>(
       await readAllStoryEntities(input => api.action(projectId, 'story.entities.list', input, signal, usable ?? undefined), {
         detail: true,
+        includeManuscripts: false,
       }),
     ),
   );
 }
 
 /** The explicit associations between Knowledge and Story; the Story module owns the rule. */
-export function useStoryLinks(projectId: string, snapshot: SnapshotId | null): StoryRead<SubjectLink[]> {
+export function useStoryLinks(projectId: string, snapshot: SnapshotId | null): StoryRead<SubjectAssociations> {
   const usable = snapshot?.projectId === projectId ? snapshot : null;
-  return useStoryRead(
-    usable ? snapshotKey(usable) : '',
-    async signal =>
-      dataOf<{ links: SubjectLink[] }>(await api.action(projectId, 'story.knowledge.links', {}, signal, usable ?? undefined)).links,
-  );
+  return useStoryRead(usable ? snapshotKey(usable) : '', async signal => {
+    const data = dataOf<{ available: boolean; links: SubjectLink[]; omissions: Array<{ reason: string }> }>(
+      await api.action(projectId, 'story.knowledge.links', {}, signal, usable ?? undefined),
+    );
+    // Only the node limit can hide an association; the other limits shorten what one node carries.
+    const complete = data.available && !data.omissions.some(omission => omission.reason === 'node-inventory-limit');
+    return { links: data.links, complete };
+  });
 }
 
 export interface StoryReferences {
@@ -89,11 +93,29 @@ export interface StoryReferences {
   readonly appearances: StoryAppearance[];
 }
 
-export function useStoryReferences(projectId: string, snapshot: SnapshotId | null, entityId: string): StoryRead<StoryReferences> {
+/** Only what the shown face needs is read: relations need backlinks, appearances need both. */
+export function useStoryReferences(
+  projectId: string,
+  snapshot: SnapshotId | null,
+  entityId: string,
+  tab: SubjectTab,
+): StoryRead<StoryReferences> {
   const usable = snapshot?.projectId === projectId ? snapshot : null;
-  return useStoryRead(usable ? `${snapshotKey(usable)}:${entityId}` : '', async signal => {
-    const action = (actionId: string) => api.action(projectId, actionId, { id: entityId }, signal, usable ?? undefined);
-    const [backlinks, appearances] = await Promise.all([action('story.entities.backlinks'), action('story.entities.appearances')]);
-    return { backlinks: dataOf<StoryBacklink[]>(backlinks), appearances: dataOf<StoryAppearance[]>(appearances) };
-  });
+  const key = usable ? `${snapshotKey(usable)}:${entityId}` : '';
+  const wantsAppearances = tab === 'appearances';
+  const backlinks = useStoryRead(wantsAppearances || tab === 'relations' ? key : '', async signal =>
+    dataOf<StoryBacklink[]>(
+      await api.action(projectId, 'story.entities.backlinks', { id: entityId, includeManuscripts: false }, signal, usable ?? undefined),
+    ),
+  );
+  const appearances = useStoryRead(wantsAppearances ? key : '', async signal =>
+    dataOf<StoryAppearance[]>(await api.action(projectId, 'story.entities.appearances', { id: entityId }, signal, usable ?? undefined)),
+  );
+  if (backlinks.state === 'failed') return backlinks;
+  if (wantsAppearances && appearances.state !== 'ready') return appearances;
+  if (backlinks.state !== 'ready') return backlinks;
+  return {
+    state: 'ready',
+    data: { backlinks: backlinks.data, appearances: appearances.state === 'ready' ? appearances.data : [] },
+  };
 }

@@ -12,6 +12,7 @@ export const storyEntityListShape = {
   offset: z.int().min(0).default(0).describe('next_offset from the preceding page; restart at 0 if projectVersion changed'),
   limit: z.int().min(1).max(STORY_ENTITY_PAGE_LIMIT).default(100).describe('Maximum entities in this page'),
   detail: z.boolean().default(false).describe('Return full entities instead of id, type, name and revision'),
+  includeManuscripts: z.boolean().default(true).describe('false omits manuscript entities and never reads manuscript text'),
 };
 
 export interface StoryEntityPage<T = unknown> {
@@ -21,6 +22,7 @@ export interface StoryEntityPage<T = unknown> {
 }
 
 export interface StoryEntityFilter {
+  includeManuscripts?: boolean;
   type?: string;
   tag?: string;
   /** Full entities instead of id, type, name and revision. */

@@ -18,7 +18,7 @@ import * as linkActions from '../PersistenceLinkActions.css';
 import * as noticeStyle from '../PersistenceNotice.css';
 import { StorySubjectDetail, StorySubjectList, storyName, storyTypeLabel } from '../subject/StorySubjects';
 import { SubjectTabs } from '../subject/SubjectTabs';
-import { linkedKnowledge, soleKnowledgeSubject } from '../subject/subject';
+import { linkedKnowledge, soleKnowledgeSubject, soleStorySubject } from '../subject/subject';
 import * as subjectStyle from '../subject/subject.css';
 import { type StorySubject, useStoryLinks, useStoryList } from '../subject/useStorySubjects';
 import type { SubjectHub } from '../subject/useSubjectHub';
@@ -108,16 +108,18 @@ export function KnowledgeSection({
     () => new Map((storyList.state === 'ready' ? storyList.data : []).map(entity => [entity.id, entity])),
     [storyList],
   );
-  const links = story && storyLinks.state === 'ready' ? storyLinks.data : [];
+  const associations = story && storyLinks.state === 'ready' ? storyLinks.data : { links: [], complete: false };
+  const { links } = associations;
   const { subject, tab, replace } = hub;
   const storyEntityId = story && subject?.kind === 'story' ? subject.id : '';
   // An entity with one explicit association is the same subject as that Knowledge: one detail shows both.
-  const sameKnowledge = storyEntityId ? soleKnowledgeSubject(links, storyEntityId) : null;
+  const sameKnowledge = storyEntityId ? soleKnowledgeSubject(associations, storyEntityId) : null;
   useEffect(() => {
     if (sameKnowledge) replace({ kind: 'knowledge', id: sameKnowledge });
   }, [sameKnowledge]);
   const linkedEntityIds = subject?.kind === 'knowledge' ? (links.find(link => link.knowledgeId === subject.id)?.storyEntityIds ?? []) : [];
-  const [linkedEntity] = linkedEntityIds.length === 1 ? linkedEntityIds.map(id => storyById.get(id)) : [];
+  const soleEntityId = subject?.kind === 'knowledge' ? soleStorySubject(associations, subject.id) : null;
+  const linkedEntity = soleEntityId ? storyById.get(soleEntityId) : undefined;
   const storyOnly = storyEntityId && !sameKnowledge ? storyById.get(storyEntityId) : undefined;
   const openStory = (entityId: string) => hub.open({ kind: 'story', id: entityId });
   const linkedName = (id: string): string => {
@@ -408,7 +410,11 @@ export function KnowledgeSection({
           <SubjectTabs idPrefix={idPrefix} tab={tab} onTab={hub.setTab}>
             {linkedKnowledge(links, storyOnly.id).length > 0 ? (
               <div className={subjectStyle.group}>
-                <p className={subjectStyle.note}>複数の知識が関連付けられています。表示する知識を選んでください。</p>
+                <p className={subjectStyle.note}>
+                  {associations.complete
+                    ? '関連が一対一ではありません。表示する知識を選んでください。'
+                    : '知識の一覧が上限に達しているため、一対一の関連か確認できません。候補を表示します。'}
+                </p>
                 {linkedKnowledge(links, storyOnly.id).map(link => (
                   <Button
                     key={link.knowledgeId}
@@ -422,7 +428,13 @@ export function KnowledgeSection({
                 ))}
               </div>
             ) : (
-              storyLinks.state === 'ready' && <p className={subjectStyle.note}>関連付けられた知識はありません（Storyのみ）。</p>
+              storyLinks.state === 'ready' && (
+                <p className={subjectStyle.note}>
+                  {associations.complete
+                    ? '関連付けられた知識はありません（Storyのみ）。'
+                    : '知識の一覧が上限に達しているため、関連する知識の有無を確認できません。'}
+                </p>
+              )
             )}
             {storyDetail(storyOnly)}
           </SubjectTabs>
@@ -504,10 +516,12 @@ export function KnowledgeSection({
               </ul>
             </section>
             {linkedEntity ? storyDetail(linkedEntity) : null}
-            {linkedEntityIds.length > 1 && (
+            {linkedEntityIds.length > 0 && !soleEntityId && (
               <div className={subjectStyle.group}>
                 <p className={subjectStyle.note}>
-                  Storyの関連先の候補が複数あります。概要の「Storyとの明示的な関連付け」で一つに定めてください。
+                  {associations.complete
+                    ? 'Storyとの関連が一対一ではありません。概要の「Storyとの明示的な関連付け」で一つに定めてください。'
+                    : '知識の一覧が上限に達しているため、一対一の関連か確認できません。候補を表示します。'}
                 </p>
                 {linkedEntityIds.map(id => (
                   <Button key={id} type="button" tone="outline" size="compact" onClick={() => openStory(id)}>

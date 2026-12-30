@@ -4,7 +4,7 @@ import { isStructuredNotes, type NotesBlock, type NotesSection } from '@codexia/
 import { type ReactNode, useState } from 'react';
 import { Button } from '../../ui/Button';
 import { StatusMessage } from '../../ui/StatusMessage';
-import { linkedKnowledge, type SubjectLink, type SubjectTab, subjectCategory } from './subject';
+import { linkedKnowledge, type SubjectAssociations, type SubjectTab, soleKnowledgeSubject, subjectCategory } from './subject';
 import * as styles from './subject.css';
 import { type StoryRead, type StorySubject, useStoryReferences } from './useStorySubjects';
 
@@ -27,11 +27,12 @@ function matches(entity: StorySubject, query: string): boolean {
 }
 
 /** How an entity relates to Knowledge, by explicit association only. */
-function associationLabel(links: StoryRead<SubjectLink[]>, entityId: string): string {
+function associationLabel(links: StoryRead<SubjectAssociations>, entityId: string): string {
   if (links.state !== 'ready') return links.state === 'loading' ? '知識との関連を確認中' : '知識との関連を確認できません';
-  const found = linkedKnowledge(links.data, entityId);
-  if (found.length === 0) return 'Storyのみ';
-  return found.length === 1 && found[0]?.storyEntityIds.length === 1 ? '知識と関連あり' : '関連の候補が複数';
+  if (soleKnowledgeSubject(links.data, entityId)) return '知識と関連あり';
+  const found = linkedKnowledge(links.data.links, entityId);
+  if (!links.data.complete) return found.length ? '関連の候補あり（未確認）' : '知識との関連を確認できません';
+  return found.length ? '関連の候補が複数' : 'Storyのみ';
 }
 
 export function StorySubjectList({
@@ -44,7 +45,7 @@ export function StorySubjectList({
   onOpen,
 }: {
   read: StoryRead<StorySubject[]>;
-  links: StoryRead<SubjectLink[]>;
+  links: StoryRead<SubjectAssociations>;
   query: string;
   typeFilter: string;
   statusFilter: string;
@@ -146,7 +147,7 @@ export interface StorySubjectDetailProps {
  */
 export function StorySubjectDetail(props: StorySubjectDetailProps) {
   const { entity, entities, tab, onOpen, sceneOpener, onEdit } = props;
-  const references = useStoryReferences(props.projectId, props.snapshot, entity.id);
+  const references = useStoryReferences(props.projectId, props.snapshot, entity.id, tab);
 
   const reference = (id: unknown): ReactNode => {
     const found = typeof id === 'string' ? entities.get(id) : undefined;
