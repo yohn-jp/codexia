@@ -293,6 +293,14 @@ final class AuthoringFlowUITests: XCTestCase {
         expect(line)
         capture(app, "13-reading-dark")
 
+        let layout = app.buttons["reader.layout"]
+        expect(layout)
+        XCTAssertEqual(layout.value as? String, "横書き")
+        tap(layout)
+        XCTAssertEqual(layout.value as? String, "縦書き")
+        tap(layout)
+        XCTAssertEqual(layout.value as? String, "横書き")
+
         // Zoom shares the text with scrolling and selection. The navigation bar button exposes no
         // value, so the size is read from the reset button.
         tap(app.buttons["reader.size"])
