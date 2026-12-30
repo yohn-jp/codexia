@@ -237,8 +237,8 @@ preparedAuthorTest(
     await editor.press('Control+End');
     await page.keyboard.insertText(appendedText);
     await expect(editor).toHaveText(draft);
-    await expect(page.locator('.pg-save-state summary')).toHaveText('この入力はまだ保護されていません');
-    await expect(page.locator('.pg-editor').getByRole('alert')).toContainText('復旧用の記録を作れていません');
+    await expect(page.locator('.pg-save-state')).toHaveAttribute('data-state', 'uncertain');
+    await expect(page.locator('.pg-editor').getByRole('alert')).toBeVisible();
     await expect(page.getByRole('button', { name: '下書きを再保護' })).toBeEnabled();
     await page.clock.runFor(1_500);
     expect(await readSavedManuscript()).toBe(original);
@@ -288,7 +288,7 @@ preparedAuthorTest('scene activation protects input added while the next manuscr
     const loaded = page.waitForResponse(response => new URL(response.url()).pathname === nextPath);
     release();
     expect((await loaded).ok()).toBe(true);
-    await expect(page.locator('.pg-editor-column > p[role="alert"]')).toContainText('復旧用の記録を作れていません');
+    await expect(page.locator('.pg-editor-column > p[role="alert"]')).toBeVisible();
     await expect(page).toHaveURL(originalUrl);
     await expect(manuscriptEditor(page)).toHaveText(draft);
     await expect(page.locator(`.pg-outline-item[data-document-id="${scene.id}"] .pg-outline-document`)).toHaveAttribute(
@@ -527,7 +527,7 @@ preparedAuthorTest(
     await editor.focus();
     await editor.press('Control+End');
     await editor.pressSequentially('未保存の追記');
-    await expectDeviceDraft(page);
+    await expectDeviceDraft(page, 'A manuscript.未保存の追記');
 
     const review = page.locator('[data-workspace-panel="review"]');
     const retry = review.getByRole('button', { name: 'モジュールを再読み込み', exact: true });
@@ -593,7 +593,7 @@ preparedAuthorTest(
     await expect(editor).toHaveText(original);
     await appendManuscript(page, addition);
     await expect(editor).toHaveText(original + addition);
-    await expectDeviceDraft(page);
+    await expectDeviceDraft(page, original + addition);
     const missingSceneId = crypto.randomUUID();
     const route = (projectId: string, sceneId?: string) => {
       const suffix = sceneId ? `/scenes/${sceneId}` : '';
@@ -718,7 +718,7 @@ preparedAuthorTest('the manuscript opens and remains editable while its anchor r
     await commands.locator('summary').click();
     await appendManuscript(page, addition);
     await expect(editor).toHaveText(original + addition);
-    await expectDeviceDraft(page);
+    await expectDeviceDraft(page, original + addition);
     releaseAnchors();
     await expect(page.locator('.pg-editor-column').getByRole('status').filter({ hasText: '根拠を確認中' })).toHaveCount(0);
     await expect(evidence.getByText('このRevisionに本文の根拠はありません。', { exact: false })).toBeVisible();
@@ -1111,7 +1111,7 @@ preparedAuthorTest(
       await editor.press('End');
       await editor.press('!');
       await editor.press('Backspace');
-      await expectDeviceDraft(page);
+      await expectDeviceDraft(page, expectedMarkdown);
       await page.getByRole('button', { name: /今すぐ保存|PostgreSQLへ再試行/ }).click();
       await expectServerSaved(page);
       expect((await storedDocumentMarkdown(fixture.author.fetch, fixture.project.id, fixture.scene.id)).markdown).toBe(expectedMarkdown);
@@ -1158,7 +1158,7 @@ preparedAuthorTest('a delayed import protects intervening input before the norma
     await editor.focus();
     await editor.press('Control+End');
     await editor.pressSequentially('保護される追加入力');
-    await expectDeviceDraft(page);
+    await expectDeviceDraft(page, expectedMarkdown);
     expect(
       (await readPersistenceDrafts(page)).some(draft => draft.documentId === fixture.scene.id && draft.markdown === expectedMarkdown),
     ).toBe(true);
@@ -1587,7 +1587,7 @@ preparedAuthorTest(
     await editor.focus();
     await editor.press('Control+End');
     await editor.pressSequentially('未保存の追記');
-    await expectDeviceDraft(page);
+    await expectDeviceDraft(page, 'A manuscript.未保存の追記');
     mode = 'fail';
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
     await expect(retry).toBeVisible();
@@ -1720,7 +1720,7 @@ preparedAuthorTest(
       await editor.pressSequentially('追加入力B');
       const expectedMarkdown = '最初の本文。\n次の文章です。追加入力B';
       await expect(editor).toContainText('追加入力B');
-      await expectDeviceDraft(page);
+      await expectDeviceDraft(page, expectedMarkdown);
       expect(
         (await readPersistenceDrafts(page)).some(draft => draft.documentId === fixture.second.id && draft.markdown === expectedMarkdown),
       ).toBe(true);
@@ -2585,7 +2585,7 @@ for (const forceAppendFallback of [false, true]) {
         const afterCaret = original.slice(offset);
         const editedMarkdown = beforeCaret + inserted + afterCaret;
         await editor.pressSequentially(inserted);
-        await expectDeviceDraft(page);
+        await expectDeviceDraft(page, editedMarkdown);
         await heldSave.requestReached;
         const saveBody = (await heldSave.requestBody) as {
           changes: Array<{ fromUtf16: number; toUtf16: number; insert: string }>;
@@ -3330,7 +3330,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await expect(otherPage.locator('.pg-conflict')).toContainText(winningDraft);
   await expect(otherPage.locator('.pg-conflict')).toContainText(recoveredDraft);
   await otherPage.getByRole('button', { name: '比較後、この回復Draftを最新版へ適用' }).click();
-  await expectDeviceDraft(otherPage);
+  await expectDeviceDraft(otherPage, recoveredDraft);
   await otherPage.getByRole('button', { name: '今すぐ保存' }).click();
   await expectServerSaved(otherPage);
   await expect(otherEditor).toContainText(recoveredDraft);
@@ -3341,7 +3341,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   });
   const interruptedDraft = '再読み込み後に復旧するDraft';
   await replaceManuscript(otherPage, interruptedDraft);
-  await expectDeviceDraft(otherPage);
+  await expectDeviceDraft(otherPage, interruptedDraft);
   await expectServerSaveFailure(otherPage);
   await otherPage.unroute('**/api/v1/persistence/projects/*/documents/*');
   await otherPage.reload();

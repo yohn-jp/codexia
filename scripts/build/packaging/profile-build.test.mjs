@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const generator = fileURLToPath(new URL('./profile-build.mjs', import.meta.url));
@@ -45,15 +45,17 @@ test('deployed-closure verification follows pnpm package symlinks and checks the
     await mkdir(path.join(nodeModules, '@codexia'), { recursive: true });
     await mkdir(storePackage, { recursive: true });
     await writeFile(path.join(storePackage, 'package.json'), JSON.stringify({ name: '@codexia/module-runtime' }));
-    await writeFile(path.join(storePackage, 'index.mjs'), 'import "@codexia/module-story";\n');
+    const entry = path.join(storePackage, 'index.mjs');
+    await writeFile(entry, 'export {};\n');
     await symlink(storePackage, path.join(nodeModules, '@codexia', 'module-runtime'), 'dir');
-
-    const result = spawnSync(process.execPath, [generator, '--profile', 'core', '--out', output, '--verify-deploy', deploy], {
-      cwd: root,
-      encoding: 'utf8',
-    });
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /imports excluded optional module @codexia\/module-story/);
+    const run = () =>
+      spawnSync(process.execPath, [generator, '--profile', 'core', '--out', output, '--verify-deploy', deploy], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+    assert.equal(run().status, 0);
+    await writeFile(entry, 'import "@codexia/module-story";\n');
+    assert.notEqual(run().status, 0);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -68,14 +70,14 @@ test('deployed-closure verification counts an installed module package reached t
     await mkdir(path.join(deploy, 'node_modules', '@codexia'), { recursive: true });
     await mkdir(linkedPackage, { recursive: true });
     await writeFile(path.join(linkedPackage, 'package.json'), JSON.stringify({ name: '@codexia/module-story' }));
+    const run = () =>
+      spawnSync(process.execPath, [generator, '--profile', 'core', '--out', output, '--verify-deploy', deploy], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+    assert.equal(run().status, 0);
     await symlink(linkedPackage, path.join(deploy, 'node_modules', '@codexia', 'module-story'), 'dir');
-
-    const result = spawnSync(process.execPath, [generator, '--profile', 'core', '--out', output, '--verify-deploy', deploy], {
-      cwd: root,
-      encoding: 'utf8',
-    });
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /Deployed core module package closure mismatch: expected \[\], found \[story\]/);
+    assert.notEqual(run().status, 0);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

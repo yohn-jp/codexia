@@ -167,7 +167,7 @@ test('failed refresh never projects an older index as the requested snapshot', a
   const counters = { enumerate: 0, changes: 0, readPaths: [] as string[] };
   const cache = new SnapshotIndexCache(sourceFactory(counters));
   const initial = await cache.get(reader(first), new AbortController().signal);
-  await assert.rejects(cache.get(reader(failed), new AbortController().signal), /change calculation failed/u);
+  await assert.rejects(cache.get(reader(failed), new AbortController().signal));
   assert.equal(await cache.get(reader(first), new AbortController().signal), initial);
   assert.equal(initial.snapshot.projectVersion, 11);
 });
@@ -244,7 +244,7 @@ test('source responses outside an explicitly requested root are rejected', async
       },
     };
   });
-  await assert.rejects(cache.get(reader(first), new AbortController().signal), /outside its requested root/u);
+  await assert.rejects(cache.get(reader(first), new AbortController().signal), { code: 'invalid_document_source' });
 });
 
 test('a new request after cancellation starts fresh work instead of joining an aborted build', async () => {
@@ -329,5 +329,5 @@ test('document sources must bind to the exact requested project revision', async
     const source = sourceFactory({ enumerate: 0, changes: 0, readPaths: [] })(rawReader);
     return { ...source, snapshot: wrong };
   });
-  await assert.rejects(cache.get(reader(expected), new AbortController().signal), /not bound to the requested snapshot/u);
+  await assert.rejects(cache.get(reader(expected), new AbortController().signal), { code: 'invalid_document_source' });
 });

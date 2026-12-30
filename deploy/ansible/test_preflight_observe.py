@@ -860,9 +860,11 @@ class AbsentDatabaseResetTests(unittest.TestCase):
             release.write_text(json.dumps({"format": "codexia-push-deployment/v1", "repository": "yohn-jp/codexia",
                                           "repositoryId": 818, "ownerId": 502}))
             release.chmod(0o600)
-            with patch.object(reset, "verify_absent"), patch.object(reset, "stop_slot") as stop:
-                with self.assertRaisesRegex(ValueError, "different repository"):
+            with patch.object(reset, "verify_absent"), patch.object(reset, "stop_slot") as stop, \
+                    patch.object(reset, "verify_api_container", side_effect=AssertionError) as inspect_api:
+                with self.assertRaises(ValueError):
                     reset.converge("absent", home)
+                inspect_api.assert_not_called()
                 stop.assert_not_called()
             self.assertTrue(release.exists())
 

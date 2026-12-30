@@ -37,7 +37,7 @@ test('metadata CAS rejects stale clients and parent cycles', async () => {
     persistence.transaction(tx =>
       tx.updateDocument({ projectId: p.id, documentId: a.document.id, parentId: b.document.id, expectedVersion: a.document.version }),
     ),
-    /cycle/,
+    { code: 'validation' },
   );
   await persistence.transaction(tx =>
     tx.updateDocument({ projectId: p.id, documentId: a.document.id, title: 'Renamed', expectedVersion: a.document.version }),

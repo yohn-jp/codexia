@@ -1673,7 +1673,7 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
     });
     assert.equal(errorCode(unknownAssistant, `${name} unknown Assistant action`), 'ACTION_UNAVAILABLE');
     const catalog = await connection.client.listTools();
-    assert.match(catalog.tools.find(tool => tool.name === 'discover_actions')?.description ?? '', /core\.hierarchy\.create/);
+    assert.ok(actions.data.propose.includes('core.hierarchy.create'));
     assert.equal(
       catalog.tools.some(tool => tool.name === 'suggest_rewrite'),
       false,

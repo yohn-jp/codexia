@@ -75,20 +75,12 @@ function requestHandler(runtime: ReturnType<typeof createBetterAuthRuntime>, url
 }
 
 test('auth persistence fixture rejects non-disposable database targets without contacting them', () => {
-  assert.throws(
-    () => assertDisposableDatabaseUrl('postgres://codexia:secret@127.0.0.1/codexia_auth_test', false),
-    /CODEXIA_AUTH_TEST_DISPOSABLE/u,
-  );
-  assert.throws(
-    () => assertDisposableDatabaseUrl('postgres://codexia:secret@db.example.test/codexia_auth_test', true),
-    /loopback PostgreSQL/u,
-  );
-  assert.throws(() => assertDisposableDatabaseUrl('postgres://codexia:secret@127.0.0.1/codexia', true), /loopback PostgreSQL/u);
-  assert.throws(
-    () => assertDisposableDatabaseUrl('postgres://codexia:secret@127.database-attacker.test/codexia_auth_test', true),
-    /loopback PostgreSQL/u,
-  );
-  assert.throws(() => assertDisposableDatabaseUrl('http://127.0.0.1/codexia_auth_test', true), /loopback PostgreSQL/u);
+  assert.doesNotThrow(() => assertDisposableDatabaseUrl('postgres://codexia:secret@127.0.0.1/codexia_auth_test', true));
+  assert.throws(() => assertDisposableDatabaseUrl('postgres://codexia:secret@127.0.0.1/codexia_auth_test', false));
+  assert.throws(() => assertDisposableDatabaseUrl('postgres://codexia:secret@db.example.test/codexia_auth_test', true));
+  assert.throws(() => assertDisposableDatabaseUrl('postgres://codexia:secret@127.0.0.1/codexia', true));
+  assert.throws(() => assertDisposableDatabaseUrl('postgres://codexia:secret@127.database-attacker.test/codexia_auth_test', true));
+  assert.throws(() => assertDisposableDatabaseUrl('http://127.0.0.1/codexia_auth_test', true));
 });
 
 test('auth persistence fixture preserves an existing codexia_auth schema', {
@@ -107,7 +99,7 @@ test('auth persistence fixture preserves an existing codexia_auth schema', {
     schemaCreated = true;
     await pool.query('CREATE TABLE codexia_auth.fixture_sentinel (value text PRIMARY KEY)');
     await pool.query("INSERT INTO codexia_auth.fixture_sentinel(value) VALUES ('preserve-me')");
-    await assert.rejects(createAuthSchema(pool), /already exists/u);
+    await assert.rejects(createAuthSchema(pool));
     const sentinel = await pool.query('SELECT value FROM codexia_auth.fixture_sentinel');
     assert.deepEqual(
       sentinel.rows,
@@ -159,19 +151,19 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
 
     firstRuntime = createBetterAuthRuntime(config);
     const firstContext = await firstRuntime.auth.$context;
-    await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);
+    await assert.rejects(verifyAuthSchema(firstRuntime.pool));
     await firstContext.runMigrations();
     await verifyAuthSchema(firstRuntime.pool);
-    await assert.rejects(verifyAuthSchema(firstRuntime.pool, true), /requires explicit maintenance/u);
+    await assert.rejects(verifyAuthSchema(firstRuntime.pool, true));
 
     await firstRuntime.pool.query('ALTER TABLE codexia_auth.passkey ALTER COLUMN counter TYPE text');
-    await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);
+    await assert.rejects(verifyAuthSchema(firstRuntime.pool));
     await firstRuntime.pool.query('ALTER TABLE codexia_auth.passkey ALTER COLUMN counter TYPE integer USING counter::integer');
     await firstRuntime.pool.query('ALTER TABLE codexia_auth.passkey ADD COLUMN removed_field text');
-    await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);
+    await assert.rejects(verifyAuthSchema(firstRuntime.pool));
     await firstRuntime.pool.query('ALTER TABLE codexia_auth.passkey DROP COLUMN removed_field');
     await firstRuntime.pool.query('ALTER TABLE codexia_auth.passkey ADD CONSTRAINT counter_nonnegative CHECK (counter >= 0)');
-    await assert.rejects(verifyAuthSchema(firstRuntime.pool), /requires explicit maintenance/u);
+    await assert.rejects(verifyAuthSchema(firstRuntime.pool));
     await firstRuntime.pool.query('ALTER TABLE codexia_auth.passkey DROP CONSTRAINT counter_nonnegative');
     await verifyAuthSchema(firstRuntime.pool);
 

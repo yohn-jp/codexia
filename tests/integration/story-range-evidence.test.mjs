@@ -191,7 +191,7 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
 
     const forged = structuredClone(operation);
     forged.writes[0].textChanges[0].fromUtf16 += 1;
-    await assert.rejects(core.apply(project.id, forged), /exact operation must be approved/u);
+    await assert.rejects(core.apply(project.id, forged), { code: 'operation_not_approved' });
     await core.apply(project.id, operation);
 
     const currentReader = await core.reader(project.id);
@@ -256,7 +256,7 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
           operation.writes[0].content += '!';
         },
       ),
-      /supplied changes do not produce resultingSha256/u,
+      { code: 'validation' },
     );
     assert.equal((await persistence.read(db => db.getDocument(project.id, scene.id)))?.headRevisionId, unchangedRevisionId);
 
@@ -273,7 +273,7 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
           };
         },
       ),
-      /Text offset is outside the revision/u,
+      { code: 'validation' },
     );
     assert.equal((await persistence.read(db => db.getDocument(project.id, scene.id)))?.headRevisionId, unchangedRevisionId);
 

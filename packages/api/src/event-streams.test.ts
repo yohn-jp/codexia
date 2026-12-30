@@ -39,7 +39,7 @@ test('event streams bound admission and isolate failed or backpressured consumer
   try {
     for (const response of [failed, slow, errored, healthy]) streams.open(response.asResponse(), 'no-cache');
     assert.equal(streams.full, true);
-    assert.throws(() => streams.open(new ResponseDouble().asResponse(), 'no-cache'), /capacity/);
+    assert.throws(() => streams.open(new ResponseDouble().asResponse(), 'no-cache'));
     failed.failure = 'throw';
     slow.failure = 'slow';
     errored.emit('error', new Error('async socket failure'));

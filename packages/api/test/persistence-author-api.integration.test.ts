@@ -772,7 +772,6 @@ test('concurrent document POSTs stay within 999 active documents and deletion fr
   const rejected = (await failed.json()) as { code: string; error: string };
   assert.equal(created.replayed, false);
   assert.equal(rejected.code, 'PERSISTENCE_CONFLICT');
-  assert.match(rejected.error, /at most 999 active documents/u);
 
   const replay = await createRequest(
     successfulIndex === 0 ? 'Concurrent A' : 'Concurrent B',

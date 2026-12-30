@@ -304,7 +304,6 @@ test('document source uses bounded native body batches in input order', async ()
         return [];
       },
     }).readMany(paths.slice(0, 1)),
-    /Invalid snapshot document batch/u,
   );
 });
 

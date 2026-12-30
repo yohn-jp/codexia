@@ -1262,9 +1262,11 @@ test('hybrid search stays unavailable while full diagnostics invoke the canonica
     });
     assert.equal(diagnostics.isError, undefined);
     assert.equal((diagnostics.structuredContent as { data: { tier: string } }).data.tier, 'full');
-    assert.deepEqual((diagnostics.structuredContent as { data: { issues: unknown[] } }).data.issues, [
-      { id: 'lint-1', kind: 'lint', severity: 'medium', message: 'source issue' },
-    ]);
+    const { issues } = (diagnostics.structuredContent as { data: { issues: { id: string; kind: string; severity: string }[] } }).data;
+    assert.deepEqual(
+      issues.map(({ id, kind, severity }) => ({ id, kind, severity })),
+      [{ id: 'lint-1', kind: 'lint', severity: 'medium' }],
+    );
     assert.deepEqual(calls, ['diagnostics.scene']);
   } finally {
     await client.close().catch(() => undefined);

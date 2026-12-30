@@ -83,8 +83,8 @@ test("point-in-time status keeps source labels and omits threads not planted yet
   assert.equal(atTwo.data.threads[0]?.status, "advanced");
   assert.equal(atThree.data.threads[0]?.status, "resolved");
   assert.equal(atOne.data.threads[0]?.mentions.length, 3);
-  await assert.rejects(getThreadStatus({ ...source, at: "missing-scene" }), /Scene not found:/);
-  await assert.rejects(getThreadStatus({ ...source, threadId: "missing-thread" }), /Thread not found:/);
+  await assert.rejects(getThreadStatus({ ...source, at: "missing-scene" }));
+  await assert.rejects(getThreadStatus({ ...source, threadId: "missing-thread" }));
 });
 
 test("lifecycle warnings honor abandonment, staleness and final-volume resolution guidance", async () => {

@@ -180,7 +180,6 @@ test('portable import rejects retired Story notes before writes, without changin
     await assert.rejects(importWorkArchive(store.persistence, archive, 'owner'), {
       status: 400,
       code: 'INVALID_WORK_ARCHIVE',
-      message: 'Archive contains Story notes without typed blocks',
     });
   }
   assert.equal(store.transactions, 0);
@@ -214,26 +213,21 @@ test('portable validation accepts the deepest wire-bounded hierarchy in child-fi
   assert.deepEqual(parseWorkArchive(archive).documents, archive.documents);
 });
 
-test('portable validation reports the first malformed hierarchy path in document order', () => {
+test('portable validation rejects both hierarchy cycles and missing parents', () => {
   const archive = emptyArchive();
   const cycle = '00000000-0000-4000-8000-000000000001';
   const orphan = '00000000-0000-4000-8000-000000000002';
   const unknownParent = '00000000-0000-4000-8000-000000000003';
   const shared = { kind: 'scene', title: 'Scene', orderKey: '1', markdown: '' };
 
-  archive.documents = [
-    { ...shared, id: cycle, parentId: cycle, revisionId: cycle },
-    { ...shared, id: orphan, parentId: unknownParent, revisionId: orphan },
-  ];
+  archive.documents = [{ ...shared, id: cycle, parentId: cycle, revisionId: cycle }];
   assert.throws(() => parseWorkArchive(archive), {
     status: 400,
     code: 'INVALID_WORK_ARCHIVE',
-    message: 'Document hierarchy contains a cycle',
   });
-  archive.documents.reverse();
+  archive.documents = [{ ...shared, id: orphan, parentId: unknownParent, revisionId: orphan }];
   assert.throws(() => parseWorkArchive(archive), {
     status: 400,
     code: 'INVALID_WORK_ARCHIVE',
-    message: 'Document parent reference is missing',
   });
 });

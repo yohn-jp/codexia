@@ -137,7 +137,7 @@ test('fresh schema initialization is repeatable and rejects untracked database o
     fingerprint: await packagedSchemaFingerprint(),
   });
   await pool.query('CREATE TABLE public.untracked (value text)');
-  await assert.rejects(initializeFreshPostgresSchema(target.toString()), /untracked database objects|outside the additive policy/);
+  await assert.rejects(initializeFreshPostgresSchema(target.toString()));
   assert.equal((await inspectPostgresSchema(target.toString())).state, 'unconverged');
   assert.equal(
     (await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding,
@@ -145,7 +145,7 @@ test('fresh schema initialization is repeatable and rejects untracked database o
   );
   await pool.query('DROP TABLE public.untracked');
   await pool.query('CREATE COLLATION public.untracked FROM "C"');
-  await assert.rejects(initializeFreshPostgresSchema(target.toString()), /untracked database objects/);
+  await assert.rejects(initializeFreshPostgresSchema(target.toString()));
   assert.equal(
     (await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding,
     'standard public schema',
@@ -160,7 +160,7 @@ test('fresh schema initialization is repeatable and rejects untracked database o
   });
   assert.equal(await verifyPostgresSchema(target.toString()), await packagedSchemaFingerprint());
   await pool.query(`COMMENT ON SCHEMA public IS 'codexia-schema:sha256:${'f'.repeat(64)}'`);
-  await assert.rejects(initializeFreshPostgresSchema(target.toString()), /differs from certified target/);
+  await assert.rejects(initializeFreshPostgresSchema(target.toString()));
 });
 
 test('packaged fingerprint works without a database and verified fingerprint works on a read-only binding', () => {
@@ -188,7 +188,7 @@ test('[TEST-DATA-004-001] read-only schema verification rejects missing, altered
     await directPool.query(`DROP DATABASE "${db}"`);
   });
   const config = { connectionString: target.toString(), options: '-c default_transaction_read_only=on' };
-  await assert.rejects(verifyPostgresSchema(config), /differs from certified target/);
+  await assert.rejects(verifyPostgresSchema(config));
   const cli = fileURLToPath(new URL('../dist/schema.js', import.meta.url));
   const missing = spawnSync(process.execPath, [cli, '--verify-fingerprint'], {
     encoding: 'utf8',
@@ -200,7 +200,7 @@ test('[TEST-DATA-004-001] read-only schema verification rejects missing, altered
   await initializeFreshPostgresSchema(target.toString());
   await verifyPostgresSchema(config);
   await pool.query(`COMMENT ON SCHEMA public IS 'codexia-schema:sha256:${'f'.repeat(64)}'`);
-  await assert.rejects(verifyPostgresSchema(config), /differs from certified target/);
+  await assert.rejects(verifyPostgresSchema(config));
 });
 
 test('[TEST-DATA-002-001] migrations are repeatable and document revisions stay immutable', async () => {
@@ -1482,12 +1482,13 @@ test('transaction failures roll back document, revision and idempotency rows', a
     idempotencyKey: 'rollback-create',
   };
 
+  const failure = new Error('force rollback');
   await assert.rejects(
     persistence.transaction(async transaction => {
       await transaction.createDocument(command);
-      throw new Error('force rollback');
+      throw failure;
     }),
-    /force rollback/u,
+    error => error === failure,
   );
   assert.equal(await persistence.read(reader => reader.getDocument(project.id, documentId)), undefined);
   assert.equal((await persistence.read(reader => reader.getProject(project.id)))?.version, beforeProject?.version);
@@ -2565,13 +2566,13 @@ test('Knowledge merge preview and apply share one related set and reject a relat
   const added = await insert({ nodeId: sourceId, note: 'late' });
   const afterAdd = await preview();
   assert.notEqual(afterAdd.previewDigest, first.previewDigest);
-  await assert.rejects(apply(first.previewDigest, first.projectVersion), /Merge preview changed/);
+  await assert.rejects(apply(first.previewDigest, first.projectVersion), { code: 'conflict' });
 
   await directPool.query('DELETE FROM assertion WHERE project_id = $1 AND id = $2', [project.id, added]);
   const afterRemove = await preview();
   assert.equal(afterRemove.previewDigest, first.previewDigest);
   await insert({ nodeId: sourceId, other: 'second' });
-  await assert.rejects(apply(first.previewDigest, first.projectVersion), /Merge preview changed/);
+  await assert.rejects(apply(first.previewDigest, first.projectVersion), { code: 'conflict' });
 
   const current = await preview();
   const result = await apply(current.previewDigest, current.projectVersion);

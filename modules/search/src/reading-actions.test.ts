@@ -55,8 +55,10 @@ test('readings that only differ in kana width, blank or control characters are r
 
 test('an unknown entry is neither updated nor removed', async () => {
   const unknown = harness(stored);
-  await assert.rejects(unknown.run('search.readings.propose', { id: 'reading-2', surface: '銀河', readings: ['ぎんが'] }), /not found/u);
-  await assert.rejects(unknown.run('search.readings.remove', { id: 'reading-2' }), /not found/u);
+  await assert.rejects(unknown.run('search.readings.propose', { id: 'reading-2', surface: '銀河', readings: ['ぎんが'] }), {
+    code: 'reading_not_found',
+  });
+  await assert.rejects(unknown.run('search.readings.remove', { id: 'reading-2' }), { code: 'reading_not_found' });
   assert.equal(unknown.proposed.length, 0);
 });
 
@@ -68,7 +70,7 @@ test('a broken dictionary is reported as unavailable instead of as empty', async
 test('an oversized dictionary takes no addition or update, even one that would bring it under the limit', async () => {
   const long = JSON.stringify({ schemaVersion: 1, entries: [{ id: 'reading-1', surface: '佳苗', readings: ['かなえ'] }] });
   const { run, proposed } = harness(`${long}${' '.repeat(1024 * 1024)}`);
-  await assert.rejects(run('search.readings.propose', { id: 'reading-1', surface: '佳', readings: ['か'] }), /remove entries/u);
+  await assert.rejects(run('search.readings.propose', { id: 'reading-1', surface: '佳', readings: ['か'] }), { code: 'invalid_input' });
   assert.equal(proposed.length, 0);
   assert.equal((await run('search.readings.remove', { id: 'reading-1' })).ok, true);
 });

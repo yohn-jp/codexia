@@ -796,6 +796,7 @@ test('project audit records committed owner changes, deduplicates native revisio
   assert.equal(records.entries[0]?.beforeVersion, p.version + 2);
   assert.equal(records.entries[0]?.afterVersion, p.version + 3);
   assert.ok(!JSON.stringify(records).includes('private manuscript'));
+  const denied = new Error('not authorized');
   await assert.rejects(
     handlePersistenceOperation('persistence_project_audit_get', {
       persistence,
@@ -804,10 +805,10 @@ test('project audit records committed owner changes, deduplicates native revisio
       body: undefined,
       requestHeaders: {},
       requireAuthor: async () => {
-        throw new Error('not authorized');
+        throw denied;
       },
     }),
-    /not authorized/,
+    error => error === denied,
   );
   const core = new CoreStore({ persistence });
   const pending = await core.proposeHierarchyCreate(

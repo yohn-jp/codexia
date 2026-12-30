@@ -71,12 +71,14 @@ class S3ProbeTests(unittest.TestCase):
                 self.assertEqual(result["defaultRetentionDays"], expected)
 
     def test_admission_rejects_bucket_prefix_and_endpoint_escape(self) -> None:
-        with self.assertRaisesRegex(s3_probe.ProbeError, "destination_not_allowed"):
-            s3_probe.validate_destination({**DRAFT, "bucket": "other-bucket"}, POLICY)
-        with self.assertRaisesRegex(s3_probe.ProbeError, "destination_not_allowed"):
-            s3_probe.validate_destination({**DRAFT, "prefix": "codexia/backups-prod"}, POLICY)
-        with self.assertRaisesRegex(s3_probe.ProbeError, "invalid_destination"):
-            s3_probe.validate_destination({**DRAFT, "endpoint": "http://127.0.0.1"}, POLICY)
+        for change, code in (
+            ({"bucket": "other-bucket"}, "destination_not_allowed"),
+            ({"prefix": "codexia/backups-prod"}, "destination_not_allowed"),
+            ({"endpoint": "http://127.0.0.1"}, "invalid_destination"),
+        ):
+            with self.assertRaises(s3_probe.ProbeError) as raised:
+                s3_probe.validate_destination({**DRAFT, **change}, POLICY)
+            self.assertEqual(raised.exception.reason_code, code)
 
     def test_probe_uses_unique_key_verifies_bytes_and_cleans_up(self) -> None:
         client = Client()

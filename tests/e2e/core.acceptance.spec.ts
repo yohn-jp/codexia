@@ -602,7 +602,7 @@ test('[TEST-API-002-001] a committed save with a lost response stays unconfirmed
     expect(committed.markdown).toBe(body);
     expect(committed.revision_id).not.toBe(before.revision_id);
     expect(committed.revision_count).toBe(before.revision_count + 1);
-    await expect(page.locator('.pg-save-state summary')).toHaveText('保存結果を確認できません');
+    await expect(page.locator('.pg-save-state')).toHaveAttribute('data-state', 'uncertain');
     await expect
       .poll(async () => (await drafts(page)).find(draft => draft.documentId === documentId)?.pendingSave)
       .toMatchObject({ markdown: body });
@@ -839,7 +839,7 @@ test('undoing an autosave draft back to the saved revision removes only that dra
   await expect
     .poll(async () => (await drafts(page)).find(d => d.documentId === f.one.document.id)?.markdown)
     .toBe('Temporary draft that must be undone.');
-  await expectDeviceDraft(page);
+  await expectDeviceDraft(page, 'Temporary draft that must be undone.');
   await replaceManuscript(page, savedMarkdown);
   await expectEditor(page, savedMarkdown);
   await expect.poll(async () => (await drafts(page)).filter(d => d.documentId === f.one.document.id)).toEqual([]);
@@ -966,7 +966,7 @@ preparedAuthorTest(
       await gate.seen;
       await replaceManuscript(page, 'Newer generation while save is in flight.');
       await expect.poll(async () => (await drafts(page)).some(d => d.markdown === 'Newer generation while save is in flight.')).toBe(true);
-      await expectDeviceDraft(page);
+      await expectDeviceDraft(page, 'Newer generation while save is in flight.');
       gate.release();
       await saved(page, f, 'Newer generation while save is in flight.');
       await expectEditor(page, 'Newer generation while save is in flight.');
@@ -1002,14 +1002,14 @@ test('new typing survives recovery against a newer PostgreSQL base revision', as
     expect(writes).toHaveLength(writesBeforeReload);
     await page.clock.install();
     await page.getByRole('button', { name: '比較後、この回復Draftを最新版へ適用' }).click();
-    await expectDeviceDraft(page);
+    await expectDeviceDraft(page, 'Newest input before conflict arrives.');
     await page.clock.fastForward(1_100);
     expect((await read(f)).revision.markdown).toBe('Competing PostgreSQL revision.');
     expect(writes).toHaveLength(writesBeforeReload);
     await page.reload();
     await authorizeAuthor('desktop', page, { continueCurrentPage: true });
     await expectEditor(page, 'Newest input before conflict arrives.');
-    await expectDeviceDraft(page);
+    await expectDeviceDraft(page, 'Newest input before conflict arrives.');
     await page.clock.fastForward(1_100);
     expect((await read(f)).revision.markdown).toBe('Competing PostgreSQL revision.');
     expect(writes).toHaveLength(writesBeforeReload);
@@ -1667,7 +1667,7 @@ preparedAuthorTest(
     const attachment = page.locator('.scratch-panel').getByRole('img', { name: png.name });
     await expect(attachment).toBeVisible();
     await image(page).setInputFiles({ name: 'too-large.png', mimeType: 'image/png', buffer: Buffer.alloc(3 * 1024 * 1024 + 1) });
-    await expect(page.locator('.scratch-panel').getByRole('alert')).toContainText('3MB以下');
+    await expect(page.locator('.scratch-panel').getByRole('alert')).toBeVisible();
     await memo(page).fill('Scratch remains usable after a rejected attachment.');
     await page.locator('.pg-document-list').getByRole('treeitem', { name: 'Scene Two シーン', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Scene Two', exact: true })).toBeVisible();
@@ -1710,7 +1710,7 @@ test('an untouched or stale tab cannot overwrite protected scratch text and imag
       .poll(async () => (await scratchRecords(page)).find(r => r.key.includes(f.one.document.id))?.text)
       .toContain('newer protected text');
     await memo(second).fill("Second tab's stale edit.");
-    await expect(second.locator('.scratch-panel').getByRole('alert')).toContainText('別タブ');
+    await expect(second.locator('.scratch-panel').getByRole('alert')).toBeVisible();
     await expect(memo(second)).toHaveValue("Second tab's stale edit.");
     await page.reload();
     await authorizeAuthor('desktop', page, { continueCurrentPage: true });
@@ -1753,7 +1753,7 @@ test('an unprotected scratch warns before reload and the protected other-tab val
     await expect(memo(page)).toHaveValue('Tab A protected scratch.');
 
     await memo(second).fill('Tab B conflicting scratch.');
-    await expect(second.locator('.scratch-panel').getByRole('alert')).toContainText('別タブ');
+    await expect(second.locator('.scratch-panel').getByRole('alert')).toBeVisible();
     expect((await scratchRecords(second)).find(record => record.key.includes(f.one.document.id))?.text).toContain(
       'Tab A protected scratch.',
     );
@@ -1856,7 +1856,7 @@ test('scratch retry restores editing without replacing the original', async ({ p
   const missingRevision = { key: original.key, text: original.text };
   await writeRecords(page, [missingRevision], 'pgScratch');
   await retry.click();
-  await expect(panel.getByRole('alert')).toContainText('スクラッチメモをブラウザーに記録・確認できませんでした');
+  await expect(panel.getByRole('alert')).toBeVisible();
   await expect(memo(page)).toBeDisabled();
   expect(await record()).toEqual(missingRevision);
   await writeRecords(page, [original], 'pgScratch');

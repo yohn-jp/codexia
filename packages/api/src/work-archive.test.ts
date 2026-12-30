@@ -478,7 +478,7 @@ test('invalid imported references fail without creating a partial work', async (
     markdown: 'x',
     revisionId: randomUUID(),
   });
-  await assert.rejects(importWorkArchive(persistence, corrupt, 'owner'), /parent|reference|archive/i);
+  await assert.rejects(importWorkArchive(persistence, corrupt, 'owner'), { status: 400, code: 'INVALID_WORK_ARCHIVE' });
   assert.equal((await exportWorkArchive(persistence, projectId)).documents.length, 0);
   const matchingWork = (await persistence.read(reader => required(reader.listProjectPage).call(reader, 200))).filter(
     project => project.title === title,
@@ -851,7 +851,7 @@ test('unresolved evidence links require bundled anchors and graph records before
     extractorVersion: null,
   });
   archive.evidence.unresolved.assertionEvidence.push({ assertionId, evidenceId: anchorId, role: 'supports' });
-  await assert.rejects(importWorkArchive(persistence, archive, 'owner'), /missing evidence or knowledge|missing evidence or assertion/u);
+  await assert.rejects(importWorkArchive(persistence, archive, 'owner'), { status: 400, code: 'INVALID_WORK_ARCHIVE' });
   const projects = await persistence.read(reader => required(reader.listProjectPage).call(reader, 200));
   assert.deepEqual(
     projects.filter(project => project.title === title).map(project => project.id),
@@ -954,7 +954,7 @@ test('a conflicting portable import receipt does not authorize replay or overwri
     }),
   );
   const before = await persistence.read(reader => reader.getProject(imported.project.id));
-  await assert.rejects(importWorkArchive(persistence, archive, 'owner'), /conflicts with this import identity/u);
+  await assert.rejects(importWorkArchive(persistence, archive, 'owner'), { status: 409, code: 'WORK_IMPORT_CONFLICT' });
   assert.deepEqual(await persistence.read(reader => reader.getProject(imported.project.id)), before);
   const corrupted = await persistence.read(reader =>
     reader.getModuleRecord(imported.project.id, 'core.portable.archive', 'import-receipt'),
@@ -969,7 +969,7 @@ test('a conflicting portable import receipt does not authorize replay or overwri
       expectedVersion: corrupted.version,
     }),
   );
-  await assert.rejects(importWorkArchive(persistence, archive, 'owner'), /conflicts with this import identity/u);
+  await assert.rejects(importWorkArchive(persistence, archive, 'owner'), { status: 409, code: 'WORK_IMPORT_CONFLICT' });
 });
 
 test('vocabulary is saved only on approval, keeps its Revision and follows it into an imported work', async () => {

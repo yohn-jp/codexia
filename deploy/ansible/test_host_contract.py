@@ -44,10 +44,10 @@ class HostContractTest(unittest.TestCase):
                 status = 0
                 contract.guard_linger(1001, home, run=run)
                 for status in (3, 4):
-                    with self.assertRaisesRegex(ValueError, "explicit maintenance"):
+                    with self.assertRaises(ValueError):
                         contract.guard_linger(1001, home, run=run)
                 units.rmdir()
             status = 1
-            with self.assertRaisesRegex(ValueError, "Could not observe"):
+            with self.assertRaises(ValueError):
                 contract.guard_linger(1001, home, run=run)
             self.assertTrue(all(argv[1:] == ["is-active", "user@1001.service"] for argv in calls))

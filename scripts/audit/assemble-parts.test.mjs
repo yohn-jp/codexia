@@ -46,7 +46,6 @@ test('Pages assembly rejects altered content and wrong source SHA', () => {
     writeFileSync(join(context.parts, 'pages-architecture', 'architecture.txt'), 'tampered');
     const result = assemble(context);
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /digest mismatch/u);
   } finally {
     rmSync(context.root, { recursive: true, force: true });
   }

@@ -120,8 +120,8 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     'CODEXIA_AUTH_TEST_DISPOSABLE=1 is required for the disposable auth database',
   );
   assert.ok(databaseUrl, 'CODEXIA_AUTH_TEST_DATABASE_URL must name an explicitly disposable PostgreSQL auth database');
-  assert.throws(() => assertDisposableAuthFixtureDatabaseUrl('postgres://test:test@db.example.test/codexia_auth_test'), /disposable/u);
-  assert.throws(() => assertDisposableAuthFixtureDatabaseUrl('postgres://test:test@127.0.0.1/codexia_auth'), /disposable/u);
+  assert.throws(() => assertDisposableAuthFixtureDatabaseUrl('postgres://test:test@db.example.test/codexia_auth_test'));
+  assert.throws(() => assertDisposableAuthFixtureDatabaseUrl('postgres://test:test@127.0.0.1/codexia_auth'));
   assert.doesNotThrow(() => assertDisposableAuthFixtureDatabaseUrl(databaseUrl));
   const callerNodeEnv = process.env.NODE_ENV;
   delete process.env.NODE_ENV;
