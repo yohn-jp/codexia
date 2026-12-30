@@ -1,17 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  type ActionResult,
-  type ChangeProposal,
   codePointLength,
-  type FileRevision,
   type ModuleAction,
   type ModuleActionContext,
   type ModuleContext,
+  type NativeChangeSetReference,
   orderKeyAt,
   SCENARIO_LABEL_MAX_LENGTH,
   type SnapshotId,
   snapshotKey,
-  snapshotScopeRevision,
   type ValueSchema,
 } from '@codexia/contracts';
 import { isNarrativeSourceJson, type NarrativeChangeSet, narrativeChangeSetSchema } from '@codexia/contracts/narrative-change-set';
@@ -75,6 +72,7 @@ import {
   zukanListInput,
   zukanRejectInput,
 } from './actions/zukan.js';
+import { type ProposedWrite, type StoryContext, storyChangeOperations } from './changes.js';
 import { findSceneChangeImpact } from './domain/changeImpact.js';
 import { buildStoryContextPackage, contextPackageInput } from './domain/context.js';
 import {
@@ -117,13 +115,11 @@ import { readStoryNotes } from './notes.js';
 import {
   applyEntityPatch,
   bindSceneManuscript,
-  buildOperation,
   isRecord,
   makeStoryRelation,
   nextSiblingOrder,
   type ObjectValue,
   orderChapterScenesWithInsertion,
-  type ProposedWrite,
   pathForEntity,
   readTextFile,
   referencedEntityIds,
@@ -132,7 +128,6 @@ import {
   sanitizeEntityLabels,
   serializeEntityYaml,
   stableJson,
-  storyEntityScopes,
   validateEntityReferences,
   validateNewRelationDirections,
   validateStateEventReferences,
@@ -184,10 +179,6 @@ const passThrough: ValueSchema = {
     return value;
   },
 };
-const ACTION_PROPOSALS = Symbol('story-action-proposals');
-function withActionProposal<T>(value: T, proposal: ChangeProposal): T & { [ACTION_PROPOSALS]?: ChangeProposal[] } {
-  return Object.assign(value as object, { [ACTION_PROPOSALS]: [proposal] }) as T & { [ACTION_PROPOSALS]?: ChangeProposal[] };
-}
 const entityIdInput = declaredInput(z.looseObject({ id: requiredText.describe('Story entity ID from list_entities') }));
 const sceneFilterInput = declaredInput(z.looseObject({ sceneId: z.string().optional().describe('Limit the result to this scene ID') }));
 const metadataPatch = z.record(z.string(), z.unknown()).describe('Entity fields to set; null removes a field');
@@ -327,7 +318,7 @@ function defineStoryAction<T>(
   id: string,
   effect: ModuleAction['effect'],
   inputSchema: ValueSchema<T>,
-  handler: (input: T, context: ModuleActionContext) => Promise<unknown>,
+  handler: (input: T, context: StoryContext) => Promise<unknown>,
   authorOnly?: true,
 ): ModuleAction {
   return defineModuleAction(
@@ -339,45 +330,46 @@ function defineStoryAction<T>(
       // Rejected before parsing: a dropped revision precondition or retry key would silently change the request.
       validateModuleActionInput(() => assertNoLegacyInputNames(value));
       const input = validateModuleActionInput(() => inputSchema.parse(value));
-      const proposals: NonNullable<Extract<ActionResult, { ok: true }>['proposals']> = [];
+      const changeSets: NativeChangeSetReference[] = [];
       const retry = effect === 'propose' ? retryIdentity(context, id, input) : undefined;
       if (retry) {
-        const existing = await context.findProposal?.(retry.proposalId);
+        const existing = await context.findChangeSet?.(retry.proposalId);
         if (existing) {
-          if (!existing.evidence?.some(item => item.id === retry.evidence.id && retry.matches(item.details)))
+          if (!existing.evidence.some(item => item.id === retry.evidence.id && retry.matches(item.details)))
             throw Object.assign(new Error('The operation ID was already used for a different request'), {
               code: 'proposal_identity_conflict',
             });
-          return { ok: true, snapshot: context.reader.snapshot, data: { replayed: true, proposalId: existing.id }, proposals: [existing] };
+          return {
+            ok: true,
+            snapshot: context.reader.snapshot,
+            data: { replayed: true, proposalId: retry.proposalId },
+            changeSets: [existing.reference],
+          };
         }
       }
       let retryable = retry;
-      const actionContext: ModuleActionContext = {
+      const actionContext: StoryContext = {
         ...context,
-        async propose(operations, evidence, proposalId) {
+        async propose(writes, evidence, proposalId) {
+          if (!context.proposeChangeSet) throw new TypeError('This action cannot register a ChangeSet');
           // A handler with its own proposal identity keeps its own replay rule.
           const identity = proposalId === undefined ? retryable : undefined;
           if (identity) retryable = undefined;
-          const proposal = await context.propose(
-            operations,
-            identity ? [...(evidence ?? []), identity.evidence] : evidence,
-            identity?.proposalId ?? proposalId,
-          );
-          proposals.push(proposal);
-          return proposal;
+          const reference = await context.proposeChangeSet({
+            proposalId: identity?.proposalId ?? proposalId,
+            operations: await storyChangeOperations(context.reader, writes),
+            evidence: identity ? [...(evidence ?? []), identity.evidence] : evidence,
+          });
+          changeSets.push(reference);
+          return reference;
+        },
+        reuse(reference) {
+          changeSets.push(reference);
         },
       };
-      const returned = (await handler(input, actionContext)) as unknown;
-      let data = returned;
-      if (returned && typeof returned === 'object' && ACTION_PROPOSALS in returned) {
-        const result = returned as { [ACTION_PROPOSALS]?: ChangeProposal[] };
-        proposals.push(...(result[ACTION_PROPOSALS] ?? []));
-        const clean = { ...(returned as Record<string, unknown>) };
-        delete (clean as Record<PropertyKey, unknown>)[ACTION_PROPOSALS];
-        data = clean;
-      }
+      const data = await handler(input, actionContext);
       if (context.signal.aborted) throw context.signal.reason ?? new Error('Action cancelled');
-      return { ok: true, snapshot: context.reader.snapshot, data, ...(proposals.length ? { proposals } : {}) };
+      return { ok: true, snapshot: context.reader.snapshot, data, ...(changeSets.length ? { changeSets } : {}) };
     },
     {
       ...(authorOnly ? { authorOnly } : {}),
@@ -468,11 +460,10 @@ function allocateEntityId(type: StoryEntityType, entities: ReadonlyMap<string, S
 
 async function prepareEntityUpdate(input: {
   story: LoadedStorySnapshot;
-  context: ModuleActionContext;
+  context: StoryContext;
   id: string;
   patch: ObjectValue;
-  effect?: 'structure' | 'metadata';
-}): Promise<{ entity: StoryEntity; raw: ObjectValue; content: string; path: string; revision: string; reads: FileRevision[] }> {
+}): Promise<{ entity: StoryEntity; raw: ObjectValue; content: string; path: string }> {
   const entity = input.story.entities.get(input.id);
   if (!entity) throw moduleActionInputError(`Entity not found: ${input.id}`);
   // A manuscript file holds the author's text, which entity YAML would replace.
@@ -496,16 +487,13 @@ async function prepareEntityUpdate(input: {
   validateEntityReferences(input.story.entities, next, { omitId: entity.id, duplicateIds: input.story.duplicateIds });
   const file = await readTextFile(input.context.reader, entity.filePath);
   if (file.revision === null) throw new TypeError(`Entity file is missing: ${entity.filePath}`);
-  const reads: FileRevision[] = [{ path: entity.filePath, revision: file.revision }];
   for (const id of referencedEntityIds(next)) {
     if (id === entity.id) continue;
     const referenced = input.story.entities.get(id);
     if (!referenced) throw new TypeError(`Story reference is missing: ${id}`);
-    const revision = input.story.revisions.get(referenced.filePath);
-    if (!revision) throw new TypeError(`Referenced entity file is missing: ${referenced.filePath}`);
-    if (!reads.some(entry => entry.path === referenced.filePath)) reads.push({ path: referenced.filePath, revision });
+    if (!input.story.revisions.get(referenced.filePath)) throw new TypeError(`Referenced entity file is missing: ${referenced.filePath}`);
   }
-  return { entity, raw: next, content: serializeEntityYaml(next), path: entity.filePath, revision: file.revision, reads };
+  return { entity, raw: next, content: serializeEntityYaml(next), path: entity.filePath };
 }
 
 function timelineInputs(story: LoadedStorySnapshot) {
@@ -634,33 +622,16 @@ function compareScenario(story: LoadedStorySnapshot, input: ReturnType<typeof co
   };
 }
 type SavedScenario = { id: string; label: string; sceneId: string; alternatives: unknown[]; sourceFingerprint: string; savedAt?: string };
-async function readModuleRows<T>(context: ModuleActionContext, path: string): Promise<{ rows: T[]; revision: string | null }> {
+async function readModuleRows<T>(context: StoryContext, path: string): Promise<{ rows: T[]; revision: string | null }> {
   const file = await readTextFile(context.reader, path);
   const parsed = file.content.trim() ? JSON.parse(file.content) : [];
   if (!Array.isArray(parsed)) throw new TypeError('Invalid Story module records');
   return { rows: parsed as T[], revision: file.revision };
 }
-async function writeModuleRows(
-  context: ModuleActionContext,
-  path: string,
-  revision: string | null,
-  rows: unknown[],
-  message: string,
-  operationId?: string,
-  reads: FileRevision[] = [],
-  proposalId?: string,
-) {
-  const operation = buildOperation({
-    reader: context.reader,
-    reads: [{ path, revision }, ...reads],
-    writes: [{ path, revision, content: stableJson(rows) }],
-    message,
-    effect: 'metadata',
-    operationId,
-  });
-  await context.propose([operation], undefined, proposalId);
+async function writeModuleRows(context: StoryContext, path: string, rows: unknown[], proposalId?: string) {
+  await context.propose([{ path, content: stableJson(rows) }], undefined, proposalId);
 }
-async function reviewFindings(context: ModuleActionContext, story: LoadedStorySnapshot, sceneId?: string) {
+async function reviewFindings(context: StoryContext, story: LoadedStorySnapshot, sceneId?: string) {
   const findings = await narrativeFindings(story, sceneId);
   // Diagnostics is optional; do not invent a result when it is unavailable.
   const diagnostics = await context.invoke('diagnostics.checkConsistency', {}).catch(() => null);
@@ -694,7 +665,7 @@ async function reviewFindings(context: ModuleActionContext, story: LoadedStorySn
   return { findings: applyNarrativeDecisions(findings, rows), diagnosticsAvailable };
 }
 
-type StoryActionHandler<T = ObjectValue> = (input: T, context: ModuleActionContext) => Promise<unknown>;
+type StoryActionHandler<T = ObjectValue> = (input: T, context: StoryContext) => Promise<unknown>;
 
 const compareScenarioAction: StoryActionHandler<ReturnType<typeof compareScenarioInput.parse>> = async (input, context) =>
   compareScenario(await readStorySnapshot(context.reader, { includeManuscripts: true }), input);
@@ -711,7 +682,7 @@ const saveScenarioAction: StoryActionHandler<ReturnType<typeof saveScenarioInput
   const comparison = compareScenario(story, input);
   if (input.sourceFingerprint !== comparison.sourceFingerprint)
     throw Object.assign(new Error('Story changed; compare alternatives again'), { code: 'stale_source' });
-  const { rows, revision } = await readModuleRows<SavedScenario>(context, SCENARIO_PATH);
+  const { rows } = await readModuleRows<SavedScenario>(context, SCENARIO_PATH);
   const operationId = requestedOperationId(input);
   const identity = operationId ? scenarioSaveIdentity(context.reader.snapshot.projectId, operationId) : undefined;
   const id = input.id ?? identity?.scenarioId ?? randomUUID();
@@ -725,22 +696,13 @@ const saveScenarioAction: StoryActionHandler<ReturnType<typeof saveScenarioInput
     alternatives: input.alternatives,
     sourceFingerprint: comparison.sourceFingerprint,
   };
-  await writeModuleRows(
-    context,
-    SCENARIO_PATH,
-    revision,
-    [...rows.filter(row => row.id !== id), saved],
-    `Save hypothetical scenario ${label}`,
-    operationId,
-    [],
-    identity?.proposalId,
-  );
+  await writeModuleRows(context, SCENARIO_PATH, [...rows.filter(row => row.id !== id), saved], identity?.proposalId);
   return saved;
 };
 
 const adoptScenarioAction: StoryActionHandler<ReturnType<typeof adoptScenarioInput.parse>> = async (input, context) => {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
-  const { rows, revision } = await readModuleRows<SavedScenario>(context, SCENARIO_PATH);
+  const { rows } = await readModuleRows<SavedScenario>(context, SCENARIO_PATH);
   const saved = rows.find(row => row.id === input.id);
   if (!saved) throw moduleActionInputError('Scenario not found');
   const fingerprint = narrativeSourceFingerprint(story);
@@ -752,7 +714,6 @@ const adoptScenarioAction: StoryActionHandler<ReturnType<typeof adoptScenarioInp
   const { alternativeIndex } = input;
   const alternative = source.alternatives[alternativeIndex] as (typeof source.alternatives)[number];
   const scene = requireStoryEntity(story, source.sceneId);
-  const manuscriptPath = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
   const manuscript = findSceneManuscript(story.entities.values(), scene)?.body ?? '';
   const order = narrativeOrderOf(story, scene.id);
   const manuscriptHash = fnv1aHash(manuscript);
@@ -770,26 +731,12 @@ const adoptScenarioAction: StoryActionHandler<ReturnType<typeof adoptScenarioInp
       throw moduleActionInputError(`Conflicting Scenario event identity: ${id}`);
     occupied.add(id);
   }
-  const operation = buildOperation({
-    reader: context.reader,
-    reads: [
-      { path: SCENARIO_PATH, revision },
-      { path: STATE_PROPOSALS_PATH, revision: pending.revision },
-      { path: scene.filePath, revision: story.revisions.get(scene.filePath) ?? null },
-      ...(manuscriptPath ? [{ path: manuscriptPath, revision: story.revisions.get(manuscriptPath) ?? null }] : []),
-    ],
-    writes: [
-      {
-        path: STATE_PROPOSALS_PATH,
-        revision: pending.revision,
-        content: stateProposalFile([...pending.rows, ...proposals.map(proposal => storedProposal(proposal))]),
-      },
-    ],
-    message: 'Submit scenario alternative as state proposals',
-    effect: 'metadata',
-    operationId: requestedOperationId(input),
-  });
-  await context.propose([operation]);
+  await context.propose([
+    {
+      path: STATE_PROPOSALS_PATH,
+      content: stateProposalFile([...pending.rows, ...proposals.map(proposal => storedProposal(proposal))]),
+    },
+  ]);
   return { scenarioId: saved.id, alternativeIndex, proposals };
 };
 
@@ -809,7 +756,7 @@ const worldStateImpactAction: StoryActionHandler<ReturnType<typeof worldStateImp
   const current = story.entities.get(input.sceneId);
   if (current?.type !== 'scene') throw moduleActionInputError('Scene not found');
   assertSourceRevision(input, sourceEntityRevision(current));
-  const update = await prepareEntityUpdate({ story, context, id: current.id, patch: input.patch, effect: 'metadata' });
+  const update = await prepareEntityUpdate({ story, context, id: current.id, patch: input.patch });
   // Only patched fields are checked, so an older saved entry does not block an unrelated preview.
   const unreadable = findUnreadableStateEntries(current.id, update.raw).filter(entry => Object.hasOwn(input.patch, entry.split('[', 1)[0]));
   if (unreadable.length > 0) throw moduleActionInputError(`The world state cannot read: ${unreadable.join(', ')}`);
@@ -848,23 +795,8 @@ const listStateProposalsAction: StoryActionHandler<ReturnType<typeof listStatePr
   );
 };
 
-async function proposeStateProposalsWrite(
-  context: ModuleActionContext,
-  revision: string | null,
-  rows: readonly StoredStateProposal[],
-  message: string,
-  input: ObjectValue,
-) {
-  await context.propose([
-    buildOperation({
-      reader: context.reader,
-      reads: [{ path: STATE_PROPOSALS_PATH, revision }],
-      writes: [{ path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) }],
-      message,
-      effect: 'metadata',
-      operationId: requestedOperationId(input),
-    }),
-  ]);
+async function proposeStateProposalsWrite(context: StoryContext, rows: readonly StoredStateProposal[]) {
+  await context.propose([{ path: STATE_PROPOSALS_PATH, content: stateProposalFile(rows) }]);
 }
 
 const createStateProposalAction: StoryActionHandler<ReturnType<typeof createStateProposalInput.parse>> = async (input, context) => {
@@ -874,22 +806,16 @@ const createStateProposalAction: StoryActionHandler<ReturnType<typeof createStat
   const manuscript = findSceneManuscript(story.entities.values(), scene)?.body ?? '';
   const proposal = createStateEvent(input, scene, narrativeOrderOf(story, scene.id), fnv1aHash(manuscript));
   validateStateEventReferences(proposal.event, story.entities);
-  const { rows, revision } = await readStateProposals(context.reader);
+  const { rows } = await readStateProposals(context.reader);
   if (rows.some(row => row.id === proposal.id))
     throw Object.assign(new Error(`State proposal already exists: ${proposal.id}`), { code: 'proposal_conflict' });
-  await proposeStateProposalsWrite(
-    context,
-    revision,
-    [...rows, storedProposal(proposal)],
-    `Propose world-state event for ${scene.id}`,
-    input,
-  );
+  await proposeStateProposalsWrite(context, [...rows, storedProposal(proposal)]);
   return proposal;
 };
 
 const updateStateProposalAction: StoryActionHandler<ReturnType<typeof updateStateProposalInput.parse>> = async (input, context) => {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
-  const { rows, revision } = await readStateProposals(context.reader);
+  const { rows } = await readStateProposals(context.reader);
   const index = rows.findIndex(row => row.id === input.id);
   const stored = rows[index];
   if (!stored) throw moduleActionInputError(`State proposal not found: ${input.id}`);
@@ -903,20 +829,19 @@ const updateStateProposalAction: StoryActionHandler<ReturnType<typeof updateStat
   updated.createdAt = prior.createdAt;
   updated.history = [...prior.history, { action: 'edited', at: updated.updatedAt, event: updated.event }];
   rows[index] = storedProposal(updated, rows[index]);
-  await proposeStateProposalsWrite(context, revision, rows, `Edit world-state proposal ${prior.id}`, input);
+  await proposeStateProposalsWrite(context, rows);
   return updated;
 };
 
 const approveStateProposalAction: StoryActionHandler<ReturnType<typeof decideStateProposalInput.parse>> = async (input, context) => {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
-  const { rows, revision } = await readStateProposals(context.reader);
+  const { rows } = await readStateProposals(context.reader);
   const index = rows.findIndex(row => row.id === input.id);
   const stored = rows[index];
   if (!stored) throw moduleActionInputError(`State proposal not found: ${input.id}`);
   const prior = normalizeStoredProposal(stored);
   const scene = story.entities.get(String(prior.event.sceneId));
   if (scene?.type !== 'scene') throw moduleActionInputError('State proposal scene not found');
-  const manuscriptPath = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
   const manuscript = findSceneManuscript(story.entities.values(), scene)?.body ?? '';
   assertStateProposalFresh(prior, fnv1aHash(manuscript));
   validateStateEventReferences(prior.event, story.entities);
@@ -932,33 +857,16 @@ const approveStateProposalAction: StoryActionHandler<ReturnType<typeof decideSta
     history: [...prior.history, { action: 'approved', at: now, event }],
   };
   rows[index] = storedProposal(updatedProposal, rows[index]);
-  const sceneFile = await readTextFile(context.reader, scene.filePath);
-  if (sceneFile.revision === null) throw new TypeError(`Scene file is missing: ${scene.filePath}`);
   const sceneRaw = { ...scene.raw, state_events: [...rawEvents, event] };
-  const operation = buildOperation({
-    reader: context.reader,
-    reads: [
-      { path: scene.filePath, revision: sceneFile.revision },
-      { path: STATE_PROPOSALS_PATH, revision },
-      ...(manuscriptPath ? [{ path: manuscriptPath, revision: story.revisions.get(manuscriptPath) ?? null }] : []),
-    ],
-    writes: [
-      { path: scene.filePath, revision: sceneFile.revision, content: serializeEntityYaml(sceneRaw) },
-      { path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) },
-    ],
-    ...(typeof prior.event.eventId === 'string'
-      ? { readScopes: [{ prefix: 'plot', revision: await snapshotScopeRevision(context.reader, 'plot') }] }
-      : {}),
-    message: `Confirm world-state event from proposal ${prior.id}`,
-    effect: 'metadata',
-    operationId: requestedOperationId(input),
-  });
-  await context.propose([operation]);
+  await context.propose([
+    { path: scene.filePath, content: serializeEntityYaml(sceneRaw) },
+    { path: STATE_PROPOSALS_PATH, content: stateProposalFile(rows) },
+  ]);
   return updatedProposal;
 };
 
 const rejectStateProposalAction: StoryActionHandler<ReturnType<typeof decideStateProposalInput.parse>> = async (input, context) => {
-  const { rows, revision } = await readStateProposals(context.reader);
+  const { rows } = await readStateProposals(context.reader);
   const index = rows.findIndex(row => row.id === input.id);
   const stored = rows[index];
   if (!stored) throw moduleActionInputError(`State proposal not found: ${input.id}`);
@@ -972,7 +880,7 @@ const rejectStateProposalAction: StoryActionHandler<ReturnType<typeof decideStat
     history: [...prior.history, { action: 'rejected', at: now, event: prior.event }],
   };
   rows[index] = storedProposal(updated, rows[index]);
-  await proposeStateProposalsWrite(context, revision, rows, `Reject world-state proposal ${prior.id}`, input);
+  await proposeStateProposalsWrite(context, rows);
   return updated;
 };
 
@@ -981,7 +889,7 @@ const markStaleStateProposalsAction: StoryActionHandler<ReturnType<typeof markSt
   const scene = story.entities.get(input.sceneId);
   if (scene?.type !== 'scene') throw moduleActionInputError('Scene not found');
   const hash = fnv1aHash(findSceneManuscript(story.entities.values(), scene)?.body ?? '');
-  const { rows, revision } = await readStateProposals(context.reader);
+  const { rows } = await readStateProposals(context.reader);
   const changed: StateProposal[] = [];
   for (const [index, row] of rows.entries()) {
     const proposal = normalizeStoredProposal(row);
@@ -997,7 +905,7 @@ const markStaleStateProposalsAction: StoryActionHandler<ReturnType<typeof markSt
     changed.push(updated);
   }
   if (!changed.length) return [];
-  await proposeStateProposalsWrite(context, revision, rows, `Mark stale world-state proposals for ${scene.id}`, input);
+  await proposeStateProposalsWrite(context, rows);
   return changed;
 };
 
@@ -1012,19 +920,14 @@ const narrativeInput: ValueSchema<NarrativeChangeSet> = {
 };
 const proposeNarrativeChangeSetAction: StoryActionHandler<NarrativeChangeSet> = async (input, context) => {
   const source = identifyNarrativeChangeSet(context, input);
-  const existingResult = await context.invoke('core.proposals.get', { proposalId: source.coreProposalId });
-  if (existingResult.ok) {
-    const replayed = verifyNarrativeChangeSetReplay(existingResult.data, source);
-    return withActionProposal(replayed.summary, replayed.proposal);
-  }
-  if (!new Set(['PROPOSAL_NOT_FOUND', 'proposal_not_found']).has(existingResult.error.code)) {
-    throw Object.assign(new Error(`Unable to verify existing Core proposal identity: ${existingResult.error.message}`), {
-      code: existingResult.error.code,
-    });
+  const existing = await context.findChangeSet?.(source.proposalId);
+  if (existing) {
+    context.reuse(existing.reference);
+    return verifyNarrativeChangeSetReplay(existing, source);
   }
   const converted = await buildNarrativeChangeProposal(context, input, source);
-  await context.propose(converted.operations, converted.evidence, converted.proposalId);
-  return converted.summary;
+  const reference = await context.propose(converted.writes, converted.evidence, source.proposalId);
+  return { ...converted.summary, nativeChangeSet: reference };
 };
 
 const createEntityAction: StoryActionHandler<ReturnType<typeof createEntityInput.parse>> = async (input, context) => {
@@ -1089,31 +992,24 @@ const createEntityAction: StoryActionHandler<ReturnType<typeof createEntityInput
       throw moduleActionInputError('location must reference an existing location');
   }
   validateEntityReferences(story.entities, data, { duplicateIds: story.duplicateIds });
-  const referenceReads: FileRevision[] = [];
   for (const referenceId of referencedEntityIds(data)) {
     const referenced = story.entities.get(referenceId);
     if (!referenced || story.duplicateIds.has(referenceId))
       throw Object.assign(new Error(`Story reference is missing or ambiguous: ${referenceId}`), {
         code: 'operation_precondition_conflict',
       });
-    const referenceRevision = story.revisions.get(referenced.filePath);
-    if (!referenceRevision) throw new TypeError(`Referenced entity file is missing: ${referenced.filePath}`);
-    if (!referenceReads.some(entry => entry.path === referenced.filePath))
-      referenceReads.push({ path: referenced.filePath, revision: referenceRevision });
+    if (!story.revisions.get(referenced.filePath)) throw new TypeError(`Referenced entity file is missing: ${referenced.filePath}`);
   }
   const path = pathForEntity(type, id, data);
   const current = await readTextFile(context.reader, path);
   if (current.revision !== null) throw Object.assign(new Error(`File already exists: ${path}`), { code: 'entity_conflict' });
-  const filesToWrite: ProposedWrite[] = [{ path, revision: null, content: serializeEntityYaml(data) }];
-  const readPaths = new Set([path]);
+  const filesToWrite: ProposedWrite[] = [{ path, content: serializeEntityYaml(data) }];
   if (manuscript) {
     const manuscriptFile = await readTextFile(context.reader, manuscript.path);
     if (manuscriptFile.revision !== null)
       throw Object.assign(new Error(`File already exists: ${manuscript.path}`), { code: 'entity_conflict' });
     filesToWrite.push(manuscript);
-    readPaths.add(manuscript.path);
   }
-  const reads: FileRevision[] = [{ path, revision: null }];
   if (type === 'scene') {
     const hasPosition = input.position !== undefined;
     if (hasPosition && (!Number.isInteger(input.position) || (input.position as number) < 1))
@@ -1127,42 +1023,18 @@ const createEntityAction: StoryActionHandler<ReturnType<typeof createEntityInput
         story.documentOrderByEntityId,
       );
       data.order = orderKeyAt(finalIds.indexOf(id) + 1);
-      filesToWrite[0] = { path, revision: null, content: serializeEntityYaml(data) };
+      filesToWrite[0] = { path, content: serializeEntityYaml(data) };
       for (const sceneId of finalIds) {
         if (sceneId === id) continue;
         const sibling = requireStoryEntity(story, sceneId);
-        const revision = story.revisions.get(sibling.filePath);
-        if (!revision) throw new TypeError(`Scene file is missing: ${sibling.filePath}`);
-        reads.push({ path: sibling.filePath, revision });
         const nextOrder = orderKeyAt(finalIds.indexOf(sceneId) + 1);
         if (sibling.raw.order !== nextOrder) {
-          filesToWrite.push({
-            path: sibling.filePath,
-            revision,
-            content: serializeEntityYaml({ ...sibling.raw, order: nextOrder }),
-          });
+          filesToWrite.push({ path: sibling.filePath, content: serializeEntityYaml({ ...sibling.raw, order: nextOrder }) });
         }
       }
     }
   }
-  for (const parentId of [data.volume, data.chapter]) {
-    if (typeof parentId === 'string') {
-      const parent = story.entities.get(parentId);
-      if (parent) reads.push({ path: parent.filePath, revision: story.revisions.get(parent.filePath) ?? null });
-    }
-  }
-  for (const filePath of readPaths) if (!reads.some(entry => entry.path === filePath)) reads.push({ path: filePath, revision: null });
-  const completeReads = [...new Map([...reads, ...referenceReads].map(entry => [entry.path, entry])).values()];
-  const operation = buildOperation({
-    reader: context.reader,
-    reads: completeReads,
-    readScopes: await storyEntityScopes(context.reader),
-    writes: filesToWrite,
-    message: `Create Story ${type} ${id}`,
-    effect: type === 'scene' || type === 'chapter' || type === 'volume' ? 'structure' : 'metadata',
-    operationId: requestedOperationId(input),
-  });
-  await context.propose([operation]);
+  await context.propose(filesToWrite);
   return { id, type, name: typeof data.name === 'string' ? data.name : undefined, tags: data.tags, filePath: path, raw: data };
 };
 
@@ -1175,7 +1047,7 @@ function requireStoryEntityProjection(current: StoryEntity, raw: ObjectValue): S
 
 async function proposeEntityMetadataUpdate(
   input: ObjectValue,
-  context: ModuleActionContext,
+  context: StoryContext,
   options: {
     id: string;
     patch: ObjectValue;
@@ -1195,20 +1067,11 @@ async function proposeEntityMetadataUpdate(
     context,
     id: current.id,
     patch,
-    ...(options.requireScene ? { effect: 'metadata' as const } : {}),
   });
-  const freshness = Object.hasOwn(patch, 'notes')
+  const staled = Object.hasOwn(patch, 'notes')
     ? await staleSuggestionsForNotesEdit(context, current.id, current.raw.notes, update.raw.notes)
-    : { reads: [], writes: [] };
-  const operation = buildOperation({
-    reader: context.reader,
-    operationId: requestedOperationId(input),
-    reads: [...update.reads, ...freshness.reads],
-    writes: [{ path: update.path, revision: update.revision, content: update.content }, ...freshness.writes],
-    message: `${options.messagePrefix} ${current.id}`,
-    effect: 'metadata',
-  });
-  await context.propose([operation]);
+    : [];
+  await context.propose([{ path: update.path, content: update.content }, ...staled]);
   const next = requireStoryEntityProjection(current, update.raw);
   return { ...next, revision: sourceEntityRevision(next) };
 }
@@ -1557,17 +1420,9 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         if (!item) throw Object.assign(new Error('Finding changed; refresh review'), { code: 'stale_source' });
         const status: NarrativeDisposition = input.status;
         const reason = input.reason.trim();
-        const { rows, revision } = await readModuleRows<NarrativeDecision>(context, REVIEW_PATH);
+        const { rows } = await readModuleRows<NarrativeDecision>(context, REVIEW_PATH);
         const decision = { id: item.id, status, reason, evidence: item.evidence };
-        await writeModuleRows(
-          context,
-          REVIEW_PATH,
-          revision,
-          [...rows.filter(row => row.id !== item.id), decision],
-          `Review narrative finding ${item.id}`,
-          requestedOperationId(input),
-          item.evidence,
-        );
+        await writeModuleRows(context, REVIEW_PATH, [...rows.filter(row => row.id !== item.id), decision]);
         return decision;
       },
     ),

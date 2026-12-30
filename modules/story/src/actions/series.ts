@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { ModuleActionContext } from '@codexia/contracts';
 import { declaredInput, moduleActionInputError } from '@codexia/module-runtime/module-actions';
 import { z } from 'zod/v4';
+import type { StoryContext } from '../changes.js';
 import { mergeSeriesOverlay } from '../domain/index.js';
-import { buildOperation, isRecord, type ObjectValue, readTextFile, stableJson } from '../operations.js';
+import { isRecord, type ObjectValue, readTextFile, stableJson } from '../operations.js';
 import { readStorySnapshot } from '../snapshot.js';
-import { assertSourceRevision, requestedOperationId, requiredText, revisionFields, slugifyHint } from './support.js';
+import { assertSourceRevision, requiredText, revisionFields, slugifyHint } from './support.js';
 
 const seriesId = requiredText.describe('Series ID');
 export const seriesGetInput = declaredInput(z.looseObject({ id: seriesId }));
@@ -52,7 +52,7 @@ type SeriesSettings = { version: 1; series: SeriesRecord[]; bindings: WorkSeries
 function emptySeriesSettings(): SeriesSettings {
   return { version: 1, series: [], bindings: [] };
 }
-async function readSeriesSettings(context: ModuleActionContext): Promise<{ settings: SeriesSettings; revision: string | null }> {
+async function readSeriesSettings(context: StoryContext): Promise<{ settings: SeriesSettings; revision: string | null }> {
   const file = await readTextFile(context.reader, SERIES_SETTINGS_PATH);
   if (!file.content.trim()) return { settings: emptySeriesSettings(), revision: file.revision };
   const parsed: unknown = JSON.parse(file.content);
@@ -96,27 +96,11 @@ function assertSeriesSettings(settings: SeriesSettings): void {
   }
 }
 
-async function proposeSeriesSettings(
-  context: ModuleActionContext,
-  settings: SeriesSettings,
-  revision: string | null,
-  message: string,
-  operationId?: string,
-) {
-  assertSeriesSettings(settings);
-  const operation = buildOperation({
-    reader: context.reader,
-    reads: [{ path: SERIES_SETTINGS_PATH, revision }],
-    writes: [{ path: SERIES_SETTINGS_PATH, revision, content: stableJson(settings) }],
-    message,
-    effect: 'settings',
-    operationId,
-  });
-  await context.propose([operation]);
-  return settings;
+async function proposeSeriesSettings(context: StoryContext, settings: SeriesSettings) {
+  await context.propose([{ path: SERIES_SETTINGS_PATH, content: stableJson(settings) }]);
 }
 
-type ActionHandler<T = ObjectValue> = (input: T, context: ModuleActionContext) => Promise<unknown>;
+type ActionHandler<T = ObjectValue> = (input: T, context: StoryContext) => Promise<unknown>;
 
 export const seriesList: ActionHandler = async (_input, context) => (await readSeriesSettings(context)).settings.series;
 
@@ -137,7 +121,7 @@ export const seriesCreate: ActionHandler<ReturnType<typeof seriesCreateInput.par
     createdAt: new Date().toISOString(),
   };
   settings.series.push(created);
-  await proposeSeriesSettings(context, settings, revision, `Create Story series ${created.id}`, requestedOperationId(input));
+  await proposeSeriesSettings(context, settings);
   return created;
 };
 
@@ -158,7 +142,7 @@ export const seriesUpdate: ActionHandler<ReturnType<typeof seriesUpdateInput.par
   };
   if (!next.name || !next.bibleProjectId) throw moduleActionInputError('Series name and stable bibleProjectId are required');
   settings.series[index] = next;
-  await proposeSeriesSettings(context, settings, revision, `Update Story series ${next.id}`, requestedOperationId(input));
+  await proposeSeriesSettings(context, settings);
   return next;
 };
 
@@ -169,7 +153,7 @@ export const seriesDelete: ActionHandler<ReturnType<typeof seriesDeleteInput.par
   settings.series = settings.series.filter(series => series.id !== input.id);
   if (settings.series.length === before) throw moduleActionInputError(`Series not found: ${input.id}`);
   settings.bindings = settings.bindings.filter(binding => binding.seriesId !== input.id);
-  await proposeSeriesSettings(context, settings, revision, `Delete Story series ${input.id}`, requestedOperationId(input));
+  await proposeSeriesSettings(context, settings);
   return { removed: true };
 };
 
@@ -197,7 +181,7 @@ export const seriesBindingUpdate: ActionHandler<ReturnType<typeof seriesBindingU
   const index = settings.bindings.findIndex(item => item.projectId === projectId);
   if (index < 0) settings.bindings.push(binding);
   else settings.bindings[index] = binding;
-  await proposeSeriesSettings(context, settings, revision, `Bind work to Story series ${series.id}`, requestedOperationId(input));
+  await proposeSeriesSettings(context, settings);
   return { binding, bibleProjectId: series.bibleProjectId };
 };
 
@@ -210,7 +194,7 @@ export const seriesBindingDelete: ActionHandler<ReturnType<typeof seriesBindingD
   settings.bindings = settings.bindings.filter(item => item.projectId !== projectId);
   const series = settings.series.find(item => item.id === prior.seriesId);
   if (series?.memberProjectIds) series.memberProjectIds = series.memberProjectIds.filter(id => id !== projectId);
-  await proposeSeriesSettings(context, settings, revision, 'Remove Story series binding', requestedOperationId(input));
+  await proposeSeriesSettings(context, settings);
   return { removed: true };
 };
 

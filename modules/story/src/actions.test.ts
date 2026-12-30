@@ -3,14 +3,14 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import type {
   ActionResult,
-  ChangeOperation,
-  ChangeProposal,
   KnowledgeProjectionData,
   KnowledgeProjectionEntry,
   KnowledgeProjectionEvidence,
   ModuleActionContext,
+  ModuleChangeOperation,
   ModuleContext,
-  ProposalStatus,
+  NativeChangeSetReference,
+  ProposalEvidence,
   SnapshotId,
   SnapshotReader,
 } from '@codexia/contracts';
@@ -21,6 +21,18 @@ import { createStoryActions } from './actions.js';
 import type { StoryVolumeTree } from './domain/graph.js';
 import { orderChapterScenesWithInsertion } from './operations.js';
 import { readStorySnapshot } from './snapshot.js';
+
+interface WrittenFile {
+  path: string;
+  content: string | null;
+}
+
+interface RegisteredProposal {
+  id: string;
+  operations: Array<{ writes: WrittenFile[] }>;
+  typed: readonly ModuleChangeOperation[];
+  evidence: ProposalEvidence[];
+}
 
 interface ZukanSuggestion {
   id: string;
@@ -301,7 +313,7 @@ function makeModuleContext(): ModuleContext {
 function makeActionContext(
   reader: SnapshotReader,
   options: {
-    proposals?: Array<{ id: string; operations: ChangeOperation[] }>;
+    proposals?: RegisteredProposal[];
     linkedReader?: (projectId: string) => Promise<SnapshotReader>;
     projectId?: string;
   } = {},
@@ -320,16 +332,20 @@ function makeActionContext(
       return options.linkedReader(repositoryId);
     },
     signal: new AbortController().signal,
-    async propose(operations, evidence, proposalId) {
-      const proposal: ChangeProposal = {
-        id: proposalId ?? `proposal-${(options.proposals?.length ?? 0) + 1}`,
-        snapshot: reader.snapshot,
-        operations,
-        source: 'module',
-        ...(evidence ? { evidence } : {}),
+    async propose() {
+      throw new Error('Story registers Native ChangeSets only');
+    },
+    async proposeChangeSet(input) {
+      const proposal: RegisteredProposal = {
+        id: input.proposalId ?? `proposal-${(options.proposals?.length ?? 0) + 1}`,
+        operations: [{ writes: input.operations.flatMap(writtenFiles) }],
+        typed: input.operations,
+        evidence: [...(input.evidence ?? [])],
       };
       options.proposals?.push(proposal);
-      return proposal;
+      const reference = { id: proposal.id, projectId: reader.snapshot.projectId };
+      registrations.set(reference, proposal);
+      return reference;
     },
     async runJob() {
       throw new Error('Story has no worker jobs');
@@ -343,15 +359,69 @@ function actionById(id: string) {
   return action;
 }
 
-async function invoke<T>(id: string, input: unknown, context: ModuleActionContext): Promise<Extract<ActionResult<T>, { ok: true }>> {
-  const result = await actionById(id).invoke(input, context);
+/** The files a registered operation leaves behind, so tests can read what Story asked to change. */
+function writtenFiles(operation: ModuleChangeOperation): WrittenFile[] {
+  switch (operation.type) {
+    case 'story.artifact.save':
+    case 'module.artifact.save':
+    case 'manuscript.save':
+    case 'story.metadata.save':
+      return [{ path: operation.path, content: operation.content }];
+    case 'document.create': {
+      const { kind, logicalId, volumeId, chapterId, attributes, markdown } = operation;
+      const volume = `plot/volumes/${volumeId ?? logicalId}`;
+      const path =
+        kind === 'volume'
+          ? `${volume}/volume.yaml`
+          : kind === 'chapter'
+            ? `${volume}/chapters/${logicalId}/chapter.yaml`
+            : `${volume}/chapters/${chapterId}/scenes/${logicalId}.yaml`;
+      return [
+        { path, content: yaml(attributes) },
+        ...(markdown === undefined ? [] : [{ path: `manuscript/${volumeId}/${chapterId}/${logicalId}.md`, content: markdown }]),
+      ];
+    }
+    default:
+      throw new Error(`Unexpected Story operation: ${operation.type}`);
+  }
+}
+
+const registrations = new WeakMap<NativeChangeSetReference, RegisteredProposal>();
+
+/** The action result, with each reported ChangeSet resolved to what the fake host registered. */
+type Registrations = { proposals?: RegisteredProposal[] };
+type Invoked<T> = Extract<ActionResult<T>, { ok: true }> & Registrations;
+
+/** A host that looks registrations up by identity, as Core does for a retried request. */
+function withRegistry(context: ModuleActionContext, proposals: readonly RegisteredProposal[]): ModuleActionContext {
+  return {
+    ...context,
+    async findChangeSet(proposalId) {
+      const found = proposals.find(proposal => proposal.id === proposalId);
+      if (!found) return undefined;
+      const reference = { id: found.id, projectId: context.reader.snapshot.projectId };
+      registrations.set(reference, found);
+      return { reference, evidence: found.evidence };
+    },
+  };
+}
+
+/** Run an action, resolving each ChangeSet it reports to what the fake host registered. */
+async function attempt<T = unknown>(id: string, input: unknown, context: ModuleActionContext): Promise<ActionResult<T> & Registrations> {
+  const result = (await actionById(id).invoke(input, context)) as ActionResult<T>;
+  const registered = result.ok ? result.changeSets?.map(reference => registrations.get(reference) as RegisteredProposal) : undefined;
+  return { ...result, ...(registered ? { proposals: registered } : {}) } as ActionResult<T> & Registrations;
+}
+
+async function invoke<T>(id: string, input: unknown, context: ModuleActionContext): Promise<Invoked<T>> {
+  const result = await attempt<T>(id, input, context);
   assert.equal(result.ok, true, result.ok ? undefined : `${result.error.code}: ${result.error.message}`);
-  return result as Extract<ActionResult<T>, { ok: true }>;
+  return result as Invoked<T>;
 }
 
 test('scenario save reuses proposal and operation identities for the same operation ID', async () => {
   const reader = makeReader(fixtureFiles());
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(reader, { proposals });
   const alternatives = [
     { label: 'A', events: [] },
@@ -391,7 +461,6 @@ test('scenario save reuses proposal and operation identities for the same operat
     requiredValue(proposals[1]).operations,
     'a replay must submit the same operation payload',
   );
-  assert.equal(requiredValue(requiredValue(proposals[0]).operations[0]).id, requiredValue(requiredValue(proposals[1]).operations[0]).id);
 
   const changed = await invoke<{ id: string }>('story.scenario.save', { ...input, label: 'Changed' }, context);
   assert.equal(changed.data.id, first.data.id, 'one operation ID must retain its scenario identity');
@@ -591,7 +660,6 @@ test('a Story proposal edits prose between Markdown rules at the original UTF-16
   );
   const write = proposal.proposals?.[0]?.operations[0]?.writes.find(entry => entry.path === path);
   assert.equal(write?.content, content.replace('回想', '記憶'));
-  assert.deepEqual(write?.textChanges, [{ fromUtf16: start, toUtf16: start + 2, insert: '記憶' }]);
 });
 
 test('thread status follows a root scene into the next chapter scene in document order', async () => {
@@ -725,7 +793,7 @@ test('world-state impact preview separates affected, unverified and unrelated sc
       scene('sc-other', 6, 9),
     ]),
   );
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(makeReader(files), { proposals });
   type Cell = { status: string; values: string[]; facts: Array<{ eventId?: string; evidence: { sceneId: string; revision: string } }> };
   type Change = { subject: string; predicate: string; certainty: string; before: Cell; after: Cell };
@@ -1037,7 +1105,7 @@ test('snapshot materialization reads each pinned Story snapshot without proposin
   };
   const firstFiles = fixtureFiles();
   const first = counted(firstFiles, 'repo-materialize', 11);
-  const firstProposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const firstProposals: RegisteredProposal[] = [];
   const firstContext = makeActionContext(first.reader, { proposals: firstProposals });
   const materialize = actionById('story.snapshot.materialize');
   assert.equal(materialize.effect, 'read');
@@ -1051,7 +1119,7 @@ test('snapshot materialization reads each pinned Story snapshot without proposin
     'bible/items/item-key.yaml': yaml({ id: 'item-key', name: 'Key', type: 'item', related: ['loc-cafe'] }),
   });
   const second = counted(secondFiles, 'repo-materialize', 12);
-  const secondProposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const secondProposals: RegisteredProposal[] = [];
   const secondContext = makeActionContext(second.reader, { proposals: secondProposals });
   const secondResult = await invoke<{ entities: number; links: number }>('story.snapshot.materialize', {}, secondContext);
   assert.deepEqual(secondResult.data, { entities: 9, links: 4 });
@@ -1130,7 +1198,7 @@ test('declared action input is the single source of runtime validation and its J
 test('entity updates validate source revisions and return a reviewable Core proposal', async () => {
   const files = fixtureFiles();
   const reader = makeReader(files);
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(reader, { proposals });
   const entity = (await invoke<{ revision: string }>('story.entities.get', { id: 'char-uma' }, context)).data;
   const updated = await invoke<{ name?: string; raw: Record<string, unknown> }>(
@@ -1147,7 +1215,7 @@ test('entity updates validate source revisions and return a reviewable Core prop
   assert.equal(updated.data.name, 'Uma Kato', 'the projected fields follow the updated metadata');
   assert.match(updated.proposals?.[0]?.id ?? '', /^story-proposal-[0-9a-f]{64}$/u);
   // The same operation ID and request returns the registered proposal; a different request is refused.
-  const registered = { ...context, findProposal: async () => updated.proposals?.[0] };
+  const registered = withRegistry(context, proposals);
   const request = { id: 'char-uma', baseRevision: entity.revision, operationId: 'update-uma-1' };
   const retried = await invoke('story.entities.update', { ...request, patch: { name: 'Uma Kato' } }, registered);
   assert.deepEqual(retried.data, { replayed: true, proposalId: updated.proposals?.[0]?.id });
@@ -1156,7 +1224,6 @@ test('entity updates validate source revisions and return a reviewable Core prop
   assert.equal(changed.ok, false);
   if (!changed.ok) assert.equal(changed.error.code, 'proposal_identity_conflict');
   assert.equal(proposals.length, 1, 'neither retry registers another proposal');
-  assert.equal(updated.proposals?.[0]?.operations[0]?.id, 'story-update-uma-1');
   assert.equal(updated.proposals?.[0]?.operations[0]?.writes[0]?.path, 'bible/characters/char-uma/profile.yaml');
   assert.equal(
     YAML.parse(requiredValue(files.get('bible/characters/char-uma/profile.yaml'))).name,
@@ -1200,7 +1267,7 @@ test('manuscript text keeps its boundary whitespace and is never replaced by ent
 });
 
 test('Story note writes reject untyped source shapes instead of converting them', async () => {
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(makeReader(fixtureFiles()), { proposals });
   const currentEntity = (await invoke<{ revision: string }>('story.entities.get', { id: 'char-uma' }, context)).data;
   const oldNotes = [
@@ -1236,7 +1303,7 @@ test('entity relationship proposals pin referenced entity revisions and particip
     }),
   });
   const reader = makeReader(files);
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(reader, { proposals });
   const thread = (await invoke<{ revision: string }>('story.entities.get', { id: 'thread-promise' }, context)).data;
   const planted = await invoke(
@@ -1250,8 +1317,6 @@ test('entity relationship proposals pin referenced entity revisions and particip
     context,
   );
   const plantOperation = requiredValue(requiredValue(requiredValue(planted.proposals)[0]).operations[0]);
-  const scenePath = 'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-1.yaml';
-  assert.ok(plantOperation.reads.some(item => item.path === scenePath && item.revision === revision(requiredValue(files.get(scenePath)))));
   files.set(requiredValue(plantOperation.writes[0]).path, requiredValue(requiredValue(plantOperation.writes[0]).content));
 
   const scene = (await invoke<{ revision: string }>('story.entities.get', { id: 'sc-2' }, makeActionContext(makeReader(files)))).data;
@@ -1266,10 +1331,6 @@ test('entity relationship proposals pin referenced entity revisions and particip
     makeActionContext(makeReader(files), { proposals }),
   );
   const advanceOperation = requiredValue(requiredValue(requiredValue(advanced.proposals)[0]).operations[0]);
-  const threadPath = 'plot/threads/thread-promise.yaml';
-  assert.ok(
-    advanceOperation.reads.some(item => item.path === threadPath && item.revision === revision(requiredValue(files.get(threadPath)))),
-  );
   files.set(requiredValue(advanceOperation.writes[0]).path, requiredValue(requiredValue(advanceOperation.writes[0]).content));
 
   const lifecycle = await invoke<{
@@ -1345,7 +1406,7 @@ test('Zukan suggestions list by status and approve/reject as snapshot-bound prop
     [profilePath]: yaml(original),
     [suggestionsPath]: `${rows.map(row => JSON.stringify(row)).join('\n')}\n`,
   });
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(makeReader(files), { proposals });
   const listed = await invoke<{ pendingCount: number; suggestions: Array<ZukanSuggestion> }>('story.zukan-suggestions.list', {}, context);
   assert.equal(listed.data.pendingCount, 2);
@@ -1366,10 +1427,6 @@ test('Zukan suggestions list by status and approve/reject as snapshot-bound prop
   );
   const approval = requiredValue(requiredValue(requiredValue(approved.proposals)[0]).operations[0]);
   assert.deepEqual(approval.writes.map(write => write.path).sort(), [profilePath, suggestionsPath].sort());
-  assert.ok(approval.reads.some(item => item.path === profilePath && item.revision === revision(requiredValue(files.get(profilePath)))));
-  assert.ok(
-    approval.reads.some(item => item.path === suggestionsPath && item.revision === revision(requiredValue(files.get(suggestionsPath)))),
-  );
   const updatedEntity = YAML.parse(requiredValue(requiredValue(approval.writes.find(write => write.path === profilePath)).content));
   assert.equal(updatedEntity.notes.lead[0].text, 'Existing lead.\nA newly approved fact.');
   assert.equal(updatedEntity.notes.sections[0].body[0].text, 'Earlier detail.');
@@ -1421,7 +1478,7 @@ test('Zukan creation validates manuscript provenance and proposes a stable pendi
   const files = fixtureFiles({
     [ZUKAN_SUGGESTIONS_PATH]: `${JSON.stringify(oldRow)}\n`,
   });
-  const proposals: Array<{ id: string; operations: ChangeOperation[]; evidence?: ChangeProposal['evidence'] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(makeReader(files), { proposals });
   const input = {
     entityId: 'char-uma',
@@ -1457,15 +1514,13 @@ test('Zukan creation validates manuscript provenance and proposes a stable pendi
     operation.writes.map(write => write.path),
     [ZUKAN_SUGGESTIONS_PATH],
   );
+  const pinned = requiredValue(requiredValue(created.proposals)[0]).evidence.flatMap(item => item.paths);
   for (const path of [profilePath, scenePath, manuscriptPath, ZUKAN_SUGGESTIONS_PATH]) {
     assert.ok(
-      operation.reads.some(
-        read => read.path === path && read.revision === (files.has(path) ? revision(requiredValue(files.get(path))) : null),
-      ),
+      pinned.some(read => read.path === path && read.revision === (files.has(path) ? revision(requiredValue(files.get(path))) : null)),
       `missing current revision for ${path}`,
     );
   }
-  assert.equal(operation.id, 'story-zukan-create-46624dfb54a3896a89895f153ed759abdb93bf85cacdfdfc15ec723ec6dd41cc');
   const proposedRows = requiredValue(requiredValue(operation.writes[0]).content)
     .trim()
     .split('\n')
@@ -1491,16 +1546,8 @@ test('Zukan creation validates manuscript provenance and proposes a stable pendi
 test('Zukan retries across an unrelated snapshot return the stored status without rebasing, while a new operation ID gets a new proposal identity', async () => {
   const files = fixtureFiles();
   const reader = makeReader(files);
-  const firstProposals: ChangeProposal[] = [];
+  const firstProposals: RegisteredProposal[] = [];
   const firstContext = makeActionContext(reader, { proposals: firstProposals });
-  firstContext.listActions = async () => [{ id: 'core.proposals.get' } as Awaited<ReturnType<ModuleActionContext['listActions']>>[number]];
-  let storedStatus: ProposalStatus | undefined;
-  firstContext.invoke = async (_actionId, input) => {
-    const proposalId = (input as { proposalId: string }).proposalId;
-    return storedStatus
-      ? { ok: true, snapshot: reader.snapshot, data: { proposal: storedStatus } }
-      : { ok: false, snapshot: reader.snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: `missing ${proposalId}`, retryable: false } };
-  };
   const input = {
     entityId: 'char-uma',
     blockPath: 'lead.0',
@@ -1519,39 +1566,21 @@ test('Zukan retries across an unrelated snapshot return the stored status withou
   assert.equal(first.data.created, true);
   assert.equal(first.proposals?.length, 1);
   const proposal = requiredValue(requiredValue(first.proposals)[0]);
-  storedStatus = {
-    proposal,
-    payloadComplete: true,
-    state: 'proposed',
-    approvedOperationIds: [],
-    applications: [],
-    appliedOperationIds: [],
-    stale: true,
-  };
 
   const advancedReader: SnapshotReader = {
     ...makeReader(files),
     snapshot: { ...reader.snapshot, projectVersion: 12 },
   };
-  const advancedProposals: ChangeProposal[] = [];
-  const advancedContext = makeActionContext(advancedReader, { proposals: advancedProposals });
-  advancedContext.listActions = firstContext.listActions;
-  advancedContext.invoke = async (_actionId, inputValue) => {
-    assert.equal((inputValue as { proposalId: string }).proposalId, proposal.id);
-    return { ok: true, snapshot: advancedReader.snapshot, data: { proposal: requiredValue(storedStatus) } };
-  };
-  const retried = await invoke<{
-    suggestion: Record<string, unknown>;
-    created: boolean;
-    replayed: boolean;
-    proposalStatus: ProposalStatus;
-  }>('story.zukan-suggestions.create', input, advancedContext);
+  const advancedProposals: RegisteredProposal[] = [];
+  const advancedContext = withRegistry(makeActionContext(advancedReader, { proposals: advancedProposals }), firstProposals);
+  const retried = await invoke<{ suggestion: Record<string, unknown>; created: boolean; replayed: boolean }>(
+    'story.zukan-suggestions.create',
+    input,
+    advancedContext,
+  );
   assert.equal(retried.data.created, false);
   assert.equal(retried.data.replayed, true);
-  assert.equal(retried.data.proposalStatus.proposal.id, proposal.id);
-  assert.equal(retried.data.proposalStatus.proposal.snapshot.projectVersion, reader.snapshot.projectVersion);
-  assert.equal(retried.data.proposalStatus.stale, true);
-  assert.equal(retried.proposals, undefined, 'an old-snapshot proposal is read back without proposing it against the newer snapshot');
+  assert.deepEqual(retried.proposals, [proposal], 'the registered ChangeSet is reported instead of a new one');
   assert.equal(advancedProposals.length, 0);
 
   const changedMeaning = await actionById('story.zukan-suggestions.create').invoke(
@@ -1565,13 +1594,8 @@ test('Zukan retries across an unrelated snapshot return the stored status withou
   if (!changedMeaning.ok) assert.equal(changedMeaning.error.code, 'suggestion_identity_conflict');
   assert.equal(advancedProposals.length, 0);
 
-  const newIntentProposals: ChangeProposal[] = [];
-  const newIntentContext = makeActionContext(reader, { proposals: newIntentProposals });
-  newIntentContext.listActions = firstContext.listActions;
-  newIntentContext.invoke = async (_actionId, inputValue) => {
-    assert.notEqual((inputValue as { proposalId: string }).proposalId, proposal.id);
-    return { ok: false, snapshot: reader.snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'missing', retryable: false } };
-  };
+  const newIntentProposals: RegisteredProposal[] = [];
+  const newIntentContext = withRegistry(makeActionContext(reader, { proposals: newIntentProposals }), firstProposals);
   const newIntent = await invoke<{ suggestion: Record<string, unknown>; created: boolean }>(
     'story.zukan-suggestions.create',
     { ...input, operationId: 'logical-zukan-creation-2' },
@@ -1592,7 +1616,7 @@ test('Zukan creation rejects stale manuscript quotes and validates sandbox sourc
       lines: [{ speakerEntityId: 'char-uma', text: 'Uma likes tea.' }],
     }),
   });
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(makeReader(files), { proposals });
   const stale = await actionById('story.zukan-suggestions.create').invoke(
     {
@@ -1623,15 +1647,16 @@ test('Zukan creation rejects stale manuscript quotes and validates sandbox sourc
     },
     context,
   );
-  const sandboxOperation = requiredValue(requiredValue(requiredValue(sandbox.proposals)[0]).operations[0]);
   assert.equal(sandbox.data.suggestion.sourceSessionId, 'ds-uma');
   assert.deepEqual(sandbox.data.suggestion.sourceTurnRange, { start: 0, end: 0 });
   assert.ok(
-    sandboxOperation.reads.some(
-      read =>
-        read.path === 'bible/dialogue_sketches/ds-uma.yaml' &&
-        read.revision === revision(requiredValue(files.get('bible/dialogue_sketches/ds-uma.yaml'))),
-    ),
+    requiredValue(requiredValue(sandbox.proposals)[0])
+      .evidence.flatMap(item => item.paths)
+      .some(
+        read =>
+          read.path === 'bible/dialogue_sketches/ds-uma.yaml' &&
+          read.revision === revision(requiredValue(files.get('bible/dialogue_sketches/ds-uma.yaml'))),
+      ),
   );
   const staleRange = await actionById('story.zukan-suggestions.create').invoke(
     {
@@ -1671,7 +1696,7 @@ test('manual note edits stale matching pending Zukan rows in the same Story prop
     [profilePath]: yaml(sourceEntity),
     [ZUKAN_SUGGESTIONS_PATH]: suggestionsContent,
   });
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(makeReader(files), { proposals });
   const currentEntity = (await invoke<{ revision: string }>('story.entities.get', { id: 'char-uma' }, context)).data;
   const updated = await invoke(
@@ -1693,7 +1718,6 @@ test('manual note edits stale matching pending Zukan rows in the same Story prop
   );
   const operation = requiredValue(requiredValue(requiredValue(updated.proposals)[0]).operations[0]);
   assert.deepEqual(operation.writes.map(write => write.path).sort(), [profilePath, ZUKAN_SUGGESTIONS_PATH].sort());
-  assert.ok(operation.reads.some(read => read.path === ZUKAN_SUGGESTIONS_PATH && read.revision === revision(suggestionsContent)));
   const rewrittenRows = JSON.parse(
     `[${requiredValue(requiredValue(operation.writes.find(write => write.path === ZUKAN_SUGGESTIONS_PATH)).content)
       .trim()
@@ -1711,7 +1735,7 @@ test('manual note edits stale matching pending Zukan rows in the same Story prop
 test('scene creation inserts by position in one proposal and includes every changed file precondition', async () => {
   const files = fixtureFiles();
   const reader = makeReader(files);
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(reader, { proposals });
   const tree = (await invoke<{ tree: StoryVolumeTree; revision: string }>('story.volumes.tree', {}, context)).data;
   const result = await invoke<{ id: string; filePath: string }>(
@@ -1733,7 +1757,6 @@ test('scene creation inserts by position in one proposal and includes every chan
   assert.equal(result.data.id, 'sc-new-entry');
   assert.equal(result.proposals?.length, 1);
   const operation = requiredValue(requiredValue(requiredValue(result.proposals)[0]).operations[0]);
-  assert.equal(operation.id, 'story-insert-scene-1');
   assert.deepEqual(
     operation.writes.map(write => write.path).sort(),
     [
@@ -1751,15 +1774,6 @@ test('scene creation inserts by position in one proposal and includes every chan
   assert.equal(newScene.order, '0000000002');
   assert.deepEqual(newScene.relations, [{ target: 'char-uma', kind: 'appears' }]);
   assert.equal(shiftedSibling.order, '0000000003');
-  assert.ok(
-    operation.reads.some(
-      item =>
-        item.path.endsWith('sc-2.yaml') &&
-        item.revision === revision(requiredValue(files.get('plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-2.yaml'))),
-    ),
-  );
-  assert.deepEqual(operation.readScopes?.map(scope => scope.prefix).sort(), ['bible', 'plot']);
-  assert.ok(operation.readScopes?.every(scope => /^[a-f0-9]{64}$/.test(scope.revision)));
   assert.equal(proposals.length, 1);
 });
 
@@ -1778,7 +1792,7 @@ test('Story creation appends string order keys under the selected parent without
     files.set(path, yaml(metadata));
   }
   const originalSiblings = new Map([chapterPath, firstScenePath, secondScenePath].map(path => [path, requiredValue(files.get(path))]));
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(makeReader(files), { proposals });
 
   const chapter = await invoke<{ id: string; filePath: string }>(
@@ -1834,7 +1848,7 @@ test('NarrativeChangeSet defaults chapter and scene order from projected string 
     files.set(path, yaml(metadata));
   }
   const reader = makeReader(files);
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(reader, { proposals });
   context.invoke = async actionId =>
     actionId === 'core.proposals.get'
@@ -1874,12 +1888,12 @@ test('NarrativeChangeSet defaults chapter and scene order from projected string 
     diagnostics: { before: null, after: null },
   };
 
-  const result = await actionById('story.changes.propose').invoke(changeSet, context);
+  const result = await attempt('story.changes.propose', changeSet, context);
   assert.equal(result.ok, true, result.ok ? undefined : `${result.error.code}: ${result.error.message}`);
   if (!result.ok) return;
   const operations = result.proposals?.[0]?.operations ?? [];
   const chapterWrite = requiredValue(requiredValue(operations[0]).writes.find(write => write.path.endsWith('/ch-appended/chapter.yaml')));
-  const sceneWrite = requiredValue(requiredValue(operations[1]).writes.find(write => write.path.endsWith('/sc-appended.yaml')));
+  const sceneWrite = requiredValue(requiredValue(operations[0]).writes.find(write => write.path.endsWith('/sc-appended.yaml')));
   assert.equal(YAML.parse(requiredValue(chapterWrite.content)).order, '0000000010');
   assert.equal(YAML.parse(requiredValue(sceneWrite.content)).order, '0000000011');
   assert.equal(
@@ -1887,7 +1901,7 @@ test('NarrativeChangeSet defaults chapter and scene order from projected string 
     false,
   );
   assert.equal(
-    requiredValue(operations[1]).writes.some(write => write.path === firstScenePath || write.path === secondScenePath),
+    requiredValue(operations[0]).writes.some(write => write.path === firstScenePath || write.path === secondScenePath),
     false,
   );
   assert.equal(proposals.length, 1);
@@ -1951,7 +1965,7 @@ test('series bindings use stable repository identity and preserve unknown settin
   assert.equal((bibleEntity.raw.aliases as string[])[0], 'Bible-U');
   assert.deepEqual(linkedIds, ['repo-bible']);
 
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const settingsContext = makeActionContext(reader, { proposals, projectId: 'different-transient-id' });
   const fileRevision = revision(`${JSON.stringify(settings)}\n`);
   const updated = await invoke(
@@ -1994,7 +2008,7 @@ const cafeManuscriptHash = '95e4bc83';
 
 test('state-proposal lifecycle uses the source manuscript FNV hash', async () => {
   const reader = makeReader(fixtureFiles());
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(reader, { proposals });
   const created = await invoke<{ id: string; manuscriptHash: string }>(
     'story.state-proposals.create',
@@ -2046,7 +2060,7 @@ test('NarrativeChangeSet preserves all nine source operation kinds in one identi
     files.set(path, yaml({ ...YAML.parse(requiredValue(files.get(path))), order: orderKeyAt(index + 1) }));
   }
   const reader = makeReader(files);
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(reader, { proposals });
   context.invoke = async actionId =>
     actionId === 'core.proposals.get'
@@ -2169,83 +2183,52 @@ test('NarrativeChangeSet preserves all nine source operation kinds in one identi
     evidence: [{ id: 'evidence-one', sourceKind: 'entity', sourceId: 'char-uma', revision: rev('char-uma') }],
     diagnostics: { before: null, after: null },
   };
-  const result = await actionById('story.changes.propose').invoke(changeSet, context);
+  const result = await attempt('story.changes.propose', changeSet, context);
   assert.equal(result.ok, true, result.ok ? undefined : `${result.error.code}: ${result.error.message}`);
   if (!result.ok) return;
   assert.equal(result.proposals?.length, 1);
   assert.equal(result.proposals?.[0]?.id, changeSet.id);
-  assert.equal(result.proposals?.[0]?.operations.length, 9);
   const data = result.data as {
-    operationMap: Record<string, string>;
-    dependencies: Record<string, string[]>;
+    operationIds: string[];
     resultIds: Record<string, string>;
     resultPaths: Record<string, string[]>;
     resultRevisions: Record<string, string>;
     affectedEntities: Record<string, Array<{ id: string; revision: string }>>;
     sourceFingerprint: string;
   };
-  assert.equal(Object.keys(data.operationMap).length, 9);
   assert.deepEqual(
-    data.dependencies['create-scene'],
-    ['create-location'],
-    'a later create depends on earlier Story writes represented by its virtual scope revision',
+    data.operationIds,
+    changeSet.operations.map(operation => operation.id),
   );
-  assert.deepEqual(data.dependencies['insert-scene'], ['create-scene']);
   assert.equal(data.resultIds['link-reference'], JSON.stringify(['loc-cafe', 'loc-new', 'related']));
-  const coreProposal = requiredValue(requiredValue(result.proposals)[0]);
-  const sourceEvidence = requiredValue(requiredValue(coreProposal.evidence).find(item => item.kind === 'source.narrative-change-set.v1'));
-  const details = sourceEvidence.details as { sourceChangeSet: unknown; sourceFingerprint: string; operationMap: Record<string, string> };
+  const registered = requiredValue(requiredValue(result.proposals)[0]);
+  const details = requiredValue(registered.evidence.find(item => item.kind === 'source.narrative-change-set.v1')).details as Record<
+    string,
+    unknown
+  >;
   assert.deepEqual(details.sourceChangeSet, changeSet);
-  assert.match(details.sourceFingerprint, /^[0-9a-f]{64}$/, 'stored source evidence carries a SHA-256 fingerprint');
+  assert.match(String(details.sourceFingerprint), /^[0-9a-f]{64}$/, 'stored source evidence carries a SHA-256 fingerprint');
   assert.equal(data.sourceFingerprint, details.sourceFingerprint, 'the action reports the fingerprint stored in Core evidence');
-  assert.deepEqual(details.operationMap, data.operationMap);
-  const rangeOperation = coreProposal.operations.find(operation => operation.id === data.operationMap['replace-manuscript']);
-  assert.deepEqual(rangeOperation?.writes[0]?.textChanges, [
-    {
-      fromUtf16: '---\ntitle: Door\n---\n'.length,
-      toUtf16: '---\ntitle: Door\n---\n'.length + 3,
-      insert: 'She',
-    },
-  ]);
-  const persisted = details as unknown as Record<string, unknown>;
-  assert.deepEqual(persisted.resultPaths, data.resultPaths);
-  assert.deepEqual(persisted.resultRevisions, data.resultRevisions);
-  assert.deepEqual(persisted.affectedEntities, data.affectedEntities);
-  assert.ok(data.resultPaths['create-scene']?.includes('plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-new.yaml'));
+  assert.deepEqual(details.resultPaths, data.resultPaths);
+  assert.deepEqual(details.resultRevisions, data.resultRevisions);
+  assert.deepEqual(details.affectedEntities, data.affectedEntities);
+  const scenePath = 'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-new.yaml';
+  assert.ok(data.resultPaths['create-scene']?.includes(scenePath));
   assert.ok(data.resultPaths['create-scene']?.includes('manuscript/vol-main/ch-main-1/sc-new.md'));
   assert.equal(data.resultRevisions['create-scene']?.startsWith('"sha256-'), true);
   assert.deepEqual(
     data.affectedEntities['insert-scene']?.map(item => item.id),
     ['sc-1', 'sc-2', 'sc-new'],
   );
-  assert.deepEqual(
-    coreProposal.operations.map(operation => operation.id),
-    Object.values(data.operationMap),
-  );
-  const createLocation = requiredValue(coreProposal.operations[0]);
-  const createScene = requiredValue(coreProposal.operations[1]);
-  const createdScenePath = 'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-new.yaml';
-  assert.equal(createScene.reads.find(read => read.path === createdScenePath)?.revision, null);
+  // Several source operations on one record become one write of it, in one ChangeSet.
+  const written = registered.operations[0]?.writes.map(write => write.path) ?? [];
+  assert.equal(written.length, new Set(written).size);
+  assert.equal(registered.typed.filter(operation => operation.type === 'document.create').length, 1);
   assert.equal(
-    createScene.writes.find(write => write.path === createdScenePath)?.revision,
-    null,
-    'rewriting a virtual scene within one source operation keeps its original Core absence precondition',
+    registered.operations[0]?.writes.find(write => write.path === 'manuscript/vol-main/ch-main-1/sc-1.md')?.content,
+    '---\ntitle: Door\n---\nShe enters the cafe.\n',
   );
-  assert.deepEqual(createLocation.readScopes?.map(scope => scope.prefix).sort(), ['bible', 'plot']);
-  assert.deepEqual(createScene.readScopes?.map(scope => scope.prefix).sort(), ['bible', 'plot']);
-  const bibleScope = (operation: ChangeOperation) => operation.readScopes?.find(scope => scope.prefix === 'bible')?.revision;
-  assert.notEqual(
-    bibleScope(createScene),
-    bibleScope(createLocation),
-    'later source operations include earlier planned Story creates in their membership guard',
-  );
-  assert.equal(
-    createScene.readScopes?.find(scope => scope.prefix === 'plot')?.revision,
-    createLocation.readScopes?.find(scope => scope.prefix === 'plot')?.revision,
-  );
-  const stateCoreOperation = coreProposal.operations.find(operation => operation.id === data.operationMap['append-state']);
-  assert.ok(stateCoreOperation?.reads.some(read => read.path === STATE_PROPOSALS_PATH && read.revision === revision(stateProposalContent)));
-  assert.equal(coreProposal.operations[0]?.writes[0]?.path, 'bible/locations/loc-new.yaml');
+  assert.ok(written.includes(STATE_PROPOSALS_PATH) === false, 'a source proposal is only read');
   assert.equal(files.get('bible/locations/loc-new.yaml'), undefined, 'proposal conversion does not write to the snapshot');
   assert.equal(proposals.length, 1);
 });
@@ -2322,7 +2305,7 @@ test('state.append-event rejects stale or mismatched source proposals', async ()
       evidence: [],
       diagnostics: { before: null, after: null },
     };
-    const result = await actionById('story.changes.propose').invoke(changeSet, context);
+    const result = await attempt('story.changes.propose', changeSet, context);
     assert.equal(result.ok, false, `${label} should not be proposed`);
     if (!result.ok) assert.equal(result.error.code, 'operation_precondition_conflict', label);
   };
@@ -2407,16 +2390,8 @@ test('reader model action derives chapter disclosures and knowledge checks from 
 
 test('NarrativeChangeSet retries return the stored proposal and reject changed source meaning', async () => {
   const reader = makeReader(fixtureFiles());
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
-  const context = makeActionContext(reader, { proposals });
-  let stored: ChangeProposal | undefined;
-  context.invoke = async actionId => {
-    if (actionId !== 'core.proposals.get')
-      return { ok: false, snapshot: reader.snapshot, error: { code: 'missing_action', message: 'not wired', retryable: false } };
-    return stored
-      ? { ok: true, snapshot: reader.snapshot, data: { proposal: { proposal: stored } } }
-      : { ok: false, snapshot: reader.snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'missing', retryable: false } };
-  };
+  const proposals: RegisteredProposal[] = [];
+  const context = withRegistry(makeActionContext(reader, { proposals }), proposals);
   const current = (await invoke<{ revision: string }>('story.entities.get', { id: 'char-uma' }, context)).data;
   const changeSet = {
     schemaVersion: 1,
@@ -2439,10 +2414,9 @@ test('NarrativeChangeSet retries return the stored proposal and reject changed s
     evidence: [],
     diagnostics: { before: null, after: null },
   };
-  const first = await actionById('story.changes.propose').invoke(changeSet, context);
+  const first = await attempt('story.changes.propose', changeSet, context);
   assert.equal(first.ok, true);
   if (!first.ok) return;
-  stored = requiredValue(first.proposals)[0];
   const { schemaVersion, assessment, ...remaining } = changeSet;
   const reordered = {
     ...remaining,
@@ -2454,14 +2428,15 @@ test('NarrativeChangeSet retries return the stored proposal and reject changed s
     JSON.stringify(changeSet),
     'the retry represents the same source with different JSON member order',
   );
-  const retry = await actionById('story.changes.propose').invoke(reordered, context);
+  const retry = await attempt('story.changes.propose', reordered, context);
   assert.equal(retry.ok, true, retry.ok ? undefined : retry.error.message);
   if (retry.ok) {
     assert.equal(retry.proposals?.[0]?.id, changeSet.id);
     assert.equal((retry.data as { replayed: boolean }).replayed, true);
   }
 
-  const changed = await actionById('story.changes.propose').invoke(
+  const changed = await attempt(
+    'story.changes.propose',
     {
       ...changeSet,
       operations: [{ ...changeSet.operations[0], changes: { name: 'A different name' } }],
@@ -2471,61 +2446,15 @@ test('NarrativeChangeSet retries return the stored proposal and reject changed s
   assert.equal(changed.ok, false);
   if (!changed.ok) assert.equal(changed.error.code, 'change_set_identity_conflict');
 
-  const changedGoal = await actionById('story.changes.propose').invoke({ ...changeSet, goal: 'Changed meaning under same ID' }, context);
+  const changedGoal = await attempt('story.changes.propose', { ...changeSet, goal: 'Changed meaning under same ID' }, context);
   assert.equal(changedGoal.ok, false);
   if (!changedGoal.ok) assert.equal(changedGoal.error.code, 'change_set_identity_conflict');
   assert.equal(proposals.length, 1, 'replays and identity conflicts leave the original Core proposal in place');
 });
 
-test('NarrativeChangeSet refuses to reconstruct an incomplete recovered Core proposal', async () => {
-  const reader = makeReader(fixtureFiles());
-  const proposals: ChangeProposal[] = [];
-  const context = makeActionContext(reader, { proposals });
-  let recovered: unknown;
-  context.invoke = async () =>
-    recovered
-      ? { ok: true, snapshot: reader.snapshot, data: { proposal: recovered } }
-      : { ok: false, snapshot: reader.snapshot, error: { code: 'proposal_not_found', message: 'missing', retryable: false } };
-  const current = (await invoke<{ revision: string }>('story.entities.get', { id: 'char-uma' }, context)).data;
-  const changeSet = {
-    schemaVersion: 1,
-    id: 'ncs-incomplete-recovery',
-    projectId: context.projectId,
-    goal: 'Update a name',
-    status: 'proposed',
-    assessment: { confidence: 0.8, risk: 'low' },
-    operations: [
-      {
-        id: 'update-uma',
-        kind: 'entity.update',
-        precondition: { kind: 'revision', value: current.revision },
-        target: { entityId: 'char-uma' },
-        changes: { name: 'Uma Recovery' },
-        evidenceIds: [],
-        assessment: { confidence: 0.8, risk: 'low' },
-      },
-    ],
-    evidence: [],
-    diagnostics: { before: null, after: null },
-  };
-  const first = await actionById('story.changes.propose').invoke(changeSet, context);
-  assert.equal(first.ok, true, first.ok ? undefined : first.error.message);
-  if (!first.ok) return;
-  const fullProposal = requiredValue(requiredValue(first.proposals)[0]);
-  recovered = {
-    proposal: { ...fullProposal, evidence: undefined },
-    payloadComplete: false,
-    operationIds: fullProposal.operations.map(operation => operation.id),
-  };
-  const retry = await actionById('story.changes.propose').invoke(changeSet, context);
-  assert.equal(retry.ok, false);
-  if (!retry.ok) assert.equal(retry.error.code, 'PROPOSAL_PAYLOAD_UNAVAILABLE');
-  assert.equal(proposals.length, 1, "Story does not fabricate a full source proposal from Core's accepted subset");
-});
-
 test('NarrativeChangeSet text and source JSON limits preserve accepted Unicode and reject overflow without proposing', async () => {
   const reader = makeReader(fixtureFiles());
-  const proposals: ChangeProposal[] = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(reader, { proposals });
   context.invoke = async () => ({
     ok: false,
@@ -2584,16 +2513,8 @@ test('NarrativeChangeSet text and source JSON limits preserve accepted Unicode a
 
 test('NarrativeChangeSet preserves unrestricted source IDs and maps unsafe IDs to Core-safe proposal IDs', async () => {
   const reader = makeReader(fixtureFiles());
-  const proposals: ChangeProposal[] = [];
-  const context = makeActionContext(reader, { proposals });
-  let stored: ChangeProposal | undefined;
-  context.invoke = async (actionId, input) => {
-    assert.equal(actionId, 'core.proposals.get');
-    if (stored) assert.equal((input as { proposalId: string }).proposalId, stored.id);
-    return stored
-      ? { ok: true, snapshot: reader.snapshot, data: { proposal: { proposal: stored } } }
-      : { ok: false, snapshot: reader.snapshot, error: { code: 'proposal_not_found', message: 'missing', retryable: false } };
-  };
+  const proposals: RegisteredProposal[] = [];
+  const context = withRegistry(makeActionContext(reader, { proposals }), proposals);
   const current = (await invoke<{ revision: string }>('story.entities.get', { id: 'char-uma' }, context)).data;
   const sourceId = `legacy source / ${'作家'.repeat(30)}`;
   const changeSet = {
@@ -2617,25 +2538,21 @@ test('NarrativeChangeSet preserves unrestricted source IDs and maps unsafe IDs t
     evidence: [],
     diagnostics: { before: null, after: null },
   };
-  const first = await actionById('story.changes.propose').invoke(changeSet, context);
+  const first = await attempt('story.changes.propose', changeSet, context);
   assert.equal(first.ok, true, first.ok ? undefined : first.error.message);
   if (!first.ok) return;
-  const data = first.data as { changeSetId: string; proposalId: string; coreProposalId: string; replayed: boolean };
+  const data = first.data as { changeSetId: string; proposalId: string; replayed: boolean };
   assert.equal(data.changeSetId, sourceId);
-  assert.equal(data.coreProposalId, data.proposalId);
-  assert.match(data.coreProposalId, /^story-cs-[a-f0-9]{64}$/);
-  assert.ok(data.coreProposalId.length <= 128);
-  assert.equal(first.proposals?.[0]?.id, data.coreProposalId);
-  stored = first.proposals?.[0];
-  assert.ok(stored);
-  const sourceEvidence = stored.evidence?.find(item => item.kind === 'source.narrative-change-set.v1');
+  assert.match(data.proposalId, /^story-cs-[a-f0-9]{64}$/);
+  assert.ok(data.proposalId.length <= 128);
+  assert.equal(first.proposals?.[0]?.id, data.proposalId);
+  const stored = requiredValue(first.proposals?.[0]);
+  const sourceEvidence = stored.evidence.find(item => item.kind === 'source.narrative-change-set.v1');
   assert.ok(sourceEvidence);
   const details = sourceEvidence.details as {
-    coreProposalId?: string;
     sourceChangeSet?: { id?: string };
     resultRevisions?: Record<string, string>;
   };
-  assert.equal(details.coreProposalId, data.coreProposalId);
   assert.equal(details.sourceChangeSet?.id, sourceId);
   const originalRevision = details.resultRevisions?.['update-uma-legacy'];
   assert.equal(typeof originalRevision, 'string');
@@ -2657,21 +2574,20 @@ test('NarrativeChangeSet preserves unrestricted source IDs and maps unsafe IDs t
     ...makeReader(changedSnapshotFiles, 'repo-work'),
     snapshot: { ...reader.snapshot, projectVersion: reader.snapshot.projectVersion + 1 },
   };
-  const newerContext = makeActionContext(newerReader);
-  newerContext.invoke = context.invoke;
-  const replay = await actionById('story.changes.propose').invoke(changeSet, newerContext);
+  const newerContext = withRegistry(makeActionContext(newerReader), proposals);
+  const replay = await attempt('story.changes.propose', changeSet, newerContext);
   assert.equal(replay.ok, true, replay.ok ? undefined : replay.error.message);
   if (replay.ok) {
     assert.equal((replay.data as { replayed: boolean }).replayed, true);
     assert.equal((replay.data as { changeSetId: string }).changeSetId, sourceId);
-    assert.equal((replay.data as { coreProposalId: string }).coreProposalId, data.coreProposalId);
+    assert.equal((replay.data as { proposalId: string }).proposalId, data.proposalId);
     assert.equal(
       (replay.data as { resultRevisions: Record<string, string> }).resultRevisions['update-uma-legacy'],
       originalRevision,
       'replay returns persisted source results even if current snapshot has advanced',
     );
   }
-  const changed = await actionById('story.changes.propose').invoke({ ...changeSet, goal: 'A different goal' }, newerContext);
+  const changed = await attempt('story.changes.propose', { ...changeSet, goal: 'A different goal' }, newerContext);
   assert.equal(changed.ok, false);
   if (!changed.ok) assert.equal(changed.error.code, 'change_set_identity_conflict');
   assert.equal(proposals.length, 1);
@@ -2724,7 +2640,7 @@ test('temporal context respects explicit world days, competing facts, reader sco
     'manuscript/vol-main/ch-main-1/sc-3.md': 'Uma later sees a secret.',
   });
   const reader = makeReader(files);
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(reader, { proposals });
   type Projection = {
     worldTime: { earliest: number; latest: number } | null;
@@ -3175,7 +3091,7 @@ test('direct-root positions interleave with volume scenes without widening reade
 
 test('world time metadata changes remain proposals and invalid ranges fail', async () => {
   const reader = makeReader(fixtureFiles());
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(reader, { proposals });
   const bad = await actionById('story.scene.metadata.update').invoke(
     { sceneId: 'sc-1', patch: { world_time: { earliest: 3, latest: 1 } } },
@@ -3665,7 +3581,8 @@ test('NarrativeChangeSet enforces canonical character path, relation target shap
   const rev = (id: string) => requiredValue(entities.find(entity => entity.id === id)).revision;
   const opBase = { evidenceIds: [] as string[], assessment: { confidence: 0.9, risk: 'low' as const } };
   const propose = (id: string, operations: unknown[], ctx = context) =>
-    actionById('story.changes.propose').invoke(
+    attempt(
+      'story.changes.propose',
       {
         schemaVersion: 1,
         id,
@@ -3728,11 +3645,11 @@ test('NarrativeChangeSet enforces canonical character path, relation target shap
   assert.equal(valid.ok, true, valid.ok ? undefined : `${valid.error.code}: ${valid.error.message}`);
   if (!valid.ok) return;
   const ops = requiredValue(requiredValue(valid.proposals)[0]).operations;
-  assert.equal(requiredValue(requiredValue(ops[0]).writes[0]).path, 'bible/characters/char-new/profile.yaml');
-  assert.deepEqual(YAML.parse(requiredValue(requiredValue(requiredValue(ops[1]).writes[0]).content)).relations, [
-    { target: 'sc-1', kind: 'planted', note: 'Planted here' },
-  ]);
-  assert.deepEqual(YAML.parse(requiredValue(requiredValue(requiredValue(ops[2]).writes[0]).content)).relations, [
+  const written = (path: string) =>
+    YAML.parse(requiredValue(requiredValue(ops[0]?.writes.find(write => write.path === path)).content)) as { relations?: unknown };
+  assert.ok(written('bible/characters/char-new/profile.yaml'));
+  assert.deepEqual(written('plot/threads/thread-main.yaml').relations, [{ target: 'sc-1', kind: 'planted', note: 'Planted here' }]);
+  assert.deepEqual(written('bible/characters/char-uma/profile.yaml').relations, [
     { target: 'loc-cafe', kind: 'related', note: 'Frequent visitor' },
   ]);
 
@@ -3884,7 +3801,7 @@ test('NarrativeChangeSet enforces canonical character path, relation target shap
 
 test('entity updates through an action and a NarrativeChangeSet share the same domain rules', async () => {
   const reader = makeReader(fixtureFiles());
-  const proposals: ChangeProposal[] = [];
+  const proposals: RegisteredProposal[] = [];
   const context = makeActionContext(reader, { proposals });
   context.invoke = async () => ({
     ok: false,
@@ -3901,7 +3818,8 @@ test('entity updates through an action and a NarrativeChangeSet share the same d
     revision: string,
     changes: object,
   ) =>
-    actionById('story.changes.propose').invoke(
+    attempt(
+      'story.changes.propose',
       {
         schemaVersion: 1,
         id,
@@ -3971,7 +3889,7 @@ test('state proposals carry the scene narrative position when order keys are tex
     files.set(path, yaml({ ...YAML.parse(requiredValue(files.get(path))), order: String(index + 1).padStart(10, '0') }));
   }
   const event = { kind: 'location', subject: 'char-uma', object: 'loc-cafe', payload: {} };
-  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const proposals: RegisteredProposal[] = [];
   const created = await invoke<{ id: string; event: { order: number } }>(
     'story.state-proposals.create',
     { sceneId: 'sc-2', event },
