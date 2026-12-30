@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import {
   assertProjectPath,
   isHierarchyKind,
@@ -120,6 +119,7 @@ import {
   validationError,
 } from './persistence-errors.js';
 import { listProjectAudit } from './project-audit.js';
+import { readQuery } from './query-assets.js';
 import {
   asJsonObject,
   asNullableString,
@@ -141,8 +141,6 @@ import {
   mapRevision,
 } from './row-mappers.js';
 import { advanceTextAnchor, bodyDigest, narrowTextChanges } from './text-changes.js';
-
-const readQuery = (path: string) => readFileSync(new URL(`../queries/${path}.sql`, import.meta.url), 'utf8');
 
 const PROJECT_FINALIZE_VERSIONS_SQL = readQuery('project/finalize-versions');
 const PROJECT_RECORD_AUDIT_SQL = readQuery('project/record-audit');
