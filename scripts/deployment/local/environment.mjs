@@ -731,6 +731,7 @@ export function localHostObserver({
         onProgress,
         recovery,
         adoption,
+        deferRunningAuthVerification: true,
         lockHolderPid: hostLockHeldHere() ? process.pid : null,
       }),
   };

@@ -7,7 +7,7 @@ import { nativeAccessAddress } from '../../release/frontend/initial-publication.
 import { ownerSetupVerdict, registeredOwnerCheckpointReady } from '../engine/run.mjs';
 import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { heldChange, r4PublicationUnmet } from '../preflight/observe.mjs';
+import { heldChange, installedBackend, r4PublicationUnmet } from '../preflight/observe.mjs';
 import { deferredBackend, deferredBackendReasons } from '../preflight/plan.mjs';
 import { approvalDigest } from './approvals.mjs';
 import { closingPublicResources, retiredImportVariables, retiredProtocolResources } from './cloudflare-observer.mjs';
@@ -421,14 +421,8 @@ function windowFor(route, deps, { persist }) {
 function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags }) {
   const shape = stageOf(plan);
   const host = observed.host;
-  // A held writer is deliberately stopped. The reviewed plan already bound
-  // the journal's prior image to the certificate in the retained release record.
-  const installed =
-    shape.mode === 'update'
-      ? host.backend.state === 'held'
-        ? { image: host.backend.priorImage, identity: host.releaseCertificate.identity }
-        : { image: host.backend.writer.image, identity: host.backend.writer.identity }
-      : null;
+  const writer = shape.mode === 'update' ? installedBackend(host) : null;
+  const installed = writer ? { image: writer.image, identity: writer.identity } : null;
   const admission = {
     ...release.admission,
     mode: shape.mode,

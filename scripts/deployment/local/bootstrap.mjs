@@ -16,7 +16,6 @@ import {
   publishedOverrides,
   validPublicOverrides,
 } from '../../release/frontend/initial-publication.mjs';
-import { validatePushDeploymentCertificate } from '../admission/validate.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
@@ -37,9 +36,7 @@ import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import {
   authResumeCheckpoint,
   backendExpectedByHost,
-  heldChange,
-  installedBackendCertificate,
-  installedBackendMatchesCertificate,
+  installedBackend,
   interruptedEpochStep,
   planFromObservations,
   r4PublicationUnmet,
@@ -823,42 +820,60 @@ export async function buildDeps(
     // approves what remains.
     const backend = observed.host?.backend;
     const held = backend?.state === 'held' ? (observed.host.transaction?.schemaChange ?? null) : null;
-    const priorImage = backend?.state === 'running' ? backend.writer.image : backend?.state === 'held' ? backend.priorImage : null;
+    const writer = installedBackend(observed.host);
     const candidate = state.release?.admission?.certificate;
-    if (!skipSchemaPlan && priorImage && candidate && observed.host.database?.state === 'initialized') {
+    const database = observed.host.database;
+    if (!skipSchemaPlan && writer && candidate && database?.state === 'initialized') {
       let schemaPlan;
+      let observedDatabase = database;
       try {
-        const certificate = installedBackendCertificate(observed.host, candidate);
-        if (!installedBackendMatchesCertificate(observed.host, certificate))
-          throw new Error('The installed Backend does not match its certification');
-        // The current candidate is already authenticated by acquireRelease. A protected prior certificate
-        // must bind the observed writer before its image may run with the database administrator credential.
-        if (certificate !== candidate) validatePushDeploymentCertificate(certificate, certificate.verifiedMainSha, target);
-        if (
-          backend.state === 'held' &&
-          (observed.host.transaction?.phase !== 'pending' || heldChange(observed.host.transaction)?.priorImage !== priorImage)
-        )
-          throw new Error('The interrupted Backend does not match its retained operation');
-        schemaPlan = await seam.planSchema({
+        const sourceAuth =
+          backend?.state === 'running' && writer?.authMode === 'better-auth'
+            ? {
+                settingsSha256: writer.settingsSha256?.slice(7),
+                catalogSha256: database.authSchemaSha256,
+              }
+            : undefined;
+        if (sourceAuth) {
+          assert.match(writer.settingsSha256 ?? '', /^sha256:[a-f0-9]{64}$/u);
+          assert.match(database.authSchemaSha256 ?? '', /^sha256:[a-f0-9]{64}$/u);
+          assert.match(writer.ownerBindingSha256 ?? '', /^sha256:[a-f0-9]{64}$/u);
+          assert.equal(database.ownerBindingSha256, writer.ownerBindingSha256);
+        }
+        const { verifiedSourceAuth: proof, ...nativePlan } = await seam.planSchema({
           context: target,
           inventory,
           scratchRoot: scratch,
           environment: process.env,
           candidateImage: candidate.image,
-          priorImage,
-          held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest, image: held.image },
+          installed: writer && { fingerprint: writer.identity.migrationFingerprint, apiEpoch: writer.identity.apiEpoch },
+          held: held && {
+            fingerprint: held.target,
+            stepsDigest: held.stepsDigest,
+            apiEpoch: observed.host.transaction.apiEpochUpgrade?.to ?? writer.identity.apiEpoch,
+          },
+          sourceAuth,
           lockHolderPid: hostLockHeldHere() ? process.pid : null,
           onProgress,
         });
-        // No physical or receipt change: the ordinary no-op path.
-        if (!held && schemaPlan.steps === 0 && certificate.identity.migrationFingerprint === candidate.identity.migrationFingerprint)
-          return observed;
+        if (sourceAuth) {
+          assert.deepEqual(proof, sourceAuth);
+          assert.equal(nativePlan.from, database.schemaFingerprint);
+          assert.equal(nativePlan.target, candidate.identity.migrationFingerprint);
+          observedDatabase = { ...database, authState: 'ready' };
+        }
+        if (held || nativePlan.steps !== 0 || nativePlan.from !== candidate.identity.migrationFingerprint || nativePlan.receiptRequired)
+          schemaPlan = nativePlan;
       } catch (error) {
         if (lifecycle.signal.aborted || error?.code === 'INTERRUPTED') throw error;
         // A failed DB Plan is not absence, nor a reason to discard the independent Cloudflare observation.
+        observedDatabase = database;
         schemaPlan = null;
       }
-      return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };
+      return {
+        ...observed,
+        host: { ...observed.host, database: { ...observedDatabase, ...(schemaPlan === undefined ? {} : { schemaPlan }) } },
+      };
     }
     return observed;
   };
@@ -1365,6 +1380,7 @@ export async function buildDeps(
       stateDirectory,
       quadletDirectory: path.join(serviceHome, '.config/containers/systemd'),
       lifecycleScript: path.join(repositoryRoot, 'deploy/ansible/lifecycle.mjs'),
+      currentCandidate: () => state.release?.admission?.certificate.image,
       target,
       // lifecycle.mjs drives the service account's user manager, which is reached through its session bus.
       baseEnvironment: {

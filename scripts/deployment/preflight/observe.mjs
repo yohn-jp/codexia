@@ -134,7 +134,7 @@ function stateDatabase(database, target, intent, installedFingerprints = []) {
   }
   if (database.state !== 'initialized') return 'unknown';
   assert(taggedHash.test(database.schemaFingerprint ?? ''), 'Invalid schema release binding');
-  // The database is compatible with the target, or is exactly the certified release the installed writer runs (for a
+  // The database is compatible with the target, or is exactly the observed release the installed writer runs (for a
   // held change also the interrupted release), so that the difference is a schema change to approve rather than an
   // unknown database.
   return database.schemaFingerprint === target.backend.migrationFingerprint || installedFingerprints.includes(database.schemaFingerprint)
@@ -163,7 +163,7 @@ function deriveHost(host, intent, target, ctx) {
       ? [host.backend.writer?.identity?.migrationFingerprint]
       : held
         ? // A held epoch step without SQL never left the retained prior release's schema.
-          [held.from ?? host.releaseCertificate?.identity?.migrationFingerprint, held.target].filter(Boolean)
+          [held.from ?? host.backend.identity?.migrationFingerprint, held.target].filter(Boolean)
         : [],
   );
   state.A = host.database?.authState ?? 'unknown';
@@ -187,43 +187,35 @@ function deriveHost(host, intent, target, ctx) {
   if (state.H !== 'ready' && state.H !== 'unknown') ctx.changeAxes.push('infrastructure');
 }
 
-/** Select the protected certificate for the observed writer (or the already admitted candidate). */
-export function installedBackendCertificate(host, candidate, prior = null) {
-  return host?.backend?.state === 'running' && host.backend.writer.image === candidate?.image
-    ? candidate
-    : (prior ?? host?.releaseCertificate ?? null);
+/** The live writer or the protected identity retained beside the interrupted operation. */
+export function installedBackend(host) {
+  const backend = host?.backend;
+  if (backend?.state === 'running') return backend.writer;
+  if (backend?.state !== 'held' || host.transaction?.phase !== 'pending') return null;
+  const held = heldChange(host.transaction);
+  if (
+    held?.priorImage !== backend.priorImage ||
+    !backend.identity ||
+    (held.from !== undefined && held.from !== backend.identity.migrationFingerprint)
+  )
+    return null;
+  return { image: backend.priorImage, identity: backend.identity, authMode: 'better-auth' };
 }
 
-export function installedBackendMatchesCertificate(host, certificate) {
-  const installed = host?.backend;
-  if (certificate?.identity?.profile !== 'full') return false;
-  if (installed?.state === 'running')
-    return installed.writer.image === certificate.image && isDeepStrictEqual(installed.writer.identity, certificate.identity);
-  if (installed?.state !== 'held') return false;
-  const from = host.transaction?.schemaChange?.from;
-  return installed.priorImage === certificate.image && (from === undefined || certificate.identity?.migrationFingerprint === from);
-}
-
-function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
+function deriveBackend(host, edge, target, context, ctx) {
   const { state, changeAxes, blockers } = ctx;
   const installed = host.backend;
   const heldRelease = installed?.state === 'held';
   if (installed?.state === 'running' || heldRelease) {
-    // A held writer is stopped: its release is the certified prior release the interrupted transaction retained.
-    const writer = heldRelease
-      ? { image: installed.priorImage, identity: installedCertificate?.identity, authMode: 'better-auth' }
-      : installed.writer;
-    if (heldRelease && !installedCertificate) {
-      blockers.push('unverified-installed-backend-publication');
+    const writer = installedBackend(host);
+    if (!writer) {
+      blockers.push('unverified-installed-backend-identity');
       state.B = 'unknown';
       return;
     }
     const identity = validateBackendIdentity(writer.identity);
     assert.equal(identity.profile, 'full');
     assertBackendImageDigest(writer.image, context.repository);
-    if (!installedBackendMatchesCertificate(host, installedCertificate)) {
-      blockers.push('unverified-installed-backend-publication');
-    }
     if (writer.image !== target.image) {
       changeAxes.push('backend');
       // A different image of the same source is not a release the ordinary admission accepts.
@@ -290,6 +282,7 @@ function deriveDatabaseAndAuth(host, target, ctx) {
   const { state, changeAxes } = ctx;
   const database = host.database;
   if (database?.schemaPlan === null) ctx.blockers.push('database-schema-plan-unverified');
+  if (database?.schemaPlan?.receiptRequired === true && database.schemaPlan.steps === 0) changeAxes.push('backend');
   if (
     database?.state === 'initialized' &&
     (database.schemaFingerprint !== target.backend.migrationFingerprint || database.schemaPlan?.steps > 0) &&
@@ -519,7 +512,7 @@ export function authResumeCheckpoint(database, image, migrationFingerprint) {
 }
 
 // Digests of redacted evidence only; no credential or raw response is bound.
-function bindEvidence({ host, edge, hostPinSha256, installedCertificate, backupSha256 }) {
+function bindEvidence({ host, edge, hostPinSha256, backupSha256 }) {
   return {
     environment: 'codexia-production',
     hostPinSha256,
@@ -535,7 +528,7 @@ function bindEvidence({ host, edge, hostPinSha256, installedCertificate, backupS
           }
         : null,
     ),
-    backendSha256: hash(host ? { observed: host.backend, publication: hash(installedCertificate) } : null),
+    backendSha256: hash(host?.backend),
     frontendSha256: hash(
       edge
         ? {
@@ -553,7 +546,7 @@ function bindEvidence({ host, edge, hostPinSha256, installedCertificate, backupS
   };
 }
 
-function planEvidence({ host, edge, installedCertificate, target, candidateBackend, candidateFrontend }) {
+function planEvidence({ host, edge, target, candidateBackend, candidateFrontend }) {
   return {
     host,
     edge: edge
@@ -570,7 +563,6 @@ function planEvidence({ host, edge, installedCertificate, target, candidateBacke
           backend: edge.backend,
         }
       : null,
-    sourceBackendCertificateSha256: hash(installedCertificate),
     candidate: {
       backendImage: target.image,
       backendIdentity: target.backend,
@@ -594,7 +586,6 @@ export function planFromObservations({
   candidateBackend,
   candidateFrontend,
   authSchemas,
-  priorBackend = null,
   intent,
   window = null,
   preservationReceipt = null,
@@ -603,7 +594,6 @@ export function planFromObservations({
 }) {
   assert.ok(context?.repository && context.repositoryId && context.ownerId, 'The deployment target must be explicit');
   assert.ok(rawHash.test(hostPinSha256));
-  const installedCertificate = installedBackendCertificate(host, candidateBackend, priorBackend);
   const targetIdentity = candidateIdentity(candidateBackend, candidateFrontend, authSchemas, context);
   const target = {
     backendCertificateSha256: digestEvidence(candidateBackend),
@@ -619,7 +609,7 @@ export function planFromObservations({
   const { state, changeAxes, blockers } = ctx;
   if (host?.format === 'codexia-lifecycle-host/v1' && rawHash.test(host.hostId ?? '')) {
     deriveHost(host, intent, targetIdentity, ctx);
-    deriveBackend(host, edge, targetIdentity, installedCertificate, context, ctx);
+    deriveBackend(host, edge, targetIdentity, context, ctx);
     deriveDatabaseAndAuth(host, targetIdentity, ctx);
   }
   const frontendAdmission = deriveFrontend(edge, targetIdentity, candidateFrontend.artifactDigest, ctx);
@@ -655,7 +645,6 @@ export function planFromObservations({
       host,
       edge,
       hostPinSha256,
-      installedCertificate,
       // Only an authenticated preservation receipt can be supplied by the owning
       // recovery adapter. A request hash is not a receipt.
       backupSha256: restored ? host.recovery.evidenceSha256 : hash(preservationReceipt),
@@ -664,6 +653,6 @@ export function planFromObservations({
   const result = createDeploymentPlan({ observation, target, intent, window, now, evidenceBlockers: blockers });
   return {
     ...result,
-    evidence: planEvidence({ host, edge, installedCertificate, target: targetIdentity, candidateBackend, candidateFrontend }),
+    evidence: planEvidence({ host, edge, target: targetIdentity, candidateBackend, candidateFrontend }),
   };
 }

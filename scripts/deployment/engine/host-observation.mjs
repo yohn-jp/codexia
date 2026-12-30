@@ -34,6 +34,7 @@ export async function observeLifecycleHost({
   onProgress = null,
   recovery = false,
   adoption = false,
+  deferRunningAuthVerification = false,
   lockHolderPid = null,
 }) {
   const { repository, repositoryId, ownerId } = context;
@@ -68,6 +69,7 @@ export async function observeLifecycleHost({
         codexia_preflight_system_units: systemUnits,
         codexia_preflight_recovery: recovery,
         codexia_preflight_adoption: adoption,
+        codexia_preflight_defer_running_auth_verification: deferRunningAuthVerification,
         ...(lockHolderPid ? { codexia_host_lock_holder_pid: lockHolderPid } : {}),
       }),
       { mode: 0o600, flag: 'wx' },
@@ -100,11 +102,16 @@ export async function planLifecycleSchema({
   scratchRoot,
   environment,
   candidateImage,
-  priorImage,
+  installed = null,
   held = null,
+  sourceAuth,
   lockHolderPid = null,
   onProgress = null,
 }) {
+  if (sourceAuth !== undefined) {
+    assert.match(sourceAuth.settingsSha256 ?? '', /^[a-f0-9]{64}$/u);
+    assert.match(sourceAuth.catalogSha256 ?? '', /^sha256:[a-f0-9]{64}$/u);
+  }
   const scratch = await mkdtemp(join(scratchRoot, 'codexia-schema-plan-'));
   try {
     const out = join(scratch, 'plan.json');
@@ -114,7 +121,8 @@ export async function planLifecycleSchema({
       JSON.stringify({
         codexia_schema_plan_file: out,
         codexia_schema_plan_candidate_image: candidateImage,
-        codexia_schema_plan_prior_image: priorImage,
+        codexia_schema_plan_installed: installed,
+        ...(sourceAuth && { codexia_schema_plan_source_auth: sourceAuth }),
         ...(held && { codexia_schema_plan_held: held }),
         ...(lockHolderPid ? { codexia_host_lock_holder_pid: lockHolderPid } : {}),
       }),
@@ -135,6 +143,8 @@ export async function planLifecycleSchema({
     assert.equal(typeof plan.auth, 'boolean', 'The schema plan does not say whether the auth schema changes');
     assert.match(plan.stepsDigest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The saved schema plan has no valid steps digest');
     assert.equal(typeof plan.destructive, 'boolean', 'The schema plan does not say whether it contains a destructive change');
+    assert.equal(typeof plan.receiptRequired, 'boolean', 'The schema plan must report whether its receipt needs to be committed');
+    assert.deepEqual(plan.verifiedSourceAuth, sourceAuth);
     assert.ok(
       Array.isArray(plan.changes) && plan.changes.every(value => typeof value === 'string') && plan.changes.length === plan.steps,
       'Schema plan changes must identify the planned operations',
@@ -152,8 +162,10 @@ export async function planLifecycleSchema({
       auth: plan.auth,
       stepsDigest: plan.stepsDigest,
       destructive: plan.destructive,
+      receiptRequired: plan.receiptRequired,
       changes: plan.changes,
       operations: plan.operations.map(({ schema, type, operation, path }) => ({ schema, type, operation, path })),
+      ...(sourceAuth && { verifiedSourceAuth: plan.verifiedSourceAuth }),
     };
   } finally {
     await rm(scratch, { recursive: true, force: true });

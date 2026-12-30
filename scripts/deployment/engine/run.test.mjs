@@ -306,7 +306,7 @@ function ports(s, calls, hooks = {}) {
             (world.host.transaction && world.host.transaction.apiEpochUpgrade.image !== certificate.image))
         ) {
           // The lifecycle keeps the proven candidate closed until the Frontend of its epoch is served.
-          world.host.backend = { state: 'held', priorImage: installedImage };
+          world.host.backend = { state: 'held', priorImage: installedImage, identity: installedIdentity };
           world.host.releaseCertificate = { identity: installedIdentity };
           world.host.topology.systemUnits = { ...world.host.topology.systemUnits, gateState: 'closed' };
           world.host.transaction = {
@@ -538,7 +538,7 @@ test('a corrected release on a switched Frontend is proven and held again before
   const { s, state, cleanup } = epochStep();
   try {
     // An earlier candidate of the same epoch was held and its Frontend published.
-    s.world.host.backend = { state: 'held', priorImage: installedImage };
+    s.world.host.backend = { state: 'held', priorImage: installedImage, identity: s.installedIdentity };
     s.world.host.releaseCertificate = { identity: s.installedIdentity };
     s.world.host.topology.systemUnits = { ...s.world.host.topology.systemUnits, gateState: 'closed' };
     s.world.host.transaction = {

@@ -240,7 +240,7 @@ export async function createFixtureReport(ctx) {
     if (!exitCode && !cleanupExitCode && !passed) console.error('Lifecycle report has unverified required transitions');
     return exitCode || cleanupExitCode || (passed ? 0 : 1);
   }
-  async function runPlaybook(varsPath, stage, { defaultsFile, overridesFile } = {}) {
+  async function runPlaybook(varsPath, stage, { defaultsFile, overridesFile, sourceDirectory = repoRoot } = {}) {
     if (!/^[a-z0-9-]+$/u.test(stage)) throw new Error('Invalid lifecycle playbook stage');
     const log = join(tmp, `${stage}.log`);
     const started = now();
@@ -249,7 +249,7 @@ export async function createFixtureReport(ctx) {
       [
         '-i',
         join(tmp, 'inventory.yml'),
-        join(repoRoot, 'deploy/ansible/site.yml'),
+        join(sourceDirectory, 'deploy/ansible/site.yml'),
         '--extra-vars',
         'codexia_lifecycle_profile_backup=true',
         ...(defaultsFile ? ['--extra-vars', `@${defaultsFile}`] : []),

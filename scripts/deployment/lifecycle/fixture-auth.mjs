@@ -60,7 +60,7 @@ export async function runBetterAuthLifecycle(ctx) {
     (
       await db(
         [],
-        "BEGIN READ ONLY;\nSELECT COALESCE((SELECT (to_jsonb(r) - 'rolpassword')::text FROM pg_roles r WHERE rolname = 'codexia_auth_runtime'), 'no auth role');\nSELECT COALESCE((SELECT oid || ':' || pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'codexia_auth'), 'no auth schema');\nSELECT COALESCE(string_agg(n.nspname || '.' || c.relname || ':' || c.oid, ',' ORDER BY n.nspname, c.relname), 'no application relations')\nFROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace\nWHERE n.nspname IN ('public', 'codexia_auth');\nSELECT COALESCE(substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64})$'), 'no application schema binding');\nCOMMIT;\n",
+        "BEGIN READ ONLY;\nSELECT COALESCE((SELECT (to_jsonb(r) - 'rolpassword')::text FROM pg_roles r WHERE rolname = 'codexia_auth_runtime'), 'no auth role');\nSELECT COALESCE((SELECT oid || ':' || pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'codexia_auth'), 'no auth schema');\nSELECT COALESCE(string_agg(n.nspname || '.' || c.relname || ':' || c.oid, ',' ORDER BY n.nspname, c.relname), 'no application relations')\nFROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace\nWHERE n.nspname IN ('public', 'codexia_auth');\nSELECT COALESCE(substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64})(?:;(?:app|full):sha256:[a-f0-9]{64};[a-z0-9,-]*)?$'), 'no application schema binding');\nCOMMIT;\n",
       )
     ).stdout.trim();
   const checksums = async (...files) => (await rootless('sha256sum', files)).stdout.trim();

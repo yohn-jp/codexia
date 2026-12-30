@@ -27,6 +27,7 @@ export {
   convergeBackupSchema,
   initializeFreshPostgresSchema,
   inspectPostgresSchema,
+  observePostgresSchemaReceipt,
   packagedSchemaFingerprint,
   planPostgresMigration,
   reconcilePostgresPrivileges,

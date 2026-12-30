@@ -658,7 +658,7 @@
 - name: Reject an incompatible application schema without repair
   ansible.builtin.assert:
     that:
-      - base_runtime_schema_binding.stdout == 'standard public schema' or base_runtime_schema_binding.stdout == ('codexia-schema:' ~ base_runtime_expected_schema.stdout)
+      - base_runtime_schema_binding.stdout == 'standard public schema' or base_runtime_schema_binding.stdout is match('^codexia-schema:' ~ base_runtime_expected_schema.stdout ~ '(?:;(?:app|full):sha256:[a-f0-9]{64};[a-z0-9,-]*)?$')
     fail_msg: PostgreSQL schema release binding differs from the packaged release; no schema changes were made.
 - name: Report safe base runtime adoption without mutating database schema
   ansible.builtin.debug:

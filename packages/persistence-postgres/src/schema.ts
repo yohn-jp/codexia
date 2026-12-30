@@ -10,6 +10,7 @@ import { containerDatabaseEndpoint, type PgschemaContainer, runPgschemaInContain
 import {
   applicationSchemas,
   directoryReader,
+  introducedDataRelations,
   type MigrationStep,
   packagedSchemaFingerprint,
   releaseSchemaIdentity,
@@ -136,7 +137,14 @@ async function withSchemaSession<T>(config: PoolConfig | string, work: (client: 
   }
 }
 
-type Binding = { state: 'unbound' | 'bound' | 'migrating'; fingerprint?: string; digest?: string };
+interface Completion {
+  readonly catalog: string;
+  readonly scope: 'app' | 'full';
+  readonly completed: readonly string[];
+}
+type Binding =
+  | (({ state: 'bound'; fingerprint: string } | { state: 'migrating'; digest: string }) & { completion?: Completion })
+  | { state: 'unbound' };
 
 async function readBinding(client: PoolClient): Promise<Binding> {
   const result = await client.query<{ binding: string | null }>(
@@ -144,20 +152,58 @@ async function readBinding(client: PoolClient): Promise<Binding> {
   );
   const binding = result.rows[0]?.binding;
   if (binding == null || binding === 'standard public schema') return { state: 'unbound' };
-  if (binding.startsWith(boundPrefix) && fingerprintPattern.test(binding.slice(boundPrefix.length))) {
-    return { state: 'bound', fingerprint: binding.slice(boundPrefix.length) };
-  }
-  if (binding.startsWith(migratingPrefix) && fingerprintPattern.test(binding.slice(migratingPrefix.length))) {
-    return { state: 'migrating', digest: binding.slice(migratingPrefix.length) };
-  }
+  const [identity, catalog, completed] = binding.split(';');
+  if (!identity || binding.split(';').length !== (catalog === undefined ? 1 : 3))
+    throw new Error('Unrecognized PostgreSQL schema release binding');
+  const names = completed === '' ? [] : completed?.split(',');
+  const match = /^(app|full):(sha256:[a-f0-9]{64})$/u.exec(catalog ?? '');
+  if (
+    catalog !== undefined &&
+    (!match || !names || names.some(name => !/^[a-z0-9][a-z0-9-]{0,62}$/u.test(name)) || new Set(names).size !== names.length)
+  )
+    throw new Error('Invalid PostgreSQL semantic receipt');
+  const completion = match ? { scope: match[1] as 'app' | 'full', catalog: match[2] ?? '', completed: names ?? [] } : undefined;
+  if (identity.startsWith(boundPrefix) && fingerprintPattern.test(identity.slice(boundPrefix.length)))
+    return { state: 'bound', fingerprint: identity.slice(boundPrefix.length), ...(completion ? { completion } : {}) };
+  if (identity.startsWith(migratingPrefix) && fingerprintPattern.test(identity.slice(migratingPrefix.length)))
+    return { state: 'migrating', digest: identity.slice(migratingPrefix.length), ...(completion ? { completion } : {}) };
   throw new Error('Unrecognized PostgreSQL schema release binding');
 }
 
-async function setBinding(client: PoolClient, owner: string | undefined, fingerprint: string | null): Promise<void> {
+/** Data-bearing object identities, excluding rebuildable indexes. */
+async function dataCatalog(client: PoolClient, scope: 'app' | 'full' = 'app'): Promise<string> {
+  const result = await client.query(
+    `SELECT n.nspname, c.relname, c.relkind, a.attname, format_type(a.atttypid, a.atttypmod) AS type
+       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+       LEFT JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+       WHERE n.nspname=ANY($1::text[]) AND c.relkind IN ('r','p','S')
+       ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C", a.attname COLLATE "C"`,
+    [scope === 'full' ? [...applicationSchemas, 'codexia_auth'] : applicationSchemas],
+  );
+  return sha256(result.rows);
+}
+
+async function writeReceipt(
+  client: PoolClient,
+  identity: string,
+  completed: readonly string[],
+  scope: 'app' | 'full' = 'app',
+): Promise<void> {
+  const receipt = `${identity};${scope}:${await dataCatalog(client, scope)};${completed.join(',')}`;
+  await client.query(`COMMENT ON SCHEMA public IS ${escapeLiteral(receipt)}`);
+}
+
+async function setBinding(
+  client: PoolClient,
+  owner: string | undefined,
+  fingerprint: string,
+  completed: readonly string[],
+  scope: 'app' | 'full' = 'app',
+): Promise<void> {
   await client.query('BEGIN');
   try {
     if (owner) await client.query(`SET LOCAL ROLE ${requireRoleName(owner)}`);
-    await client.query(`COMMENT ON SCHEMA public IS ${fingerprint === null ? 'NULL' : `'${boundPrefix}${fingerprint}'`}`);
+    await writeReceipt(client, `${boundPrefix}${fingerprint}`, completed, scope);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
@@ -538,7 +584,12 @@ export async function convergeApplication(
       else await requireValidIndexes(client);
       // The receipt is the last write: it is only issued once the effective privileges are settled as well.
       if (owner && options.applicationRole) await applyPrivileges(client, owner, options.applicationRole);
-      await setBinding(client, owner, target);
+      await setBinding(
+        client,
+        owner,
+        target,
+        (await releaseSchemaIdentity(directoryReader(directory))).steps.map(step => step.name),
+      );
       return changing.map(plan => plan.schema);
     });
   });
@@ -558,6 +609,7 @@ export interface PostgresMigration {
   /** Whether a pending step changes the Better Auth schema. */
   readonly auth: boolean;
   readonly destructive: boolean;
+  readonly receiptRequired: boolean;
   /** What the deployment approval binds: the ordered steps that will run and the release they lead to. */
   readonly digest: string;
   /** Every step of this release (names and SQL): where the database stands once the pending ones have committed. */
@@ -568,16 +620,11 @@ export interface PostgresMigration {
 export interface HeldMigration {
   readonly fingerprint: string;
   readonly stepsDigest: string;
-  /** The declarations and step list of that release, read from its own image. */
-  readonly directory: string;
-  /** Further proof of that release (the Better Auth catalog) while the database carries its receipt. */
-  readonly verify?: () => Promise<void>;
+  readonly apiEpoch?: number;
 }
 
 interface MigrationRelease {
-  readonly from: string;
   readonly target: string;
-  readonly installed: readonly MigrationStep[];
   readonly candidate: readonly MigrationStep[];
 }
 
@@ -593,24 +640,15 @@ function stepIdentity(steps: readonly MigrationStep[]): readonly unknown[] {
   );
 }
 
-/** Bind the existing commit marker to the physical target as well as its named data transforms. */
-function receiptDigest(fingerprint: string, steps: readonly MigrationStep[], legacy = false): string {
-  return sha256(legacy ? stepIdentity(steps) : [fingerprint, stepIdentity(steps)]);
+function receiptDigest(fingerprint: string, steps: readonly MigrationStep[]): string {
+  return sha256([fingerprint, stepIdentity(steps)]);
 }
 
-async function readRelease(installedDirectory: string, directory: string): Promise<MigrationRelease> {
-  const [installed, candidate] = await Promise.all([
-    releaseSchemaIdentity(directoryReader(installedDirectory)),
-    releaseSchemaIdentity(directoryReader(directory)),
-  ]);
+async function readRelease(directory: string): Promise<MigrationRelease> {
+  const candidate = await releaseSchemaIdentity(directoryReader(directory));
   if (candidate.steps.some(step => step.epoch === undefined))
     throw new Error('Candidate semantic transformations need their canonical epoch definition');
-  return { from: installed.fingerprint, target: candidate.fingerprint, installed: installed.steps, candidate: candidate.steps };
-}
-
-function pendingTransforms(release: MigrationRelease, applied: readonly MigrationStep[]): MigrationStep[] {
-  const names = new Set(applied.map(step => step.name));
-  return release.candidate.filter(step => !names.has(step.name));
+  return { target: candidate.fingerprint, candidate: candidate.steps };
 }
 
 async function provePhysical(
@@ -632,12 +670,10 @@ async function provePhysical(
 }
 
 interface MigrationOptions extends SchemaRoleOptions {
-  readonly installedDirectory: string;
+  readonly installed?: { fingerprint: string; apiEpoch: number };
   readonly held?: HeldMigration;
   readonly authRole?: string;
-  /** Build the candidate Better Auth catalog in this run's newly created disposable database. */
   readonly materializeAuth?: (database: string, ownerSetup: boolean) => Promise<void>;
-  readonly verifyInstalled?: () => Promise<void>;
 }
 export type PostgresMigrationPlanOptions = MigrationOptions;
 export interface PostgresMigrationOptions extends MigrationOptions {
@@ -645,36 +681,105 @@ export interface PostgresMigrationOptions extends MigrationOptions {
   readonly verify?: () => Promise<void>;
 }
 
-/** The existing receipt identifies completed semantic transformations, not a position in a DDL history. */
+/** Legacy bound receipts carry only the fingerprint. Confirm the actual managed data shape before using the observed epoch
+ * to interpret the three historical semantic conversions. The observed epoch by itself never proves completion. */
+async function legacyTransforms(client: PoolClient, release: MigrationRelease, epoch: number): Promise<string[]> {
+  const applied: string[] = [];
+  const catalog = await client.query<{ name: string; columns: string[] }>(`
+    SELECT c.relname AS name, array_agg(a.attname::text ORDER BY a.attname) AS columns
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+      WHERE n.nspname='codexia_auth' AND c.relkind IN ('r','p') AND c.relname IN ('mcp_client_grant','mcp_client_audit','member_mcp_grant')
+      GROUP BY c.relname`);
+  const shapes = catalog.rows.map(row => ({
+    coauthor: row.columns.includes('coauthor_project_ids'),
+    old: row.columns.includes('project_ids'),
+    new: row.columns.includes('delegations'),
+  }));
+  if (shapes.some(shape => shape.old === shape.new || (shape.new && shape.coauthor)))
+    throw new Error('Unrecognized MCP delegation data shape');
+  const delegated = shapes.length > 0 && shapes.every(shape => shape.new);
+  if (shapes.some(shape => shape.new) && !delegated) throw new Error('Interrupted MCP delegation data shape');
+  if (delegated || (shapes.length > 0 && shapes.every(shape => shape.coauthor))) applied.push('mcp-coauthor-mode');
+  if (delegated) applied.push('mcp-project-delegation');
+  const resource = await client.query<{ present: boolean }>(`SELECT to_regclass('codexia_auth."oauthResource"') IS NOT NULL AS present`);
+  if (resource.rows[0]?.present) {
+    const { rows } = await client.query<{ count: number; mcp: number }>(`SELECT count(*)::int AS count,
+      count(*) FILTER (WHERE identifier LIKE 'https://%/mcp')::int AS mcp FROM codexia_auth."oauthResource"`);
+    const row = rows[0];
+    if (row && row.mcp > 0) {
+      const links = await client.query<{ present: boolean }>(`SELECT EXISTS (
+        SELECT 1 FROM codexia_auth."oauthResource" AS old
+        WHERE old.identifier LIKE 'https://%/api' AND NOT EXISTS (
+          SELECT 1 FROM codexia_auth."oauthResource" AS new WHERE new.identifier=regexp_replace(old.identifier, '/api$', '/mcp')
+        )
+        UNION ALL
+        SELECT 1 FROM codexia_auth."oauthClientResource" AS link
+        JOIN codexia_auth."oauthClient" AS client ON client."clientId"=link."clientId"
+        WHERE link."resourceId" LIKE 'https://%/api' AND (
+          client."clientDiscoveryId"='cimd' OR
+          (client."tokenEndpointAuthMethod"='client_secret_post' AND NOT EXISTS (
+            SELECT 1 FROM codexia_auth."oauthClientResource" AS replacement
+            WHERE replacement."clientId"=link."clientId" AND replacement."resourceId"=regexp_replace(link."resourceId", '/api$', '/mcp')
+          ))
+        )
+      ) AS present`);
+      if (links.rows[0]?.present !== false) throw new Error('OAuth resource transition is ambiguous');
+    }
+    if (row && row.mcp > 0) applied.push('mcp-resource-identifier');
+    else if (epoch >= 15 || row?.count === 0) throw new Error('The previously installed OAuth resource state cannot be established');
+  } else if (epoch >= 15) {
+    throw new Error('The installed OAuth resource catalog is missing');
+  }
+  for (const step of release.candidate) {
+    if ((step.epoch ?? Infinity) <= epoch && !applied.includes(step.name))
+      throw new Error(`Cannot establish completion of semantic transformation ${step.name}`);
+  }
+  return applied;
+}
+
 async function appliedTransforms(
+  client: PoolClient,
   binding: Binding,
   release: MigrationRelease,
   options: MigrationOptions,
-  prove: (declarations: string) => Promise<void>,
-): Promise<readonly MigrationStep[]> {
-  if (binding.state === 'bound' && binding.fingerprint === release.from) {
-    if (release.from !== release.target) await prove(options.installedDirectory);
-    await options.verifyInstalled?.();
-    return release.installed;
+): Promise<{ from: string; completed: readonly string[]; legacyEpoch?: number }> {
+  if (binding.state === 'unbound') throw new Error('The database is not a managed release');
+  const boundFingerprint = binding.state === 'bound' ? binding.fingerprint : undefined;
+  const from = options.held
+    ? options.installed?.fingerprint
+    : (boundFingerprint ??
+      options.installed?.fingerprint ??
+      (binding.state === 'migrating' && binding.digest === receiptDigest(release.target, release.candidate) ? release.target : undefined));
+  if (!from) throw new Error('The interrupted migration has no retained operation');
+  if (options.held && boundFingerprint !== undefined && ![from, options.held.fingerprint, release.target].includes(boundFingerprint))
+    throw new Error('Database receipt does not belong to the retained operation');
+  if (
+    binding.state === 'migrating' &&
+    binding.digest !== options.held?.stepsDigest &&
+    binding.digest !== receiptDigest(release.target, release.candidate)
+  )
+    throw new Error('Interrupted migration receipt does not match the retained operation');
+  if (binding.completion) {
+    if (binding.completion.catalog !== (await dataCatalog(client, binding.completion.scope)))
+      throw new Error('Physical data-bearing schema drift detected');
+    return { from, completed: binding.completion.completed };
   }
-  if (binding.state === 'bound' && binding.fingerprint === release.target) return release.candidate;
-  if (options.held) {
-    const held = options.held;
-    const { fingerprint, steps, legacy } = await releaseSchemaIdentity(directoryReader(held.directory));
-    if (fingerprint !== held.fingerprint) throw new Error('The interrupted release declarations do not match the journal record');
-    if (receiptDigest(fingerprint, steps, legacy) !== held.stepsDigest)
-      throw new Error('Interrupted migration receipt does not match its release');
-    if (
-      (binding.state === 'bound' && binding.fingerprint === fingerprint) ||
-      (binding.state === 'migrating' && binding.digest === held.stepsDigest)
-    ) {
-      if (fingerprint !== release.target) await prove(held.directory);
-      await held.verify?.();
-      return steps;
-    }
-  }
-  if (binding.state === 'migrating' && binding.digest === receiptDigest(release.target, release.candidate)) return release.candidate;
-  throw new Error('The database is neither the installed release nor this migration');
+  if (
+    (binding.state === 'bound' && binding.fingerprint === release.target) ||
+    (binding.state === 'migrating' && binding.digest === receiptDigest(release.target, release.candidate))
+  )
+    return { from, completed: release.candidate.map(step => step.name) };
+  const observed =
+    binding.state === 'bound' ? [options.installed, options.held].find(value => value?.fingerprint === boundFingerprint) : options.held;
+  if (
+    !observed ||
+    observed.fingerprint !== (boundFingerprint ?? options.held?.fingerprint) ||
+    !Number.isSafeInteger(observed.apiEpoch) ||
+    (observed.apiEpoch ?? 0) < 8
+  )
+    throw new Error('Legacy database semantic completion is not established');
+  return { from, completed: await legacyTransforms(client, release, observed.apiEpoch ?? 0), legacyEpoch: observed.apiEpoch };
 }
 
 interface MigrationPart {
@@ -684,6 +789,7 @@ interface MigrationPart {
 }
 interface PlannedMigration extends PostgresMigration {
   readonly parts: readonly MigrationPart[];
+  readonly completed: readonly string[];
 }
 
 async function executeParts(client: PoolClient, parts: readonly MigrationPart[]): Promise<void> {
@@ -736,10 +842,8 @@ async function planMigration(
     (binding.state === 'bound' && binding.fingerprint === release.target) ||
     (binding.state === 'migrating' && binding.digest === stepsDigest);
   if (targetReceipt) await requireValidIndexes(client);
-  const applied = await appliedTransforms(binding, release, options, declarations =>
-    provePhysical(client, database, owner, declarations, options.pgschemaContainer, temporary, true),
-  );
-  const pending = pendingTransforms(release, applied);
+  const { from, completed, legacyEpoch } = await appliedTransforms(client, binding, release, options);
+  const pending = release.candidate.filter(step => !completed.includes(step.name));
   const semanticParts: MigrationPart[] = pending.flatMap(step => [
     ...(step.app === undefined ? [] : [{ schema: 'public', ...(owner ? { role: owner } : {}), sql: step.app }]),
     ...(step.auth === undefined
@@ -755,6 +859,24 @@ async function planMigration(
   const record = (plans: readonly SchemaStepPlan[], role?: string) => {
     // On a certified/committed target this same native plan proves all data-bearing structures still exist.
     if (targetReceipt) for (const plan of plans) requireRebuildableIndexes(plan);
+    // Legacy hash-only receipts cannot distinguish missing old data from new structure. Only canonical introduced
+    // relations, not an inferred old schema or a release allowlist, justify a new data-bearing object.
+    for (const plan of plans) {
+      const unverifiedAuth = plan.schema === 'codexia_auth' && binding.state !== 'unbound' && binding.completion?.scope === 'app';
+      if (legacyEpoch === undefined && !unverifiedAuth) continue;
+      const epoch = legacyEpoch ?? options.installed?.apiEpoch;
+      for (const step of plan.steps) {
+        if (step.wait || step.type === 'table.index') continue;
+        const introduced = Object.entries(introducedDataRelations).some(
+          ([relation, introducedEpoch]) =>
+            epoch !== undefined &&
+            epoch < introducedEpoch &&
+            step.operation === 'create' &&
+            (step.path === relation || step.path.startsWith(`${relation}.`)),
+        );
+        if (!introduced) throw new Error(`Unproven legacy data-bearing schema change in ${step.schema}`);
+      }
+    }
     structural.push(...ddlParts(plans, role));
     changed.push(...plans.filter(plan => plan.steps.length).map(plan => plan.schema));
     operations.push(
@@ -834,15 +956,32 @@ async function planMigration(
     ...structural.filter(part => part.schema === 'codexia_auth'),
   ];
   const destructive = pending.some(step => step.destructive === true);
+  const receiptRequired =
+    parts.length > 0 ||
+    binding.state !== 'bound' ||
+    binding.fingerprint !== release.target ||
+    !binding.completion ||
+    (!!options.materializeAuth && binding.completion.scope !== 'full');
   return {
-    from: release.from,
+    from,
     target: release.target,
     parts,
+    completed: [...new Set([...completed, ...pending.map(step => step.name)])],
     steps: [...pending.map(step => step.name), ...changed],
     operations,
     auth: parts.some(part => part.schema === 'codexia_auth'),
     destructive,
-    digest: sha256([release.from, release.target, observations, parts, destructive]),
+    receiptRequired,
+    digest: sha256([
+      from,
+      release.target,
+      observations,
+      parts,
+      destructive,
+      completed,
+      binding,
+      await dataCatalog(client, options.materializeAuth ? 'full' : 'app'),
+    ]),
     stepsDigest,
   };
 }
@@ -852,9 +991,13 @@ export async function planPostgresMigration(
   options: PostgresMigrationPlanOptions,
   directory = schemaDirectory,
 ): Promise<PostgresMigration> {
-  const release = await readRelease(options.installedDirectory, directory);
+  const release = await readRelease(directory);
   return withSchemaSession(config, async (client, temporary) => {
-    const { parts: _, ...plan } = await planMigration(client, await observeDatabase(client), release, options, directory, temporary);
+    const {
+      parts: _,
+      completed: _completed,
+      ...plan
+    } = await planMigration(client, await observeDatabase(client), release, options, directory, temporary);
     return plan;
   });
 }
@@ -864,7 +1007,7 @@ export async function applyPostgresMigration(
   options: PostgresMigrationOptions,
   directory = schemaDirectory,
 ): Promise<{ readonly applied: readonly string[] }> {
-  const release = await readRelease(options.installedDirectory, directory);
+  const release = await readRelease(directory);
   const owner = options.ownerRole;
   return withSchemaSession(config, async (client, temporary) => {
     const database = await observeDatabase(client);
@@ -876,7 +1019,12 @@ export async function applyPostgresMigration(
         await client.query("SET LOCAL lock_timeout TO '30s'");
         await executeParts(client, migration.parts);
         await client.query(owner ? `SET LOCAL ROLE ${requireRoleName(owner)}` : 'RESET ROLE');
-        await client.query(`COMMENT ON SCHEMA public IS ${escapeLiteral(`${migratingPrefix}${migration.stepsDigest}`)}`);
+        await writeReceipt(
+          client,
+          `${migratingPrefix}${migration.stepsDigest}`,
+          migration.completed,
+          options.materializeAuth ? 'full' : 'app',
+        );
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK').catch(() => undefined);
@@ -904,10 +1052,26 @@ export async function applyPostgresMigration(
     }
     if (options.applicationRole && owner) await applyPrivileges(client, owner, options.applicationRole);
     await options.verify?.();
-    const binding = await readBinding(client);
-    if (binding.state !== 'bound' || binding.fingerprint !== migration.target) await setBinding(client, owner, migration.target);
+    if (migration.receiptRequired)
+      await setBinding(client, owner, migration.target, migration.completed, options.materializeAuth ? 'full' : 'app');
     return { applied: migration.steps };
   });
+}
+
+/** Read the managed receipt and observed data-bearing catalog without executing any installed artifact. */
+export async function observePostgresSchemaReceipt(config: PoolConfig | string) {
+  const pool = poolFor(config);
+  try {
+    const client = await pool.connect();
+    try {
+      const receipt = await readBinding(client);
+      return { ...receipt, actualCatalog: await dataCatalog(client, receipt.state === 'unbound' ? 'app' : receipt.completion?.scope) };
+    } finally {
+      client.release();
+    }
+  } finally {
+    await pool.end();
+  }
 }
 
 /** Lightweight read-only check for runtime and preflight readers: the database claims to be converged to this release. */

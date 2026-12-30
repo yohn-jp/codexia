@@ -52,8 +52,8 @@ class LegacyOperatorOidcTests(unittest.TestCase):
             self.assertTrue(observer.legacy_operator_oidc(directory, unit))
 
 
-class ReleaseCertificateTests(unittest.TestCase):
-    def test_host_observation_reports_only_the_certificate_stored_with_the_release(self):
+class ReleaseRecordTests(unittest.TestCase):
+    def test_host_observation_does_not_require_a_previous_publication_certificate(self):
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
         certificate = {"image": image, "identity": {"profile": "full"}}
 
@@ -98,8 +98,8 @@ class ReleaseCertificateTests(unittest.TestCase):
                         patch.object(observer, "observe_database", return_value={"state": "absent"}), \
                         patch.object(observer, "command", side_effect=command):
                     observed = observer.observe()
-                self.assertEqual(observed.get("releaseCertificate"), stored.get("certificate"))
-                self.assertEqual("releaseCertificate" in observed, bool(stored))
+                self.assertTrue(observed["topology"]["releaseRecord"])
+                self.assertNotIn("releaseCertificate", observed)
 
 
 class SetupWriterIdentityTests(unittest.TestCase):
@@ -374,6 +374,26 @@ class ObserveDatabaseTests(unittest.TestCase):
             self.assertEqual(result["ownerBindingSha256"], owner)
             self.assertEqual(result["settingsSha256"], settings)
             self.assertNotIn("bootstrapIntent", result)
+
+    def test_local_running_auth_observation_defers_candidate_verification(self):
+        owner = "sha256:" + "a" * 64
+        writer = {"authMode": "better-auth", "ownerBindingSha256": owner, "containerId": "writer"}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.dict(os.environ, {"CODEXIA_DEFER_RUNNING_AUTH_VERIFICATION": "true"}), \
+                patch.object(observer, "command", return_value=(0, "true")) as command, \
+                patch.object(observer, "sql", return_value="auth catalog"), \
+                patch.object(observer, "read_staged_owner_settings", return_value={
+                    "ownerBindingSha256": owner, "settingsSha256": "b" * 64}), \
+                patch.object(observer, "json_sql", side_effect=[
+                    {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True},
+                    {"schemaBindingExists": True, "authExists": True, "appRelations": 5},
+                    "sha256:" + "a" * 64, {"empty": False},
+                ]):
+            result = self.observe(directory=Path(folder), writer=writer)
+        self.assertEqual(result["authState"], "unknown")
+        self.assertEqual(result["ownerBindingSha256"], owner)
+        self.assertEqual(result["authSchemaSha256"], "sha256:" + hashlib.sha256(b'["auth catalog"]').hexdigest())
+        self.assertFalse(any(call.args[0][:2] == ["podman", "exec"] for call in command.call_args_list))
 
     def test_positive_absence_and_empty_volume_need_no_sql_or_container_start(self):
         with patch.object(observer, "command") as command:

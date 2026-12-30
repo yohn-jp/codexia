@@ -92,13 +92,26 @@ async function installed(t: TestContext, directory = schemaDirectory) {
   const receipt = async () =>
     (await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding as string | null;
   const title = async () => (await pool.query('SELECT title FROM public.project WHERE id = $1', [projectId])).rows[0].title as string;
-  const plan = (from: string, to: string, held?: HeldMigration) =>
-    planPostgresMigration(url.toString(), { installedDirectory: from, ownerRole: owner, authRole, ...(held ? { held } : {}) }, to);
+  const plan = async (from: string, to: string, held?: HeldMigration) =>
+    planPostgresMigration(
+      url.toString(),
+      {
+        ...((await receipt())?.includes(';') && !held
+          ? {}
+          : { installed: { fingerprint: await packagedSchemaFingerprint(from), apiEpoch: 15 } }),
+        ownerRole: owner,
+        authRole,
+        ...(held ? { held } : {}),
+      },
+      to,
+    );
   const migrate = async (from: string, to: string, verify?: () => Promise<void>, held?: HeldMigration) =>
     applyPostgresMigration(
       url.toString(),
       {
-        installedDirectory: from,
+        ...((await receipt())?.includes(';') && !held
+          ? {}
+          : { installed: { fingerprint: await packagedSchemaFingerprint(from), apiEpoch: 15 } }),
         digest: (await plan(from, to, held)).digest,
         ownerRole: owner,
         authRole,
@@ -136,7 +149,7 @@ test('the live catalog generates DDL across schemas without a migration file; ap
     applyPostgresMigration(
       db.url,
       {
-        installedDirectory: first,
+        installed: { fingerprint: await packagedSchemaFingerprint(first), apiEpoch: 15 },
         ownerRole: db.owner,
         digest: `sha256:${'0'.repeat(64)}`,
       },
@@ -147,7 +160,37 @@ test('the live catalog generates DDL across schemas without a migration file; ap
   assert.equal(await db.title(), 'kept');
   await assertPostgresSchemaConverged(db.url, third);
   assert.deepEqual(await db.migrate(first, third), { applied: [] });
-  assert.equal(await db.receipt(), `codexia-schema:${await packagedSchemaFingerprint(third)}`);
+  assert.equal((await db.receipt())?.split(';')[0], `codexia-schema:${await packagedSchemaFingerprint(third)}`);
+  // The application receipt precedes the Auth setup. Promote it only after the same candidate proves the full catalog.
+  const authProbe = `SET ROLE ${db.authRole}; CREATE TABLE codexia_auth.auth_probe (id integer PRIMARY KEY); RESET ROLE;`;
+  await db.pool.query(authProbe);
+  const materializeAuth = async (database: string) => {
+    const url = new URL(db.url);
+    url.pathname = `/${database}`;
+    const pool = new Pool({ connectionString: url.toString() });
+    try {
+      await pool.query(`CREATE SCHEMA codexia_auth AUTHORIZATION ${db.authRole}; ${authProbe}`);
+    } finally {
+      await pool.end();
+    }
+  };
+  const options = { ownerRole: db.owner, authRole: db.authRole, materializeAuth };
+  const fullPlan = await planPostgresMigration(db.url, options, third);
+  assert.deepEqual(fullPlan.steps, []);
+  assert.equal(fullPlan.receiptRequired, true);
+  await applyPostgresMigration(db.url, { ...options, digest: fullPlan.digest }, third);
+  assert.match((await db.receipt()) ?? '', /;full:sha256:[a-f0-9]{64};/u);
+  assert.equal((await planPostgresMigration(db.url, options, third)).receiptRequired, false);
+  await db.pool.query(`COMMENT ON SCHEMA public IS 'codexia-schema:${await packagedSchemaFingerprint(third)}'`);
+  const legacyReceipt = await planPostgresMigration(db.url, options, third);
+  assert.deepEqual(legacyReceipt.steps, []);
+  assert.equal(legacyReceipt.receiptRequired, true);
+  await applyPostgresMigration(db.url, { ...options, digest: legacyReceipt.digest }, third);
+  assert.equal((await planPostgresMigration(db.url, options, third)).receiptRequired, false);
+
+  await db.pool.query('DROP TABLE codexia_auth.auth_probe');
+  const later = await declaration(t, third, sql => `${sql}\nCREATE TABLE later_probe (id int);\n`);
+  await assert.rejects(planPostgresMigration(db.url, options, later));
 });
 
 test('existing data-only semantics execute once even with a zero structural diff; interrupted certification resumes from the receipt', async t => {
@@ -161,7 +204,7 @@ test('existing data-only semantics execute once even with a zero structural diff
     db.migrate(first, second, () => Promise.reject(failedVerification)),
     error => error === failedVerification,
   );
-  assert.equal(await db.receipt(), `codexia-schema-migrating:${plan.stepsDigest}`);
+  assert.equal((await db.receipt())?.split(';')[0], `codexia-schema-migrating:${plan.stepsDigest}`);
   assert.equal(await db.title(), 'kept-converted');
   assert.deepEqual(await db.migrate(first, second), { applied: [] });
   assert.equal(await db.title(), 'kept-converted');
@@ -174,9 +217,19 @@ test('an interrupted certified release can continue with remaining DDL, but unve
   const db = await installed(t, first);
   const { stepsDigest } = await db.plan(first, second);
   await db.migrate(first, second);
-  const held = { fingerprint: await packagedSchemaFingerprint(second), stepsDigest, directory: second };
-  await assert.rejects(db.plan(first, third));
-  await assert.rejects(db.plan(first, third, { ...held, directory: first }));
+  const held = { fingerprint: await packagedSchemaFingerprint(second), stepsDigest, apiEpoch: 17 };
+  const original = await packagedSchemaFingerprint(first);
+  const sameTarget = await db.plan(first, second, held);
+  assert.equal(sameTarget.from, original);
+  assert.deepEqual(sameTarget.steps, []);
+  assert.equal((await db.plan(first, third, held)).from, original);
+  const saved = await db.receipt();
+  assert(saved);
+  await db.pool.query(`COMMENT ON SCHEMA public IS '${saved.replace(held.fingerprint, `sha256:${'e'.repeat(64)}`)}'`);
+  await assert.rejects(db.plan(first, third, held));
+  await db.pool.query(`COMMENT ON SCHEMA public IS '${saved}'`);
+
+  assert.deepEqual((await db.plan(first, third)).steps, ['public']);
   await db.pool.query('ALTER TABLE public.project ADD COLUMN rogue integer');
   await assert.rejects(db.plan(first, third, held));
   await db.pool.query('ALTER TABLE public.project DROP COLUMN rogue');
@@ -224,17 +277,25 @@ test('legacy MCP project grants and historic audit retain their exact semantics;
   const [beforeMembers] = (await readFile(previousPublic, 'utf8')).split('-- Codexia business authorization of additional users');
   await writeFile(previousPublic, beforeMembers ?? '');
   const db = await installed(t, previous);
+  await db.pool.query(`COMMENT ON SCHEMA public IS 'codexia-schema:${await packagedSchemaFingerprint(previous)}'`);
   // Small fixture of the real pre-members catalog: no intermediate structural migration is executed by the candidate.
   const common = 'project_ids jsonb NOT NULL, coauthor_project_ids jsonb NOT NULL';
   await db.pool.query(`SET ROLE ${db.authRole}; SET search_path=codexia_auth;
     CREATE TABLE mcp_client_grant (id text PRIMARY KEY, ${common});
     CREATE TABLE mcp_client_audit (id text PRIMARY KEY, client_id text NOT NULL, operation text NOT NULL, ${common}, created_at timestamptz NOT NULL);
+    CREATE TABLE "oauthResource" (identifier text PRIMARY KEY); INSERT INTO "oauthResource" VALUES ('https://example.test/mcp'),('https://example.test/api');
+    CREATE TABLE "oauthClient" ("clientId" text, "clientDiscoveryId" text, "tokenEndpointAuthMethod" text);
+    CREATE TABLE "oauthClientResource" ("clientId" text, "resourceId" text);
+    INSERT INTO "oauthClient" VALUES ('introspection', NULL, 'client_secret_post');
+    INSERT INTO "oauthClientResource" VALUES ('introspection', 'https://example.test/api');
     RESET ROLE; RESET search_path;`);
   const a = randomUUID(),
     b = randomUUID(),
     old = [JSON.stringify([a, b]), JSON.stringify([b])];
   await db.pool.query("INSERT INTO codexia_auth.mcp_client_grant VALUES('client',$1::jsonb,$2::jsonb)", old);
   await db.pool.query("INSERT INTO codexia_auth.mcp_client_audit VALUES('audit','client','set',$1::jsonb,$2::jsonb,now())", old);
+  await assert.rejects(db.plan(previous, target));
+  await db.pool.query(`INSERT INTO codexia_auth."oauthClientResource" VALUES ('introspection', 'https://example.test/mcp')`);
   const plan = await db.plan(previous, target);
   assert.equal(plan.destructive, true);
   assert.deepEqual(await db.migrate(previous, target), { applied: ['mcp-project-delegation', 'public'] });

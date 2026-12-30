@@ -69,6 +69,7 @@ export function lifecyclePort({
   target,
   baseEnvironment,
   nodeBinary = process.execPath,
+  currentCandidate = () => undefined,
 }) {
   assert.ok(
     [stateDirectory, quadletDirectory, lifecycleScript].every(file => path.isAbsolute(file)),
@@ -86,7 +87,8 @@ export function lifecyclePort({
     journalPresent: async () => regularFile(path.join(stateDirectory, 'deploy-transaction.json')),
     recover: () =>
       new Promise((resolve, reject) => {
-        const child = spawn(nodeBinary, [lifecycleScript, 'recover'], { env: environment(), stdio: 'ignore' });
+        const image = currentCandidate();
+        const child = spawn(nodeBinary, [lifecycleScript, 'recover', ...(image ? [image] : [])], { env: environment(), stdio: 'ignore' });
         child.on('error', reject);
         child.on('close', code =>
           code === 0 ? resolve() : reject(new Error('Native lifecycle recovery stopped; the journal is retained')),

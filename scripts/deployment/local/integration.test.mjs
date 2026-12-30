@@ -335,7 +335,7 @@ for (const [steps, sameImage] of [
       const observe = async () => {
         const world = await observeWorld();
         if (!s.calls().length) {
-          world.host.backend = { state: 'held', priorImage: prior.image };
+          world.host.backend = { state: 'held', priorImage: prior.image, identity: prior.identity };
           world.host.releaseCertificate = prior;
           world.host.transaction = { format: 'codexia-deploy-transaction/v2', phase: 'pending', sha256: h('5'), schemaChange: held };
           world.host.topology.systemUnits.gateState = 'closed';

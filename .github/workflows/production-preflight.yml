@@ -26,9 +26,6 @@ on:
       window_end:
         description: Approved window end in UTC ISO 8601 (when required)
         type: string
-      prior_publisher:
-        description: Installed backend publisher run when planning an existing deployment
-        type: string
   schedule:
     - cron: '17 0 * * *'
 permissions:
@@ -111,7 +108,6 @@ jobs:
           CODEXIA_WINDOW_ID: ${{ inputs.window_id }}
           CODEXIA_WINDOW_START: ${{ inputs.window_start }}
           CODEXIA_WINDOW_END: ${{ inputs.window_end }}
-          CODEXIA_PRIOR_PUBLISHER: ${{ inputs.prior_publisher }}
         run: node scripts/deployment/preflight/run.mjs candidate
       - uses: actions/upload-artifact@v7.0.2
         with:

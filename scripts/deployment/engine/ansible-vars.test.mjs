@@ -54,6 +54,7 @@ const schemaPlan = {
   target: `sha256:${'2'.repeat(64)}`,
   steps: 2,
   destructive: false,
+  receiptRequired: true,
   stepsDigest: `sha256:${'f'.repeat(64)}`,
 };
 
@@ -72,6 +73,7 @@ test('the approved saved plan digest and both release bindings reach the transac
     target: schemaPlan.target,
     steps: 2,
     destructive: false,
+    receiptRequired: true,
     stepsDigest: schemaPlan.stepsDigest,
   });
 });
@@ -80,6 +82,7 @@ test('a plan without steps only updates the receipt and is never treated as an a
   const vars = deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan: { ...schemaPlan, steps: 0 } });
   assert.equal(vars.codexia_database_schema_change_approved, false);
   assert.equal(vars.codexia_expected_schema_change.steps, 0);
+  assert.equal(vars.codexia_expected_schema_change.receiptRequired, true);
 });
 
 test('a schema change is applied only by an ordinary update, with a tagged digest and the explicit approval', () => {

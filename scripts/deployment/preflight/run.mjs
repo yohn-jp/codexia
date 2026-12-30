@@ -51,13 +51,10 @@ export function parsePreflightRequest(raw) {
     request &&
       typeof request === 'object' &&
       !Array.isArray(request) &&
-      Object.keys(request).every(key =>
-        ['backendPublisherRunId', 'priorBackendPublisherRunId', 'frontend', 'intent', 'window'].includes(key),
-      ),
+      Object.keys(request).every(key => ['backendPublisherRunId', 'frontend', 'intent', 'window'].includes(key)),
     'Invalid preflight request',
   );
   assert.ok(positive(request.backendPublisherRunId));
-  assert.ok(request.priorBackendPublisherRunId === undefined || positive(request.priorBackendPublisherRunId));
   assert.ok(['install', 'adopt', 'update', 'maintenance', 'restore'].includes(request.intent));
   const front = request.frontend;
   assert.ok(
@@ -199,17 +196,8 @@ export async function readLifecycleCandidate(request) {
     frontendCandidateSourceEligible(candidateFrontend.identity, main, env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY, selectReleaseSource, gitSync),
     'Frontend candidate is neither an impacted certified source nor an exact configuration-bound main candidate',
   );
-  let priorBackend = null;
-  if (request.priorBackendPublisherRunId === request.backendPublisherRunId) priorBackend = candidateBackend;
-  else if (request.priorBackendPublisherRunId) {
-    try {
-      priorBackend = (await verifyLifecycleBackendPublication(request.priorBackendPublisherRunId)).fullCertificate;
-    } catch {
-      /* normalized plan retains the unverified-source blocker */
-    }
-  }
   await mainSource();
-  return { candidateBackend, candidateFrontend, authSchemas, priorBackend };
+  return { candidateBackend, candidateFrontend, authSchemas };
 }
 
 async function candidateObservation() {
@@ -268,7 +256,6 @@ async function planObservation() {
       candidateBackend,
       candidateFrontend,
       authSchemas,
-      priorBackend: candidate.priorBackend,
       intent: request.intent,
       window: request.window ?? null,
       preservationReceipt,

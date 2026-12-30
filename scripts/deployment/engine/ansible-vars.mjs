@@ -49,6 +49,7 @@ export function deployAnsibleVariables({
   deployedUiEpoch,
   priorImage,
   schemaPlan = null,
+  authCatalogSha256 = null,
   schemaChangeApproved = false,
   backupOmissionApproved = false,
   heldSchemaChange = null,
@@ -67,6 +68,7 @@ export function deployAnsibleVariables({
     codexia_deployment_certificate_file: certificateFile,
     // The release the approved plan observed; deploy-transaction.yml refuses to start unless the running API is exactly it.
     codexia_expected_prior_image: priorImage,
+    ...(authCatalogSha256 && { codexia_expected_auth_catalog_sha256: authCatalogSha256 }),
     ...(approvedAuthSettings ? { codexia_expected_auth_settings: approvedAuthSettings } : {}),
     codexia_initial_install_approved: mode === 'activation' && flags.initialInstall === true,
     codexia_database_initialization_approved: mode === 'activation' && flags.databaseUse === true,
@@ -84,6 +86,7 @@ export function deployAnsibleVariables({
             steps: schemaPlan.steps,
             stepsDigest: schemaPlan.stepsDigest,
             destructive: schemaPlan.destructive,
+            receiptRequired: schemaPlan.receiptRequired === true,
           },
         }),
   };

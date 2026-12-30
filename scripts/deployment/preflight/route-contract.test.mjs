@@ -393,7 +393,7 @@ test('[DLV-OBS-12] 未認定候補の各拒否理由がmutation admissionを阻�
   update.observation.frontendAdmission = 'allowed';
   update.observation.changeAxes = ['backend'];
   for (const blocker of [
-    'unverified-installed-backend-publication',
+    'unverified-installed-backend-identity',
     'stale-backend-candidate',
     'stale-or-conflicting-frontend-candidate',
     'writer-ledger-identity-mismatch',

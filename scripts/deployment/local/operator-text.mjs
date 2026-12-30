@@ -64,7 +64,7 @@ const BLOCKER = {
   'legacy-operator-oidc': '廃止した運用者設定OIDCの認証設定が残っています。管理OIDCへ移行してから更新してください',
   'api-epoch-with-auth-settings': 'API epoch の更新と認証設定の変更は同時に行えません。先に認証設定の変更だけを配備してください',
   'missing-or-expired-window': '承認ウィンドウがありません、または期限切れです',
-  'unverified-installed-backend-publication': '稼働中 Backend の公開元を署名済み Release で確認できません',
+  'unverified-installed-backend-identity': '保持された Backend の実体と更新記録が一致しません',
   'stale-backend-candidate': '認定 Backend が古くなっています',
   'stale-or-conflicting-frontend-candidate': '認定 Frontend が古い、または競合しています',
   'writer-ledger-identity-mismatch': '稼働中 Backend の台帳 identity が一致しません',

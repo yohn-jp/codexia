@@ -75,9 +75,9 @@ TITLE: API epochの更新
 [TEXT]
 MID: 8a1d5e0c47b94a2f9d3e6c1b5f72a804
 STATEMENT: >>>
-基準版（API epoch 8）以降の正方向API epoch更新はR8の独立した変更軸であり、中間版の配備を要求しない。対象host・DB・Owner・同じpersistence format・旧新認定成果物・公開整合を照合し、実schemaの差分と必要な意味変換がある場合だけ [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 移行承認] を適用する。承認 `api-epoch-upgrade` は対象、旧新artifact、必要な操作を含むDeployment planへ束縛する。更新前backupは省略できない。epochだけの変更ではDDLを実行しない。
+基準版（API epoch 8）以降の正方向API epoch更新はR8の独立した変更軸であり、中間版の配備を要求しない。対象host・DB・Owner・同じpersistence format・保持された旧実稼働identity・現認定候補成果物・公開整合を照合し、実schemaの差分と必要な意味変換がある場合だけ [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 移行承認] を適用する。承認 `api-epoch-upgrade` は対象、旧実稼働identity・現認定候補artifact、必要な操作を含むDeployment planへ束縛する。更新前backupは省略できない。epochだけの変更ではDDLを実行しない。
 
-epoch変更では公開gateを閉じ、writer停止・保全・必要なDB移行後、認定候補Backendのreadinessを確認してからFrontendを公開し、整合が揃ってgateを開く。既存journalと旧認定release・backupを保持し、DB確定後または新版Frontend公開後は旧writerを起動しない。認証設定との同時epoch変更は不可。中断・再開は[LINK: DOC-DEPLOYMENT-UPDATE-FLOW-中断とロールバック, 中断とロールバック]、正規recoverの清掃後にbackup executorは確定releaseへ追従する。
+epoch変更では公開gateを閉じ、writer停止・保全・必要なDB移行後、認定候補Backendのreadinessを確認してからFrontendを公開し、整合が揃ってgateを開く。既存journalと旧releaseの保護identity・backupを保持し、DB確定後または新版Frontend公開後は旧writerを起動しない。認証設定との同時epoch変更は不可。中断・再開は[LINK: DOC-DEPLOYMENT-UPDATE-FLOW-中断とロールバック, 中断とロールバック]、正規recoverの清掃後にbackup executorは確定releaseへ追従する。
 
 更新後、旧版のブラウザは再読込、iOSアプリは対応版への更新、MCPクライアントは再接続とツールの再取得が必要になる。GitHub Actions経由の配備はepoch差を拒否する。
 <<<

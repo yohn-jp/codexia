@@ -198,6 +198,5 @@ export async function discoverRequest(env, fetchImpl = fetch) {
     frontend,
     intent: env.CODEXIA_PREFLIGHT_INTENT,
     window,
-    ...(env.CODEXIA_PRIOR_PUBLISHER ? { priorBackendPublisherRunId: Number(env.CODEXIA_PRIOR_PUBLISHER) } : {}),
   };
 }

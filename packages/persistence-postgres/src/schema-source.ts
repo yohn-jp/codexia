@@ -4,6 +4,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const applicationSchemas = ['public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state'] as const;
+/** Data-bearing relations introduced by the current canonical membership schema, after the legacy epoch-15 shape.
+ * A hash-only receipt lacks the old catalog identities; it may admit these known new relations, not unknown missing data. */
+export const introducedDataRelations = {
+  'public.member': 16,
+  'public.project_member': 16,
+  'codexia_auth.member': 16,
+  'codexia_auth.member_audit': 16,
+  'codexia_auth.member_invitation': 16,
+  'codexia_auth.member_mcp_grant': 16,
+} as const;
+
 export const schemaDirectory = fileURLToPath(new URL('../schema/', import.meta.url));
 export const schemaSourceNames = applicationSchemas.map(name => `${name}.sql`);
 const authCatalogName = 'auth-catalog.json';

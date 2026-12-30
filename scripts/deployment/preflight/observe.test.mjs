@@ -226,7 +226,7 @@ test('the running Worker artifact, not the version label, decides whether the Fr
   assert.equal(unobserved.observation.state.F, 'unknown');
   assert.equal(unobserved.route, 'R0');
 });
-test('the deployment record certificate backs the installed Backend only when it names the running image and identity', () => {
+test('a protected running writer does not need its prior publication certificate', () => {
   const f = fixture();
   const installed = f.priorBackend;
   f.candidateBackend = {
@@ -235,12 +235,10 @@ test('the deployment record certificate backs the installed Backend only when it
     identity: { ...installed.identity, sourceSha: '9'.repeat(40), version: '1.0.1' },
   };
   f.priorBackend = null;
-  assert.ok(planFromObservations(f).plan.blockers.includes('unverified-installed-backend-publication'));
-  f.host.releaseCertificate = installed;
-  assert.deepEqual(planFromObservations(f).plan.observation.changeAxes, ['backend']);
-  assert.ok(!planFromObservations(f).plan.blockers.includes('unverified-installed-backend-publication'));
-  f.host.releaseCertificate = { ...installed, image: image('7') };
-  assert.ok(planFromObservations(f).plan.blockers.includes('unverified-installed-backend-publication'));
+  const plan = planFromObservations(f).plan;
+  assert.equal(plan.candidateRoute, 'R8');
+  assert.ok(!plan.blockers.includes('unverified-installed-backend-identity'));
+  assert.deepEqual(plan.observation.changeAxes, ['backend']);
 });
 test('observed pair: exact no-op, backend-only and frontend-only updates', () => {
   const f = fixture();
@@ -260,6 +258,13 @@ test('observed pair: exact no-op, backend-only and frontend-only updates', () =>
   ui.candidateFrontend.identity = { ...ui.candidateFrontend.identity, version: '1.0.1' };
   assert.equal(planFromObservations(ui).plan.route, 'R8');
   assert.deepEqual(planFromObservations(ui).plan.observation.changeAxes, ['frontend']);
+  // An old application-only receipt must gain the Auth proof even when the physical schema and image are unchanged.
+  const receipt = fixture();
+  receipt.host.database.schemaPlan = { steps: 0, receiptRequired: true };
+  const pending = planFromObservations(receipt).plan;
+  assert.equal(pending.noOp, false);
+  assert.deepEqual(pending.observation.changeAxes, ['backend']);
+  assert.ok(!pending.requiredApprovals.includes('database-schema-change'));
 });
 test('an unapplied Auth snapshot selects a separately approved R8 without a new image', () => {
   const f = fixture();
@@ -426,7 +431,7 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
     identity: { ...f.candidateBackend.identity, version: '1.1.0', sourceSha: 'b'.repeat(40), migrationFingerprint: target },
   };
   const prior = f.priorBackend;
-  f.host.backend = { state: 'held', priorImage: prior.image };
+  f.host.backend = { state: 'held', priorImage: prior.image, identity: prior.identity };
   f.host.transaction = {
     format: 'codexia-deploy-transaction/v2',
     phase: 'pending',
@@ -457,18 +462,18 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
   corrected.host.database.schemaFingerprint = `sha256:${h('8')}`;
   assert.deepEqual(planFromObservations(corrected).plan.blockers, ['approval-required']);
   assert.equal(planFromObservations(corrected).plan.candidateRoute, 'R8');
-  // A prior release that was not certified, or a mismatching journal, never resumes.
+  // A held writer without a protected matching prior identity never resumes.
   const alreadyApplied = structuredClone(f);
   alreadyApplied.host.database.schemaPlan.steps = 0;
   const finish = planFromObservations(alreadyApplied).plan;
   assert.equal(finish.candidateRoute, 'R8', 'a fully applied schema still needs the held transaction finalized');
   assert.ok(finish.requiredApprovals.includes('database-schema-change'));
   const uncertified = structuredClone(f);
-  uncertified.priorBackend = null;
+  delete uncertified.host.backend.identity;
   assert.equal(planFromObservations(uncertified).plan.route, 'R0');
   const mismatched = structuredClone(f);
   mismatched.host.transaction.schemaChange.from = `sha256:${h('4')}`;
-  assert.ok(planFromObservations(mismatched).plan.blockers.includes('unverified-installed-backend-publication'));
+  assert.ok(planFromObservations(mismatched).plan.blockers.includes('unverified-installed-backend-identity'));
   // The same journal without the held backend, or a held backend for other intents, is protected recovery, not an update.
   const running = structuredClone(f);
   running.host.backend = { state: 'running', writer: { image: prior.image, identity: prior.identity, authMode: 'better-auth' } };
@@ -501,8 +506,7 @@ test('an API epoch step is an R8 update with its own approval and never omits th
 
   // Held after the candidate was proven: both the old and the already switched screen resume forward.
   const held = structuredClone(f);
-  held.host.backend = { state: 'held', priorImage: prior.image };
-  held.host.releaseCertificate = { identity: prior.identity };
+  held.host.backend = { state: 'held', priorImage: prior.image, identity: prior.identity };
   held.host.topology.systemUnits = { ...held.host.topology.systemUnits, gateState: 'closed' };
   held.edge.backend = null;
   // A staged Auth change is deployed on its own first: a held step cannot compare it against a stopped writer.
@@ -656,13 +660,13 @@ test('candidate pair must be Full, epoch compatible and carry an approved schema
 test('dispatch accepts only artifact references and explicit intent, not fabricated observations or approvals', () => {
   const request = {
     backendPublisherRunId: 123,
-    priorBackendPublisherRunId: 122,
     frontend: { runId: 2, verifyRunId: 3, artifactId: 4, artifactDigest: h('a') },
     intent: 'maintenance',
     window,
   };
   assert.deepEqual(parsePreflightRequest(JSON.stringify(request)), request);
   for (const extra of [
+    { priorBackendPublisherRunId: 122 },
     { host: {} },
     { edge: {} },
     { preservationReceipt: {} },

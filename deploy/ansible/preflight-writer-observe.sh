@@ -195,7 +195,7 @@ try {
   requireVolume('codexia-db', 'codexia-postgres', '/var/lib/postgresql');
   const databaseEvidence = JSON.parse(postgres(`SELECT json_build_object(
     'clusterId', (SELECT system_identifier::text FROM pg_control_system()),
-    'schemaFingerprint', substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64})$')
+    'schemaFingerprint', substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64})(?:;(?:app|full):sha256:[a-f0-9]{64};[a-z0-9,-]*)?$')
   )`));
   const { clusterId, schemaFingerprint } = databaseEvidence;
   requireEvidence(typeof clusterId === 'string' && /^[1-9][0-9]{0,19}$/.test(clusterId));

@@ -210,7 +210,7 @@ export function createDeploymentPlan({
   );
   const { binding, state } = observation;
   const knownBlockers = [
-    'unverified-installed-backend-publication',
+    'unverified-installed-backend-identity',
     'stale-backend-candidate',
     'stale-or-conflicting-frontend-candidate',
     'writer-ledger-identity-mismatch',

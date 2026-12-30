@@ -313,7 +313,7 @@ def json_sql(database, query):
 def read_schema_fingerprint():
     fingerprint = json_sql("codexia", """SELECT to_json(COALESCE(substring(
         obj_description('public'::regnamespace, 'pg_namespace')
-        from '^codexia-schema:(sha256:[a-f0-9]{64})$'), ''));""")
+        from '^codexia-schema:(sha256:[a-f0-9]{64})(?:;(?:app|full):sha256:[a-f0-9]{64};[a-z0-9,-]*)?$'), ''));""")
     require(isinstance(fingerprint, str) and re.fullmatch(r"sha256:[a-f0-9]{64}", fingerprint))
     return fingerprint
 
@@ -692,8 +692,12 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
         return result
     if writer and writer.get("authMode") == "better-auth":
         result.update(read_staged_owner_settings(auth_dir, writer["ownerBindingSha256"]))
-        # Reuse the existing read-only Better Auth schema/client verifier in the
-        # already running API container. Never start a setup or candidate image.
+        # The local deployment controller verifies the admitted candidate with
+        # this actual catalog and the protected active settings during planning.
+        # This raw observation does not establish that verification.
+        if os.environ.get("CODEXIA_DEFER_RUNNING_AUTH_VERIFICATION") == "true":
+            return result
+        # Remote read-only diagnostics have no admitted candidate image.
         status, _ = command(["podman", "exec", writer["containerId"], "node",
                              "/app/node_modules/@codexia/api/dist/verify-auth-clients.js"], (0, 1))
         result["authState"] = "ready" if status == 0 else "unknown"
@@ -840,15 +844,13 @@ def observe():
         # enough to rule out a clean slot, and its target is checked by writer observation.
         residue = any(os.path.lexists(p) for p in residues)
         deployed_release = residues[2]
-        # The certificate the lifecycle stored with the committed release; a record without one yields no evidence.
-        release_certificate = None
+        # The installed record is local ownership/rollback evidence, not another publication to certify.
         if metadata(deployed_release) is not None:
             record = json.loads(private_text(deployed_release), object_pairs_hook=no_duplicate_keys)
             require(isinstance(record, dict) and record.get("format") == "codexia-push-deployment/v1"
                     and re.fullmatch(full_image_pattern(), record.get("image", "")))
             if any(key in record for key in ("repository", "repositoryId", "ownerId")):
                 require(matches_repository(record))
-            release_certificate = record.get("certificate")
         storage = home / ".local/share/containers/storage"
         store = metadata(storage)
         require((store is not None) == facts["storagePresent"])
@@ -938,7 +940,19 @@ def observe():
             # which the planner hands to lifecycle recovery; recovery holds it again.
             require(stopped or (transaction or {}).get("apiEpochUpgrade"))
         if stopped:
-            backend = {"state": "held", "priorImage": held_change["priorImage"]}
+            snapshot = state_dir / "rollback-release.json"
+            require(stat.S_IMODE(metadata(snapshot).st_mode) == 0o600)
+            retained = json.loads(private_text(snapshot), object_pairs_hook=no_duplicate_keys)
+            identity = retained.get("identity")
+            require(isinstance(identity, dict) and retained.get("format") == "codexia-push-deployment/v1"
+                    and retained.get("image") == held_change["priorImage"] and retained.get("authMode") == "better-auth"
+                    and (not any(key in retained for key in ("repository", "repositoryId", "ownerId")) or matches_repository(retained))
+                    and identity.get("profile") == "full")
+            prior_unit = private_text(state_dir / "rollback-api.container")
+            settings = re.findall(r"(?m)^Environment=CODEXIA_AUTH_SETTINGS_SHA256=([a-f0-9]{64})$", prior_unit)
+            require(len(settings) == 1 and retained.get("authSettingsSha256") == settings[0]
+                    and hashlib.sha256(private_text(auth_dir / f"runtime-{settings[0]}.env").encode()).hexdigest() == settings[0])
+            backend = {"state": "held", "priorImage": retained["image"], "identity": identity}
         elif containers["codexia-api"]:
             info = command(["podman", "inspect", "--format",
                             "{{.Id}} {{.State.Running}} {{.ImageName}}", "codexia-api"])[1].split()
@@ -1020,8 +1034,6 @@ def observe():
                   "transaction": transaction, "topology": topology}
         if full and database["state"] == "initialized":
             result["backupDestination"] = backup_destination_active()
-        if release_certificate is not None:
-            result["releaseCertificate"] = release_certificate
         if recovery is not None:
             record, evidence_digest = recovery
             require(h == "ready" and database["state"] == "initialized" and database["authState"] == "ready")

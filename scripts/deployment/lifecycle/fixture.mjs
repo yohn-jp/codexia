@@ -164,7 +164,7 @@ Object.freeze(
 
 async function runDeploy(
   key,
-  { approved = false, faultPath, stage = `deploy-${key}-${randomUUID()}`, varsFile, allowFailure = false } = {},
+  { approved = false, faultPath, stage = `deploy-${key}-${randomUUID()}`, varsFile, allowFailure = false, sourceDirectory } = {},
 ) {
   assert.match(stage, /^[a-z0-9-]+$/u);
   assert.equal(typeof approved, 'boolean');
@@ -182,7 +182,7 @@ async function runDeploy(
   const vars = join(tmp, `${stage}-input.json`);
   await writeFile(vars, `${JSON.stringify(values)}\n`, { mode: 0o600 });
   const started = report.now();
-  const execution = await report.runPlaybook(vars, stage, { overridesFile: varsFile });
+  const execution = await report.runPlaybook(vars, stage, { overridesFile: varsFile, sourceDirectory });
   await report.update(value => {
     value.timings ??= {};
     value.timings.ansible ??= [];

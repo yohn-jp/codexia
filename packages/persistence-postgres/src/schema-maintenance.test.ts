@@ -101,7 +101,7 @@ test('an empty database converges to the declared schemas owned by the NOLOGIN o
     [applicationSchemas],
   );
   assert.deepEqual(owners.rows, [{ owner }]);
-  assert.equal(await binding(pool), `codexia-schema:${await packagedSchemaFingerprint()}`);
+  assert.equal((await binding(pool))?.split(';')[0], `codexia-schema:${await packagedSchemaFingerprint()}`);
   assert.equal(await assertPostgresSchemaConverged(url), await packagedSchemaFingerprint());
   assert.deepEqual(await initializeFreshPostgresSchema(url, { ownerRole: owner }), []);
   assert.equal((await inspectPostgresSchema(url)).state, 'converged');
