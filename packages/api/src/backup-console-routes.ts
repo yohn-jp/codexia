@@ -114,6 +114,7 @@ export function allowedBackupDestination(destination: BackupDestination, policy:
       rule.bucket === destination.bucket &&
       rule.endpoint === (destination.provider === 's3-compatible' ? destination.endpoint : undefined) &&
       (rule.prefix === destination.prefix || destination.prefix.startsWith(`${rule.prefix}/`)) &&
+      (destination.schedule === 'disabled' || policy.scheduleWindowId !== undefined) &&
       rule.credentialModes.includes(destination.credentialMode),
   );
 }
@@ -149,6 +150,7 @@ type DraftBody = Omit<BackupDestination, 'endpoint' | 'region' | 'addressing' | 
   endpoint?: string;
   region?: string;
   addressing?: BackupDestination['addressing'];
+  schedule?: BackupDestination['schedule'];
   accessKeyId?: string;
   secretAccessKey?: string;
   sessionToken?: string;
@@ -214,7 +216,10 @@ export function registerBackupConsole(
     });
     app.get(`${path}/config`, wire('config_get'), async (_request, reply) => {
       const config = await store().config();
-      return reply.header('ETag', `"${config.revision}"`).send(config);
+      return reply.header('ETag', `"${config.revision}"`).send({
+        ...config,
+        scheduleWindowAvailable: configuration().policy.scheduleWindowId !== undefined,
+      });
     });
     app.put<{ Body: DraftBody }>(`${path}/config/draft`, { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
       const expected = expectedRevision(request);
@@ -227,7 +232,7 @@ export function registerBackupConsole(
         region: destinationRegion,
         endpoint: aws ? `https://s3.${destinationRegion}.amazonaws.com` : (endpoint ?? invalid()),
         addressing: aws ? 'virtual-hosted-style' : 'path-style',
-        schedule: 'disabled',
+        schedule: fields.schedule ?? 'disabled',
       };
       if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
       const hasCredential = accessKeyId !== undefined || secretAccessKey !== undefined || sessionToken !== undefined || resticPassword !== undefined;
@@ -256,7 +261,10 @@ export function registerBackupConsole(
         );
       }
       const config = await store().saveDraft(expected, destination, authorizeCredentialChange, envelope);
-      return reply.header('ETag', `"${config.revision}"`).send(config);
+      return reply.header('ETag', `"${config.revision}"`).send({
+        ...config,
+        scheduleWindowAvailable: configuration().policy.scheduleWindowId !== undefined,
+      });
     });
     app.get<{ Params: { probeId: string } }>(`${path}/config/probes/:probeId`, wire('config_probe_get'), async request => {
       if (request.validationError) return reject(404, 'BACKUP_PROBE_NOT_FOUND');

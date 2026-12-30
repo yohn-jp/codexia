@@ -487,18 +487,21 @@ raise SystemExit(75)
   // Other assertions below expect an independent run history.
   await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [interruptedRun]);
 
-  const oldScheduledId = randomUUID();
-  await admin.query(
-    `INSERT INTO codexia_backup.runs (id, request_id, kind, revision, maintenance_window_id, schedule_slot_key)
-     VALUES ($1, $1::uuid::text, 'scheduled', 4, 'fixture-window', 'historical-slot')`,
-    [oldScheduledId],
-  );
-  await assert.rejects(control.manualStart(oldScheduledId, sourceSha, sourceDigest));
-  await worker.processNext();
-  assert.deepEqual((await workerPool.query("SELECT state, reason_code FROM codexia_backup.runs WHERE kind = 'scheduled'")).rows, [
-    { state: 'BLOCKED', reason_code: 'schedule_disabled' },
+  await admin.query("UPDATE codexia_backup.revisions SET destination = jsonb_set(destination, '{schedule}', $1::jsonb) WHERE revision = 4", [
+    '"maintenance-window"',
   ]);
-  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [oldScheduledId]);
+  const scheduledId = randomUUID();
+  assert.equal(await control.scheduledStart(scheduledId, '4', sourceSha, sourceDigest), '4');
+  assert.equal(await control.scheduledStart(randomUUID(), '4', sourceSha, sourceDigest), 'already');
+  const scheduled = (await workerPool.query('SELECT kind, state, maintenance_window_id, schedule_slot_key FROM codexia_backup.runs WHERE id = $1', [scheduledId])).rows[0];
+  assert.equal(scheduled.kind, 'scheduled');
+  assert.equal(scheduled.state, 'RUNNING');
+  assert.equal(scheduled.maintenance_window_id, 'fixture-window');
+  assert.match(scheduled.schedule_slot_key, /^codexia-schedule\/v1:fixture-window:\d{4}-\d{2}-\d{2}$/u);
+  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [scheduledId]);
+  await admin.query("UPDATE codexia_backup.revisions SET destination = jsonb_set(destination, '{schedule}', $1::jsonb) WHERE revision = 4", [
+    '"disabled"',
+  ]);
 
   const runRequestId = randomUUID();
   const runStatusQuery = `/status?${new URLSearchParams({ requestId: runRequestId })}`;

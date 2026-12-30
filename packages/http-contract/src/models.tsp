@@ -1789,7 +1789,7 @@ model BackupDestinationView {
   credentialConfigured: boolean;
   offVmPolicy: "required" | "secondary";
   retentionRequest?: JsonObject;
-  schedule: "disabled";
+  schedule: "disabled" | "maintenance-window";
   revision: int32;
   ...Record<never>;
 }
@@ -1801,6 +1801,7 @@ model BackupConfigView {
   bucket: string | null;
   prefix: string | null;
   credentialConfigured: boolean;
+  scheduleWindowAvailable: boolean;
   revision: int32;
   draft?: BackupDestinationView | null;
   active?: BackupDestinationView | null;
@@ -1846,7 +1847,7 @@ model AwsS3BackupConfigDraft {
   prefix: BackupPrefix;
   credentialMode: "operator-role" | "sealed-access-key";
   addressing?: "virtual-hosted-style";
-  schedule?: "disabled";
+  schedule?: "disabled" | "maintenance-window";
   @extension("writeOnly", true)
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
   @minLength(1) @maxLength(128) @pattern("^[\\x21-\\x7e]+$")
@@ -1876,7 +1877,7 @@ model CompatibleS3BackupConfigDraft {
   prefix: BackupPrefix;
   credentialMode: "operator-role" | "sealed-access-key";
   addressing?: "path-style";
-  schedule?: "disabled";
+  schedule?: "disabled" | "maintenance-window";
   @extension("writeOnly", true)
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
   @minLength(1) @maxLength(128) @pattern("^[\\x21-\\x7e]+$")

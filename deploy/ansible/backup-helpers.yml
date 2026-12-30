@@ -32,6 +32,7 @@
     - codexia-backup-recover.service
     - codexia-backup-deploy@.service
     - codexia-backup-probe@.service
+    - codexia-backup-scheduled@.service
   register: codexia_backup_oneshot_units
 
 - name: Reload the changed executor unit without starting or enabling it

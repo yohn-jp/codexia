@@ -83,7 +83,18 @@ case "${1:-}" in
     ;;
 esac
 
-[[ $# == 1 && ( "$1" == recover || "$1" =~ $uuid ) ]] || die 'Invalid backup run request'
+requested_mode=manual
+scheduled_revision=
+if [[ $# == 2 && "$1" == scheduled && "$2" =~ ^[1-9][0-9]*$ ]]; then
+  requested_mode=scheduled
+  scheduled_revision="$2"
+  run_id="$(cat /proc/sys/kernel/random/uuid)"
+  [[ "$run_id" =~ $uuid ]] || die 'Could not create a scheduled backup identity'
+elif [[ $# == 1 && ( "$1" == recover || "$1" =~ $uuid ) ]]; then
+  run_id="$1"
+else
+  die 'Invalid backup run request'
+fi
 [[ "$state_dir" == /* && -d "$state_dir" && ! -L "$state_dir" && -O "$state_dir" &&
    "$(stat -c %a -- "$state_dir")" == 700 ]] || die 'Invalid private backup state directory'
 if exists "$lock_file"; then
@@ -228,7 +239,6 @@ fi
 for transaction in deploy-transaction.json cutover-transaction.json; do
   if exists "$state_dir/$transaction"; then exit 75; fi
 done
-run_id="$1"
 systemctl --user is-active --quiet codexia-api.service
 [[ "$(podman inspect --format '{{.State.Health.Status}}' codexia-api)" == healthy ]] || die 'The backup requires a healthy API'
 same_running_image "$image" || die 'The running API differs from the admitted image'
@@ -238,8 +248,14 @@ source_sha="$(podman exec codexia-api cat /app/update-identity.json |
 require_management || die 'Management Tunnel connector is unavailable'
 previous_gate="$(gate_control status)" || die 'Could not observe product publication gate for backup'
 [[ "$previous_gate" == open || "$previous_gate" == closed ]] || die 'Product publication gate state is invalid'
-revision="$("$control" manual-start "$run_id" "$source_sha" "${image##*@}")"
-[[ "$revision" =~ ^[1-9][0-9]*$ ]] || die 'Backup revision could not be pinned'
+if [[ "$requested_mode" == scheduled ]]; then
+  revision="$("$control" scheduled-start "$run_id" "$scheduled_revision" "$source_sha" "${image##*@}")"
+  [[ "$revision" != already ]] || exit 0
+  [[ "$revision" == "$scheduled_revision" ]] || die 'Scheduled backup revision could not be pinned'
+else
+  revision="$("$control" manual-start "$run_id" "$source_sha" "${image##*@}")"
+  [[ "$revision" =~ ^[1-9][0-9]*$ ]] || die 'Backup revision could not be pinned'
+fi
 
 # Persist the publication state before stopping the writer. Keep it through remote
 # verification so a process death cannot leave a running receipt unaccounted for.

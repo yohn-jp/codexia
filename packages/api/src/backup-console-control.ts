@@ -1,3 +1,5 @@
+/// <reference lib="esnext.temporal" />
+
 import { execFile } from 'node:child_process';
 import { createHash, createPublicKey, randomUUID } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
@@ -49,6 +51,23 @@ const missingTransferEvidenceSchema = z.strictObject({
   executorFenceSha256: manifestSchema,
   conclusion: z.literal('no_verified_transfer'),
 });
+
+function scheduledBackupSlot(
+  window: z.infer<typeof backupPolicySchema>['maintenanceWindows'][number],
+  at: Date,
+) {
+  const now = Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(window.timeZone);
+  for (const daysAgo of [0, 1]) {
+    const date = now.toPlainDate().subtract({ days: daysAgo });
+    if (!window.daysOfWeek.includes(date.dayOfWeek % 7)) continue;
+    const start = date.toZonedDateTime({ timeZone: window.timeZone, plainTime: window.start });
+    const elapsed = now.epochMilliseconds - start.epochMilliseconds;
+    if (elapsed >= 0 && elapsed < window.durationMinutes * 60_000) {
+      return `codexia-schedule/v1:${window.id}:${date.toString()}`;
+    }
+  }
+  return null;
+}
 class RetryableControlError extends Error {
   readonly code = 75;
   constructor(readonly reasonCode: string) {
@@ -246,6 +265,57 @@ export class BackupConsoleControl {
       });
       if (!admitted) throw new TerminalControlError('Maintenance window is closed');
       return String(admitted);
+    } finally {
+      client.release();
+    }
+  }
+
+  async scheduledStart(runId: string, revisionValue: string, sourceSha: string, imageDigest: string) {
+    const revisionNumber = Number(revisionValue);
+    this.validateStart(runId, sourceSha, imageDigest);
+    if (!Number.isSafeInteger(revisionNumber) || revisionNumber < 1) throw new Error('Scheduled revision is invalid');
+    const windowId = this.options.policy.scheduleWindowId;
+    const window = this.options.policy.maintenanceWindows.find(candidate => candidate.id === windowId);
+    if (!window) throw new TerminalControlError('Scheduled backup window is not configured');
+    const now = new Date();
+    const slotKey = scheduledBackupSlot(window, now);
+    if (!slotKey || !allowedBackupMaintenanceWindow(this.options.policy, window.id, now)) {
+      throw new TerminalControlError('Scheduled backup window is closed');
+    }
+
+    const client = await this.options.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(66501)');
+      const state = await client.query<{ active_revision: number | null }>('SELECT active_revision FROM codexia_backup.state');
+      if (state.rows[0]?.active_revision !== revisionNumber) throw new TerminalControlError('Active backup revision changed');
+      const revision = await readBackupRevision(client, revisionNumber);
+      if (!revision || revision.destination.schedule !== 'maintenance-window' ||
+          !allowedBackupDestination(revision.destination, this.options.policy)) {
+        throw new TerminalControlError('Scheduled backup configuration is unavailable');
+      }
+      const existing = await client.query<{ id: string }>(
+        'SELECT id FROM codexia_backup.runs WHERE schedule_slot_key = $1',
+        [slotKey],
+      );
+      if (existing.rowCount) {
+        await client.query('COMMIT');
+        return 'already';
+      }
+      const operation = await client.query("SELECT 1 FROM codexia_backup.operations WHERE state IN ('QUEUED', 'RUNNING') LIMIT 1");
+      const run = await client.query("SELECT 1 FROM codexia_backup.runs WHERE state IN ('QUEUED', 'RUNNING') LIMIT 1");
+      if (operation.rowCount || run.rowCount) throw new TerminalControlError('Another backup operation is in progress');
+      await client.query(
+        `INSERT INTO codexia_backup.runs
+           (id, request_id, kind, revision, maintenance_window_id, schedule_slot_key, state, phase, source_sha, image_digest)
+         VALUES ($1, $2, 'scheduled', $3, $4, $5, 'RUNNING', 'quiescing', $6, $7)`,
+        [runId, `schedule:${slotKey}`, revisionNumber, window.id, slotKey, sourceSha, imageDigest],
+      );
+      await client.query('COMMIT');
+      return String(revisionNumber);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
     } finally {
       client.release();
     }
@@ -691,15 +761,16 @@ export class BackupConsoleControl {
     return JSON.parse(bytes);
   }
 
-  private validateStart(runId: string, sourceSha: string, imageDigest: string, candidateSha: string, candidateDigest: string) {
+  private validateStart(runId: string, sourceSha: string, imageDigest: string, candidateSha?: string, candidateDigest?: string) {
     if (
       !uuid.safeParse(runId).success ||
       !sourceShaSchema.safeParse(sourceSha).success ||
       !imageDigestSchema.safeParse(imageDigest).success ||
-      !sourceShaSchema.safeParse(candidateSha).success ||
-      !imageDigestSchema.safeParse(candidateDigest).success
+      (candidateSha === undefined) !== (candidateDigest === undefined) ||
+      (candidateSha !== undefined && !sourceShaSchema.safeParse(candidateSha).success) ||
+      (candidateDigest !== undefined && !imageDigestSchema.safeParse(candidateDigest).success)
     )
-      throw new Error('Deployment identity is invalid');
+      throw new Error('Backup run identity is invalid');
   }
 
   private async credential(client: import('pg').PoolClient, revision: BackupRevision): Promise<BackupCredential | null> {
@@ -901,6 +972,8 @@ async function main(argv: string[]) {
     else if (command === 'deploy-finished' && args.length === 1) output = await control.deployFinished(arg0);
     else if (command === 'deploy-fail' && args.length === 2) await control.deployFail(arg0, arg1);
     else if (command === 'manual-start' && args.length === 3) output = await control.manualStart(arg0, arg1, arg2);
+    else if (command === 'scheduled-start' && args.length === 4)
+      output = await control.scheduledStart(arg0, arg1, arg2, arg3);
     else if (command === 'manual-restic-finish' && args.length === 6)
       await control.finishRestic(arg0, arg1, arg2, arg3, arg4, arg5, 'manual');
     else if (command === 'manual-finish' && args.length === 3) {

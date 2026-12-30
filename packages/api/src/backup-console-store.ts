@@ -11,7 +11,7 @@ export interface BackupDestination {
   credentialMode: 'operator-role' | 'sealed-access-key';
   offVmPolicy: 'required' | 'secondary';
   retentionRequest?: { generations?: number; days?: number };
-  schedule: 'disabled';
+  schedule: 'disabled' | 'maintenance-window';
 }
 
 type Kind = 'probe' | 'activate' | 'disable';

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createPublicKey, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { link, lstat, mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { link, lstat, mkdir, open, readFile, readdir, rename, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -88,6 +88,8 @@ export const backupExecutorLock = 66502;
 export const restoredBackupUnknownReason = 'restored_outcome_unknown';
 
 export class BackupConsoleExecutor {
+  private scheduleReconciled = false;
+
   constructor(private readonly options: ExecutorOptions) {}
 
   async processNext(): Promise<boolean> {
@@ -98,6 +100,15 @@ export class BackupConsoleExecutor {
       const { rows } = await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1) AS locked', [backupExecutorLock]);
       locked = rows[0]?.locked ?? false;
       if (!locked) return false;
+      if (!this.scheduleReconciled) {
+        try {
+          const state = await readBackupState(client);
+          await this.reconcileSystemdSchedule(await readBackupRevision(client, state.active_revision));
+          this.scheduleReconciled = true;
+        } catch {
+          return false;
+        }
+      }
       const unresolved = await client.query("SELECT 1 FROM codexia_backup.runs WHERE state = 'UNKNOWN' AND reason_code = $1 LIMIT 1", [
         restoredBackupUnknownReason,
       ]);
@@ -150,17 +161,9 @@ export class BackupConsoleExecutor {
           const {
             rows: [queued],
           } = await client.query<BackupRun>(
-            "SELECT * FROM codexia_backup.runs WHERE state = 'QUEUED' ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
+            "SELECT * FROM codexia_backup.runs WHERE kind = 'manual' AND state = 'QUEUED' ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
           );
           if (!queued) return null;
-          if (queued.kind === 'scheduled') {
-            // Existing revisions only authorize manual runs. Keep a disposition for older queued slots.
-            await client.query(
-              "UPDATE codexia_backup.runs SET state = 'BLOCKED', phase = 'blocked', reason_code = 'schedule_disabled', observed_at = clock_timestamp() WHERE id = $1",
-              [queued.id],
-            );
-            return null;
-          }
           await client.query(
             "UPDATE codexia_backup.runs SET state = 'RUNNING', phase = 'starting', reason_code = NULL, observed_at = clock_timestamp() WHERE id = $1",
             [queued.id],
@@ -210,6 +213,8 @@ export class BackupConsoleExecutor {
       }
       const revision = await readBackupRevision(client, operation.revision);
       const before = await this.blockedReason(client, operation, revision);
+      const activeState = await readBackupState(client);
+      const previousActive = await readBackupRevision(client, activeState.active_revision);
       let verdict =
         before || !revision
           ? { state: 'BLOCKED' as const, reason: before ?? 'revision_missing' }
@@ -224,10 +229,20 @@ export class BackupConsoleExecutor {
                 return this.runProbe(client, revision);
               })();
       if (operation.kind === 'activate' && verdict.state === 'PASSED' && revision) {
+        this.scheduleReconciled = false;
         try {
           await this.installResticRevision(client, revision);
+          await this.reconcileSystemdSchedule(revision);
         } catch {
-          verdict = { state: 'BLOCKED', reason: 'restic_configuration_failed' };
+          verdict = { state: 'BLOCKED', reason: 'backup_runtime_configuration_failed' };
+        }
+      }
+      if (operation.kind === 'disable' && verdict.state === 'PASSED' && previousActive) {
+        this.scheduleReconciled = false;
+        try {
+          await this.reconcileSystemdSchedule(null);
+        } catch {
+          verdict = { state: 'BLOCKED', reason: 'backup_schedule_disable_failed' };
         }
       }
       await backupTransaction(client, async () => {
@@ -352,12 +367,109 @@ export class BackupConsoleExecutor {
     await installResticFile(join(directory, 'aws-config'), configFile);
   }
 
+  private async reconcileSystemdSchedule(next: BackupRevision | null) {
+    const directory = join(process.env.HOME ?? '/home/codexia', '.config/systemd/user');
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    const metadata = await lstat(directory);
+    if (!metadata.isDirectory() || metadata.isSymbolicLink() || metadata.uid !== process.getuid?.()) {
+      throw new Error('User systemd unit directory is unsafe');
+    }
+    const windowId = this.options.policy.scheduleWindowId;
+    const window = this.options.policy.maintenanceWindows.find(candidate => candidate.id === windowId);
+    const nextEnabled = next?.destination.schedule === 'maintenance-window' && window !== undefined;
+    const revision = next?.revision;
+    if (nextEnabled && revision && window) {
+      const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const calendars = window.daysOfWeek.map(day => `OnCalendar=${weekdays[day]} *-*-* ${window.start}:00 ${window.timeZone}`);
+      const contents = [
+        '[Unit]',
+        `Description=Codexia Restic backup schedule for revision ${revision}`,
+        '',
+        '[Timer]',
+        `Unit=codexia-backup-scheduled@${revision}.service`,
+        ...calendars,
+        'Persistent=true',
+        'AccuracySec=1s',
+        '',
+        '[Install]',
+        'WantedBy=timers.target',
+        '',
+      ].join('\n');
+      await this.replacePrivateUnit(join(directory, `codexia-backup-scheduled@${revision}.timer`), contents);
+      await runUserSystemctl(['daemon-reload']);
+      await runUserSystemctl(['enable', '--now', `codexia-backup-scheduled@${revision}.timer`]);
+    }
+    const timerNames = await readdir(directory);
+    for (const name of timerNames) {
+      const match = /^codexia-backup-scheduled@([1-9][0-9]*)\.timer$/u.exec(name);
+      if (!match) continue;
+      const installedRevision = Number(match[1]);
+      if (nextEnabled && installedRevision === revision) continue;
+      await this.disableSystemdTimer(join(directory, name), installedRevision);
+    }
+  }
+
+  private async replacePrivateUnit(path: string, value: string) {
+    const directory = dirname(path);
+    const temporary = join(directory, `.codexia-timer-${randomUUID()}`);
+    const file = await open(temporary, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+    try {
+      await file.writeFile(value, 'utf8');
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    try {
+      await rename(temporary, path);
+      const parent = await open(directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      try {
+        await parent.sync();
+      } finally {
+        await parent.close();
+      }
+    } catch (error) {
+      await unlink(temporary).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private async disableSystemdTimer(path: string, revision: number) {
+    try {
+      const metadata = await lstat(path);
+      if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.uid !== process.getuid?.()) {
+        throw new Error('Scheduled backup timer file is unsafe');
+      }
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return;
+      throw error;
+    }
+    await runUserSystemctl(['disable', '--now', `codexia-backup-scheduled@${revision}.timer`]);
+    await unlink(path);
+    await runUserSystemctl(['daemon-reload']);
+  }
+
   private record(client: PoolClient, id: string, state: BackupOperation['state'], reason: string | null, evidence?: ProbeEvidence) {
     return client.query(
       'UPDATE codexia_backup.operations SET state = $2, reason_code = $3, evidence = $4, observed_at = clock_timestamp() WHERE id = $1',
       [id, state, reason, evidence ?? null],
     );
   }
+}
+
+function runUserSystemctl(args: string[]) {
+  const environment: NodeJS.ProcessEnv = {
+    PATH: '/usr/bin:/bin',
+    LANG: 'C.UTF-8',
+    HOME: process.env.HOME ?? '/home/codexia',
+    ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
+    ...(process.env.DBUS_SESSION_BUS_ADDRESS ? { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS } : {}),
+  };
+  return new Promise<void>((resolveRun, rejectRun) => {
+    execFile('/usr/bin/systemctl', ['--user', ...args], { timeout: 15_000, maxBuffer: 4096, env: environment }, error => {
+      if (error) rejectRun(error);
+      else resolveRun();
+    });
+  });
 }
 
 export function protectedBackupRunner(executable: string, timeoutMs = 40 * 60_000): Required<Pick<ExecutorOptions, 'run' | 'recoverRuns'>> {

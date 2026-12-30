@@ -54,10 +54,12 @@ function readDraft(form: HTMLFormElement): BackupDraftInput | null {
   const provider = readText(data, 'provider');
   const credentialMode = readText(data, 'credentialMode');
   const offVmPolicy = readText(data, 'offVmPolicy');
+  const schedule = readText(data, 'schedule');
   if (
     (provider !== 'aws-s3' && provider !== 's3-compatible') ||
     (credentialMode !== 'operator-role' && credentialMode !== 'sealed-access-key') ||
-    (offVmPolicy !== 'required' && offVmPolicy !== 'secondary')
+    (offVmPolicy !== 'required' && offVmPolicy !== 'secondary') ||
+    (schedule !== 'disabled' && schedule !== 'maintenance-window')
   ) {
     return null;
   }
@@ -71,7 +73,7 @@ function readDraft(form: HTMLFormElement): BackupDraftInput | null {
     prefix: readText(data, 'prefix').trim(),
     credentialMode,
     offVmPolicy,
-    schedule: 'disabled' as const,
+    schedule,
     resticPassword,
     ...(days || generations
       ? { retentionRequest: { ...(days ? { days: Number(days) } : {}), ...(generations ? { generations: Number(generations) } : {}) } }
@@ -310,6 +312,16 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               defaultValue={typeof retention?.generations === 'number' ? retention.generations : undefined}
             />
           </label>
+          <label className={styles.field}>
+            定期バックアップ
+            <Select name="schedule" defaultValue={config.scheduleWindowAvailable ? (current?.schedule ?? 'disabled') : 'disabled'}>
+              <option value="disabled">無効</option>
+              <option value="maintenance-window" disabled={!config.scheduleWindowAvailable}>
+                運用者が許可した保守時間帯
+              </option>
+            </Select>
+          </label>
+          {!config.scheduleWindowAvailable && <p className={styles.hint}>定期実行は運用者が保守時間帯を設定した後に選択できます。</p>}
         </fieldset>
         <div className={consoleStyles.actions}>
           <Button type="submit" disabled={!mutation.canStart('draft') || reviewRequired || reviewLoading}>
