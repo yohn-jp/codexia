@@ -98,6 +98,8 @@ STATEMENT: >>>
 - [LINK: DOC-DESIGN-UX-CONTRACT-s-14-作品補完は選んだ語だけを確定する, 作品補完]では、`ManuscriptEditor`のCoordinatorが`NSRange`の検査、選択、`UITextView`の入力経路を通した範囲置換を担い、`EditorState`がセッションと本文の世代を担う。`markedTextRange`がある間は適用せず、SwiftUIの再描画で全文を差し替えない。候補の計算はメインスレッドの外で行う。カスタムキーボード拡張、App Groups、フルアクセス権限は使わない。
 - 作品固有の読み・語彙・文脈を利用したアプリ内専用日本語入力を任意で提供する。OS標準入力は維持し、アプリ内入力面と変換ライブラリを利用する。OSのIME候補を傍受せず、未確定の変換文字列を本文に混入させず、選択した候補だけを一度確定する。候補計算は端末内で完結し、入力ごとの外部送信を行わない。辞書・モデルの利用可否にかかわらず標準入力を継続できる。
 - 原稿のMarkdownはsource textとして保持する。ruby、縦書き／組版、preview、検索highlightは**派生表示**とし、見た目の変更を理由にsource Markdownを書き換えない。読書面では日本語の縦書き・ルビを含む組版を提供し、Appleの標準組版機能を優先する。実現性と品質は別に検証する。TextKit 2を使うだけでは、日本語の書籍組版が完全である証明にならない。
+- 読書面はSwiftUIからUIKitの`UITextView`／TextKit 2を使い、縦組みではAppleが用意する`NSTextContainer`のvertical layout、ルビではCore Textの`CTRubyAnnotation`を使う。Markdownの標準構文はFoundationの`AttributedString(markdown:)`で表示属性へ変換し、ルビ・傍点は[原稿形式の正本](https://github.com/yohn-jp/codexia/blob/main/packages/contracts/src/manuscript.ts)の記法と意味に従う。保存原稿は変更せず、別の原稿記法や汎用組版エンジン、読書面専用の外部依存は導入しない。
+- 横書き／縦書き、表示倍率、選択可能な本文、VoiceOverとDynamic Typeを読書面で扱う。表示方式を切り替えても読書位置を復帰し、編集画面を閉じて戻るときは既存のTextKit編集状態を保つ。標準機能を採用したことだけを理由に禁則、句読点、混在文字、長文の品質を保証しない。
 - 文書identity、基準Revision、ローカルで編集したtext版は、描画layoutの状態とは別に管理する。遅れて届いたserver応答で、新しいローカル入力や別のopen documentを上書きしない。
 - 長いscene名、絵文字、ruby markup、改行幅の混在を含む、日本語文字数10k／100k／500kのfixtureで評価する。同一の実機iPhone上で、既存WKWebView／CodeMirror方式を比較対象にし、入力から描画までの遅延分布、scrollの引っ掛かり、memoryの最大使用量、復旧の正確さを記録する。
 - ネイティブeditor連携ごとに、作者入力を失わずに、IME変換／再変換／取消し、選択、paste、Undo／Redo、caret表示、appのbackground／foreground、強制終了からの復旧を検証する。
