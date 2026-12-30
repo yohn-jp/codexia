@@ -366,6 +366,7 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
     path.join(root, 'scripts/ios/swift-linux-toolchain.json'),
     JSON.stringify({
       version: '6.3.2',
+      versionLine: 'Swift version 6.3.2 (swift-6.3.2-RELEASE)',
       url: pathToFileURL(archive).href,
       sha256: createHash('sha256')
         .update(await readFile(archive))

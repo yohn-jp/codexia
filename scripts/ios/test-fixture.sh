@@ -22,4 +22,4 @@ cp -p "$root/ios/CodexiaApp/Sources/FixtureServer.swift" "$stage/Sources/Codexia
 
 CODEXIA_IOS_ROOT=$root/ios swift test --package-path "$stage" --scratch-path "$work/build" \
   --force-resolved-versions \
-  ${CODEXIA_IOS_JOBS:+--jobs "$CODEXIA_IOS_JOBS"}
+  ${CODEXIA_IOS_JOBS:+--jobs "$CODEXIA_IOS_JOBS"} "$@"
