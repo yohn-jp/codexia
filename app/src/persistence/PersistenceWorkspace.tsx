@@ -150,7 +150,6 @@ export function PersistenceWorkspace({
   const loadingDocument = useSyncExternalStore(coordinator.subscribe, coordinator.getLoadingDocument);
   const [revisionConfirmation, setRevisionConfirmation] = useState<RevisionConfirmation | null>(null);
   const revisionDialogRef = useRef<HTMLDialogElement>(null);
-  const revisionDialogTitle = useId();
   useEffect(() => {
     if (sessionBlocked) revisionDialogRef.current?.close('cancel');
   }, [sessionBlocked]);
@@ -922,12 +921,7 @@ export function PersistenceWorkspace({
           </button>
         </div>
       )}
-      <RevisionConfirmationDialog
-        dialogRef={revisionDialogRef}
-        titleId={revisionDialogTitle}
-        kind={revisionConfirmation?.kind}
-        onFinish={finishRevisionConfirmation}
-      />
+      <RevisionConfirmationDialog dialogRef={revisionDialogRef} kind={revisionConfirmation?.kind} onFinish={finishRevisionConfirmation} />
       <EditorNotices
         pageError={pageError}
         libraryError={library.error}

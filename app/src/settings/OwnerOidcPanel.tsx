@@ -51,10 +51,13 @@ function removalText(command: Removal, summary: OwnerOidcSummary): { label: stri
   return { label: '設定を削除', hint: `${summary.active?.issuer} の設定を削除します。` };
 }
 
-export function OwnerOidcPanel() {
+export function OwnerOidcPanel({ onBusyChange }: { onBusyChange?: (busy: boolean) => void }) {
   const id = useId();
   const [summary, setSummary] = useState<OwnerOidcSummary | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
   const [message, setMessage] = useState('');
   const [unconfirmed, setUnconfirmed] = useState<UnconfirmedCommand | null>(null);
   const [confirming, setConfirming] = useState<Removal | null>(null);
