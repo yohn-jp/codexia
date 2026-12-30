@@ -15,6 +15,7 @@ import { persistenceLabels } from '../labels';
 import * as knowledgeStyle from '../PersistenceKnowledge.css';
 import * as linkActions from '../PersistenceLinkActions.css';
 import * as noticeStyle from '../PersistenceNotice.css';
+import { ProposalMarker } from '../proposals/SubjectProposals';
 import type { ActiveStructure, WorkspaceSaveProjection } from '../useAuthoringProjection';
 import type { DocumentEvidence } from '../useDocumentEvidence';
 import type { Knowledge } from '../useKnowledge';
@@ -261,6 +262,7 @@ export function KnowledgeSection({
         )}
         {nodes.map(node => (
           <li className={knowledgeStyle.listItem} key={node.id}>
+            <ProposalMarker subject={{ kind: 'knowledge', id: node.id }} label={node.name} />
             <button
               type="button"
               className={`${knowledgeStyle.item} ${node.id === nodeId ? 'is-selected' : ''}`}

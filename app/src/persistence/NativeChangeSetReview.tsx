@@ -1,72 +1,34 @@
-import { VOCABULARY_MODULE } from '@codexia/contracts/vocabulary';
-import {
-  type ChangeSet,
-  type ChangeSetOperation,
-  PersistenceError,
-  replayDocumentTextChanges,
-  type SaveEvidenceAnchorCommand,
-} from '@codexia/persistence-contracts';
+import type { ChangeSet, SaveEvidenceAnchorCommand } from '@codexia/persistence-contracts';
 import { useActorRef, useSelector } from '@xstate/react';
-import type { ReactNode } from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { type AuthorReviewFeedItem, api } from '../api';
-import { ApiError, isVersionConflict } from '../api-error';
+import type { AuthorReviewFeedItem } from '../api';
 import { useSessionPrincipal } from '../session-access';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
 import { StatusMessage } from '../ui/StatusMessage';
-import { assertionModalityLabel, knowledgeStatusLabel, knowledgeTypeLabel, perspectiveLabel } from './knowledge-status-label';
+import {
+  changeActor,
+  errorText,
+  loadVerifiedRevision,
+  mergePlanConflicts,
+  mergePlanName,
+  OperationDiff,
+  operationIdentity,
+  operationLabel,
+  operationTarget,
+  operationTypeLabel,
+  ReviewText,
+  sha256,
+  sourceProjectVersion,
+  statusLabel,
+} from './change-set-operation-view';
+import { knowledgeStatusLabel } from './knowledge-status-label';
 import { persistenceLabels } from './labels';
 import * as styles from './NativeChangeSetReview.css';
 import { createNativeReviewMachine } from './native-review-machine';
+import { nativeReviewServices } from './native-review-services';
 import { ProjectAuditPanel } from './ProjectAuditPanel';
-
-function errorText(error: unknown): string {
-  if (error instanceof ApiError && isVersionConflict(error))
-    return `提案の状態または前提条件が更新されています。最新状態を再確認してください。${error.message ? ` ${error.message}` : ''}`;
-  if (error instanceof ApiError && error.status === 401) return '認証を確認できません。再ログインしてから状態を再確認してください。';
-  return error instanceof Error ? error.message : 'ChangeSetの処理結果を確認できませんでした。';
-}
-
-function sourceProjectVersion(changeSet: ChangeSet): string {
-  const value = changeSet.provenance.details.projectVersion;
-  return typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : '記録なし';
-}
-
-function changeActor(changeSet: ChangeSet): string {
-  const { actorId, details } = changeSet.provenance;
-  if (details.origin === 'external-agent') {
-    const clientId = details.clientId;
-    return typeof clientId === 'string' ? `外部AI: ${clientId}` : '外部AI（クライアント未記録）';
-  }
-  if (actorId === changeSet.authorId) return `作者: ${actorId}`;
-  return actorId ? `記録された主体: ${actorId}` : '主体未記録';
-}
-
-function operationIdentity(operation: ChangeSetOperation): string {
-  return JSON.stringify([operation.type, operation.command]);
-}
-
-function statusLabel(status: ChangeSet['status']): string {
-  return { proposed: '提案', approved: '承認済み・未適用', applied: '適用済み', rejected: '却下' }[status];
-}
-
-function coreProposalStateLabel(state: Extract<AuthorReviewFeedItem, { kind: 'core-proposal' }>['state']): string {
-  return { proposed: '承認待ち', partially_approved: '一部承認済み', approved: '承認済み・適用待ち', applied: '適用済み' }[state];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function mergePlanName(plan: Record<string, unknown>, key: 'source' | 'target'): string {
-  const value = plan[key];
-  return isRecord(value) && typeof value.name === 'string' ? value.name : 'Knowledge node';
-}
-
-function mergePlanConflicts(plan: Record<string, unknown>): string[] {
-  return Array.isArray(plan.conflicts) ? plan.conflicts.filter((item): item is string => typeof item === 'string') : [];
-}
+import { ChangeSetDecision } from './proposals/ChangeSetDecision';
 
 function mergeWriteCount(changeSet: ChangeSet, resource: ChangeSet['writeSet'][number]['resource']): number {
   return changeSet.writeSet.filter(entry => entry.resource === resource).length;
@@ -81,385 +43,8 @@ function sourceLabel(source: string): string {
   return '作品内の提案';
 }
 
-type ReviewField = { label: string; value: unknown };
-
-type OperationDescriptor<O extends ChangeSetOperation> = {
-  label: string;
-  target(operation: O): string;
-  fields(operation: O): ReviewField[];
-};
-
-/** The author reviews the words of a vocabulary proposal, not its stored form. */
-function vocabularyFields(value: unknown): { label: string; value: unknown }[] {
-  const entry = value as { removed?: boolean; expression?: string; rating?: string; memo?: string; source?: unknown };
-  if (entry.removed) return [{ label: '語彙庫', value: 'この表現を解除' }];
-  return [
-    { label: '表現', value: entry.expression },
-    ...(entry.rating ? [{ label: '評価', value: entry.rating === 'like' ? '好き' : '避けたい' }] : []),
-    ...(entry.memo ? [{ label: 'メモ', value: entry.memo }] : []),
-    { label: '出典', value: entry.source ? '原稿の版と範囲あり' : 'なし' },
-  ];
-}
-
-const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescriptor<Extract<ChangeSetOperation, { type: T }>> } = {
-  'document.update': {
-    label: '文書の情報を更新',
-    target: operation => operation.command.documentId,
-    fields: operation => {
-      return [
-        ...(operation.command.title !== undefined ? [{ label: '文書名', value: operation.command.title }] : []),
-        ...(operation.command.parentId !== undefined ? [{ label: '親文書', value: operation.command.parentId ?? 'なし' }] : []),
-        ...(operation.command.orderKey !== undefined ? [{ label: '並び順', value: operation.command.orderKey }] : []),
-      ];
-    },
-  },
-  'document.delete': {
-    label: persistenceLabels.deleteDocument,
-    target: operation => operation.command.documentId,
-    fields: operation => [{ label: '文書ID', value: operation.command.documentId }],
-  },
-  'module.record.save': {
-    label: 'モジュール記録を更新',
-    target: operation => `${operation.command.moduleId} · ${operation.command.key}`,
-    fields: operation => {
-      if (operation.command.moduleId === VOCABULARY_MODULE) return vocabularyFields(operation.command.value);
-      return [
-        { label: 'モジュール', value: operation.command.moduleId },
-        { label: '記録キー', value: operation.command.key },
-        { label: '変更後の値', value: operation.command.value },
-      ];
-    },
-  },
-  'document.create': {
-    label: '文書を作成',
-    target: operation => operation.command.title,
-    fields: operation => {
-      return [
-        { label: '文書名', value: operation.command.title },
-        { label: '文書種別', value: operation.command.kind },
-        { label: '親文書', value: operation.command.parentId ?? 'なし' },
-      ];
-    },
-  },
-  'document.save': {
-    label: '原稿を変更',
-    target: operation => operation.command.documentId,
-    fields: operation => {
-      return [
-        { label: '変更箇所', value: `${operation.command.changes.length}件` },
-        { label: '基準Revision', value: operation.command.baseRevisionId },
-      ];
-    },
-  },
-  'document.restore': {
-    label: '原稿Revisionを復元',
-    target: operation => operation.command.documentId,
-    fields: operation => {
-      return [
-        { label: '現在の基準Revision', value: operation.command.baseRevisionId },
-        { label: '復元元Revision', value: operation.command.sourceRevisionId },
-      ];
-    },
-  },
-  'knowledge.node.save': {
-    label: '知識を更新',
-    target: operation => operation.command.name || operation.command.id,
-    fields: operation => {
-      return [
-        { label: '名前', value: operation.command.name },
-        { label: '種類', value: knowledgeTypeLabel(operation.command.type) },
-        { label: '状態', value: knowledgeStatusLabel(operation.command.status) },
-        { label: '属性', value: operation.command.attributes },
-      ];
-    },
-  },
-  'knowledge.alias.save': {
-    label: '別名を登録',
-    target: operation => operation.command.surface || operation.command.nodeId,
-    fields: operation => {
-      return [
-        { label: '別名', value: operation.command.surface },
-        { label: '対象の知識ID', value: operation.command.nodeId },
-        { label: '適用範囲', value: operation.command.scope ?? '指定なし' },
-        { label: '状態', value: knowledgeStatusLabel(operation.command.status) },
-      ];
-    },
-  },
-  'knowledge.relation.save': {
-    label: '関係を登録',
-    target: operation => `${operation.command.sourceId} → ${operation.command.targetId}`,
-    fields: operation => {
-      return [
-        { label: '関係元', value: operation.command.sourceId },
-        { label: '関係先', value: operation.command.targetId },
-        { label: '関係の種類', value: operation.command.type },
-        { label: '状態', value: knowledgeStatusLabel(operation.command.status) },
-        { label: '有効範囲', value: operation.command.validity },
-      ];
-    },
-  },
-  'evidence.anchor.save': {
-    label: '引用根拠を登録',
-    target: operation => `原稿 ${operation.command.documentId}`,
-    fields: operation => {
-      return [
-        { label: '文書ID', value: operation.command.documentId },
-        { label: 'Revision', value: operation.command.revisionId },
-        { label: '引用範囲', value: `${operation.command.fromUtf16}–${operation.command.toUtf16}` },
-        { label: '状態', value: knowledgeStatusLabel(operation.command.status) },
-      ];
-    },
-  },
-  'evidence.mention.save': {
-    label: '根拠と知識を結ぶ',
-    target: operation => `知識 ${operation.command.nodeId}`,
-    fields: operation => {
-      return [
-        { label: '根拠ID', value: operation.command.evidenceId },
-        { label: '知識ID', value: operation.command.nodeId },
-        { label: '抽出元', value: operation.command.source },
-        { label: '確度', value: operation.command.confidence },
-        { label: '状態', value: knowledgeStatusLabel(operation.command.status) },
-      ];
-    },
-  },
-  'evidence.assertion.save': {
-    label: '命題を更新',
-    target: operation => operation.command.id,
-    fields: operation => {
-      return [
-        { label: '命題', value: operation.command.proposition },
-        {
-          label: '種別',
-          value: assertionModalityLabel(operation.command.modality),
-        },
-        { label: '確度', value: operation.command.confidence },
-        { label: '視点', value: perspectiveLabel(operation.command.perspective) },
-        { label: '物語上の時間', value: operation.command.narrativeTime },
-        { label: '状態', value: knowledgeStatusLabel(operation.command.status) },
-      ];
-    },
-  },
-  'story.artifact.save': {
-    label: '人物・設定の記録',
-    target: operation => operation.command.path,
-    fields: operation => [{ label: '変更後', value: operation.command.content ?? '削除' }],
-  },
-  'story.hierarchy.save': {
-    label: '目次の設定',
-    target: operation => operation.command.documentId,
-    fields: operation => [{ label: '変更後', value: JSON.stringify(operation.command.metadata, null, 2) }],
-  },
-  'evidence.assertion.link': {
-    label: '命題と根拠を結ぶ',
-    target: operation => operation.command.assertionId,
-    fields: operation => {
-      return [
-        { label: '命題ID', value: operation.command.assertionId },
-        { label: '根拠ID', value: operation.command.evidenceId },
-        { label: '根拠の役割', value: operation.command.role },
-      ];
-    },
-  },
-  'evidence.fact-review.save': {
-    label: '根拠への判断を記録',
-    target: operation => operation.command.assertionId,
-    fields: operation =>
-      operation.command.reviews.map(review => ({
-        label: review.evidenceId,
-        value: { revise: '要修正', checked: '確認済み', keep: '維持' }[review.decision],
-      })),
-  },
-  'knowledge.merge': {
-    label: '知識を統合',
-    target: operation => `${mergePlanName(operation.command.plan, 'source')} → ${mergePlanName(operation.command.plan, 'target')}`,
-    fields: operation => {
-      return [
-        { label: '統合元', value: mergePlanName(operation.command.plan, 'source') },
-        { label: '統合先', value: mergePlanName(operation.command.plan, 'target') },
-        { label: 'Preview snapshot', value: operation.command.projectVersion },
-        { label: 'Preview digest', value: operation.command.previewDigest },
-      ];
-    },
-  },
-};
-
-function operationDescriptor(operation: ChangeSetOperation): OperationDescriptor<ChangeSetOperation> | undefined {
-  // 永続化済みpayloadは未知の種別を含みうるため、型の網羅に加えて実行時にも未対応を許容する。
-  return (operationDescriptors as Record<string, OperationDescriptor<ChangeSetOperation> | undefined>)[operation.type];
-}
-
-function operationLabel(operation: ChangeSetOperation): string {
-  return operationDescriptor(operation)?.label ?? '未対応の操作';
-}
-
-function operationTarget(operation: ChangeSetOperation): string {
-  return operationDescriptor(operation)?.target(operation) ?? '対象を確認できません';
-}
-
-function operationFields(operation: ChangeSetOperation, operations: readonly ChangeSetOperation[] = []): ReviewField[] {
-  const fields = operationDescriptor(operation)?.fields(operation) ?? [];
-  if (operation.type !== 'document.create' || !operation.command.parentId) return fields;
-  const parent = operations.find(
-    candidate => candidate.type === 'document.create' && candidate.command.documentId === operation.command.parentId,
-  );
-  return parent?.type === 'document.create'
-    ? fields.map(field => (field.label === '親文書' ? { ...field, value: parent.command.title } : field))
-    : fields;
-}
-
-function versionValue(operation: ChangeSetOperation): number | null | undefined {
-  const command = operation.command as unknown as { expectedVersion?: unknown };
-  return command.expectedVersion === null || typeof command.expectedVersion === 'number' ? command.expectedVersion : undefined;
-}
-
-function beforeSummary(operation: ChangeSetOperation): string {
-  if (operation.type === 'document.create') return '新規文書';
-  const version = versionValue(operation);
-  if (version === null) return '新規登録';
-  if (typeof version === 'number') return `変更前の値は提案に含まれていません（version ${version}）`;
-  if (operation.type === 'document.save') return '基準Revisionの本文を取得して照合します';
-  if (operation.type === 'document.restore') return '基準Revisionの本文を取得して照合します';
-  return '変更前を確認できません';
-}
-
-function readableValue(value: unknown): string {
-  if (value === null) return '未設定';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return '値を表示できません';
-  }
-}
-
-async function sha256(value: string): Promise<string> {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
-async function loadVerifiedRevision(projectId: string, documentId: string, revisionId: string, signal: AbortSignal, mismatch: string) {
-  const { revision } = await api.persistenceDocument(projectId, documentId, signal, revisionId);
-  if (!revision || revision.id !== revisionId || revision.projectId !== projectId || revision.documentId !== documentId)
-    throw new Error(mismatch);
-  return revision;
-}
-
-function DocumentBodyReview({ projectId, operation }: { projectId: string; operation: ChangeSetOperation }) {
-  const [result, setResult] = useState<{ before: string; after: string } | { error: string } | null>(null);
-  useEffect(() => {
-    if (operation.type !== 'document.save' && operation.type !== 'document.restore') return;
-    const controller = new AbortController();
-    setResult(null);
-    const load = async () => {
-      try {
-        if (operation.type === 'document.save') {
-          const command = operation.command;
-          const revision = await loadVerifiedRevision(
-            projectId,
-            command.documentId,
-            command.baseRevisionId,
-            controller.signal,
-            '基準Revisionの識別子を照合できません。',
-          );
-          const after = replayDocumentTextChanges(revision.markdown, command.changes);
-          if ((await sha256(after)) !== command.resultingSha256) throw new Error('変更後本文のハッシュが提案と一致しません。');
-          if (!controller.signal.aborted) setResult({ before: revision.markdown, after });
-        } else {
-          const command = operation.command;
-          const mismatch = '復元元または基準Revisionの識別子を照合できません。';
-          const [base, source] = await Promise.all([
-            loadVerifiedRevision(projectId, command.documentId, command.baseRevisionId, controller.signal, mismatch),
-            loadVerifiedRevision(projectId, command.documentId, command.sourceRevisionId, controller.signal, mismatch),
-          ]);
-          if (!controller.signal.aborted) setResult({ before: base.markdown, after: source.markdown });
-        }
-      } catch (cause) {
-        if (controller.signal.aborted) return;
-        const error =
-          cause instanceof PersistenceError && cause.code === 'validation'
-            ? '変更範囲を基準Revisionに照合できません。'
-            : cause instanceof Error
-              ? cause.message
-              : 'Revisionを確認できません。';
-        setResult({ error });
-      }
-    };
-    void load();
-    return () => controller.abort();
-  }, [projectId, operation]);
-
-  if (operation.type === 'document.create') {
-    return (
-      <details className={styles.bodyCopy}>
-        <summary className={styles.summary()}>作成される本文を確認</summary>
-        <ReviewText label="作成される本文">{operation.command.markdown}</ReviewText>
-      </details>
-    );
-  }
-  if (operation.type === 'document.save') {
-    if (result && 'error' in result) return <p className={styles.notice({ tone: 'error' })}>変更前を確認できません。{result.error}</p>;
-    if (!result) return <p className={styles.notice({ tone: 'pending' })}>基準Revisionを照合しています。</p>;
-    return (
-      <section className={styles.diffList} aria-label="検証済み原稿差分">
-        {operation.command.changes.map((change, index) => (
-          <div className={styles.diffRow} key={JSON.stringify([change.fromUtf16, change.toUtf16, change.insert])}>
-            <div className={styles.diffCell}>
-              <h5 className={styles.diffRowLabel}>変更前</h5>
-              <ReviewText label={`変更前の本文、変更箇所${index + 1}`} variant="diffRow">
-                {result.before.slice(change.fromUtf16, change.toUtf16) || '（この位置に本文はありません）'}
-              </ReviewText>
-            </div>
-            <div className={styles.diffCell}>
-              <h5 className={styles.diffRowLabel}>変更後</h5>
-              <ReviewText label={`変更後の本文、変更箇所${index + 1}`} variant="diffRow">
-                {change.insert || '（この範囲を削除）'}
-              </ReviewText>
-            </div>
-          </div>
-        ))}
-      </section>
-    );
-  }
-  if (operation.type === 'document.restore') {
-    if (result && 'error' in result)
-      return <p className={styles.notice({ tone: 'error' })}>復元する本文を確認できません。{result.error}</p>;
-    if (!result) return <p className={styles.notice({ tone: 'pending' })}>基準と復元元のRevisionを照合しています。</p>;
-    return (
-      <div className={`${styles.diffRow} ${styles.revisionBodies}`}>
-        <details className={styles.diffCell}>
-          <summary className={styles.summary({ density: 'revision' })}>変更前の本文</summary>
-          <ReviewText label="復元前の本文" variant="diffRow">
-            {result.before}
-          </ReviewText>
-        </details>
-        <details className={styles.diffCell}>
-          <summary className={styles.summary({ density: 'revision' })}>復元後の本文</summary>
-          <ReviewText label="復元後の本文" variant="diffRow">
-            {result.after}
-          </ReviewText>
-        </details>
-      </div>
-    );
-  }
-  return null;
-}
-
-function ReviewText({
-  label,
-  children,
-  variant = 'standard',
-}: {
-  label: string;
-  children: ReactNode;
-  variant?: 'standard' | 'field' | 'diffRow' | 'core';
-}) {
-  return (
-    <section aria-label={label}>
-      <pre className={styles.preBlock({ variant })}>{children}</pre>
-    </section>
-  );
+function coreProposalStateLabel(state: Extract<AuthorReviewFeedItem, { kind: 'core-proposal' }>['state']): string {
+  return { proposed: '承認待ち', partially_approved: '一部承認済み', approved: '承認済み・適用待ち', applied: '適用済み' }[state];
 }
 
 export function NativeChangeSetReview({
@@ -467,8 +52,11 @@ export function NativeChangeSetReview({
   canWrite = true,
   showCoreReviews = false,
   requestedChangeSetId,
+  requestSequence = 0,
+  externalDecisions = 0,
   documentNames,
   onApplied,
+  onDecided,
   onOpenSource,
   onOpenDocument,
 }: {
@@ -476,8 +64,14 @@ export function NativeChangeSetReview({
   canWrite?: boolean;
   showCoreReviews?: boolean;
   requestedChangeSetId?: string;
+  /** 同じChangeSetを再び開く要求を区別する。 */
+  requestSequence?: number;
+  /** 対象近傍で確定した採否の回数。変わったら一覧を読み直す。 */
+  externalDecisions?: number;
   documentNames: ReadonlyMap<string, string>;
   onApplied: (changeSet: ChangeSet) => void;
+  /** 承認・却下・適用の結果を確認したとき。対象近傍の表示が読み直す。 */
+  onDecided?: () => void;
   onOpenSource?: (anchor: SaveEvidenceAnchorCommand, quote: string) => Promise<void>;
   onOpenDocument?: (id: string) => Promise<void>;
 }) {
@@ -485,32 +79,7 @@ export function NativeChangeSetReview({
   const uniqueElementId = useId();
   const [message, setMessage] = useState('');
   const [sourceQuote, setSourceQuote] = useState<{ key: string; quote: string } | null>(null);
-  const reviewMachine = useMemo(
-    () =>
-      createNativeReviewMachine({
-        load: async (idProject, ownerCanWrite, includeCore, signal) => {
-          const feed = ownerCanWrite ? await api.authorReviewFeed(idProject, 100, signal) : null;
-          const changeSets = feed
-            ? feed.items
-                .filter((item): item is Extract<AuthorReviewFeedItem, { kind: 'native-change-set' }> => item.kind === 'native-change-set')
-                .map(item => item.changeSet)
-            : (await api.nativeChangeSets(idProject, 100, signal)).changeSets;
-          if (feed?.items.some(item => item.projectId !== idProject)) throw new Error('提案の作品スコープが一致しません。');
-          const coreReviews = includeCore
-            ? (feed?.items.filter(
-                (item): item is Extract<AuthorReviewFeedItem, { kind: 'core-proposal' }> => item.kind === 'core-proposal',
-              ) ?? [])
-            : [];
-          return { changeSets, coreReviews };
-        },
-        approve: (idProject, id, version, signal) => api.approveNativeChangeSet(idProject, id, version, signal),
-        reject: (idProject, id, version, signal) => api.rejectNativeChangeSet(idProject, id, version, signal),
-        apply: (idProject, id, version, signal) => api.applyNativeChangeSet(idProject, id, version, signal),
-        list: async (idProject, signal) => (await api.nativeChangeSets(idProject, 100, signal)).changeSets,
-        get: (idProject, id, signal) => api.nativeChangeSet(idProject, id, signal),
-      }),
-    [projectId],
-  );
+  const reviewMachine = useMemo(() => createNativeReviewMachine(nativeReviewServices()), [projectId]);
   const reviewActor = useActorRef(reviewMachine, { input: { projectId } });
   const reviewSnapshot = useSelector(reviewActor, snapshot => snapshot);
   const reviewBusy = reviewSnapshot.matches('working');
@@ -535,6 +104,8 @@ export function NativeChangeSetReview({
   }, []);
   useEffect(() => cancelSourceInspection, [cancelSourceInspection]);
   const loadedRequest = useRef(requestedChangeSetId);
+  const loadedSequence = useRef(requestSequence);
+  const loadedDecisions = useRef(externalDecisions);
   const projectIdRef = useRef(projectId);
   useLayoutEffect(() => {
     projectIdRef.current = projectId;
@@ -554,12 +125,13 @@ export function NativeChangeSetReview({
   useEffect(() => {
     if (reviewOutcomeSequence === 0) return;
     const outcome = reviewActor.getSnapshot().context.outcome;
+    if (outcome?.kind === 'confirmed') onDecided?.();
     if (outcome?.kind !== 'confirmed' || outcome.detail?.changeSet.status !== 'applied' || !outcome.detail.receipt) return;
     const applicationKey = `${projectId}:${outcome.detail.changeSet.id}`;
     if (notifiedApplications.current.has(applicationKey)) return;
     notifiedApplications.current.add(applicationKey);
     onApplied(outcome.detail.changeSet);
-  }, [onApplied, projectId, reviewActor, reviewOutcomeSequence]);
+  }, [onApplied, onDecided, projectId, reviewActor, reviewOutcomeSequence]);
 
   useEffect(() => {
     if (!projectId) return;
@@ -570,10 +142,18 @@ export function NativeChangeSetReview({
   }, [cancelSourceInspection, load, projectId]);
 
   useEffect(() => {
-    if (!projectId || busy || !requestedChangeSetId || requestedChangeSetId === loadedRequest.current) return;
+    if (!projectId || busy || !requestedChangeSetId) return;
+    if (requestedChangeSetId === loadedRequest.current && requestSequence === loadedSequence.current) return;
     loadedRequest.current = requestedChangeSetId;
+    loadedSequence.current = requestSequence;
     load(requestedChangeSetId);
-  }, [busy, load, projectId, requestedChangeSetId]);
+  }, [busy, load, projectId, requestedChangeSetId, requestSequence]);
+
+  useEffect(() => {
+    if (busy || externalDecisions === loadedDecisions.current) return;
+    loadedDecisions.current = externalDecisions;
+    load(selectedId || undefined);
+  }, [busy, externalDecisions, load, selectedId]);
 
   const inspect = useCallback(
     (id: string) => {
@@ -665,9 +245,7 @@ export function NativeChangeSetReview({
           projectId={projectId}
           documentNames={documentNames}
           navigationDisabled={busy}
-          labelOperation={operation =>
-            (operationDescriptors as Record<string, { label: string } | undefined>)[operation]?.label ?? operation
-          }
+          labelOperation={operationTypeLabel}
           onOpenChangeSet={id => load(id)}
           {...(onOpenDocument ? { onOpenDocument } : {})}
         />
@@ -878,35 +456,7 @@ export function NativeChangeSetReview({
                           <p className={styles.operationSubject}>{operationTarget(operation)}</p>
                         </div>
                       </div>
-                      <div className={`native-review-diff-overview ${styles.diffOverview}`}>
-                        <div className={styles.diffSide({ side: 'before' })}>
-                          <span className={styles.diffLabel}>変更前</span>
-                          <p className={styles.diffText}>{beforeSummary(operation)}</p>
-                        </div>
-                        <span className={styles.diffArrow} aria-hidden="true">
-                          →
-                        </span>
-                        <div className={styles.diffSide({ side: 'after' })}>
-                          <span className={styles.diffLabel}>変更後</span>
-                          <dl className={`native-review-fields ${styles.fields}`}>
-                            {operationFields(operation, current.operations).map(field => (
-                              <div className={styles.fieldRow} key={field.label}>
-                                <dt className={styles.fieldLabel}>{field.label}</dt>
-                                <dd className={styles.fieldValue}>
-                                  {typeof field.value === 'object' && field.value !== null ? (
-                                    <ReviewText label={`${field.label}の提案値`} variant="field">
-                                      {readableValue(field.value)}
-                                    </ReviewText>
-                                  ) : (
-                                    readableValue(field.value)
-                                  )}
-                                </dd>
-                              </div>
-                            ))}
-                          </dl>
-                        </div>
-                      </div>
-                      <DocumentBodyReview projectId={projectId} operation={operation} />
+                      <OperationDiff projectId={projectId} operation={operation} operations={current.operations} />
                       {current.status === 'applied' &&
                         onOpenDocument != null &&
                         (operation.type === 'document.save' || operation.type === 'document.restore') && (
@@ -1051,47 +601,13 @@ export function NativeChangeSetReview({
                     適用済みの状態を確認しましたが、receiptを取得できませんでした。最新状態を再確認してください。
                   </p>
                 )}
-                <div className={styles.actions}>
-                  {current.status === 'proposed' && (
-                    <>
-                      <p className={styles.actionsNote}>承認後も正本は変わりません。適用前に同じ提案の内容とversionを再確認します。</p>
-                      <Button
-                        tone="outline"
-                        size="control"
-                        type="button"
-                        data-ux-control="REV-02.A"
-                        disabled={!canWrite || busy || reviewNeedsRefresh}
-                        onClick={() => void updateAfterAction(current.id, 'approve')}
-                      >
-                        {!canWrite ? '閲覧専用' : busy ? '処理中…' : persistenceLabels.approve}
-                      </Button>
-                      <button
-                        type="button"
-                        className={styles.rejectAction}
-                        data-ux-control="REV-02.A"
-                        disabled={!canWrite || busy || reviewNeedsRefresh}
-                        onClick={() => void updateAfterAction(current.id, 'reject')}
-                      >
-                        却下する
-                      </button>
-                    </>
-                  )}
-                  {current.status === 'approved' && (
-                    <>
-                      <p className={styles.actionsNote}>承認済みです。適用まではPostgreSQLの正本は変更されません。</p>
-                      <Button
-                        tone="outline"
-                        size="control"
-                        type="button"
-                        data-ux-control="REV-02.A"
-                        disabled={!canWrite || busy || reviewNeedsRefresh}
-                        onClick={() => void updateAfterAction(current.id, 'apply')}
-                      >
-                        {!canWrite ? '閲覧専用' : busy ? '適用結果を照合中…' : persistenceLabels.applyApproved}
-                      </Button>
-                    </>
-                  )}
-                </div>
+                <ChangeSetDecision
+                  status={current.status}
+                  canWrite={canWrite}
+                  busy={busy}
+                  needsRefresh={reviewNeedsRefresh}
+                  onAction={action => void updateAfterAction(current.id, action)}
+                />
               </article>
             )}
           </div>

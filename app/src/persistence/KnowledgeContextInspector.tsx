@@ -28,6 +28,7 @@ import {
   perspectiveLabel,
 } from './knowledge-status-label';
 import { persistenceLabels } from './labels';
+import { ProposalMarker } from './proposals/SubjectProposals';
 import type { EvidenceRevisionIdentity } from './saved-evidence';
 
 type Modality = 'fact' | 'belief' | 'disclosure' | 'hypothesis';
@@ -260,6 +261,7 @@ export function KnowledgeContextInspector({
     <section className={styles.root} aria-label={persistenceLabels.nodeDetail}>
       <header className={styles.header}>
         <h3 className={styles.title}>{node.name}</h3>
+        <ProposalMarker subject={{ kind: 'knowledge', id: node.id }} label={node.name} />
         <p className={styles.kicker}>
           {knowledgeTypeLabel(node.type)} · {knowledgeStatusLabel(node.status)}
         </p>
@@ -566,6 +568,7 @@ export function KnowledgeContextInspector({
                         {statementText} · {assertionModalityLabel(assertion.modality)} · {perspectiveLabel(assertion.perspective)} ·{' '}
                         {knowledgeStatusLabel(assertion.status)}
                       </p>
+                      <ProposalMarker subject={{ kind: 'assertion', id: assertion.id }} label={statementText || '命題'} />
                       <FactEditor
                         canEdit={canEdit}
                         key={`fact:${projectId}:${assertion.id}:${assertion.version}`}

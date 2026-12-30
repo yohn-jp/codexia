@@ -827,3 +827,57 @@ test('a work record requested after applying a ChangeSet is not adopted once the
   }
   await expect(page.getByText('STALE-WORK-TITLE')).toHaveCount(0);
 });
+
+test('a proposal is reviewed and applied beside the manuscript with the same ChangeSet as the review list', async ({
+  page,
+  authorizeAuthor,
+}) => {
+  expect(databaseUrl, 'native review browser checks require the disposable PostgreSQL fixture').toBeTruthy();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { project, scene, author } = await createOAuthWritingFixture(
+    authorizeAuthor,
+    page,
+    'desktop',
+    'Native review nearby',
+    originalMarkdown,
+  );
+  const base = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents/${scene.id}`);
+  const { revision } = (await base.json()) as { revision: { id: string } };
+  const after = originalMarkdown.replace('最初の', '書き直した');
+  const proposed = await author.fetch(`/api/projects/${project.id}/actions/core.operation.save`, {
+    method: 'POST',
+    headers: { Origin: author.origin },
+    data: {
+      input: {
+        documentId: scene.id,
+        baseRevisionId: revision.id,
+        changes: [{ fromUtf16: 0, toUtf16: 3, insert: '書き直した' }],
+        idempotencyKey: crypto.randomUUID(),
+      },
+    },
+  });
+  expect(proposed.ok(), await proposed.text()).toBe(true);
+  const { data } = (await proposed.json()) as { data: { changeSet: { id: string } } };
+  const { changeSet } = data;
+  await page.reload();
+
+  const mark = page.getByRole('button', { name: 'この箇所への提案を確認' });
+  await mark.click();
+  const card = page.getByRole('dialog', { name: `${scene.title}への提案` });
+  await expect(card.getByRole('region', { name: '検証済み原稿差分' })).toContainText('書き直した');
+
+  // Closing returns to the mark and changes nothing.
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await expect(mark).toBeFocused();
+  expect(await readManuscriptMarkdown(page)).toBe(originalMarkdown);
+
+  await mark.click();
+  await card.getByRole('button', { name: persistenceLabels.approve }).click();
+  await expect(card).toContainText('承認済み・未適用');
+  await card.getByRole('button', { name: persistenceLabels.applyApproved }).click();
+  await expect(card).toContainText('適用receiptを確認しました');
+  await expect.poll(() => readManuscriptMarkdown(page)).toBe(after);
+  await card.getByRole('button', { name: '提案一覧で全体を確認' }).click();
+  await expect(page.locator('.native-changeset-card')).toContainText(changeSet.id);
+});

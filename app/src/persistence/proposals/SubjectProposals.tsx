@@ -1,0 +1,344 @@
+import type { ChangeSet } from '@codexia/persistence-contracts';
+import { useActorRef, useSelector } from '@xstate/react';
+import { createContext, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '../../ui/Button';
+import { StatusMessage } from '../../ui/StatusMessage';
+import { changeActor, OperationDiff, operationIdentity, operationLabel, operationTarget, statusLabel } from '../change-set-operation-view';
+import { createNativeReviewMachine } from '../native-review-machine';
+import { nativeReviewServices } from '../native-review-services';
+import { ChangeSetDecision } from './ChangeSetDecision';
+import { changeSetsFor, decidableNearSubject, otherOperationCount, type ProposalSubject } from './change-set-subjects';
+import { manuscriptMarks } from './manuscript-marks';
+import * as styles from './SubjectProposals.css';
+import type { PendingProposals } from './usePendingProposals';
+
+interface OpenTarget {
+  subject: ProposalSubject;
+  label: string;
+  ids: string[];
+  invoker: HTMLElement;
+}
+
+interface SubjectProposalsValue {
+  proposals: PendingProposals;
+  count(subject: ProposalSubject): number;
+  open(subject: ProposalSubject, label: string, invoker: HTMLElement, changeSetId?: string): void;
+}
+
+const SubjectProposalsContext = createContext<SubjectProposalsValue | null>(null);
+
+/** 文書ごとに提案があるかを示す小さなマーカー。提案がなければ何も描かない。 */
+export function ProposalMarker({ subject, label, tabIndex }: { subject: ProposalSubject; label: string; tabIndex?: number }) {
+  const context = useContext(SubjectProposalsContext);
+  const count = context?.count(subject) ?? 0;
+  if (!context || count === 0) return null;
+  return (
+    <button
+      type="button"
+      className={styles.marker}
+      tabIndex={tabIndex}
+      aria-haspopup="dialog"
+      aria-label={`${label}への提案${count}件を確認`}
+      data-subject-kind={subject.kind}
+      data-subject-id={subject.id}
+      onClick={event => {
+        event.stopPropagation();
+        context.open(subject, label, event.currentTarget);
+      }}
+    >
+      提案 {count}
+    </button>
+  );
+}
+
+/** 原稿の上に置く文書単位の入口。本文の位置を照合できない提案もここから確認する。 */
+export function ManuscriptProposalBar({ documentId, title }: { documentId: string; title: string }) {
+  const context = useContext(SubjectProposalsContext);
+  if (!context) return null;
+  const { proposals } = context;
+  const count = context.count({ kind: 'document', id: documentId });
+  if (proposals.state === 'error')
+    return (
+      <div className={styles.bar} role="status">
+        <span>この原稿への提案を確認できません。</span>
+        <Button type="button" tone="outline" size="dense" onClick={proposals.refresh}>
+          再確認
+        </Button>
+      </div>
+    );
+  if (count === 0) return null;
+  return (
+    <div className={styles.bar}>
+      <span>この原稿への未確認の提案</span>
+      <ProposalMarker subject={{ kind: 'document', id: documentId }} label={title} />
+      {Boolean(proposals.capped) && <span>直近100件の範囲です。</span>}
+    </div>
+  );
+}
+
+/** 開いている原稿の余白へ置く位置と、その位置からカードを開く操作。 */
+export function useManuscriptProposals(open: { documentId: string; title: string; revisionId: string; length: number; clean: boolean }) {
+  const context = useContext(SubjectProposalsContext);
+  const changeSets = context?.proposals.changeSets;
+  const { documentId, revisionId, length, clean } = open;
+  const marks = useMemo(
+    () => manuscriptMarks(changeSets ?? [], { documentId, revisionId, length, clean }),
+    [changeSets, documentId, revisionId, length, clean],
+  );
+  return {
+    marks,
+    open: (changeSetId: string, invoker: HTMLElement) =>
+      context?.open({ kind: 'document', id: documentId }, open.title, invoker, changeSetId),
+  };
+}
+
+export function SubjectProposalsProvider({
+  projectId,
+  proposals,
+  canWrite,
+  blockedReason,
+  onDecided,
+  onApplied,
+  onOpenReview,
+  children,
+}: {
+  projectId: string;
+  proposals: PendingProposals;
+  canWrite: boolean;
+  /** 未保存の原稿など、この画面の状態から適用できない理由。 */
+  blockedReason(changeSet: ChangeSet): string | undefined;
+  onDecided(): void;
+  onApplied(changeSet: ChangeSet): void;
+  onOpenReview(changeSetId: string): void;
+  children: ReactNode;
+}) {
+  const [target, setTarget] = useState<OpenTarget | null>(null);
+  // 別の作品へ移ったカードは閉じる。
+  useEffect(() => setTarget(null), [projectId]);
+  const value = useMemo<SubjectProposalsValue>(
+    () => ({
+      proposals,
+      count: subject => changeSetsFor(proposals.changeSets, subject).length,
+      open: (subject, label, invoker, changeSetId) => {
+        const ids = changeSetsFor(proposals.changeSets, subject).map(item => item.id);
+        if (changeSetId) ids.sort((left, right) => Number(right === changeSetId) - Number(left === changeSetId));
+        const first = ids[0];
+        if (!first) return;
+        // 狭い画面では固定カードを出さず、一覧の確認面を使う。
+        if (window.innerWidth < 640) onOpenReview(first);
+        else setTarget({ subject, label, ids, invoker });
+      },
+    }),
+    [proposals, onOpenReview],
+  );
+  return (
+    <SubjectProposalsContext.Provider value={value}>
+      {children}
+      {target !== null && (
+        <ProposalCard
+          key={`${projectId}:${target.subject.kind}:${target.subject.id}:${target.ids.join()}`}
+          projectId={projectId}
+          target={target}
+          canWrite={canWrite}
+          blockedReason={blockedReason}
+          onDecided={onDecided}
+          onApplied={onApplied}
+          onOpenReview={onOpenReview}
+          onClose={() => setTarget(null)}
+        />
+      )}
+    </SubjectProposalsContext.Provider>
+  );
+}
+
+function place(card: HTMLElement, invoker: HTMLElement): void {
+  const anchor = invoker.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = card;
+  const gap = 8;
+  const left = Math.max(gap, Math.min(anchor.left, window.innerWidth - width - gap));
+  const below = anchor.bottom + gap;
+  const top = below + height <= window.innerHeight - gap ? below : Math.max(gap, anchor.top - height - gap);
+  card.style.left = `${left}px`;
+  card.style.top = `${Math.min(top, Math.max(gap, window.innerHeight - height - gap))}px`;
+}
+
+function reasonOf(changeSet: ChangeSet): string | undefined {
+  const reason = changeSet.provenance.details.reason;
+  return typeof reason === 'string' && reason ? reason : undefined;
+}
+
+function ProposalCard({
+  projectId,
+  target,
+  canWrite,
+  blockedReason,
+  onDecided,
+  onApplied,
+  onOpenReview,
+  onClose,
+}: {
+  projectId: string;
+  target: OpenTarget;
+  canWrite: boolean;
+  blockedReason(changeSet: ChangeSet): string | undefined;
+  onDecided(): void;
+  onApplied(changeSet: ChangeSet): void;
+  onOpenReview(changeSetId: string): void;
+  onClose(): void;
+}) {
+  const titleId = useId();
+  const card = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(0);
+  const [verified, setVerified] = useState<ReadonlySet<string>>(new Set());
+  const machine = useMemo(() => createNativeReviewMachine(nativeReviewServices()), []);
+  const actor = useActorRef(machine, { input: { projectId } });
+  const snapshot = useSelector(actor, state => state);
+  const { detail, message, outcome, outcomeSequence } = snapshot.context;
+  const busy = snapshot.matches('working') || snapshot.matches('loading') || snapshot.matches('inspecting');
+  const needsRefresh =
+    snapshot.matches('readFailed') || snapshot.matches('conflict') || snapshot.matches('unauthorized') || snapshot.matches('forbidden');
+  const id = target.ids[index] ?? '';
+  const current = detail?.changeSet.id === id ? detail.changeSet : undefined;
+
+  const load = (requestedId: string) => actor.send({ type: 'LOAD.REQUESTED', requestedId, canWrite: false, showCoreReviews: false });
+  useEffect(() => {
+    load(id);
+  }, [actor]);
+
+  useLayoutEffect(() => {
+    const element = card.current;
+    if (!element) return;
+    element.showPopover();
+    element.focus();
+    return () => {
+      // 作者がカード内にいた場合だけ起点へ戻す。
+      const inside = element.contains(document.activeElement) || document.activeElement === document.body;
+      if (inside && target.invoker.isConnected) target.invoker.focus();
+    };
+  }, [target]);
+
+  useLayoutEffect(() => {
+    if (card.current) place(card.current, target.invoker);
+  });
+
+  useEffect(() => {
+    if (outcomeSequence === 0 || outcome?.kind !== 'confirmed') return;
+    onDecided();
+    if (outcome.detail?.changeSet.status === 'applied' && outcome.detail.receipt) onApplied(outcome.detail.changeSet);
+  }, [outcomeSequence]);
+
+  const move = (next: number) => {
+    const nextId = target.ids[next];
+    if (!nextId) return;
+    setIndex(next);
+    setVerified(new Set());
+    actor.send({ type: 'SELECT.REQUESTED', id: nextId });
+  };
+  const markVerified = useMemo(
+    () => (operation: Parameters<typeof operationIdentity>[0]) =>
+      setVerified(previous => new Set(previous).add(operationIdentity(operation))),
+    [],
+  );
+  const inline = current ? decidableNearSubject(current, target.subject) : false;
+  const unverified = current?.operations.some(
+    operation =>
+      (operation.type === 'document.save' || operation.type === 'document.restore') && !verified.has(operationIdentity(operation)),
+  );
+  const others = current ? otherOperationCount(current, target.subject) : 0;
+  const reason = current ? reasonOf(current) : undefined;
+
+  return (
+    <div
+      ref={card}
+      popover="auto"
+      role="dialog"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+      className={styles.card}
+      onToggle={event => {
+        if (event.newState === 'closed') onClose();
+      }}
+    >
+      <header className={styles.header}>
+        <h3 className={styles.title} id={titleId}>
+          {target.label}への提案
+        </h3>
+        {target.ids.length > 1 && (
+          <>
+            <Button type="button" tone="outline" size="dense" disabled={busy || index === 0} onClick={() => move(index - 1)}>
+              前の提案
+            </Button>
+            <span>
+              {index + 1} / {target.ids.length}
+            </span>
+            <Button
+              type="button"
+              tone="outline"
+              size="dense"
+              disabled={busy || index === target.ids.length - 1}
+              onClick={() => move(index + 1)}
+            >
+              次の提案
+            </Button>
+          </>
+        )}
+        <Button type="button" tone="outline" size="dense" onClick={() => card.current?.hidePopover()}>
+          閉じる
+        </Button>
+      </header>
+      {message ? (
+        <StatusMessage frame="notice" role="status" tone={snapshot.matches('confirmed') ? 'success' : 'error'}>
+          {message}
+        </StatusMessage>
+      ) : null}
+      {Boolean(busy) && <p role="status">提案を確認しています。</p>}
+      {Boolean(needsRefresh) && (
+        <Button type="button" tone="outline" size="control" onClick={() => load(id)}>
+          最新状態を再確認
+        </Button>
+      )}
+      {current !== undefined && (
+        <>
+          <p className={styles.facts}>
+            {statusLabel(current.status)} · {changeActor(current)} · 変更記録の版 {current.version}
+            {others > 0 ? ` · ほかの対象への変更 ${others}件` : ''}
+          </p>
+          {reason !== undefined && <p className={styles.facts}>提案理由: {reason}</p>}
+          {current.operations.map(operation => (
+            <section key={operationIdentity(operation)}>
+              <h4 className={styles.title}>{operationLabel(operation)}</h4>
+              {operationTarget(operation) !== target.subject.id && <p className={styles.facts}>{operationTarget(operation)}</p>}
+              {Boolean(inline) && (
+                <OperationDiff projectId={projectId} operation={operation} operations={current.operations} onVerified={markVerified} />
+              )}
+            </section>
+          ))}
+          {inline ? (
+            <ChangeSetDecision
+              status={current.status}
+              canWrite={canWrite}
+              busy={busy}
+              needsRefresh={needsRefresh}
+              applyBlocked={blockedReason(current)}
+              decisionBlocked={unverified ? '変更前後を照合できるまで、ここでは承認できません。' : undefined}
+              onAction={action => actor.send({ type: 'ACTION', action })}
+            />
+          ) : (
+            <p className={styles.facts}>この提案は分けて適用できません。全体を確認してから採否を決めてください。</p>
+          )}
+        </>
+      )}
+      <Button
+        type="button"
+        tone="outline"
+        size="control"
+        onClick={() => {
+          card.current?.hidePopover();
+          onOpenReview(id);
+        }}
+      >
+        提案一覧で全体を確認
+      </Button>
+    </div>
+  );
+}
