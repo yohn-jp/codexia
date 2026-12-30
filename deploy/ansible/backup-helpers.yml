@@ -20,8 +20,20 @@
     mode: '0600'
   register: codexia_backup_executor_unit
 
+- name: Install systemd-owned one-shot backup units
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/deploy/backup/{{ item }}"
+    dest: "{{ home }}/.config/systemd/user/{{ item }}"
+    owner: codexia
+    group: "{{ codexia_service_group | default('codexia') }}"
+    mode: '0600'
+  loop:
+    - codexia-backup-run@.service
+    - codexia-backup-recover.service
+  register: codexia_backup_oneshot_units
+
 - name: Reload the changed executor unit without starting or enabling it
   ansible.builtin.systemd_service:
     scope: user
     daemon_reload: true
-  when: codexia_backup_executor_unit.changed
+  when: codexia_backup_executor_unit.changed or codexia_backup_oneshot_units.changed

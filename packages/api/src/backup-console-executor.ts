@@ -266,8 +266,10 @@ export class BackupConsoleExecutor {
   }
 }
 
-export function protectedBackupRunner(executable: string, timeoutMs = 30 * 60_000): Required<Pick<ExecutorOptions, 'run' | 'recoverRuns'>> {
+export function protectedBackupRunner(executable: string, timeoutMs = 40 * 60_000): Required<Pick<ExecutorOptions, 'run' | 'recoverRuns'>> {
   if (!isAbsolute(executable)) throw new Error('Backup runner must be an absolute operator-provisioned path');
+  if (!executable.endsWith('/codexia-backup-runner')) throw new Error('Backup runner is not the installed backup runner');
+  const systemctl = '/usr/bin/systemctl';
   const environment: NodeJS.ProcessEnv = {
     PATH: '/usr/bin:/bin',
     LANG: 'C.UTF-8',
@@ -280,8 +282,8 @@ export function protectedBackupRunner(executable: string, timeoutMs = 30 * 60_00
   const invoke = (args: string[]) =>
     new Promise<void>((resolveRun, rejectRun) => {
       execFile(
-        executable,
-        args,
+        systemctl,
+        ['--user', ...args],
         {
           timeout: timeoutMs,
           maxBuffer: 4096,
@@ -289,14 +291,28 @@ export function protectedBackupRunner(executable: string, timeoutMs = 30 * 60_00
           env: environment,
         },
         error => {
-          if (error) rejectRun(error);
+          if (error) {
+            // The runner remains owned by systemd if this client times out or is
+            // interrupted. The executor can then inspect the durable run record.
+            rejectRun(error);
+          }
           else resolveRun();
         },
       );
     });
   return {
-    run: (runId: string) => invoke([runId]),
-    recoverRuns: () => invoke(['recover']),
+    run: async (runId: string) => {
+      if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u.test(runId)) {
+        throw new Error('Invalid backup run identity');
+      }
+      const unit = `codexia-backup-run@${runId}.service`;
+      await invoke(['reset-failed', unit]).catch(() => undefined);
+      await invoke(['--wait', 'start', unit]);
+    },
+    recoverRuns: async () => {
+      await invoke(['reset-failed', 'codexia-backup-recover.service']).catch(() => undefined);
+      await invoke(['--wait', 'start', 'codexia-backup-recover.service']);
+    },
   };
 }
 
