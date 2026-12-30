@@ -60,9 +60,14 @@
 - name: Recognize a held schema change as the installed release
   # The interrupted transaction stopped the writer on purpose. The regular prior Quadlet and the certified prior image it
   # retained stand in for the running container; lifecycle.mjs re-proves the journal, database and backup under the lock.
+  # Recovery can already have proved and cleaned a committed transaction; a stale held input is then not live state.
   ansible.builtin.set_fact:
-    codexia_held: "{{ codexia_expected_held_schema_change is defined }}"
-    codexia_api_present: "{{ codexia_current_container_exists.rc == 0 or codexia_expected_held_schema_change is defined }}"
+    codexia_held: "{{ codexia_held_after_recovery }}"
+    codexia_api_present: "{{ codexia_current_container_exists.rc == 0 or (codexia_held_after_recovery | bool) }}"
+  vars:
+    codexia_held_after_recovery: >-
+      {{ codexia_expected_held_schema_change is defined and
+         'CLEANED_COMMITTED_TRANSACTION' not in (codexia_deploy_recovery.stdout_lines | default([])) }}
 
 - name: Install backup entrypoints on a clean API slot
   ansible.builtin.include_tasks: backup-helpers.yml
@@ -185,6 +190,14 @@
     - codexia_api_present | bool
     - not (codexia_held | bool)
 
+- name: Require a consumed held approval to identify the already committed candidate
+  ansible.builtin.assert:
+    that:
+      - codexia_api_present | bool
+      - codexia_current_api_image_name.stdout == codexia_image
+      - codexia_expected_schema_change.steps == 0
+  when: codexia_expected_held_schema_change is defined and not (codexia_held | bool)
+
 - name: Record the retained prior image of a held schema change
   ansible.builtin.set_fact:
     codexia_current_api_image_name:
@@ -294,7 +307,9 @@
   ansible.builtin.assert:
     that:
       - (codexia_expected_prior_image == '' and not (codexia_api_present | bool)) or
-        (codexia_expected_prior_image != '' and codexia_api_present | bool and codexia_expected_prior_image == codexia_current_api_image_name.stdout)
+        (codexia_expected_prior_image != '' and codexia_api_present | bool and codexia_expected_prior_image == codexia_current_api_image_name.stdout) or
+        (codexia_expected_held_schema_change is defined and not (codexia_held | bool) and
+         codexia_expected_prior_image == codexia_expected_held_schema_change.prior)
     fail_msg: The running API is not the release that the approved deployment plan observed.
   when: codexia_expected_prior_image is defined
 
@@ -520,7 +535,7 @@
           'authSettingsDigest': codexia_auth_settings_sha256,
           'schemaChange': codexia_expected_schema_change | default(none),
           'authCatalogSha256': codexia_expected_auth_catalog_sha256 | default(none),
-          'heldSchemaChange': codexia_expected_held_schema_change | default(none),
+          'heldSchemaChange': codexia_expected_held_schema_change if (codexia_held | bool) else none,
           'apiEpochUpgradeApproved': codexia_api_epoch_upgrade_approved | default(false) | bool,
           'deployedUiEpoch': codexia_deployed_ui_epoch,
           'backupOmissionApproved': codexia_backup_omission_approved | default(false) | bool,

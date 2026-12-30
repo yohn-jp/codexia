@@ -290,7 +290,7 @@ async function runEpochUpgrade(ctx, baseKey, baseImage) {
   // The Frontend now serves the candidate epoch; the approved resumption opens publication.
   const resume = join(ctx.tmp, 'epoch-vars-resume.yml');
   const held = { prior: baseImage, backupOmitted: true };
-  await writeFile(resume, `${approved}codexia_expected_held_schema_change: ${JSON.stringify(held)}\n`);
+  await writeFile(resume, `${approved}codexia_expected_prior_image: ${baseImage}\ncodexia_expected_held_schema_change: ${JSON.stringify(held)}\n`);
   await expectDeployFailure(ctx, 'epoch-upgrade', {
     stage: 'deploy-epoch-resume-killed',
     varsFile: resume,
