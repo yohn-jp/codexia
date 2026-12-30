@@ -82,8 +82,13 @@ export function PersistenceEntry() {
     coordinatorRef.current = coordinator;
   }, []);
   const [sessionBlocked, setSessionBlockedState] = useState(false);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  // Hiding the workspace takes the focus from the author. It goes back to where it was once the session is confirmed.
+  const concealedFocusRef = useRef<HTMLElement | null>(null);
   // The one place a blocked session is decided: the coordinator stops writing and the view is hidden together.
   const setSessionBlocked = useCallback((blocked: boolean) => {
+    const focused = document.activeElement;
+    if (blocked && focused instanceof HTMLElement && workspaceRef.current?.contains(focused)) concealedFocusRef.current = focused;
     coordinatorRef.current?.setSessionBlocked(blocked);
     setSessionBlockedState(blocked);
   }, []);
@@ -148,6 +153,14 @@ export function PersistenceEntry() {
       }
     }
   }, [setSessionBlocked]);
+
+  // A passive effect: the manuscript below has become editable, and so focusable, by the time this runs.
+  useEffect(() => {
+    if (sessionBlocked) return;
+    const concealed = concealedFocusRef.current;
+    concealedFocusRef.current = null;
+    if (concealed?.isConnected && document.activeElement === document.body) concealed.focus({ preventScroll: true });
+  }, [sessionBlocked]);
 
   useEffect(() => {
     void inspect();
@@ -280,7 +293,12 @@ export function PersistenceEntry() {
   if (state === 'database')
     return (
       <>
-        <div inert={sessionBlocked} hidden={sessionBlocked} className={workspaceFrame[sessionBlocked ? 'blocked' : 'open']}>
+        <div
+          ref={workspaceRef}
+          inert={sessionBlocked}
+          hidden={sessionBlocked}
+          className={workspaceFrame[sessionBlocked ? 'blocked' : 'open']}
+        >
           <SessionPrincipalContext.Provider value={principal}>
             <AuthoringScope
               key={authorScope}
