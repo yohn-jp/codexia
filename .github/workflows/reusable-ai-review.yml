@@ -129,3 +129,68 @@ jobs:
           path: ${{ runner.temp }}/ai-review-input/
           if-no-files-found: error
           retention-days: 1
+
+  review:
+    name: Devin CLI認証の事前確認（推論・投稿なし）
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: devin-review
+    permissions: {}
+    steps:
+      - name: 無人CI利用の許諾と信頼済み実行元を確認
+        shell: bash
+        env:
+          DEVIN_CI_AUTHORIZED: ${{ vars.DEVIN_CI_AUTHORIZED }}
+          BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == 'yohn-jp/codexia' ]]
+          [[ "$GITHUB_REF" == 'refs/heads/main' && "$GITHUB_REF_PROTECTED" == 'true' ]]
+          [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]
+          [[ "$GITHUB_WORKFLOW_REF" == 'yohn-jp/codexia/.github/workflows/ai-review.yml@refs/heads/main' ]]
+          [[ "$BASE_SHA" == "$GITHUB_SHA" && "$BASE_SHA" == "$GITHUB_WORKFLOW_SHA" ]]
+          if [[ "$DEVIN_CI_AUTHORIZED" != 'true' ]]; then
+            printf '%s\n' 'Devin Pro無人CI利用の許諾未確認。認証・推論を開始しない。' >&2
+            exit 1
+          fi
+      - name: 公式Devin CLI固定版のインストール
+        shell: bash
+        run: |
+          set -euo pipefail
+          # https://github.com/CognitionAI/devin-cli/releases/tag/3000.18.13
+          # 公式npm配布。候補repositoryやインストールscriptを実行しない。
+          cd "$RUNNER_TEMP"
+          npm install --prefix "$RUNNER_TEMP/devin-cli" --ignore-scripts --no-audit --no-fund \
+            --registry https://registry.npmjs.org/ --save-exact devin@3000.18.13
+          version="$("$RUNNER_TEMP/devin-cli/node_modules/.bin/devin" --version)"
+          [[ "$version" =~ ^devin[[:space:]]+3000\.18\.13([[:space:]]|$) ]]
+          printf '%s\n' "$version"
+      - name: 保存済みCLI認証情報を復元してstatusを確認
+        shell: bash
+        env:
+          DEVIN_CLI_CREDENTIALS: ${{ secrets.DEVIN_CLI_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$DEVIN_CLI_CREDENTIALS" ]]; then
+            printf '%s\n' '専用EnvironmentにCLI credentials.tomlが未登録。' >&2
+            exit 1
+          fi
+          state="$(mktemp -d "$RUNNER_TEMP/devin-auth.XXXXXX")"
+          trap 'rm -rf -- "$state"' EXIT
+          mkdir -p "$state/home" "$state/config" "$state/cache" "$state/data/devin" "$state/work"
+          printf '%s' "$DEVIN_CLI_CREDENTIALS" > "$state/data/devin/credentials.toml"
+          unset DEVIN_CLI_CREDENTIALS
+          cd "$state/work"
+          # Secret環境変数やGitHub tokenをCLIプロセスに継承しない。
+          # 生のstatus/logは公開せず、候補sourceはこのjobに渡さない。
+          if ! timeout 60s env -i PATH="$PATH" HOME="$state/home" \
+            XDG_DATA_HOME="$state/data" XDG_CONFIG_HOME="$state/config" \
+            XDG_CACHE_HOME="$state/cache" CI=true \
+            "$RUNNER_TEMP/devin-cli/node_modules/.bin/devin" auth status \
+            </dev/null >"$state/status.log" 2>&1; then
+            printf '%s\n' 'Devin CLI auth statusが失敗。推論は開始していない。' >&2
+            exit 1
+          fi
+          printf '%s\n' 'CLI auth statusの終了コードは0。認証・Pro無料条件の実証、推論、レビュー、投稿は未完了。' >> "$GITHUB_STEP_SUMMARY"
