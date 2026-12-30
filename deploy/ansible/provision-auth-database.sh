@@ -9,8 +9,14 @@ lock_file="$2"
 image="${3:-}"
 image_repository="${CODEXIA_IMAGE_REPOSITORY:-}"
 reviewed_image() {
-  [[ "$image_repository" =~ ^ghcr\.io/[a-z0-9-]+/codexia-backend$ &&
-     "$1" == "$image_repository@"* && "${1#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]
+  if [[ "$image_repository" =~ ^ghcr\.io/[a-z0-9-]+/codexia-backend$ &&
+        "$1" == "$image_repository@"* && "${1#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+    return 0
+  fi
+  # The disposable Ansible integration builds the exact checkout as a Full OCI image and pins it by local image ID.
+  # This path is unavailable unless the guarded CI fixture marker is passed through site.yml.
+  [[ "${CODEXIA_DISPOSABLE_HOST:-}" == base-integration && "$1" =~ ^sha256:[a-f0-9]{64}$ ]] &&
+    podman image exists "$1"
 }
 [[ "$lock_file" == /* && ! "$lock_file" =~ [[:cntrl:]] ]] || die 'Invalid auth bootstrap lock path'
 [[ "$lock_file" == "$HOME/.local/state/codexia-deploy/host.lock" ]] || die 'Auth bootstrap requires the canonical host lock'

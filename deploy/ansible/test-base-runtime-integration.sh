@@ -543,7 +543,7 @@ schema_directory="$repo_root/packages/persistence-postgres/schema"
 apply_base > "$tmp/schema-adoption.log" || { cat "$tmp/schema-adoption.log"; exit 1; }
 grep -q 'changed=0' "$tmp/schema-adoption.log"
 
-fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "SET ROLE codexia_owner; CREATE TABLE public.phase_b_adoption_probe(id integer PRIMARY KEY, value text NOT NULL); INSERT INTO public.phase_b_adoption_probe VALUES (1, 'preserved-data'); GRANT USAGE ON SCHEMA public TO codexia; GRANT SELECT ON public.phase_b_adoption_probe TO codexia;" >/dev/null
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "SET ROLE codexia_owner; INSERT INTO public.project(id, title) VALUES ('00000000-0000-4000-8000-000000002441', 'preserved-data'); GRANT USAGE ON SCHEMA public TO codexia; GRANT SELECT ON public.project TO codexia;" >/dev/null
 
 CODEXIA_SERVICE_USER="$service_user" ANSIBLE_PLAYBOOK="${ANSIBLE_PLAYBOOK:-ansible-playbook}" GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration bash "$repo_root/deploy/ansible/test-auth-runtime-integration.sh"
 
@@ -609,7 +609,7 @@ fi
 systemctl --user reset-failed codexia-db.service >/dev/null 2>&1 || true
 apply_base > "$tmp/adopt.log" || { cat "$tmp/adopt.log"; exit 1; }
 test "$(podman volume inspect --format '{{.CreatedAt}}|{{.Mountpoint}}' codexia-postgres)" = "$volume_created"
-test "$(podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/app-password)"; psql -X -qAt -h 127.0.0.1 -U codexia -d codexia -c "SELECT value FROM public.phase_b_adoption_probe WHERE id=1"')" = preserved-data
+test "$(podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/app-password)"; psql -X -qAt -h 127.0.0.1 -U codexia -d codexia -c "SELECT title FROM public.project"')" = preserved-data
 
 # A retained PostgreSQL 17 layout must be rejected before a new database process can touch that volume.
 mountpoint=${volume_created#*|}

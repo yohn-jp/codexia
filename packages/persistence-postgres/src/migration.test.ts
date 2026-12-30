@@ -125,7 +125,7 @@ test('the live catalog generates DDL across schemas without a migration file; ap
   const plan = await db.plan(first, third);
   assert.notEqual(plan.stepsDigest, (await db.plan(first, second)).stepsDigest);
   assert.deepEqual(plan.steps, ['public', 'codexia_activity']);
-  assert.equal(plan.destructive, false);
+  assert.equal(plan.destructive, true, 'new relational DDL on a data-bearing database must carry backup protection');
   assert.equal((await db.pool.query("SELECT to_regclass('public.migration_probe')")).rows[0].to_regclass, null);
   await assert.rejects(
     applyPostgresMigration(
@@ -189,11 +189,16 @@ test('direct catalog planning applies remaining DDL and preserves existing rows 
   );
   assert.equal((await db.pool.query('SELECT title FROM public.migration_probe')).rows[0].title, 'preserved');
   assert.equal(await db.title(), 'kept');
-  // Planning reflects the current catalog. Objects that are already absent appear as direct create operations.
+  // A direct create operation cannot distinguish a newly declared object from one lost after convergence. Since rows
+  // remain in this database, the exact plan is destructive and must pass the deployment backup gate.
   await db.pool.query('ALTER TABLE public.migration_probe DROP COLUMN title');
-  assert.deepEqual((await db.plan(third, third)).steps, ['public']);
+  const recreatedColumn = await db.plan(third, third);
+  assert.deepEqual(recreatedColumn.steps, ['public']);
+  assert.equal(recreatedColumn.destructive, true);
   await db.pool.query('DROP TABLE public.migration_probe');
-  assert.deepEqual((await db.plan(third, third)).steps, ['public']);
+  const recreatedTable = await db.plan(third, third);
+  assert.deepEqual(recreatedTable.steps, ['public']);
+  assert.equal(recreatedTable.destructive, true);
 });
 
 test('unsafe DDL and unrecognized semantic transforms are refused before changing the installed database', async t => {

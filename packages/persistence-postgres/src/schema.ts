@@ -167,21 +167,28 @@ async function requireNoForeignObjects(client: PoolClient, managedOnly = false):
   if (foreign.rows[0]?.present !== false) throw new Error('Initialization refuses untracked database objects');
 }
 
-/** Fresh initialization may resume a partial empty database; once application rows exist, updates use migration approval. */
-async function requireNoApplicationData(client: PoolClient): Promise<void> {
+/** Check actual rows without retaining release or receipt state. */
+async function hasApplicationData(client: PoolClient, schemas: readonly string[] = applicationSchemas): Promise<boolean> {
   const relations = await client.query<{ schema: string; relation: string }>(`
     SELECT n.nspname AS schema, c.relname AS relation
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = ANY($1) AND c.relkind IN ('r','p')
       ORDER BY n.nspname, c.relname`,
-    [applicationSchemas],
+    [schemas],
   );
   for (const { schema, relation } of relations.rows) {
     const found = await client.query(
       `SELECT EXISTS (SELECT 1 FROM ${escapeIdentifier(schema)}.${escapeIdentifier(relation)} LIMIT 1) AS present`,
     );
-    if (found.rows[0]?.present === true) throw new Error('Fresh initialization refuses application data; use the approved migration path');
+    if (found.rows[0]?.present === true) return true;
   }
+  return false;
+}
+
+/** Fresh initialization may resume a partial empty database; once application rows exist, updates use migration approval. */
+async function requireNoApplicationData(client: PoolClient): Promise<void> {
+  if (await hasApplicationData(client))
+    throw new Error('Fresh initialization refuses application data; use the approved migration path');
 }
 
 /** pgschema inspects as the owner role and cannot see objects owned by anyone else, so require a single owner. */
@@ -511,6 +518,7 @@ export interface PostgresMigration {
   readonly operations: readonly Pick<Step, 'schema' | 'type' | 'operation' | 'path'>[];
   /** Whether a pending step changes the Better Auth schema. */
   readonly auth: boolean;
+  /** True for declared destructive transforms or structural recreation while managed rows exist; a verified backup is required. */
   readonly destructive: boolean;
   /** What the deployment approval binds: the ordered steps that will run and the release they lead to. */
   readonly digest: string;
@@ -770,7 +778,16 @@ async function planMigration(
     ...semanticParts,
     ...structural.filter(part => part.schema === 'codexia_auth'),
   ];
-  const destructive = pending.some(step => step.destructive === true);
+  // Structural plans are collected above; a create of a relation or column can be either a legitimate new
+  // declaration or a lost object. With no receipt/history those cases cannot be distinguished. If actual managed
+  // rows remain, bind this plan as destructive so the existing approval path requires a verified backup.
+  const createsRelationOrColumn = operations.some(
+    operation => operation.operation === 'create' && ['table', 'table.column'].includes(operation.type),
+  );
+  const dataBearingCatalog = createsRelationOrColumn
+    ? await hasApplicationData(client, [...applicationSchemas, 'codexia_auth'])
+    : false;
+  const destructive = pending.some(step => step.destructive === true) || (createsRelationOrColumn && dataBearingCatalog);
   const catalog = await dataCatalog(client, options.materializeAuth ? 'full' : 'app');
   return {
     from,

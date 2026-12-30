@@ -116,7 +116,7 @@ function replaceableFrontend(edge, candidate) {
   }
 }
 
-function stateDatabase(database, intent) {
+function stateDatabase(database, intent, candidateImage) {
   if (!database) return 'unknown';
   if (database.state === 'absent') return intent === 'restore' ? 'lost' : 'absent';
   if (database.state === 'missing') return intent === 'restore' ? 'lost' : intent === 'install' ? 'absent' : 'unknown';
@@ -128,7 +128,7 @@ function stateDatabase(database, intent) {
     return recorded &&
       recorded.clusterId === database.clusterId &&
       recorded.databaseOid === database.databaseOid &&
-      recorded.image === target.image
+      recorded.image === candidateImage
       ? 'pristine'
       : 'incompatible';
   }
@@ -136,13 +136,13 @@ function stateDatabase(database, intent) {
   return Number.isSafeInteger(database.schemaPlan?.steps) && database.schemaPlan.steps >= 0 ? 'compatible' : 'unknown';
 }
 
-function deriveHost(host, intent, ctx) {
+function deriveHost(host, intent, candidateImage, ctx) {
   const { state, blockers } = ctx;
   state.M = host.M;
   state.H = host.H;
   if (host.topology?.legacyOperatorOidc === true) blockers.push('legacy-operator-oidc');
   const held = host.backend?.state === 'held' && host.transaction?.phase === 'pending' && heldChange(host.transaction);
-  state.D = stateDatabase(host.database, intent);
+  state.D = stateDatabase(host.database, intent, candidateImage);
   state.A = host.database?.authState ?? 'unknown';
   // Only a trusted host observation of a missing database can establish this
   // fresh install; old DB-bound owner state cannot be used as an identity.
@@ -221,8 +221,6 @@ function deriveBackend(host, edge, target, context, ctx) {
       changeAxes.push('persistence-format');
       if (host.database?.state === 'initialized') state.D = 'incompatible';
     }
-    if (heldRelease || (Number.isSafeInteger(host.database?.schemaPlan?.steps) && host.database.schemaPlan.steps > 0))
-      changeAxes.push('database-schema');
     if (writer.authMode !== 'better-auth') changeAxes.push('auth-mode');
     if (heldRelease) {
       changeAxes.push('backend');
@@ -571,7 +569,7 @@ export function planFromObservations({
   const ctx = { state: { ...unknown }, changeAxes: [], blockers: [] };
   const { state, changeAxes, blockers } = ctx;
   if (host?.format === 'codexia-lifecycle-host/v1' && rawHash.test(host.hostId ?? '')) {
-    deriveHost(host, intent, ctx);
+    deriveHost(host, intent, targetIdentity.image, ctx);
     deriveBackend(host, edge, targetIdentity, context, ctx);
     deriveDatabaseAndAuth(host, targetIdentity, ctx);
   }

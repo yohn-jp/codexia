@@ -554,6 +554,7 @@ test('an API epoch step is an R8 update with its own approval and never omits th
     );
     assert.equal(resumed.candidateRoute, 'R8', String(served));
     assert.deepEqual(resumed.requiredApprovals, ['api-epoch-upgrade']);
+    assert.ok(!resumed.observation.changeAxes.includes('database-schema'));
   }
 });
 test('noncompatible epoch, persistence and auth changes are observed but never admitted', () => {

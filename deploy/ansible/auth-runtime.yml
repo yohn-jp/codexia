@@ -43,6 +43,11 @@
     that:
       - codexia_auth_runtime_approved | default(false) | bool
       - not ansible_check_mode
+      - (codexia_auth_bootstrap_image | default('')) is string
+      - >-
+        (codexia_auth_bootstrap_image | default('')) is match(codexia_image_pattern) or
+        (lookup('ansible.builtin.env', 'CODEXIA_DISPOSABLE_HOST') == 'base-integration' and
+         (codexia_auth_bootstrap_image | default('')) is match('^sha256:[a-f0-9]{64}$'))
       - codexia_service_user is string and codexia_service_user is match('^[a-z_][a-z0-9_-]{0,31}$')
       - codexia_service_uid is integer and codexia_service_uid > 0
       - codexia_service_home == '/home/' + codexia_service_user
