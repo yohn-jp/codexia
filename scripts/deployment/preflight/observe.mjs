@@ -585,7 +585,18 @@ export function planFromObservations({
   if (
     edge?.ingressConverged === false &&
     !changeAxes.includes('infrastructure') &&
-    !blockers.includes('unverified-bootstrap-publication')
+    !blockers.includes('unverified-bootstrap-publication') &&
+    !(
+      intent === 'update' &&
+      state.B === 'compatible' &&
+      state.F === 'compatible' &&
+      frontendAdmission === 'allowed' &&
+      changeAxes.includes('frontend') &&
+      !changeAxes.some(axis =>
+        ['api-epoch', 'auth-settings', 'oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'].includes(axis),
+      ) &&
+      blockers.includes('database-schema-plan-unverified')
+    )
   ) {
     blockers.push('unconverged-tunnel-ingress');
   }

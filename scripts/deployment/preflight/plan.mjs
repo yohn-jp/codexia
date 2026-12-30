@@ -195,18 +195,6 @@ export function createDeploymentPlan({
   validateTarget(target);
   assertFreshObservationTime(observation.observedAt, { now, maxAgeMs });
   if (window !== null) validateWindow(window);
-  const restored = intent === 'restore' && observation.recoveryOperationId !== undefined;
-  const candidateRoute = selectRoute(
-    observation.state,
-    intent,
-    observation.frontendAdmission,
-    observation.bootstrapResume !== undefined,
-    restored,
-    observation.changeAxes.includes('infrastructure'),
-    observation.changeAxes.includes('frontend'),
-    observation.bootstrapEdgeRepair !== undefined && intent === 'install',
-  );
-  const { binding, state } = observation;
   const knownBlockers = [
     'unverified-installed-backend-identity',
     'stale-backend-candidate',
@@ -225,6 +213,25 @@ export function createDeploymentPlan({
       new Set(evidenceBlockers).size === evidenceBlockers.length,
     'Invalid external evidence blockers',
   );
+  const restored = intent === 'restore' && observation.recoveryOperationId !== undefined;
+  const migrationAxes = ['api-epoch', 'auth-settings', 'oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
+  const deferBackendForFrontend =
+    intent === 'update' &&
+    evidenceBlockers.includes('database-schema-plan-unverified') &&
+    observation.changeAxes.includes('frontend') &&
+    !observation.changeAxes.some(axis => migrationAxes.includes(axis));
+  const candidateRoute = selectRoute(
+    observation.state,
+    intent,
+    observation.frontendAdmission,
+    observation.bootstrapResume !== undefined,
+    restored,
+    observation.changeAxes.includes('infrastructure'),
+    observation.changeAxes.includes('frontend'),
+    observation.bootstrapEdgeRepair !== undefined && intent === 'install',
+    deferBackendForFrontend,
+  );
+  const { binding, state } = observation;
   // An API epoch step is never admitted without a verified pre-change backup.
   const epochUpgrade = candidateRoute === 'R8' && observation.changeAxes.includes('api-epoch');
   // Same-epoch Frontend publication needs a known running Backend, not an actionable DB maintenance plan.
@@ -235,6 +242,7 @@ export function createDeploymentPlan({
     state.F === 'compatible' &&
     !epochUpgrade &&
     observation.changeAxes.includes('frontend') &&
+    !observation.changeAxes.some(axis => migrationAxes.includes(axis)) &&
     evidenceBlockers.some(mustDeferBackend);
   const backupOmission =
     candidateRoute === 'R8' && !epochUpgrade && !frontendOnly && evidenceBlockers.includes('missing-backup-destination');
@@ -258,7 +266,6 @@ export function createDeploymentPlan({
   )
     blockers.push('incomplete-state-evidence');
   const changeAxes = changes.filter(key => observation.changeAxes.includes(key));
-  const migrationAxes = ['oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
   const schemaChange = changeAxes.includes('database-schema');
   if (candidateRoute === 'R8' && changeAxes.some(key => migrationAxes.includes(key))) blockers.push('incompatible-ordinary-update');
   const requiresPreservation =

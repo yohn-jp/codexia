@@ -717,7 +717,15 @@ for (const zeroDiff of [false, true])
         request: candidate,
         ports: ports(s, calls, {
           deploy: () => {
-            delete s.world.host.database.schemaPlan;
+            s.world.host.database.schemaPlan = {
+              ...s.world.host.database.schemaPlan,
+              from: identity.migrationFingerprint,
+              target: identity.migrationFingerprint,
+              steps: 0,
+              digest: digest('a'),
+              stepsDigest: digest('b'),
+              destructive: false,
+            };
           },
         }),
         clock: s.clock,

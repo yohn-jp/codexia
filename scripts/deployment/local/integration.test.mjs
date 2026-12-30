@@ -136,7 +136,9 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       const approvals = [];
       s.deps.ui.approve = async request => {
         approvals.push(request.id);
-        if (request.id !== 'cloudflare-r8') return false;
+        // An already enabled public protocol keeps its always-manual gate, even when the R8 batch also
+        // contains an independently repairable ingress change.
+        if (request.id !== 'public-protocol') return false;
         assert.ok(request.binding.deploymentPlanDigest);
         return blocker !== 'backup';
       };
@@ -163,7 +165,7 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
         blocker === 'normal' ? EXIT.OK : EXIT.NEEDS_ACTION,
         s.notices.join('\n'),
       );
-      assert.deepEqual(approvals, blocker === 'changed' ? ['cloudflare-r8', 'r8-without-backup'] : ['cloudflare-r8']);
+      assert.deepEqual(approvals, blocker === 'changed' ? ['public-protocol', 'r8-without-backup'] : ['public-protocol']);
       if (blocker === 'schema') assert.match(s.notices.join('\n'), /DBスキーマの変更計画を確認できません/u);
       if (blocker === 'destructive') assert.match(s.notices.join('\n'), /破壊的DB変更には検証済みバックアップが必要/u);
       assert.equal(s.readWorld().edge.ingressConverged, blocker !== 'backup');
@@ -324,7 +326,7 @@ for (const [steps, sameImage] of [
         fs.writeFileSync(path.join(s.state, 'deployed-release.json'), JSON.stringify({ image: candidate.image }));
       }
       const held = {
-        from: `sha256:${h('2')}`,
+        from: prior.identity.migrationFingerprint,
         target: candidate.identity.migrationFingerprint,
         image: candidate.image,
         priorImage: prior.image,
@@ -349,7 +351,7 @@ for (const [steps, sameImage] of [
           };
           world.edge.backend = null;
         } else {
-          world.host.database.schemaPlan.from = `sha256:${h('3')}`;
+          world.host.database.schemaPlan.from = held.target;
           world.host.database.schemaPlan.steps = 0;
         }
         world.edge.frontend = release.admission.frontend.identity;

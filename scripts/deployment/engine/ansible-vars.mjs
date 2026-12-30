@@ -59,6 +59,7 @@ export function deployAnsibleVariables({
   assert.ok(typeof priorImage === 'string', 'The approved prior release (empty for none) is required');
   const { mode, certificate } = admitted;
   assert.ok(certificateFile?.startsWith('/'), 'The certificate file must be absolute');
+  assert.ok(mode !== 'update' || schemaPlan !== null, 'Every update requires a direct live-database schema plan');
   const vars = {
     codexia_image: certificate.image,
     codexia_source_sha: certificate.producer.sourceSha,

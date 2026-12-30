@@ -782,13 +782,12 @@ async function planMigration(
     ...structural.filter(part => part.schema === 'codexia_auth'),
   ];
   // Structural plans are collected above; a create of a relation or column can be either a legitimate new
-  // declaration or a lost object. With no receipt/history those cases cannot be distinguished. If actual managed
-  // rows remain, bind this plan as destructive so the existing approval path requires a verified backup.
+  // declaration or a lost object. With no receipt/history those cases cannot be distinguished, even if no rows
+  // remain elsewhere. Bind every such plan as destructive so the existing approval path requires a verified backup.
   const createsRelationOrColumn = operations.some(
     operation => operation.operation === 'create' && ['table', 'table.column'].includes(operation.type),
   );
-  const dataBearingCatalog = createsRelationOrColumn ? await hasApplicationData(client, [...applicationSchemas, 'codexia_auth']) : false;
-  const destructive = pending.some(step => step.destructive === true) || (createsRelationOrColumn && dataBearingCatalog);
+  const destructive = pending.some(step => step.destructive === true) || createsRelationOrColumn;
   const catalog = await dataCatalog(client, options.materializeAuth ? 'full' : 'app');
   return {
     from,

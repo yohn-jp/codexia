@@ -160,7 +160,13 @@ test('the live catalog generates DDL across schemas without a migration file; ap
 
   await db.pool.query('DROP TABLE codexia_auth.auth_probe');
   const later = await declaration(t, third, sql => `${sql}\nCREATE TABLE later_probe (id int);\n`);
-  await assert.rejects(planPostgresMigration(db.url, options, later));
+  const missingExistingTable = await planPostgresMigration(db.url, options, later);
+  assert.ok(
+    missingExistingTable.operations.some(
+      operation => operation.schema === 'codexia_auth' && operation.type === 'table' && operation.operation === 'create',
+    ),
+  );
+  assert.equal(missingExistingTable.destructive, true, 'without history, a create may be a lost table and must pass the backup gate');
 });
 
 test('direct catalog planning applies remaining DDL and preserves existing rows while refusing unsafe drift', async t => {
@@ -208,7 +214,7 @@ test('unsafe DDL and unrecognized semantic transforms are refused before changin
     assert.equal((await db.pool.query("SELECT to_regclass('public.migration_probe')")).rows[0].to_regclass, null);
   }
   await db.pool.query("COMMENT ON SCHEMA public IS 'operator note'");
-  assert.deepEqual((await db.plan(first, second)).steps, ['public']);
+  await assert.rejects(db.plan(first, second), /outside the additive policy/u);
 });
 
 test('legacy MCP project grants and historic audit retain their exact semantics; missing member tables are generated directly', async t => {

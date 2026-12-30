@@ -291,7 +291,7 @@ test('CLI admits the same certificate and installed identity Ansible supplies', 
     );
     assert.equal(rejected.status, 1);
     assert.match(rejected.stderr, /main revision/u);
-    // The approvals of the reviewed plan reach the admission; without them the same change is refused.
+    // API epoch approval belongs to release admission. Live DB DDL is separately planned from the catalog.
     const changed = certificate({
       identity: identity(sha('d'), { apiEpoch: 17, migrationFingerprint: digest('9') }),
     });
@@ -314,8 +314,7 @@ test('CLI admits the same certificate and installed identity Ansible supplies', 
         { encoding: 'utf8', env: targetEnvironment },
       );
     assert.equal(admit('database-schema-change').status, 1);
-    assert.equal(admit('api-epoch-upgrade').status, 1);
-    const approved = admit('database-schema-change', 'api-epoch-upgrade');
+    const approved = admit('api-epoch-upgrade');
     assert.equal(approved.status, 0, approved.stderr);
   } finally {
     rmSync(directory, { recursive: true, force: true });

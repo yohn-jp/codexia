@@ -589,6 +589,20 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
       const deps = await buildDeps(parseCli(repairArgs), { ui: { notice() {} }, seams: f.seams });
       try {
         currentCertificate = (await deps.acquireRelease()).admission.certificate;
+        f.seams.planSchema = async ({ candidateImage }) => {
+          assert.equal(candidateImage, currentCertificate.image);
+          return {
+            from: `sha256:${'1'.repeat(64)}`,
+            target: currentCertificate.identity.migrationFingerprint,
+            steps: 0,
+            digest: `sha256:${'2'.repeat(64)}`,
+            stepsDigest: `sha256:${'3'.repeat(64)}`,
+            auth: false,
+            destructive: false,
+            changes: [],
+            operations: [],
+          };
+        };
         catalog = deps.authSchemas[0];
         if (preparedPriorMode) {
           const messages = [];
@@ -872,8 +886,23 @@ async function checkAdoption(t, deployed) {
   });
   const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
   try {
-    await deps.acquireRelease();
+    const release = await deps.acquireRelease();
+    const candidate = release.admission.certificate;
     authSchemaSha256 = deps.authSchemas[0];
+    f.seams.planSchema = async ({ candidateImage }) => {
+      assert.equal(candidateImage, candidate.image);
+      return {
+        from: `sha256:${'1'.repeat(64)}`,
+        target: candidate.identity.migrationFingerprint,
+        steps: 0,
+        digest: `sha256:${'2'.repeat(64)}`,
+        stepsDigest: `sha256:${'3'.repeat(64)}`,
+        auth: false,
+        destructive: false,
+        changes: [],
+        operations: [],
+      };
+    };
     await deps.cloudflare.select();
     const { adoption } = await deps.observeWorld({ inspectAdoption: true });
     const calls = [];
@@ -1778,14 +1807,6 @@ test('preliminary host observation skips native schema planning without weakenin
         database: {
           state: 'initialized',
           authState: held ? 'ready' : 'unknown',
-          schemaPlan: {
-            from: observedFingerprint,
-            target: candidateFingerprint,
-            steps: planSteps,
-            digest: `sha256:${'c'.repeat(64)}`,
-            stepsDigest: `sha256:${'d'.repeat(64)}`,
-            destructive: false,
-          },
           settingsSha256: sourceAuth.settingsSha256,
           ownerBindingSha256,
           authSchemaSha256: sourceAuth.catalogSha256,

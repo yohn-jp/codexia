@@ -475,7 +475,7 @@ test('recovery restores the prior helpers without depending on the defective can
       mock,
       readFileSync(mock, 'utf8').replace(
         '  *verify-auth-clients.js*)',
-        '  *" plan-maintenance "*) printf "plan %s\\n" "$CODEXIA_TEST_CANDIDATE_IMAGE" >>"$CODEXIA_TEST_LOG"; printf "%s\\n" "$CODEXIA_TEST_NATIVE_PLAN" ;;\n  *verify-auth-clients.js*)',
+        '  *plan-maintenance*) printf "plan %s\\n" "$CODEXIA_TEST_CANDIDATE_IMAGE" >>"$CODEXIA_TEST_LOG"; printf "%s\\n" "$CODEXIA_TEST_NATIVE_PLAN" ;;\n  *verify-auth-clients.js*)',
       ),
     );
     const result = runRecovery({

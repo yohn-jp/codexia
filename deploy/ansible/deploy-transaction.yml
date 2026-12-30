@@ -336,13 +336,13 @@
       - codexia_expected_schema_change.stepsDigest is match('^sha256:[a-f0-9]{64}$')
       - codexia_expected_schema_change.from is match('^sha256:[a-f0-9]{64}$')
       - codexia_expected_schema_change.target == codexia_candidate_identity.migrationFingerprint
-    fail_msg: The approved schema plan does not match the live database and candidate schema.
+    fail_msg: >-
+      The approved schema plan does not match the live database and candidate schema, or the database schema changed without an approved plan.
   vars:
     codexia_candidate_identity: "{{ codexia_candidate_identity_file.content | b64decode | from_json }}"
     codexia_current_identity: "{{ codexia_current_identity_result.stdout | from_json }}"
   when:
     - codexia_api_present | bool
-    - codexia_expected_schema_change is defined
 
 - name: Refuse database or API compatibility changes during an image-only rollout
   ansible.builtin.assert:

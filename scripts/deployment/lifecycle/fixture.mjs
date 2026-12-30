@@ -4,7 +4,7 @@ import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { backendImageName } from '../../github/repository.mjs';
-import { runApplicationLifecycle, seedDatabaseSentinel } from './fixture-app.mjs';
+import { runApplicationLifecycle, schemaBindingsForDeploy, seedDatabaseSentinel } from './fixture-app.mjs';
 import { runBetterAuthLifecycle } from './fixture-auth.mjs';
 import {
   activateBackupDestination,
@@ -151,6 +151,7 @@ Object.freeze(
     startManagement: management.start,
     cleanupManagement: management.cleanup,
     runApplicationLifecycle: () => runApplicationLifecycle(ctx),
+    schemaBindingsForDeploy: key => schemaBindingsForDeploy(ctx, key),
     seedDatabaseSentinel: () => seedDatabaseSentinel(ctx),
     verifyPrivateBackupSocket: () => verifyPrivateBackupSocket(ctx),
     activateBackupDestination: () => activateBackupDestination(ctx),
@@ -164,7 +165,15 @@ Object.freeze(
 
 async function runDeploy(
   key,
-  { approved = false, faultPath, stage = `deploy-${key}-${randomUUID()}`, varsFile, allowFailure = false, sourceDirectory } = {},
+  {
+    approved = false,
+    faultPath,
+    stage = `deploy-${key}-${randomUUID()}`,
+    varsFile,
+    allowFailure = false,
+    sourceDirectory,
+    omitSchemaPlan = false,
+  } = {},
 ) {
   assert.match(stage, /^[a-z0-9-]+$/u);
   assert.equal(typeof approved, 'boolean');
@@ -179,6 +188,13 @@ async function runDeploy(
     codexia_database_initialization_approved: approved,
     ...(faultPath ? { codexia_lifecycle_fault_path: faultPath } : {}),
   };
+  if (!omitSchemaPlan) {
+    const api = await podman(['container', 'exists', 'codexia-api'], { allowFailure: true });
+    const journal = await rootless('test', ['-e', join(fixtureHome, '.local/state/codexia-deploy/deploy-transaction.json')], {
+      allowFailure: true,
+    });
+    if (api.code === 0 || journal.code === 0) Object.assign(values, await ctx.schemaBindingsForDeploy(key));
+  }
   const vars = join(tmp, `${stage}-input.json`);
   await writeFile(vars, `${JSON.stringify(values)}\n`, { mode: 0o600 });
   const started = report.now();
