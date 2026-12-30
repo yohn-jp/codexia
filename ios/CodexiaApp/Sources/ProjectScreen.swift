@@ -17,6 +17,11 @@ struct ProjectScreen: View {
     @State private var searchMessage: String?
     @State private var section: ProjectSection?
 
+    private var searchRequest: ProjectReadRequest {
+        ProjectReadRequest(query: query, projectVersion: model.projectVersion,
+            eventGeneration: account.projectEventGeneration, allowed: account.allows("read", projectID: projectID))
+    }
+
     init(projectID: String, account: AccountSession) {
         self.projectID = projectID
         self.account = account
@@ -40,25 +45,21 @@ struct ProjectScreen: View {
             openInitialScreen()
 #endif
         }
-        .task(id: query) { await search() }
+        .task(id: searchRequest) { await search(searchRequest) }
         .onChange(of: account.allows("read", projectID: projectID)) { _, allowed in
             results = []
             dictionaryResult = nil
             if allowed {
-                Task {
-                    await model.load()
-                    if !query.isEmpty { await search() }
-                }
+                Task { await model.load() }
             } else {
                 model.invalidateContents()
                 searchMessage = nil
             }
         }
         .onChange(of: account.projectEventGeneration) { _, _ in
-            Task {
-                await model.load()
-                if !query.isEmpty { await search() }
-            }
+            results = []
+            dictionaryResult = nil
+            Task { await model.load() }
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
@@ -241,15 +242,15 @@ struct ProjectScreen: View {
         Task { await model.open(scene, expectedProjectVersion: expectedProjectVersion) { selectedEditorRoute = $0 } }
     }
 
-    private func search() async {
+    private func search(_ request: ProjectReadRequest) async {
+        guard !Task.isCancelled, request == searchRequest else { return }
         results = []
-        guard !query.isEmpty else { searchMessage = nil; return }
+        guard request.allowed, !request.query.isEmpty else { searchMessage = nil; return }
         searchMessage = "検索しています"
         do {
             try await Task.sleep(for: .milliseconds(300))
-            let text = query
-            let body = try await account.searchProject(projectID: projectID, query: text)
-            guard !Task.isCancelled, account.allows("read", projectID: projectID) else { return }
+            let body = try await account.searchProject(projectID: projectID, query: request.query)
+            guard !Task.isCancelled, request == searchRequest else { return }
             results = body.items
             if body.isOfflineSnapshot {
                 if body.coverage?.hasCachedResources != true {
@@ -264,7 +265,7 @@ struct ProjectScreen: View {
             }
         } catch {
             // A replaced search can also end as a network error.
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, request == searchRequest else { return }
             searchMessage = failureMessage(error)
         }
     }
@@ -291,12 +292,24 @@ private extension ProjectSearchSource {
     }
 }
 
+private struct ProjectReadRequest: Equatable {
+    let query: String
+    let projectVersion: Int64?
+    let eventGeneration: Int
+    let allowed: Bool
+}
+
 private struct ReadingDictionarySearchScreen: View {
     @ObservedObject var account: AccountSession
     let projectID: String
     let query: String
     let projectVersion: Int64
     @State private var entries: [RegisteredReading]?
+
+    private var request: ProjectReadRequest {
+        ProjectReadRequest(query: query, projectVersion: projectVersion,
+            eventGeneration: account.projectEventGeneration, allowed: account.allows("read", projectID: projectID))
+    }
 
     var body: some View {
         List {
@@ -321,16 +334,14 @@ private struct ReadingDictionarySearchScreen: View {
             }
         }
         .navigationTitle("作品辞書")
-        .task(id: account.allows("read", projectID: projectID)) {
+        .task(id: request) {
+            let current = request
             entries = nil
-            guard account.allows("read", projectID: projectID) else { return }
+            guard current.allowed, !Task.isCancelled else { return }
             let fetched = await account.cachedReadingDictionary(projectID: projectID, query: query,
                 expectedProjectVersion: projectVersion)
-            guard !Task.isCancelled, account.allows("read", projectID: projectID) else { return }
+            guard !Task.isCancelled, request == current else { return }
             entries = fetched
-        }
-        .onChange(of: account.projectEventGeneration) { _, _ in
-            entries = nil
         }
     }
 }

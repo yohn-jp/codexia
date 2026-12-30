@@ -408,7 +408,8 @@ final class AccountSession: ObservableObject {
                   let snapshot = await localSnapshot(scope: scope, kind: .outline, resourceID: "project-outline"),
                   let version = snapshot.serverProjectVersion,
                   (try? await localPersistence?.latestProjectVersion(scope: scope)) == version,
-                  let documents = try? JSONDecoder().decode([Components.Schemas.PersistenceDocument].self, from: snapshot.payload) else { throw error }
+                  let documents = try? JSONDecoder().decode([Components.Schemas.PersistenceDocument].self, from: snapshot.payload),
+                  await canReadCachedProject(projectID, expectedScope: scope, projectVersion: version) else { throw error }
             isOfflineOnly = true
             return LoadedProjectDocuments(documents: documents, projectVersion: version, isOfflineSnapshot: true)
         }
@@ -477,7 +478,8 @@ final class AccountSession: ObservableObject {
                   let cachedDocument = try? JSONDecoder().decode(Components.Schemas.PersistenceDocumentGetResponse.self, from: snapshot.payload),
                   Int64(cachedDocument.projectVersion) == version,
                   let revision = cachedDocument.revision,
-                  cachedDocument.document.id == documentID, revision.id == snapshot.serverRevisionID else { throw error }
+                  cachedDocument.document.id == documentID, revision.id == snapshot.serverRevisionID,
+                  await canReadCachedProject(projectID, expectedScope: scope, projectVersion: version) else { throw error }
             return LoadedSceneDocument(id: cachedDocument.document.id, title: cachedDocument.document.title,
                 text: revision.markdown, revisionID: revision.id, projectVersion: version, isOfflineSnapshot: true)
         }
@@ -517,16 +519,20 @@ final class AccountSession: ObservableObject {
                 await cacheKnowledge(page.nodes, scope: scope, projectVersion: responseVersion,
                     cursor: cursor, nextCursor: page.nextCursor)
             }
+            guard localScope(projectID: projectID) == scope, allows("read", projectID: projectID) else {
+                throw OAuthError.signInRequired
+            }
             return LoadedKnowledgePage(nodes: page.nodes, nextCursor: page.nextCursor,
                 projectVersion: responseVersion, coverageComplete: page.nextCursor == nil && query == nil,
                 knowledgeAvailable: true,
                 isOfflineSnapshot: false)
         } catch {
-            guard cursor == nil, isOfflineFailure(error), await canReadCachedProject(projectID),
-                  let scope = localScope(projectID: projectID), let localPersistence else { throw error }
+            guard cursor == nil, isOfflineFailure(error), await canReadCachedProject(projectID, expectedScope: scope),
+                  let localPersistence else { throw error }
             isOfflineOnly = true
             let coverage = try await localPersistence.coverage(scope: scope)
             guard let coverage else {
+                guard await canReadCachedProject(projectID, expectedScope: scope) else { throw OAuthError.signInRequired }
                 return LoadedKnowledgePage(nodes: [], nextCursor: nil, projectVersion: projectVersion ?? 0,
                     coverageComplete: false, knowledgeAvailable: false, isOfflineSnapshot: true)
             }
@@ -551,7 +557,10 @@ final class AccountSession: ObservableObject {
                     return found
                 }
             }
-            let nodes = snapshots.compactMap { try? JSONDecoder().decode(Components.Schemas.KnowledgeNodeBody.self, from: $0.payload) }
+            guard await canReadCachedProject(projectID, expectedScope: scope, projectVersion: coverage.projectVersion) else {
+                throw ProductAPIError.staleProjectVersion
+            }
+            let nodes = snapshots.filter { $0.serverProjectVersion == coverage.projectVersion }.compactMap { try? JSONDecoder().decode(Components.Schemas.KnowledgeNodeBody.self, from: $0.payload) }
                 .sorted { ($0.name ?? "") < ($1.name ?? "") }
             return LoadedKnowledgePage(nodes: nodes, nextCursor: nil, projectVersion: coverage.projectVersion,
                 coverageComplete: coverage.knowledgeComplete, knowledgeAvailable: coverage.knowledgeAvailable,
@@ -574,6 +583,7 @@ final class AccountSession: ObservableObject {
     }
 
     func searchProject(projectID: String, query: String) async throws -> ProjectSearchResponse {
+        guard let requestedScope = localScope(projectID: projectID) else { throw OAuthError.signInRequired }
         do {
             let body = try await read { client in
                 guard let project = try await client.project_get(.init(path: .init(projectId: projectID))).ok.body.json.project,
@@ -584,6 +594,9 @@ final class AccountSession: ObservableObject {
                 guard result.projectVersion == project.version else { throw ProductAPIError.staleProjectVersion }
                 return result
             }
+            guard localScope(projectID: projectID) == requestedScope, allows("read", projectID: projectID) else {
+                throw OAuthError.signInRequired
+            }
             let version = Int64(body.projectVersion ?? 0)
             return ProjectSearchResponse(items: (body.results ?? []).map { result in
                 ProjectSearchItem(id: result.id ?? UUID().uuidString, name: result.name ?? "名称なし",
@@ -591,11 +604,14 @@ final class AccountSession: ObservableObject {
                     serverProjectVersion: version)
             }, isOfflineSnapshot: false, coverage: nil)
         } catch {
-            guard isOfflineOnly, isOfflineFailure(error), await canReadCachedProject(projectID),
+            guard isOfflineOnly, isOfflineFailure(error), await canReadCachedProject(projectID, expectedScope: requestedScope),
                   let scope = localScope(projectID: projectID),
                   let localPersistence else { throw error }
             let coverage = try await localPersistence.coverage(scope: scope)
             guard let coverage, coverage.hasCachedResources else {
+                guard await canReadCachedProject(projectID, expectedScope: scope, projectVersion: coverage?.projectVersion) else {
+                    throw OAuthError.signInRequired
+                }
                 return ProjectSearchResponse(items: [], isOfflineSnapshot: true, coverage: coverage)
             }
             let results = try await localPersistence.search(scope: scope, query: query).compactMap { hit -> ProjectSearchItem? in
@@ -609,6 +625,9 @@ final class AccountSession: ObservableObject {
                 }
                 return ProjectSearchItem(id: hit.resourceID, name: hit.searchTitle, snippet: hit.excerpt,
                     source: source, serverProjectVersion: coverage.projectVersion)
+            }
+            guard await canReadCachedProject(projectID, expectedScope: scope, projectVersion: coverage.projectVersion) else {
+                throw ProductAPIError.staleProjectVersion
             }
             return ProjectSearchResponse(items: Array(results.prefix(50)), isOfflineSnapshot: true, coverage: coverage)
         }
@@ -668,7 +687,7 @@ final class AccountSession: ObservableObject {
               let snapshot = try? await localPersistence.snapshot(scope: scope, kind: .dictionary, resourceID: "readings"),
               snapshot.serverProjectVersion == expectedProjectVersion,
               let entries = try? JSONDecoder().decode([RegisteredReading].self, from: snapshot.payload),
-              localScope(projectID: projectID) == scope, await canReadCachedProject(projectID) else { return nil }
+              await canReadCachedProject(projectID, expectedScope: scope, projectVersion: expectedProjectVersion) else { return nil }
         return entries.filter { $0.surface.localizedStandardContains(query)
             || $0.readings.contains { $0.localizedStandardContains(query) } }
     }
@@ -827,21 +846,30 @@ final class AccountSession: ObservableObject {
         return true
     }
 
-    private func canReadCachedProject(_ projectID: String) async -> Bool {
-        guard status.isSignedIn, allows("read", projectID: projectID), let scope = lifetime.scope,
-              await hasConfirmedOfflineOwner() else { return false }
-        return status.isSignedIn && lifetime.scope == scope && allows("read", projectID: projectID)
+    private func canReadCachedProject(_ projectID: String, expectedScope: LocalPersistenceScope? = nil,
+                                      projectVersion: Int64? = nil) async -> Bool {
+        guard status.isSignedIn, allows("read", projectID: projectID), let session = lifetime.scope,
+              let scope = localScope(projectID: projectID),
+              expectedScope == nil || expectedScope == scope else { return false }
+        if let projectVersion {
+            guard (try? await localPersistence?.confirmedProjectVersion(scope: scope)) == projectVersion else { return false }
+        } else {
+            guard await hasConfirmedOfflineOwner() else { return false }
+        }
+        return status.isSignedIn && lifetime.scope == session
+            && localScope(projectID: projectID) == scope && allows("read", projectID: projectID)
     }
 
     private func localSnapshot(scope: LocalPersistenceScope, kind: LocalResourceKind,
                                resourceID: String) async -> LocalResourceSnapshot? {
         guard let localPersistence else { return nil }
         if kind != .authorization && kind != .projectList {
-            guard await canReadCachedProject(scope.projectID), localScope(projectID: scope.projectID) == scope else { return nil }
+            guard await canReadCachedProject(scope.projectID, expectedScope: scope) else { return nil }
         }
         let snapshot = try? await localPersistence.snapshot(scope: scope, kind: kind, resourceID: resourceID)
         if kind != .authorization && kind != .projectList {
-            guard await canReadCachedProject(scope.projectID), localScope(projectID: scope.projectID) == scope else { return nil }
+            guard await canReadCachedProject(scope.projectID, expectedScope: scope,
+                projectVersion: snapshot?.serverProjectVersion) else { return nil }
         }
         return snapshot
     }

@@ -107,7 +107,8 @@ struct KnowledgeScreen: View {
     }
 
     private func load(continuing: Bool) async {
-        guard !continuing || (!loading && nextCursor != nil) else { return }
+        guard account.allows("read", projectID: projectID),
+              !continuing || (!loading && nextCursor != nil) else { return }
         readGeneration += 1
         let generation = readGeneration
         let requestedQuery = query
@@ -120,7 +121,8 @@ struct KnowledgeScreen: View {
         do {
             let page = try await account.loadKnowledge(projectID: projectID, query: text, cursor: cursor,
                 projectVersion: projectVersion ?? expectedProjectVersion)
-            guard !Task.isCancelled, generation == readGeneration, requestedQuery == query else { return }
+            guard !Task.isCancelled, generation == readGeneration, requestedQuery == query,
+                  account.allows("read", projectID: projectID) else { return }
             nodes = continuing ? nodes + page.nodes : page.nodes
             nextCursor = page.nextCursor
             projectVersion = page.projectVersion > 0 ? page.projectVersion : nil
@@ -134,7 +136,8 @@ struct KnowledgeScreen: View {
                 message = nodes.isEmpty ? (text == nil ? "登録された知識はありません。" : "一致する知識はありません。") : nil
             }
         } catch {
-            guard !Task.isCancelled, generation == readGeneration, requestedQuery == query else { return }
+            guard !Task.isCancelled, generation == readGeneration, requestedQuery == query,
+                  account.allows("read", projectID: projectID) else { return }
             message = failureMessage(error)
         }
     }

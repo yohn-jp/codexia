@@ -186,6 +186,18 @@ public actor LocalPersistence {
         }
     }
 
+    /// Verifies the cached identity and version in one database read.
+    public func confirmedProjectVersion(scope: LocalPersistenceScope) throws -> Int64? {
+        try Self.validate(scope, resourceID: "_")
+        return try databaseQueue.read { db in
+            try Int64.fetchOne(db, sql: """
+                SELECT p.server_project_version FROM local_project_versions AS p
+                JOIN local_offline_owner AS o ON o.api_origin = p.api_origin AND o.author_id = p.author_id
+                WHERE p.author_id = ? AND p.api_origin = ? AND p.project_id = ?
+                """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
+        }
+    }
+
     public func latestProjectVersion(scope: LocalPersistenceScope) throws -> Int64? {
         try Self.validate(scope, resourceID: "_")
         return try databaseQueue.read { db in
