@@ -138,6 +138,10 @@ case "$operation" in
   *) die 'Unsupported backup operation';;
 esac
 
+# Better Auth's verification value can also contain unrelated, non-JSON state.
+# Classify only JSON objects by their type; SQL NULL and missing types are not credentials.
+readonly AUTHORIZATION_CODE_PREDICATE="CASE WHEN value IS JSON OBJECT THEN (value::json ->> 'type') IS NOT DISTINCT FROM 'authorization_code' ELSE false END"
+
 # Canonical fingerprint: PostgreSQL is the sole authority, so every application schema and the backup journal are
 # covered. The executor heartbeat time is left out because it keeps changing while the service runs.
 # manifest_format=codexia-backup/v3 reproduces the recorded range of v3 restore points, which predates the journal.
@@ -170,7 +174,7 @@ db_fingerprint(){
       WHEN n.nspname <> 'codexia_auth' THEN ''
       WHEN c.relname IN ('session','oauthAccessToken','oauthRefreshToken','oauthConsent','mcp_client_grant',
         'member_invitation','member_mcp_grant') THEN 'WHERE false'
-      WHEN c.relname = 'verification' THEN \$f\$WHERE t.value NOT LIKE '{\"type\":\"authorization_code\",%'
+      WHEN c.relname = 'verification' THEN \$f\$WHERE NOT ($AUTHORIZATION_CODE_PREDICATE)
         AND t.identifier <> 'codexia:first-owner-passkey:v1'
         AND t.identifier NOT LIKE 'codexia:owner-passkey-recovery:v1:%'\$f\$
       ELSE '' END"
@@ -464,7 +468,7 @@ SELECT json_build_object(
   'sessions', (SELECT count(*) FROM codexia_auth.session),
   'consents', (SELECT count(*) FROM codexia_auth."oauthConsent"),
   'authorizationCodes',
-    (SELECT count(*) FROM codexia_auth.verification WHERE value LIKE '{"type":"authorization_code",%'),
+    (SELECT count(*) FROM codexia_auth.verification WHERE $AUTHORIZATION_CODE_PREDICATE),
   'firstOwnerGrants',
     (SELECT count(*) FROM codexia_auth.verification WHERE identifier = 'codexia:first-owner-passkey:v1'),
   'ownerRecoveryGrants',
@@ -478,12 +482,12 @@ SELECT json_build_object(
 SQL
 }
 revoke_restored_credentials(){
-  admin_psql codexia <<'SQL' >/dev/null
+  admin_psql codexia -v "authorization_code_predicate=$AUTHORIZATION_CODE_PREDICATE" <<'SQL' >/dev/null
 BEGIN;
 DELETE FROM codexia_auth."oauthAccessToken";
 DELETE FROM codexia_auth."oauthRefreshToken";
 DELETE FROM codexia_auth."oauthConsent";
-DELETE FROM codexia_auth.verification WHERE value LIKE '{"type":"authorization_code",%';
+DELETE FROM codexia_auth.verification WHERE :authorization_code_predicate;
 DELETE FROM codexia_auth.verification
   WHERE identifier = 'codexia:first-owner-passkey:v1'
      OR identifier LIKE 'codexia:owner-passkey-recovery:v1:%';

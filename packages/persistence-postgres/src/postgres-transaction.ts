@@ -1648,6 +1648,35 @@ export class PostgresTransaction implements PersistenceTransaction {
     );
   }
 
+  /** Finalize a change to an existing head, including anchor advancement and its durable operation receipt. */
+  private async commitDocumentRevision(
+    command: Pick<SaveDocumentCommand, 'projectId' | 'documentId' | 'authorId' | 'idempotencyKey'>,
+    base: DocumentRevision,
+    markdown: string,
+    changes: readonly TextChange[],
+    receipt: { operationType: 'document.save' | 'document.restore'; requestSha256: string; changeDescription: unknown; clientId: string },
+  ): Promise<DocumentWriteResult> {
+    const revision = await this.insertRevision({
+      projectId: command.projectId,
+      documentId: command.documentId,
+      parentRevisionId: base.id,
+      markdown,
+      authorId: command.authorId,
+    });
+    const document = await this.updateDocumentHead(command.projectId, command.documentId, base.id, revision.id);
+    await this.advanceEvidenceAnchors(command.projectId, command.documentId, base, revision.id, markdown, changes);
+    await this.recordDocumentOperation({
+      projectId: command.projectId,
+      documentId: command.documentId,
+      baseRevisionId: base.id,
+      revision,
+      document,
+      idempotencyKey: command.idempotencyKey,
+      ...receipt,
+    });
+    return { document, revision, replayed: false };
+  }
+
   async saveDocument(command: SaveDocumentCommand): Promise<DocumentWriteResult> {
     this.ensureWritable();
     await this.lockProject(command.projectId);
@@ -1680,28 +1709,12 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (actualHash !== command.resultingSha256) {
       throw validationError('The supplied changes do not produce resultingSha256');
     }
-    const revision = await this.insertRevision({
-      projectId: command.projectId,
-      documentId: command.documentId,
-      parentRevisionId: base.id,
-      markdown,
-      authorId: command.authorId,
-    });
-    const document = await this.updateDocumentHead(command.projectId, command.documentId, base.id, revision.id);
-    await this.advanceEvidenceAnchors(command.projectId, command.documentId, base, revision.id, markdown, command.changes);
-    await this.recordDocumentOperation({
-      projectId: command.projectId,
-      documentId: command.documentId,
-      baseRevisionId: base.id,
-      revision,
-      document,
-      idempotencyKey: command.idempotencyKey,
+    return this.commitDocumentRevision(command, base, markdown, command.changes, {
       operationType: 'document.save',
       requestSha256,
       changeDescription: command.changes,
       clientId: command.clientId,
     });
-    return { document, revision, replayed: false };
   }
 
   async restoreDocumentRevision(command: RestoreDocumentRevisionCommand): Promise<DocumentWriteResult> {
@@ -1727,31 +1740,14 @@ export class PostgresTransaction implements PersistenceTransaction {
     }
     const source = await this.getRevision(command.projectId, command.documentId, command.sourceRevisionId);
     if (!source) throw notFound('source document revision', command.sourceRevisionId);
-    const revision = await this.insertRevision({
-      projectId: command.projectId,
-      documentId: command.documentId,
-      parentRevisionId: command.baseRevisionId,
-      markdown: source.markdown,
-      authorId: command.authorId,
-    });
-    const document = await this.updateDocumentHead(command.projectId, command.documentId, command.baseRevisionId, revision.id);
     const base = await this.getRevision(command.projectId, command.documentId, command.baseRevisionId);
     if (!base) throw notFound('base document revision', command.baseRevisionId);
-    const restoreChanges = textReplacementChanges(base.markdown, source.markdown);
-    await this.advanceEvidenceAnchors(command.projectId, command.documentId, base, revision.id, source.markdown, restoreChanges);
-    await this.recordDocumentOperation({
-      projectId: command.projectId,
-      documentId: command.documentId,
-      baseRevisionId: command.baseRevisionId,
-      revision,
-      document,
-      idempotencyKey: command.idempotencyKey,
+    return this.commitDocumentRevision(command, base, source.markdown, textReplacementChanges(base.markdown, source.markdown), {
       operationType: 'document.restore',
       requestSha256,
       changeDescription: { restoredFrom: source.id },
       clientId: '',
     });
-    return { document, revision, replayed: false };
   }
 
   async saveKnowledgeNode(command: SaveKnowledgeNodeCommand): Promise<KnowledgeNode> {

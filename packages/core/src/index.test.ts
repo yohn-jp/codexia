@@ -234,6 +234,22 @@ test('coauthor module proposal applies a new batch atomically and never upgrades
   await assert.rejects(core.propose(id, existing, grant), /different actor/u);
   assert.equal((await core.getProposal(id, existing.id))?.state, 'proposed');
 });
+test('coauthor batch rejects duplicate logical hierarchy IDs introduced in the same transaction', async () => {
+  const { id } = await project();
+  const { snapshot } = await core.observe(id);
+  const operations = [
+    operation(snapshot, 'bible/a.yaml', 'A'),
+    operation(snapshot, 'plot/volumes/first/volume.yaml', 'id: shared\ntitle: First\n'),
+    operation(snapshot, 'plot/volumes/second/volume.yaml', 'id: shared\ntitle: Second\n'),
+  ];
+  const proposal: ChangeProposal = { id: randomUUID(), source: 'mcp', snapshot, operations };
+  await assert.rejects(core.propose(id, proposal, { clientId: 'client', subject: 'owner', grantRevision: 1, assertActive() {} }), {
+    code: 'hierarchy_id_exists',
+  });
+  assert.equal(await core.getProposal(id, proposal.id), null);
+  assert.deepEqual((await core.observe(id)).snapshot, snapshot);
+  assert.equal(await (await core.reader(id)).read('bible/a.yaml'), null);
+});
 const proposeDelete = async (projectId: ProjectId, input: Parameters<CoreStore['proposeHierarchyDelete']>[1]) => {
   const { snapshot } = await core.observe(projectId);
   return core.proposeHierarchyDelete(projectId, input, {

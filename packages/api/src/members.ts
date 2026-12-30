@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { type CredentialRevocation, oauthGrantId } from './auth-credentials.js';
 import { revokeClientCredentials } from './better-auth/grants.js';
 import { withMemberMutationLock, withSessionWithdrawalLock } from './better-auth/mutation-lock.js';
-import { advanceMcpClientRevision, listMcpClientGrants } from './mcp-clients.js';
+import { advanceMcpClientRevision, listMcpClientGrants, MEMBER_MCP_GRANT_MODEL } from './mcp-clients.js';
 import { boundedMemberDelegations, MEMBER_PERMISSIONS, type MemberAccessStore } from './member-access.js';
 import { reject, requireOwner } from './owner-security.js';
 
@@ -15,7 +15,6 @@ import { reject, requireOwner } from './owner-security.js';
 
 const MEMBER_MODEL = 'member';
 const INVITATION_MODEL = 'memberInvitation';
-export const MEMBER_MCP_GRANT_MODEL = 'memberMcpGrant';
 const AUDIT_MODEL = 'memberAudit';
 export const MEMBERS_PATH = '/codexia/owner-security/members';
 export const MEMBER_MCP_PATH = '/codexia/member/mcp-clients';
