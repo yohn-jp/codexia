@@ -1248,10 +1248,11 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       /^[a-f0-9]{40}$/u.test(cfg.sourceSha) &&
       /^[a-f0-9]{64}$/u.test(cfg.authSettingsDigest) &&
       (!cfg.schemaChange ||
-        (Number.isSafeInteger(cfg.schemaChange.steps) && cfg.schemaChange.steps >= 0 &&
+        (Number.isSafeInteger(cfg.schemaChange.steps) &&
+          cfg.schemaChange.steps >= 0 &&
           typeof cfg.schemaChange.destructive === 'boolean' &&
-          [cfg.schemaChange.planDigest, cfg.schemaChange.stepsDigest, cfg.schemaChange.from, cfg.schemaChange.target].every(
-            digest => /^sha256:[a-f0-9]{64}$/u.test(digest ?? ''),
+          [cfg.schemaChange.planDigest, cfg.schemaChange.stepsDigest, cfg.schemaChange.from, cfg.schemaChange.target].every(digest =>
+            /^sha256:[a-f0-9]{64}$/u.test(digest ?? ''),
           ))) &&
       cfg.candidateUnit?.startsWith(`${state}/`) &&
       cfg.authSettingsFile?.startsWith(`${HOME}/.config/codexia-auth/`),
@@ -1396,9 +1397,12 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     // Only non-empty plans proceed to schema maintenance.
     const exact = await candidateSchema(auth, cfg.image, 'plan-maintenance');
     requireState(
-      exact?.digest === cfg.schemaChange.planDigest && exact.from === cfg.schemaChange.from &&
-        exact.target === cfg.schemaChange.target && exact.steps === cfg.schemaChange.steps &&
-        exact.stepsDigest === cfg.schemaChange.stepsDigest && exact.destructive === cfg.schemaChange.destructive,
+      exact?.digest === cfg.schemaChange.planDigest &&
+        exact.from === cfg.schemaChange.from &&
+        exact.target === cfg.schemaChange.target &&
+        exact.steps === cfg.schemaChange.steps &&
+        exact.stepsDigest === cfg.schemaChange.stepsDigest &&
+        exact.destructive === cfg.schemaChange.destructive,
       'The database no longer matches the approved schema plan',
       'approved schema maintenance',
     );

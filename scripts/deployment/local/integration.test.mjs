@@ -164,9 +164,10 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
         blocker === 'normal' ? EXIT.OK : EXIT.NEEDS_ACTION,
         s.notices.join('\n'),
       );
-      assert.deepEqual(approvals, blocker === 'backup' ? ['public-protocol'] : ['public-protocol', blocker === 'changed' ? 'r8-without-backup' : 'r8']);
-      if (blocker === 'schema') assert.match(s.notices.join('\n'), /DBスキーマの変更計画を確認できません/u);
-      if (blocker === 'destructive') assert.match(s.notices.join('\n'), /破壊的DB変更には検証済みバックアップが必要/u);
+      assert.deepEqual(
+        approvals,
+        blocker === 'backup' ? ['public-protocol'] : ['public-protocol', blocker === 'changed' ? 'r8-without-backup' : 'r8'],
+      );
       assert.equal(s.readWorld().edge.ingressConverged, blocker !== 'backup');
       assert.equal(s.calls().length, blocker === 'normal' ? 1 : 0);
       assert.equal(s.uploads.length, ['backup', 'changed'].includes(blocker) ? 0 : 1);

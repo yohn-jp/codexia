@@ -369,9 +369,7 @@ esac
     env: {
       ...target.env,
       CODEXIA_TEST_API_ACTIVE: 'true',
-      CODEXIA_TEST_NATIVE_PLAN: JSON.stringify(
-        { ...schemaPlan, digest: schemaPlan.planDigest },
-      ),
+      CODEXIA_TEST_NATIVE_PLAN: JSON.stringify({ ...schemaPlan, digest: schemaPlan.planDigest }),
       ...env,
     },
     input: JSON.stringify({
