@@ -256,7 +256,15 @@ function deriveDatabaseAndAuth(host, target, ctx) {
   const { state, changeAxes } = ctx;
   const database = host.database;
   if (database?.schemaPlan === null) ctx.blockers.push('database-schema-plan-unverified');
-  if (database?.state === 'initialized' && Number.isSafeInteger(database.schemaPlan?.steps) && database.schemaPlan.steps > 0)
+  const verifiedSchemaPlan =
+    database?.state === 'initialized' && Number.isSafeInteger(database.schemaPlan?.steps) && database.schemaPlan.steps >= 0;
+  const heldSchemaChange =
+    host.backend?.state === 'held' &&
+    host.transaction?.phase === 'pending' &&
+    Boolean(host.transaction.schemaChange);
+  // A held schema journal still represents an approved DDL operation to finish, even after its live residual diff
+  // reaches zero. API epoch journals do not add this axis; they need schema approval only when live DDL remains.
+  if (verifiedSchemaPlan && (database.schemaPlan.steps > 0 || heldSchemaChange))
     changeAxes.push('database-schema');
   // Every observed owner state, including recovery, must still match a certified auth catalog.
   const activeSettings = host.backend?.writer?.settingsSha256;
