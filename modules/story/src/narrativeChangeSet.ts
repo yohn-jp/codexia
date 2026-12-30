@@ -17,6 +17,7 @@ import { findStateEventIdentityConflict } from './domain/index.js';
 import type { StoryEntity, StoryEntityType } from './domain/types.js';
 import {
   applyEntityPatch,
+  bindSceneManuscript,
   containsEntityLink,
   isRecord,
   makeStoryRelation,
@@ -28,7 +29,6 @@ import {
   relationDirectionAllowed,
   STORY_ENTITY_TYPES,
   sanitizeEntityLabels,
-  sceneCreationDraft,
   serializeEntityYaml,
   storyEntityScopes,
   validateEntityReferences,
@@ -498,7 +498,7 @@ export async function buildNarrativeChangeProposal(
         fail(`Entity creation type is unsupported: ${type}`);
       }
       assertPrecondition(findUnique(id), condition, `Entity ${id}`);
-      let raw = validateEntityValues(type, id, op.values as ObjectValue, entities, story.duplicateIds);
+      const raw = validateEntityValues(type, id, op.values as ObjectValue, entities, story.duplicateIds);
       addReferenceReads(raw);
       const path = pathForEntity(type, id, raw);
       if (files.has(path)) fail(`Entity file already exists: ${path}`, 'operation_precondition_conflict');
@@ -521,8 +521,7 @@ export async function buildNarrativeChangeProposal(
       if ((type === 'chapter' || type === 'scene') && (raw.order === undefined || raw.order === null)) {
         raw.order = nextSiblingOrder(entities.values(), type, type === 'chapter' ? raw.volume : raw.chapter);
       }
-      const sceneDraft = op.kind === 'scene.create' ? sceneCreationDraft(id, raw) : undefined;
-      if (sceneDraft) raw = sceneDraft.raw;
+      const manuscript = op.kind === 'scene.create' ? bindSceneManuscript(id, raw) : undefined;
       const entity: WorkEntity = {
         id,
         type: type as StoryEntityType,
@@ -532,8 +531,7 @@ export async function buildNarrativeChangeProposal(
       };
       setFileWrite(files, reads, writes, path, serializeEntityYaml(raw));
       entities.set(id, entity);
-      if (sceneDraft) {
-        const { manuscript } = sceneDraft;
+      if (manuscript) {
         if (files.has(manuscript.path)) fail(`Manuscript file already exists: ${manuscript.path}`, 'operation_precondition_conflict');
         setFileWrite(files, reads, writes, manuscript.path, manuscript.content);
         createdScenes.set(id, op.id);

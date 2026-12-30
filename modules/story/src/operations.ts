@@ -254,16 +254,14 @@ export function nextSiblingOrder(
   return nextOrderKey(siblingOrders);
 }
 
-/** Both Story creation adapters project the same scene metadata and initial manuscript. */
-export function sceneCreationDraft(id: string, raw: ObjectValue) {
-  const path = `manuscript/${String(raw.volume)}/${String(raw.chapter)}/${id}.md`;
+/** Bind the new scene's private draft to its canonical initial manuscript. */
+export function bindSceneManuscript(id: string, draft: ObjectValue) {
+  const path = `manuscript/${String(draft.volume)}/${String(draft.chapter)}/${id}.md`;
+  draft.manuscript = path;
   return {
-    raw: { ...raw, manuscript: path },
-    manuscript: {
-      path,
-      revision: null,
-      content: `---\n${YAML.stringify({ title: typeof raw.title === 'string' ? raw.title : id, status: 'planned' })}---\n`,
-    },
+    path,
+    revision: null,
+    content: `---\n${YAML.stringify({ title: typeof draft.title === 'string' ? draft.title : id, status: 'planned' })}---\n`,
   };
 }
 

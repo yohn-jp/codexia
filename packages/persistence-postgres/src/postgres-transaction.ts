@@ -1602,6 +1602,27 @@ export class PostgresTransaction implements PersistenceTransaction {
     return mapDocument(result.rows[0]);
   }
 
+  /** Append history from an anchor write's returned rows in the same SQL statement. */
+  private writeAnchorPositions(mode: 'insert' | 'update', values: readonly unknown[]) {
+    const statement =
+      mode === 'insert'
+        ? `INSERT INTO text_anchor(project_id, id, document_id, current_revision_id, from_utf16, to_utf16, quote_sha256, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *, true AS records_history`
+        : `UPDATE text_anchor AS anchor SET current_revision_id = $3, from_utf16 = next.from_utf16, to_utf16 = next.to_utf16,
+           quote_sha256 = next.quote_sha256, status = next.status, version = anchor.version + 1, updated_at = clock_timestamp()
+         FROM unnest($4::uuid[], $5::integer[], $6::integer[], $7::text[], $8::text[], $9::integer[], $10::boolean[])
+           AS next(id, from_utf16, to_utf16, quote_sha256, status, expected_version, records_history)
+         WHERE anchor.project_id = $1 AND anchor.document_id = $2 AND anchor.id = next.id AND anchor.version = next.expected_version
+         RETURNING anchor.*, next.records_history`;
+    return this.query(
+      `WITH advanced AS (${statement}), history AS (
+         INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
+         SELECT project_id, id, document_id, version, current_revision_id, from_utf16, to_utf16, status FROM advanced WHERE records_history
+       ) SELECT * FROM advanced`,
+      values,
+    );
+  }
+
   /** Update existing positions and append history from the same rows, including a one-anchor explicit save. */
   private async updateAnchorPositions(
     projectId: ProjectId,
@@ -1612,32 +1633,18 @@ export class PostgresTransaction implements PersistenceTransaction {
       recordsHistory: boolean;
     })[],
   ) {
-    return this.query(
-      `WITH advanced AS (
-         UPDATE text_anchor AS anchor SET current_revision_id = $3, from_utf16 = next.from_utf16, to_utf16 = next.to_utf16,
-           quote_sha256 = next.quote_sha256, status = next.status, version = anchor.version + 1, updated_at = clock_timestamp()
-         FROM unnest($4::uuid[], $5::integer[], $6::integer[], $7::text[], $8::text[], $9::integer[], $10::boolean[])
-           AS next(id, from_utf16, to_utf16, quote_sha256, status, expected_version, records_history)
-         WHERE anchor.project_id = $1 AND anchor.document_id = $2 AND anchor.id = next.id AND anchor.version = next.expected_version
-         RETURNING anchor.*, next.records_history
-       ), history AS (
-         INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
-         SELECT project_id, id, document_id, version, current_revision_id, from_utf16, to_utf16, status FROM advanced WHERE records_history
-       )
-       SELECT * FROM advanced`,
-      [
-        projectId,
-        documentId,
-        revisionId,
-        positions.map(anchor => anchor.id),
-        positions.map(anchor => anchor.fromUtf16),
-        positions.map(anchor => anchor.toUtf16),
-        positions.map(anchor => anchor.quoteSha256),
-        positions.map(anchor => anchor.status),
-        positions.map(anchor => anchor.expectedVersion),
-        positions.map(anchor => anchor.recordsHistory),
-      ],
-    );
+    return this.writeAnchorPositions('update', [
+      projectId,
+      documentId,
+      revisionId,
+      positions.map(anchor => anchor.id),
+      positions.map(anchor => anchor.fromUtf16),
+      positions.map(anchor => anchor.toUtf16),
+      positions.map(anchor => anchor.quoteSha256),
+      positions.map(anchor => anchor.status),
+      positions.map(anchor => anchor.expectedVersion),
+      positions.map(anchor => anchor.recordsHistory),
+    ]);
   }
 
   private async advanceEvidenceAnchors(
@@ -1907,20 +1914,16 @@ export class PostgresTransaction implements PersistenceTransaction {
 
     let result: QueryResult<DbRow>;
     if (command.expectedVersion === null) {
-      result = await this.query(
-        `INSERT INTO text_anchor(project_id, id, document_id, current_revision_id, from_utf16, to_utf16, quote_sha256, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-        [
-          command.projectId,
-          command.id,
-          command.documentId,
-          command.revisionId,
-          command.fromUtf16,
-          command.toUtf16,
-          command.quoteSha256,
-          command.status,
-        ],
-      );
+      result = await this.writeAnchorPositions('insert', [
+        command.projectId,
+        command.id,
+        command.documentId,
+        command.revisionId,
+        command.fromUtf16,
+        command.toUtf16,
+        command.quoteSha256,
+        command.status,
+      ]);
     } else {
       result = await this.updateAnchorPositions(command.projectId, command.documentId, command.revisionId, [
         { ...command, expectedVersion: command.expectedVersion, recordsHistory: true },
@@ -1937,25 +1940,8 @@ export class PostgresTransaction implements PersistenceTransaction {
         throw conflict('evidence_anchor', command.id, command.expectedVersion, current.rows[0] ? asNumber(current.rows[0].version) : null);
       }
     }
-    const anchor = mapEvidenceAnchor(firstRow(result));
-    if (command.expectedVersion === null) {
-      await this.query(
-        `INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [
-          command.projectId,
-          command.id,
-          command.documentId,
-          anchor.version,
-          command.revisionId,
-          command.fromUtf16,
-          command.toUtf16,
-          command.status,
-        ],
-      );
-    }
     this.markChanged(command.projectId);
-    return anchor;
+    return mapEvidenceAnchor(firstRow(result));
   }
 
   async saveMentionLink(command: SaveMentionLinkCommand, options?: KnowledgeLinkWriteOptions): Promise<MentionLink> {

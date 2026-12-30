@@ -116,6 +116,7 @@ import { buildNarrativeChangeProposal, identifyNarrativeChangeSet, verifyNarrati
 import { readStoryNotes } from './notes.js';
 import {
   applyEntityPatch,
+  bindSceneManuscript,
   buildOperation,
   isRecord,
   makeStoryRelation,
@@ -129,7 +130,6 @@ import {
   SAFE_ID,
   STORY_ENTITY_TYPES,
   sanitizeEntityLabels,
-  sceneCreationDraft,
   serializeEntityYaml,
   stableJson,
   storyEntityScopes,
@@ -1039,7 +1039,7 @@ const createEntityAction: StoryActionHandler<ReturnType<typeof createEntityInput
       code: 'operation_precondition_conflict',
     });
   }
-  let data: ObjectValue = { ...input };
+  const data: ObjectValue = { ...input };
   for (const field of ['type', 'baseRevision', 'operationId', 'position']) delete data[field];
   const hint =
     typeof data.slug === 'string'
@@ -1077,15 +1077,14 @@ const createEntityAction: StoryActionHandler<ReturnType<typeof createEntityInput
     const volume = story.entities.get(String(data.volume));
     if (volume?.type !== 'volume') throw moduleActionInputError('`volume` must reference an existing volume id');
   }
-  let sceneDraft: ReturnType<typeof sceneCreationDraft> | undefined;
+  let manuscript: ReturnType<typeof bindSceneManuscript> | undefined;
   if (type === 'scene') {
     const chapter = story.entities.get(String(data.chapter));
     if (chapter?.type !== 'chapter') throw moduleActionInputError('`chapter` must reference an existing chapter id');
     const volume = story.entities.get(String(data.volume));
     if (volume?.type !== 'volume') throw moduleActionInputError('`volume` must reference an existing volume id');
     if (chapter.raw.volume !== data.volume) throw moduleActionInputError('Scene chapter must belong to its volume');
-    sceneDraft = sceneCreationDraft(id, data);
-    data = sceneDraft.raw;
+    manuscript = bindSceneManuscript(id, data);
     if (data.location !== undefined && story.entities.get(String(data.location))?.type !== 'location')
       throw moduleActionInputError('location must reference an existing location');
   }
@@ -1107,8 +1106,7 @@ const createEntityAction: StoryActionHandler<ReturnType<typeof createEntityInput
   if (current.revision !== null) throw Object.assign(new Error(`File already exists: ${path}`), { code: 'entity_conflict' });
   const filesToWrite: ProposedWrite[] = [{ path, revision: null, content: serializeEntityYaml(data) }];
   const readPaths = new Set([path]);
-  if (sceneDraft) {
-    const { manuscript } = sceneDraft;
+  if (manuscript) {
     const manuscriptFile = await readTextFile(context.reader, manuscript.path);
     if (manuscriptFile.revision !== null)
       throw Object.assign(new Error(`File already exists: ${manuscript.path}`), { code: 'entity_conflict' });
