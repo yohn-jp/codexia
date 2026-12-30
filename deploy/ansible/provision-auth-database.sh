@@ -223,7 +223,7 @@ application_schema(){
         // object as the NOLOGIN owner, and the application login only receives DML afterwards.
         const applied = await schema.initializeFreshPostgresSchema(adminConnection(), { ownerRole: "codexia_owner", applicationRole: "codexia" });
         console.log(applied.length ? "INITIALIZED_FRESH_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
-      } else if (operation === "inspect") {
+      } else if (operation === "schema-inspect") {
         const observed = await schema.inspectPostgresSchema(adminConnection());
         console.log(observed.state === "converged" ? "true" : "false");
       } else {
@@ -402,7 +402,7 @@ SQL
 
 case "$operation" in
   inspect)
-    application_converged="$(application_schema inspect)" || die 'Could not inspect the live application schema'
+    application_converged="$(application_schema schema-inspect)" || die 'Could not inspect the live application schema'
     PGAPP_CONVERGED="$application_converged" admin_psql <<'SQL'
 \getenv application_converged PGAPP_CONVERGED
 SELECT json_build_object(

@@ -71,7 +71,9 @@ git -C "$repo_root" archive --format=tar HEAD | podman build --pull --format doc
   --tag "$auth_fixture_image_tag" -
 auth_fixture_image_built=true
 auth_fixture_image_id=$(podman image inspect --format '{{.Id}}' "$auth_fixture_image_tag")
-[[ "$auth_fixture_image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+auth_fixture_image_id=${auth_fixture_image_id#sha256:}
+[[ "$auth_fixture_image_id" =~ ^[a-f0-9]{64}$ ]]
+auth_fixture_image_id="sha256:$auth_fixture_image_id"
 
 umask 077
 printf '%s' 'postgresql://codexia_auth_runtime:Auth%40fixture%3Asecret-3981@codexia-db:5432/codexia' > "$tmp/database-url"
