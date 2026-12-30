@@ -91,7 +91,6 @@ export function deployAnsibleVariables({
   };
   if (backupOmissionApproved) {
     assert.equal(mode, 'update', 'Only an ordinary update may omit backup');
-    assert.ok(schemaPlan?.destructive !== true, 'A destructive schema change cannot omit backup');
     vars.codexia_backup_omission_approved = true;
   }
   if (apiEpochUpgradeApproved) {

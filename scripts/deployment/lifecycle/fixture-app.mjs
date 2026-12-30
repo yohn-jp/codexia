@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { readAuthSchemaQuery } from '../local/environment.mjs';
 
 const apiService = 'codexia-api.service';
-const executorService = 'codexia-backup-executor.service';
 const digestPattern = /^sha256:[a-f0-9]{64}$/u;
 const sentinelQuery = 'SELECT value FROM codexia_lifecycle.sentinel WHERE id = 1';
 
@@ -145,8 +144,8 @@ const jsonRootless = async (ctx, path) => JSON.parse(await output(ctx.rootless('
 const gate = ctx => output(ctx.rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status']));
 const inspectApi = (ctx, format) => output(ctx.podman(['inspect', '--format', format, 'codexia-api']));
 
-async function expectDeployFailure(ctx, key, { stage, message, varsFile, faultPath, sourceDirectory, omitSchemaPlan = false }) {
-  const result = await ctx.runDeploy(key, { stage, varsFile, faultPath, allowFailure: true, sourceDirectory, omitSchemaPlan });
+async function expectDeployFailure(ctx, key, { stage, message, varsFile, faultPath, sourceDirectory, omitSchemaPlan = false, omitBackup = false }) {
+  const result = await ctx.runDeploy(key, { stage, varsFile, faultPath, allowFailure: true, sourceDirectory, omitSchemaPlan, omitBackup });
   assert.ok(
     !result.error && ((Number.isInteger(result.code) && result.code > 0) || result.signal),
     `Deployment did not produce an expected failure: ${stage}`,
@@ -208,7 +207,7 @@ async function schemaVars(
   {
     digest = plan.digest,
     held,
-    omitBackup = false,
+    omitBackup = true,
     approved = plan.steps > 0,
     apiEpochUpgradeApproved = false,
     deployedUiEpoch,
@@ -269,7 +268,7 @@ async function runEpochUpgrade(ctx, baseKey, baseImage) {
   await fileMissing(ctx, journalFile(ctx));
   await assertHealthy(ctx, baseImage);
 
-  const approved = 'codexia_api_epoch_upgrade_approved: true\n';
+  const approved = 'codexia_api_epoch_upgrade_approved: true\ncodexia_backup_omission_approved: true\n';
   const oldScreen = join(ctx.tmp, 'epoch-vars-old-screen.yml');
   await writeFile(oldScreen, `${approved}codexia_deployed_ui_epoch: ${installed}\n`);
   await ctx.runDeploy('epoch-upgrade', { stage: 'deploy-epoch-held', varsFile: oldScreen });
@@ -286,7 +285,7 @@ async function runEpochUpgrade(ctx, baseKey, baseImage) {
 
   // The Frontend now serves the candidate epoch; the approved resumption opens publication.
   const resume = join(ctx.tmp, 'epoch-vars-resume.yml');
-  const held = { prior: baseImage, backupRunId: intent.backupRunId };
+  const held = { prior: baseImage, backupOmitted: true };
   await writeFile(resume, `${approved}codexia_expected_held_schema_change: ${JSON.stringify(held)}\n`);
   await expectDeployFailure(ctx, 'epoch-upgrade', {
     stage: 'deploy-epoch-resume-killed',
@@ -359,7 +358,7 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   const killed = await jsonRootless(ctx, journalFile(ctx));
   const committed = await plan(ctx, update, baseImage);
   assert.equal(committed.steps, 0);
-  const committedHeld = { from: approved.from, target: approved.target, prior: baseImage, backupRunId: killed.backupRunId };
+  const committedHeld = { from: approved.from, target: approved.target, prior: baseImage, backupOmitted: true };
   const committedResume = await schemaVars(ctx, 'committed-resume', committed, { held: committedHeld });
   await ctx.runDeploy('schema-update', { stage: 'deploy-schema-approved', varsFile: committedResume });
   await fileMissing(ctx, journalFile(ctx));
@@ -371,7 +370,7 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   await ctx.setState(
     'schema_change_update',
     'PASS',
-    'rejected invalid approvals without changes and published only after the approved migration and backup',
+    'rejected invalid approvals without changes and published only after the approved migration and explicit omission',
   );
 
   await ctx.setState('schema_change_held_resume', 'IN_PROGRESS');
@@ -382,10 +381,7 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   // Force a later backup admission failure after the migration transaction has committed.
   await db(ctx, 'CREATE SEQUENCE codexia_lifecycle.post_migration_fault');
   const interruptedFile = await schemaVars(ctx, 'interrupted', interruptedPlan, { omitBackup: true });
-  const revision = await db(ctx, 'SELECT active_revision FROM codexia_backup.state WHERE singleton');
-  assert.match(revision, /^[1-9][0-9]*$/u);
-  // Fixture-only observation setup: no active destination, not a failed backup.
-  await db(ctx, 'UPDATE codexia_backup.state SET active_revision = NULL WHERE singleton');
+  assert.equal(await db(ctx, 'SELECT active_revision IS NULL FROM codexia_backup.state WHERE singleton'), 't');
   await expectDeployFailure(ctx, 'schema-interrupted', {
     stage: 'deploy-schema-post-migration-fault',
     message: /Deployment transaction failed during approved schema maintenance/u,
@@ -425,7 +421,7 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   const journalTmp = `${journalFile(ctx)}.tmp`;
   const releaseTmp = `${releaseFile(ctx)}.tmp`;
   await ctx.rootless('touch', [journalTmp, releaseTmp]);
-  const unapproved = await schemaVars(ctx, 'interrupted-resume-without-approval', replacementPlan, { held });
+  const unapproved = await schemaVars(ctx, 'interrupted-resume-without-approval', replacementPlan, { held, omitBackup: false });
   await expectDeployFailure(ctx, 'schema-resumed', { stage: 'deploy-schema-omission-not-reapproved', varsFile: unapproved });
   await assertHold(ctx);
   const resume = await schemaVars(ctx, 'interrupted-resume', replacementPlan, { held, omitBackup: true });
@@ -439,7 +435,6 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   const omittedRelease = await jsonRootless(ctx, releaseFile(ctx));
   assert.equal(omittedRelease.backupOmitted, true);
   assert.equal(omittedRelease.backupRunId, undefined);
-  await db(ctx, `UPDATE codexia_backup.state SET active_revision = ${revision} WHERE singleton`);
   await ctx.setState('schema_change_held_resume', 'PASS', 'explicit backup omission, live catalog replan and reapproved forward resume');
 
   const upgraded = await runEpochUpgrade(ctx, 'schema-resumed', replacement);
@@ -471,19 +466,6 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
 }
 
 export async function runApplicationLifecycle(ctx) {
-  const s3Start = ctx.now();
-  ctx.state.s3Prepared = join(ctx.tmp, 's3-prepared');
-  const s3Log = join(ctx.tmp, 's3-prepare.log');
-  const preparation = ctx.start('bash', [join(ctx.repoRoot, 'deploy/backup/s3-fixture.sh'), '--prepare-transfer', ctx.state.s3Prepared], {
-    timeoutMs: 180_000,
-    stdoutFile: s3Log,
-    stderrFile: s3Log,
-  });
-  // Preserve ownership of the background child if any earlier assertion fails.
-  const prepared = Promise.resolve(preparation.wait()).then(
-    result => ({ result }),
-    error => ({ error }),
-  );
   let evidence = await readJSON(ctx.evidencePath);
   if (evidence.transition.kind === 'test-only-digest') {
     await candidate(ctx, 'app-update', evidence.candidates.head.image);
@@ -497,25 +479,6 @@ export async function runApplicationLifecycle(ctx) {
   const home = ctx.fixtureHome;
   const quadlet = join(home, '.config/containers/systemd/codexia-api.container');
   const activation = join(home, '.config/containers/systemd/default.target.wants/codexia-api.service');
-  const artifacts = async () =>
-    (
-      await output(
-        ctx.rootless('find', [
-          join(home, '.local/state/codexia-backup-mount'),
-          '-mindepth',
-          '1',
-          '-maxdepth',
-          '1',
-          '-type',
-          'd',
-          '-name',
-          'codexia-*',
-          '-print',
-        ]),
-      )
-    )
-      .split('\n')
-      .filter(Boolean);
   const checksums = () => output(ctx.rootless('sha256sum', [releaseFile(ctx), quadlet]));
 
   let sourceDirectory;
@@ -541,10 +504,6 @@ export async function runApplicationLifecycle(ctx) {
   await ctx.setState('first_activation', 'IN_PROGRESS');
   await ctx.runDeploy(from, { approved: true, sourceDirectory });
   await ctx.observeRuntime('first-activation', from);
-  assert.equal((await artifacts()).length, 0);
-  await fileMissing(ctx, join(home, '.config/codexia-backup/executor.env'));
-  assert.equal(await output(ctx.systemctl(['show', executorService, '--property=ActiveState', '--value'])), 'inactive');
-  assert.equal(await output(ctx.systemctl(['show', executorService, '--property=UnitFileState', '--value'])), 'disabled');
   await ctx.setState(
     'first_activation',
     'PASS',
@@ -626,42 +585,15 @@ export async function runApplicationLifecycle(ctx) {
   // Only a non-empty live catalog diff needs the schema change approval.
   const upgradePlan = await plan(ctx, updateImage, priorImage);
   const schemaChanged = upgradePlan.steps > 0;
-  const upgradeVars = schemaChanged ? await schemaVars(ctx, 'published', upgradePlan) : undefined;
-  const admissionFailure = /Deployment transaction failed during off-VM backup admission/u;
-  await expectDeployFailure(ctx, to, { stage: 'deploy-executor-missing', message: admissionFailure, varsFile: upgradeVars });
-  await ctx.observeRuntime('missing-executor', from);
-  await ctx.verifyPrivateBackupSocket();
-  await ctx.observeRuntime('private-backup-socket-restart', from);
-  if (ctx.env.CODEXIA_BENCHMARK_BACKUP_RUNTIME === 'true') {
-    const start = ctx.now();
-    const helper = await output(ctx.rootless('mktemp', [join(home, '.local/state/backup-extractor.XXXXXXXX')]));
-    try {
-      await ctx.rootless('tee', [helper], { input: await readFile(join(ctx.repoRoot, 'deploy/ansible/backup-extract-runtime.sh')) });
-      const result = await ctx.rootless('python3', ['-', helper], {
-        input: await readFile(join(ctx.repoRoot, 'deploy/ansible/benchmark-backup-extraction.py')),
-      });
-      const log = join(ctx.tmp, 'backup-extraction.log');
-      await writeFile(log, result.stdout);
-      await ctx.redactLog(log, join(ctx.logsDir, 'backup-extraction-bounded.log'));
-    } finally {
-      await ctx.rootless('rm', ['--', helper]);
-    }
-    ctx.state.extractionBenchmarkMs = ctx.now() - start;
-    await ctx.phase('backup_extraction_comparison', start);
-  }
-  await expectDeployFailure(ctx, to, { stage: 'deploy-console-unconfigured', message: admissionFailure, varsFile: upgradeVars });
+  const upgradeVars = schemaChanged ? await schemaVars(ctx, 'published', upgradePlan, { omitBackup: false }) : undefined;
+  await expectDeployFailure(ctx, to, { stage: 'deploy-backup-omission-unapproved', varsFile: upgradeVars });
   await ctx.observeRuntime('console-unconfigured', from);
-  await fileMissing(ctx, journalFile(ctx));
-  assert.equal((await artifacts()).length, 0);
-  await ctx.activateBackupDestination();
-  await ctx.runDeploy(to, { varsFile: upgradeVars });
+  await ctx.runDeploy(to, { varsFile: upgradeVars, omitBackup: true });
   await ctx.observeRuntime('compatible-update', to);
-  assert.equal(
-    await output(ctx.rootless('readlink', ['-e', join(home, '.local/share/codexia-backup/current')])),
-    join(home, '.local/share/codexia-backup/releases', updateImage.split(':').at(-1)),
-  );
-  await ctx.systemctl(['is-active', '--quiet', executorService]);
   assert.equal(await db(ctx, keptDataQuery), keptData, 'The upgrade changed manuscript or owner identity data');
+  const upgradedRelease = await jsonRootless(ctx, releaseFile(ctx));
+  assert.equal(upgradedRelease.backupOmitted, true);
+  assert.equal(upgradedRelease.backupRunId, undefined);
   const proof = evidence.transition.kind === 'published-upgrade' ? 'published upgrade' : 'synthetic image, not an upgrade proof';
   await ctx.setState('compatible_update', 'PASS', `${from} to ${to} (${proof}) kept manuscript and owner identity`);
   if (ctx.scenario === 'app-baseline') {
@@ -686,67 +618,12 @@ export async function runApplicationLifecycle(ctx) {
     alternate = 'app-update';
   }
 
-  const backups = await artifacts();
-  assert.equal(backups.length, 1);
-  const [archive] = backups;
-  const admitted = (await jsonRootless(ctx, releaseFile(ctx))).backupRunId;
-  assert.match(admitted, /^[A-Za-z0-9_-]+$/u);
-  assert.equal(
-    await db(
-      ctx,
-      `SELECT state || ':' || (evidence->>'offVmMethod') || ':' || (evidence->>'s3Status')
-      FROM codexia_backup.runs WHERE id = '${admitted}' AND revision = 1 AND kind = 'deploy'`,
-    ),
-    'FAILED:independent_mount:failed',
-  );
-  const validation = await output(ctx.rootless(join(home, '.local/bin/codexia-backup'), ['validate-artifact', archive]));
-  const checksum = (await output(ctx.rootless('sha256sum', [join(archive, 'SHA256SUMS')]))).split(/\s/u)[0];
-  await ctx.updateReport(report => {
-    report.backupEvidence = {
-      filesystem: 'sshfs',
-      remoteAlias: 'codexia-backup-fixture',
-      artifactPath: archive,
-      validatedBy: 'deploy/backup/backup.sh validate-artifact',
-      validation: validation.slice(0, 300),
-      sha256SumsFile: checksum,
-      physicalIndependence: 'NOT_PROVEN_BY_CI_FIXTURE',
-    };
-  });
-  await ctx.setState(
-    'backup_remote_filesystem',
-    'PASS',
-    'canonical deploy transaction created and validated encrypted backup on isolated SSHFS server',
-  );
-  await ctx.setState('backup_host_lifecycle', 'IN_PROGRESS');
-  await ctx.verifyBackupHost(to, alternate);
-  await ctx.setState('backup_host_lifecycle', 'PASS', 'host lock, interrupted backup recovery and required off-VM failure verified');
-
-  const waitStart = ctx.now();
-  const { result, error } = await prepared;
-  if (error || result.code !== 0 || result.signal || result.error) {
-    await ctx.redactLog(s3Log, join(ctx.logsDir, 's3-prepare-bounded.log')).catch(() => {});
-    if (error) throw error;
-    ctx.must(result, 'S3 fixture preparation');
-  }
-  await ctx.phase('s3_prepare_elapsed', s3Start);
-  await ctx.phase('s3_prepare_join_wait', waitStart);
-  await ctx.setState('s3_restore_lifecycle', 'IN_PROGRESS');
-  await ctx.verifyS3Restore(from, archive);
-  await ctx.setState('s3_restore_lifecycle', 'PASS', 'deployment-generated ciphertext transferred and isolated database/API restored');
-
-  await ctx.setState('production_restore', 'IN_PROGRESS');
-  await ctx.verifyProductionRestore(to);
-  await ctx.setState(
-    'production_restore',
-    'PASS',
-    'same restore point passed independent receipt, protected R3 denial and publication, and bound healthy writer verification',
-  );
-
   await candidate(ctx, 'failed', updateImage, { failed: true });
   const releaseChecksum = () => output(ctx.rootless('sha256sum', [releaseFile(ctx)]));
   const beforeFailure = await releaseChecksum();
   await expectDeployFailure(ctx, 'failed', {
     stage: 'deploy-failed-candidate',
+    omitBackup: true,
     message: /Deployment transaction failed during candidate API (startup|readiness)/u,
   });
   await fileMissing(ctx, journalFile(ctx));
@@ -757,9 +634,9 @@ export async function runApplicationLifecycle(ctx) {
   const faultDir = join(stateDir(ctx), 'fault-bin');
   await ctx.rootless('mkdir', ['-p', faultDir]);
   await install(ctx, 'fault-systemctl', interruptController, join(faultDir, 'systemctl'), '0755');
-  await expectDeployFailure(ctx, alternate, { stage: 'deploy-interrupted-controller', faultPath: faultDir });
+  await expectDeployFailure(ctx, alternate, { stage: 'deploy-interrupted-controller', faultPath: faultDir, omitBackup: true });
   assert.equal((await jsonRootless(ctx, journalFile(ctx))).phase, 'pending');
-  await ctx.runDeploy(to);
+  await ctx.runDeploy(to, { omitBackup: true });
   await ctx.observeRuntime('interrupted-recovery', to);
   await fileMissing(ctx, journalFile(ctx));
   await ctx.setState(

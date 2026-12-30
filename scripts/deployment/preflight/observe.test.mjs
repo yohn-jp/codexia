@@ -419,8 +419,9 @@ test('a database schema change is an approved axis of an ordinary update, never 
   withoutSteps.host.backupDestination = false;
   withoutSteps.host.database.schemaPlan.destructive = true;
   const destructive = planFromObservations(withoutSteps).plan;
-  assert.ok(destructive.blockers.includes('destructive-schema-change-without-backup'));
-  assert.ok(!destructive.requiredApprovals.includes('backup-omission'));
+  assert.ok(destructive.requiredApprovals.includes('backup-omission'));
+  assert.ok(destructive.requiredApprovals.includes('database-schema-change'));
+  assert.deepEqual(destructive.blockers, ['approval-required']);
   withoutSteps.host.database.schemaPlan = null;
   const unavailable = planFromObservations(withoutSteps).plan;
   assert.ok(unavailable.blockers.includes('database-schema-plan-unverified'));
@@ -501,7 +502,7 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
   assert.equal(planFromObservations(running).plan.candidateRoute, 'R1');
   assert.equal(planFromObservations({ ...f, intent: 'install' }).plan.candidateRoute, 'R0');
 });
-test('an API epoch step is an R8 update with its own approval and never omits the backup', () => {
+test('an API epoch step is an R8 update and a missing backup needs a separate approval', () => {
   const f = fixture();
   const prior = {
     ...f.priorBackend,
@@ -519,6 +520,12 @@ test('an API epoch step is an R8 update with its own approval and never omits th
   assert.deepEqual(plan.observation.changeAxes, ['backend', 'frontend', 'api-epoch']);
   assert.deepEqual(plan.requiredApprovals, ['api-epoch-upgrade']);
   assert.deepEqual(plan.blockers, ['approval-required']);
+  const noDestination = structuredClone(f);
+  noDestination.host.backupDestination = false;
+  const omitted = planFromObservations(noDestination).plan;
+  assert.equal(omitted.candidateRoute, 'R8');
+  assert.deepEqual(omitted.requiredApprovals, ['backup-omission', 'api-epoch-upgrade']);
+  assert.deepEqual(omitted.blockers, ['approval-required']);
   // An intermediate screen is not either of the two certified epochs.
   const mismatched = structuredClone(f);
   mismatched.edge.frontend.apiEpoch = 16;

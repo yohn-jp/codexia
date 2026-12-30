@@ -590,12 +590,12 @@ export function planFromObservations({
   }
   // Explicit absence or a held update that deliberately omitted backup requires an exact-plan approval.
   if (
-    (host?.backupDestination === false || host?.transaction?.schemaChange?.backupOmitted === true) &&
+    (host?.backupDestination === false ||
+      host?.transaction?.schemaChange?.backupOmitted === true ||
+      host?.transaction?.apiEpochUpgrade?.backupOmitted === true) &&
     changeAxes.some(axis => ['backend', 'database-schema', 'auth-settings'].includes(axis))
   ) {
-    blockers.push(
-      host?.database?.schemaPlan?.destructive === true ? 'destructive-schema-change-without-backup' : 'missing-backup-destination',
-    );
+    blockers.push('missing-backup-destination');
   }
   const { restored, ...continuationFields } = continuation;
   const observation = {

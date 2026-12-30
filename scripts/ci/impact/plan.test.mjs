@@ -132,7 +132,6 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
     'scripts/deployment/local/privilege-supervisor.py',
     'scripts/deployment/lifecycle/verify-uninstall.py',
     'deploy/backup/backup.sh',
-    'deploy/fixtures/sshfs-server/Dockerfile',
     'scripts/deployment/lifecycle/app-update.mjs',
     'scripts/performance/api-startup.mjs',
     'scripts/verification/runtime/better-auth-fixture.sh',
@@ -760,7 +759,6 @@ test('known operational inputs retain root proof and trace evidence for register
         'deploy/ansible/deploy-transaction.yml',
         'deploy/ansible/deploy.yml',
         'deploy/ansible/restore-drill.yml',
-        'deploy/backup/s3_transfer.py',
         'docs/deployment/BACKUP.sdoc',
         'docs/deployment/DEPLOYMENT-REFERENCE.sdoc',
       ].includes(file)

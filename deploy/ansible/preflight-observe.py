@@ -530,7 +530,9 @@ def observe_transaction(state_dir):
                     and type(epoch.get("from")) is int and type(epoch.get("to")) is int
                     and 8 <= epoch["from"] < epoch["to"] <= 2**53 - 1
                     and re.fullmatch(full_image_pattern(), epoch.get("image", ""))
-                    and type(epoch.get("frontendPending", False)) is bool and "backupOmitted" not in data)
+                    and type(epoch.get("frontendPending", False)) is bool
+                    and (data.get("backupOmitted") is True or
+                         re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", data.get("backupRunId", ""))))
         pending_frontend = data["phase"] == "pending" and epoch is not None and epoch.get("frontendPending", False)
         change = data.get("schemaChange")
         # Committed transactions retain their change record until cleanup; only pending changes have work left to resume.

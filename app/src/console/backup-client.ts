@@ -7,6 +7,9 @@ import {
   backupConsoleConfigGet,
   backupConsoleConfigProbeGet,
   backupConsoleConfigProbesPost,
+  backupConsoleGoogleDeviceCancelPost,
+  backupConsoleGoogleDevicePollPost,
+  backupConsoleGoogleDevicePost,
   backupConsoleRecoveryGet,
   backupConsoleRunGet,
   backupConsoleRunsGet,
@@ -38,6 +41,7 @@ const operation = z.object({
       bucketVersioning: z.enum(['enabled', 'disabled', 'suspended', 'unknown']).optional(),
       objectLock: z.enum(['enabled', 'disabled', 'unknown']).optional(),
       defaultRetentionDays: z.number().int().nonnegative().nullable().optional(),
+      retentionPolicyDryRun: z.boolean().optional(),
     })
     .nullable()
     .optional(),
@@ -63,7 +67,12 @@ const run = z
     manifestSha256: digest.nullable(),
     offVmConfirmation: z
       .object({
-        offVmMethod: z.enum(['s3', 'independent_mount']),
+        offVmMethod: z.enum(['restic', 's3', 'independent_mount']),
+        repositoryId: digest.optional(),
+        snapshotId: digest.optional(),
+        databaseFingerprint: digest.optional(),
+        dumpSha256: digest.optional(),
+        verifiedAt: observedAt.optional(),
         receiptSha256: digest.optional(),
         markerSha256: digest.optional(),
         independentArtifactSha256: digest.optional(),
@@ -78,9 +87,14 @@ const run = z
       value.status !== 'REMOTE_VERIFIED' ||
       Boolean(
         value.manifestSha256 &&
-          value.offVmConfirmation?.offVmMethod === 's3' &&
-          value.offVmConfirmation.receiptSha256 &&
-          value.offVmConfirmation.markerSha256,
+          ((value.offVmConfirmation?.offVmMethod === 'restic' &&
+            value.offVmConfirmation.repositoryId &&
+            value.offVmConfirmation.snapshotId &&
+            value.offVmConfirmation.databaseFingerprint &&
+            value.offVmConfirmation.dumpSha256 === value.manifestSha256) ||
+            (value.offVmConfirmation?.offVmMethod === 's3' &&
+              value.offVmConfirmation.receiptSha256 &&
+              value.offVmConfirmation.markerSha256)),
       ),
   );
 export type BackupRun = z.infer<typeof run>;
@@ -110,6 +124,17 @@ const status = z.object({
 });
 
 const runPage = z.object({ runs: z.array(run), nextCursor: backupId.nullable() });
+const googleDevice = z.object({
+  flowId: backupId,
+  verificationUrl: z.literal('https://www.google.com/device'),
+  userCode: z.string().regex(/^[A-Za-z0-9-]{4,32}$/u),
+  expiresAt: observedAt,
+  intervalSeconds: z.number().int().min(1).max(60),
+});
+const googleDevicePoll = z.object({
+  state: z.enum(['pending', 'authorized', 'denied', 'failed', 'expired']),
+  retryAfterSeconds: z.number().int().min(1).max(60).optional(),
+});
 
 export type BackupDraftInput = Parameters<typeof backupConsoleConfigDraftPut>[0];
 export type BackupConfiguration = Awaited<ReturnType<typeof backupConsoleConfigGet>>;
@@ -143,6 +168,13 @@ export function createBackupConsoleClient(fetcher: typeof fetch = fetch) {
     },
     config: (signal?: AbortSignal) => backupConsoleConfigGet(options(signal)),
     saveDraft: (body: BackupDraftInput, revision: number) => backupConsoleConfigDraftPut(body, write({ 'If-Match': `"${revision}"` })),
+    async startGoogleDevice(revision: number) {
+      return displayData(googleDevice, await backupConsoleGoogleDevicePost({ revision }, write({})));
+    },
+    async pollGoogleDevice(flowId: string, revision: number) {
+      return displayData(googleDevicePoll, await backupConsoleGoogleDevicePollPost(flowId, { revision }, write({})));
+    },
+    cancelGoogleDevice: (flowId: string, revision: number) => backupConsoleGoogleDeviceCancelPost(flowId, { revision }, write({})),
     probeRequest: (revision: number, requestId: string) => backupConsoleConfigProbesPost({ revision }, idempotent(requestId)),
     async probe(probeId: string, signal?: AbortSignal) {
       return displayData(operation, await backupConsoleConfigProbeGet(probeId, options(signal)));

@@ -18,7 +18,7 @@ STATEMENT: >>>
 
 **種別: 正本・規範的設計。** 通常互換更新R8はVMローカルを先行完成させる。運用者が認定済みmain成果物の候補を選択・承認し、共通Preflight・互換性検査・host lock・backup・公開gate・rollbackを実行する。将来のActions起動アダプターでも処理を再実装しない。
 
-R8のBackend/DB更新はConsole設定済みのVM内backup実行主体を用い、GitHubへ資格・復号鍵を渡さない。保存先が未設定と実観測できた場合に限り、その更新Planへの明示省略を承認できる。自動承認不可、host lock下で再観測し、設定済みの失敗・不明を省略へ置換しない。既存journal・配備記録に復元点なしを記録する。破壊的DB操作・API epoch更新の省略は不可。
+R8のBackend/DB更新はConsole設定済みのVM内backup実行主体を用い、GitHubへ資格・復号鍵を渡さない。保存先が未設定と実観測できた場合に限り、その更新Planへの明示省略を承認できる。自動承認不可、host lock下で再観測し、設定済みの失敗・不明を省略へ置換しない。既存journal・配備記録に復元点なしを記録する。破壊的DB操作も保存先の未設定を実観測した場合は、具体的なDB差分とデータ喪失・復元不能のリスクを提示し、既存のDB変更承認に加えて明示省略を承認できる。API epoch更新には引き続き事前保全を要求する。
 
 [LINK: DOC-VERIFICATION-CI-CD, CI/CD 規範]、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment]、[LINK: DOC-DEPLOYMENT-IAC, IaC]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] を補完し、独立した release authority を追加しない。
 <<<
@@ -75,7 +75,7 @@ TITLE: API epochの更新
 [TEXT]
 MID: 8a1d5e0c47b94a2f9d3e6c1b5f72a804
 STATEMENT: >>>
-基準版（API epoch 8）以降の正方向API epoch更新はR8の独立した変更軸であり、中間版の配備を要求しない。対象host・DB・Owner・同じpersistence format・保持された旧実稼働identity・現認定候補成果物・公開整合を照合し、実schemaの差分と必要な意味変換がある場合だけ [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 移行承認] を適用する。承認 `api-epoch-upgrade` は対象、旧実稼働identity・現認定候補artifact、必要な操作を含むDeployment planへ束縛する。更新前backupは省略できない。epochだけの変更ではDDLを実行しない。
+基準版（API epoch 8）以降の正方向API epoch更新はR8の独立した変更軸であり、中間版の配備を要求しない。対象host・DB・Owner・同じpersistence format・保持された旧実稼働identity・現認定候補成果物・公開整合を照合し、実schemaの差分と必要な意味変換がある場合だけ [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 移行承認] を適用する。承認 `api-epoch-upgrade` は対象、旧実稼働identity・現認定候補artifact、必要な操作を含むDeployment planへ束縛する。更新前backupの省略は、実観測で未設定かつ復元不能リスクを含む同じplanへの明示承認がある場合に限る。設定済み失敗・不明では停止する。epochだけの変更ではDDLを実行しない。
 
 epoch変更では公開gateを閉じ、writer停止・保全・必要なDB移行後、認定候補Backendのreadinessを確認してからFrontendを公開し、整合が揃ってgateを開く。既存journalと旧releaseの保護identity・backupを保持し、DB確定後または新版Frontend公開後は旧writerを起動しない。認証設定との同時epoch変更は不可。中断・再開は[LINK: DOC-DEPLOYMENT-UPDATE-FLOW-中断とロールバック, 中断とロールバック]、正規recoverの清掃後にbackup executorは確定releaseへ追従する。
 

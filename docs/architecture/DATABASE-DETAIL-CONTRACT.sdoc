@@ -159,8 +159,8 @@ STATEMENT: >>>
 | 境界 | 必須の事前条件・実行 | 禁止・失敗時の帰結 |
 | --- | --- | --- |
 | 解決 | 候補を管理資格とともに実行し、保持された実稼働identity、実DBの物理完全性、認証catalogを観測する。観測したAuth catalog hash・保護settings・Owner・登録client・introspection資格を候補側で検証し、最新宣言との差分を直接計画する | 未管理object、未知形状、欠損、証明不能は停止。過去版のDDL履歴を推定・蓄積しない |
-| 承認 | 同じ対象・候補・native planと必要なデータ変換のdigestに対する既存 `database-schema-change` 承認 | DROP・型縮小・暗黙rename・データが満たさないNOT NULL等は明示的意図と検証済み前後条件、バックアップなしで適用しない |
-| 適用前の最終観測 | host lock、DB identity、候補OCI、実schemaとplan digest、データ変換の要否を再照合し、書込停止・公開gate閉鎖・既存backupを確認する | 破壊的な変更ではbackup省略を許さない。不一致や未承認の変換は無変更停止 |
+| 承認 | 同じ対象・候補・native planと必要なデータ変換のdigestに対する既存 `database-schema-change` 承認 | DROP・型縮小・暗黙rename・データが満たさないNOT NULL等は明示的意図と検証済み前後条件、バックアップまたは未設定時の明示省略は更新の正本に従う |
+| 適用前の最終観測 | host lock、DB identity、候補OCI、実schemaとplan digest、データ変換の要否を再照合し、書込停止・公開gate閉鎖・既存backupを確認する | 設定済みbackup失敗または未承認の省略は無変更停止。不一致や未承認の変換は無変更停止 |
 | 適用 | pgschema生成SQLと必要な意味変換を依存順に一つのtransactionで適用する。既存所有者role/認証role、ACL、有限待機予算と排他を維持 | transaction全体の原子性を満たさないplanは拒否し、失敗時はrollbackする |
 | 収束確認 | transaction確定後、全対象schemaをpgschemaで再planして差分ゼロを検査し、認証catalog、無効index、owner/ACL、実データ契約を確認する | 検査失敗時は候補を起動・公開しない |
 | 起動確認・公開 | 公開gateを閉じたまま候補を起動し、互換性とreadinessを確認してから公開する | 起動またはreadinessの失敗時は公開を閉じたまま保留する |

@@ -106,31 +106,44 @@ case "$operation" in
     printf '%s\n' "$digest"
     exit 0
     ;;
-  validate-destination)
-    [[ $# == 2 ]] || die 'Usage: validate-destination /absolute/backup/directory'
-    backup_directory "$2"
-    printf '%s\n' 'Backup destination preflight passed'
-    exit 0
-    ;;
 esac
 
 readonly STATE_DIR="${CODEXIA_PUSH_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/codexia-deploy}"
 lock_file="$STATE_DIR/host.lock"
-require_commands podman age flock sync stat
+case "$operation" in
+  restic-init-locked|restic-check-locked|restic-probe-locked|restic-snapshots-locked|restic-verify-run)
+    require_commands flock sync stat
+    ;;
+  *) require_commands podman flock sync stat;;
+esac
+case "$operation" in
+  restic-*) require_commands restic jq;;
+  *) require_commands age;;
+esac
 case "$operation" in
   fingerprint-restored-target)
     [[ $# == 5 && "$2" == --lock-file && "$3" == "$lock_file" && "$4" == --lock-fd ]] ||
       die 'Restored target fingerprint requires the inherited canonical host lock'
     verify_lock_descriptor "$3" "$5"
     ;;
-  backup-locked)
-    [[ ( $# == 8 || ( $# == 10 && "${9}" == --artifact-id &&
-      "${10}" =~ ^codexia-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ) ) &&
-      "${4:-}" == --approved && "${5:-}" == --lock-file && "${6:-}" == "$lock_file" && "${7:-}" == --lock-fd ]] ||
-      die 'Push backup requires explicit approval and the canonical host lock'
+  restic-init-locked|restic-check-locked|restic-probe-locked|restic-snapshots-locked)
+    [[ $# == 7 && "$2" =~ ^[1-9][0-9]*$ && "$3" == --approved &&
+       "$4" == --lock-file && "$5" == "$lock_file" && "$6" == --lock-fd ]] ||
+      die 'Restic repository operation requires the approved revision and canonical host lock'
+    verify_lock_descriptor "$5" "$7"
+    ;;
+  restic-backup-locked)
+    [[ $# == 8 && "$2" =~ ^[1-9][0-9]*$ &&
+       "$3" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ &&
+       "$4" == --approved && "$5" == --lock-file && "$6" == "$lock_file" && "$7" == --lock-fd ]] ||
+      die 'Restic backup requires the approved revision, run ID and canonical host lock'
     verify_lock_descriptor "$6" "$8"
     ;;
-  drill|restore)
+  restic-verify-run)
+    [[ $# == 3 && "$2" =~ ^[1-9][0-9]*$ && "$3" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]] ||
+      die 'Restic recovery requires a revision and run ID'
+    ;;
+  drill|restic-drill|restore)
     mkdir -p "$STATE_DIR"
     exec 9>"$lock_file"
     flock --exclusive --nonblock 9 || die 'Backup or deployment already running'
@@ -213,34 +226,276 @@ require_quiesced(){
     *) die 'Cannot inspect API writer';;
   esac
 }
-backup_artifact(){
-  local destination="$1" recipient="$2" artifact_id="$3"
-  require_quiesced
-  local staging final db_hash verified_db_hash artifact_hash
-  if [[ -z "$artifact_id" ]]; then
-    artifact_id="codexia-$(date -u +%Y%m%dT%H%M%SZ)-$(cat /proc/sys/kernel/random/uuid)"
+# The executor selects an approved revision, never a repository URI or shell command
+# supplied by a web request. Native credential files stay with the host execution
+# identity; the API does not mount these files. All calls run under the host lock.
+restic_revision(){
+  local revision="$1" initialize="${2:-false}" directory file repository part region endpoint
+  local root="$HOME/.config/codexia-backup/restic"
+  [[ "$revision" =~ ^[1-9][0-9]*$ ]] || die 'Invalid backup revision'
+  directory="$root/$revision"
+  for file in "$HOME/.config/codexia-backup" "$root" "$directory"; do
+    [[ -d "$file" && ! -L "$file" && -O "$file" && "$(stat -c %a -- "$file")" == 700 ]] ||
+      die 'Restic configuration requires a private revision directory'
+  done
+  for file in repository password retention.json; do
+    [[ -f "$directory/$file" && ! -L "$directory/$file" && -O "$directory/$file" &&
+       "$(stat -c %a -- "$directory/$file")" == 600 && -s "$directory/$file" ]] ||
+      die 'Restic configuration is missing or unsafe'
+  done
+  restic_retention_file="$directory/retention.json"
+  repository="$(< "$directory/repository")"
+  # Reject traversal in every repository path component even when the protected
+  # revision has been produced by the authorized executor.
+  local -a components
+  IFS=/ read -r -a components <<< "$repository"
+  for part in "${components[@]}"; do
+    [[ "$part" != . && "$part" != .. ]] || die 'Invalid Restic repository path'
+  done
+  # The executor owns provider endpoint admission. Reject local, implicit and
+  # arbitrary backends, including rclone on-the-fly connection strings.
+  restic_s3_credentials=
+  case "$repository" in
+    s3:https://*)
+      [[ "$repository" =~ ^s3:https://[a-z0-9][a-z0-9.-]*\.[a-z0-9]+(:[0-9]{1,5})?/[a-z0-9][a-z0-9.-]*(/[A-Za-z0-9._-]+)+$ ]] ||
+        die 'Invalid protected native S3 repository'
+      endpoint="${repository#s3:https://}"
+      [[ "${endpoint%%/*}" != *amazonaws* ]] || die 'AWS-specific native endpoint rewriting is not admitted'
+      for file in aws-credentials aws-region; do
+        [[ -f "$directory/$file" && ! -L "$directory/$file" && -O "$directory/$file" &&
+           "$(stat -c %a -- "$directory/$file")" == 600 && -s "$directory/$file" ]] || die 'Protected S3 settings are missing or unsafe'
+      done
+      region="$(< "$directory/aws-region")"
+      [[ "$region" =~ ^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$ ]] || die 'Invalid protected S3 region'
+      restic_s3_credentials="$directory/aws-credentials"
+      restic_env=(AWS_DEFAULT_REGION="$region" AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null MINIO_SHARED_CREDENTIALS_FILE=/dev/null)
+      ;;
+    rclone:codexia:*)
+      [[ "$repository" =~ ^rclone:codexia:[A-Za-z0-9_-]+(/[A-Za-z0-9._-]+)*$ ]] ||
+        die 'Invalid protected rclone repository'
+      [[ -f "$directory/rclone.conf" && ! -L "$directory/rclone.conf" && -O "$directory/rclone.conf" &&
+         "$(stat -c %a -- "$directory/rclone.conf")" == 600 ]] || die 'rclone configuration is missing or unsafe'
+      if grep -Fxq 'type = sftp' "$directory/rclone.conf"; then
+        for file in sftp-private-key known_hosts; do
+          [[ -f "$directory/$file" && ! -L "$directory/$file" && -O "$directory/$file" &&
+             "$(stat -c %a -- "$directory/$file")" == 600 && -s "$directory/$file" ]] ||
+            die 'Pinned SFTP key material is missing or unsafe'
+        done
+      elif ! grep -Fxq 'type = drive' "$directory/rclone.conf"; then
+        die 'Only SFTP and Google Drive may use the protected rclone backend'
+      fi
+      require_commands rclone
+      restic_env=(RCLONE_CONFIG="$directory/rclone.conf")
+      ;;
+    *) die 'Unsupported protected Restic backend';;
+  esac
+  restic_env+=(RESTIC_REPOSITORY_FILE="$directory/repository" RESTIC_PASSWORD_FILE="$directory/password")
+  restic_identity_file="$directory/repository-id"
+  if [[ "$initialize" == true ]]; then
+    [[ ! -e "$restic_identity_file" && ! -L "$restic_identity_file" ]] || die 'Restic repository identity is already recorded'
+    return
   fi
-  staging="$destination/.$artifact_id.partial"; final="$destination/$artifact_id"
-  [[ ! -e "$final" && ! -L "$final" ]] || die 'Backup already exists'
-  mkdir "$staging"
-  trap 'rm -rf -- "$staging"' EXIT
-  db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint'
-  podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec pg_dump -U codexia_admin -d codexia -Fc' |
-    age -r "$recipient" -o "$staging/database.dump.age"
-  # Recheck the stopped state and the logical fingerprint before publication.
-  require_quiesced
-  verified_db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint during backup verification'
-  [[ "$verified_db_hash" == "$db_hash" ]] || die 'Database changed during backup'
-  printf 'codexia-backup/v4\n%s\n' "$db_hash" | age -r "$recipient" -o "$staging/manifest.age"
-  (cd "$staging"; sha256sum database.dump.age manifest.age > SHA256SUMS)
-  artifact_hash="$(sha256sum "$staging/SHA256SUMS" | cut -d' ' -f1)"
-  sync -f "$staging"
-  [[ ! -e "$final" ]] || die 'Backup already exists'
-  mv -T -- "$staging" "$final"
-  sync -f "$destination"
-  trap - EXIT
-  printf 'Encrypted backup committed: %s\nPublished checksum manifest sha256: %s\n' "$final" "$artifact_hash"
+  [[ -f "$restic_identity_file" && ! -L "$restic_identity_file" && -O "$restic_identity_file" &&
+     "$(stat -c %a -- "$restic_identity_file")" == 600 ]] || die 'Restic repository identity is missing or unsafe'
+  restic_repository_id="$(< "$restic_identity_file")"
+  [[ "$restic_repository_id" =~ ^[a-f0-9]{64}$ ]] || die 'Invalid protected Restic repository identity'
 }
+restic_command(){
+  # Do not inherit proxy, cloud credential, assume-role, or Restic overrides.
+  local -a environment=(env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8
+    XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
+    "${restic_env[@]}")
+  if [[ -n "${restic_s3_credentials:-}" ]]; then
+    # Validate the executor's fixed INI format inside the clean environment.
+    # MinIO's first explicit AWS environment provider must succeed; no metadata fallback.
+    # Shell exports keep the credential out of argv, including the env invocation.
+    "${environment[@]}" /bin/bash -c '
+      set -euo pipefail
+      mapfile -t credential < "$1"
+      [[ "${credential[0]:-}" == "[default]" && "${credential[1]:-}" == "aws_access_key_id = "* &&
+         "${credential[2]:-}" == "aws_secret_access_key = "* && ( "${#credential[@]}" == 3 || "${#credential[@]}" == 4 ) ]]
+      export AWS_ACCESS_KEY_ID="${credential[1]#aws_access_key_id = }"
+      export AWS_SECRET_ACCESS_KEY="${credential[2]#aws_secret_access_key = }"
+      [[ "$AWS_ACCESS_KEY_ID" =~ ^[!-~]+$ && "$AWS_SECRET_ACCESS_KEY" =~ ^[!-~]+$ ]]
+      if [[ "${#credential[@]}" == 4 ]]; then
+        [[ "${credential[3]}" == "aws_session_token = "* ]]
+        export AWS_SESSION_TOKEN="${credential[3]#aws_session_token = }"
+        [[ "$AWS_SESSION_TOKEN" =~ ^[!-~]+$ ]]
+      fi
+      shift
+      exec restic --no-cache -o s3.bucket-lookup=path -o s3.disable-dualstack=true "$@"
+    ' s3 "$restic_s3_credentials" "$@" 2>/dev/null
+  else
+    "${environment[@]}" restic --no-cache "$@" 2>/dev/null
+  fi
+}
+restic_apply_retention(){
+  local dry_run="$1" days generations
+  local -a args=(forget --tag codexia)
+  [[ "$dry_run" == true || "$dry_run" == false ]] || die 'Invalid Restic retention operation'
+  jq -e 'type == "object" and (keys == ["days", "generations"]) and (.days | type == "number" and floor == . and . >= 0 and . <= 3650) and (.generations | type == "number" and floor == . and . >= 0 and . <= 10000)' "$restic_retention_file" >/dev/null ||
+    die 'Invalid protected Restic retention policy'
+  days="$(jq -er '.days | tostring' "$restic_retention_file")"
+  generations="$(jq -er '.generations | tostring' "$restic_retention_file")"
+  if [[ "$days" == 0 && "$generations" == 0 ]]; then return 0; fi
+  if [[ "$days" != 0 ]]; then args+=(--keep-within "$days"d); fi
+  if [[ "$generations" != 0 ]]; then args+=(--keep-last "$generations"); fi
+  if [[ "$dry_run" == true ]]; then
+    args+=(--dry-run)
+  else
+    args+=(--prune)
+  fi
+  restic_command "${args[@]}" >/dev/null || die 'Restic retention operation failed'
+  restic_require_identity
+}
+restic_observed_id(){
+  restic_command cat config | jq -er '.id | select(test("^[a-f0-9]{64}$"))'
+}
+restic_require_identity(){
+  local actual
+  actual="$(restic_observed_id)" || die 'Cannot open the approved Restic repository'
+  [[ "$actual" == "$restic_repository_id" ]] || die 'Restic repository identity changed'
+}
+restic_initialize(){
+  local revision="$1" actual temporary
+  local -a restic_env
+  local restic_identity_file
+  restic_revision "$revision" true
+  # Only an explicit initialization can create a repository. Failure to open an
+  # existing repository is never a signal to initialize or overwrite it.
+  restic_command init --repository-version 2 >/dev/null || die 'Restic repository initialization failed'
+  actual="$(restic_observed_id)" || die 'Cannot identify the initialized Restic repository'
+  temporary="$(mktemp "${restic_identity_file}.XXXXXXXX")"
+  trap 'rm -f -- "$temporary"' EXIT
+  printf '%s\n' "$actual" > "$temporary"
+  sync -f "$temporary"
+  ln -- "$temporary" "$restic_identity_file" || die 'Restic repository identity already exists'
+  sync -f "${restic_identity_file%/*}"
+  rm -- "$temporary"
+  trap - EXIT
+  jq -cn --arg repositoryId "$actual" '{repositoryId:$repositoryId}'
+}
+restic_probe(){
+  local revision="$1" actual temporary
+  local -a restic_env
+  local restic_identity_file
+  # A revision is bound once. If init succeeded but the process stopped before
+  # saving the local ID, the remote config is still readable and can be bound
+  # on the next attempt without initializing a second repository.
+  if [[ -e "$HOME/.config/codexia-backup/restic/$revision/repository-id" ||
+        -L "$HOME/.config/codexia-backup/restic/$revision/repository-id" ]]; then
+    restic_revision "$revision"
+    restic_require_identity
+  else
+    restic_revision "$revision" true
+    actual="$(restic_observed_id 2>/dev/null)" || {
+      restic_command init --repository-version 2 >/dev/null || die 'Restic repository initialization failed'
+      actual="$(restic_observed_id)" || die 'Cannot identify the initialized Restic repository'
+    }
+    temporary="$(mktemp "${restic_identity_file}.XXXXXXXX")"
+    trap 'rm -f -- "$temporary"' EXIT
+    printf '%s\n' "$actual" > "$temporary"
+    sync -f "$temporary"
+    ln -- "$temporary" "$restic_identity_file" || die 'Restic repository identity already exists'
+    sync -f "${restic_identity_file%/*}"
+    rm -- "$temporary"
+    trap - EXIT
+    restic_revision "$revision"
+    restic_require_identity
+  fi
+  restic_command check >/dev/null || die 'Restic repository check failed'
+  restic_require_identity
+  restic_apply_retention true
+  jq -cn --arg repositoryId "$restic_repository_id" '{repositoryId:$repositoryId,checked:true}'
+}
+restic_inspect(){
+  local action="$1" revision="$2" snapshots
+  local -a restic_env
+  local restic_repository_id restic_identity_file
+  restic_revision "$revision"
+  restic_require_identity
+  case "$action" in
+    check)
+      restic_command check >/dev/null || die 'Restic repository check failed'
+      restic_require_identity
+      jq -cn --arg repositoryId "$restic_repository_id" '{repositoryId:$repositoryId,checked:true}'
+      ;;
+    snapshots)
+      snapshots="$(restic_command snapshots --json --tag codexia)" || die 'Cannot observe Restic snapshots'
+      restic_require_identity
+      jq -ec 'select(type == "array") | map({id,time,paths,tags})' <<< "$snapshots" || die 'Invalid Restic snapshot response'
+      ;;
+    *) die 'Unsupported Restic repository inspection';;
+  esac
+}
+restic_snapshot_for_run(){
+  restic_command snapshots --json --tag "$1"
+}
+backup_restic(){
+  local revision="$1" run_id="$2" db_hash after_hash snapshots snapshot_id
+  local tag="codexia-run-$run_id"
+  local -a restic_env
+  local restic_repository_id restic_identity_file
+  require_quiesced
+  if [[ -f "$HOME/.config/codexia-backup/restic/$revision/repository-id" ]]; then
+    restic_revision "$revision"
+  else
+    restic_initialize "$revision"
+    restic_revision "$revision"
+  fi
+  restic_require_identity
+  snapshots="$(restic_snapshot_for_run "$tag")" || die 'Cannot observe Restic snapshots'
+  if ! jq -e 'type == "array" and length == 0' <<< "$snapshots" >/dev/null; then
+    jq -e 'type == "array" and length == 1 and (.[0].id | test("^[a-f0-9]{64}$"))' <<< "$snapshots" >/dev/null ||
+      die 'Backup run has an ambiguous Restic snapshot result'
+    local proof
+    proof="$(restic_snapshot_proof "$revision" "$run_id" "$(jq -er '.[0].id' <<< "$snapshots")")" ||
+      die 'Existing Restic snapshot proof failed'
+    restic_apply_retention false
+    printf '%s\n' "$proof"
+    return
+  fi
+  db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint'
+  # Restic detects a failed producer instead of publishing an apparently successful
+  # snapshot of a truncated pipe. PostgreSQL compression is disabled for deduplication.
+  restic_command backup --host codexia --tag codexia --tag "$tag" --tag "database-fingerprint-$db_hash" \
+    --stdin-from-command --stdin-filename database.dump -- \
+    podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec pg_dump -U codexia_admin -d codexia -Fc -Z0' \
+    >/dev/null || die 'Restic database backup failed'
+  require_quiesced
+  after_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint during backup verification'
+  [[ "$db_hash" == "$after_hash" ]] || die 'Database changed during backup'
+  snapshots="$(restic_snapshot_for_run "$tag")" || die 'Cannot observe the completed Restic snapshot'
+  snapshot_id="$(jq -er 'if type == "array" and length == 1 then .[0].id | select(test("^[a-f0-9]{64}$")) else empty end' <<< "$snapshots")" ||
+    die 'Backup did not produce exactly one identified snapshot'
+  local proof
+  proof="$(restic_snapshot_proof "$revision" "$run_id" "$snapshot_id")" || die 'Restic snapshot proof failed'
+  restic_apply_retention false
+  printf '%s\n' "$proof"
+}
+restic_snapshot_proof(){
+  local revision="$1" run_id="$2" snapshot_id="$3" snapshot fingerprint readback
+  local -a restic_env
+  local restic_repository_id restic_identity_file
+  restic_revision "$revision"
+  restic_require_identity
+  snapshot="$(restic_command cat snapshot "$snapshot_id")" || die 'Cannot read the Restic snapshot metadata'
+  fingerprint="$(jq -er --arg tag "codexia-run-$run_id" --arg snapshotId "$snapshot_id" '
+    select($snapshotId | test("^[a-f0-9]{64}$"))
+    | select(.paths == ["/database.dump"] and (.tags | index("codexia")) and (.tags | index($tag)))
+    | [.tags[] | select(test("^database-fingerprint-[a-f0-9]{64}$"))]
+    | select(length == 1) | .[0] | sub("^database-fingerprint-"; "")
+  ' <<< "$snapshot")" || die 'Restic snapshot does not match the requested database run'
+  readback="$(restic_command dump "$snapshot_id" /database.dump | sha256sum | cut -d' ' -f1)" ||
+    die 'Restic snapshot readback failed'
+  restic_require_identity
+  [[ "$readback" =~ ^[a-f0-9]{64}$ ]] || die 'Invalid Restic readback digest'
+  jq -cn --arg repositoryId "$restic_repository_id" --arg snapshotId "$snapshot_id" \
+    --arg databaseFingerprint "$fingerprint" --arg dumpSha256 "$readback" \
+    '{repositoryId:$repositoryId,snapshotId:$snapshotId,databaseFingerprint:$databaseFingerprint,dumpSha256:$dumpSha256}'
+}
+
 assert_restore_resource_absent(){
   local kind="$1" resource="$2" status=0
   podman "$kind" exists "$resource" || status=$?
@@ -640,14 +895,48 @@ case "${1:-}" in
     require_quiesced
     printf '{"databaseFingerprint":"%s"}\n' "$database_hash"
     ;;
-  backup-locked)
-    backup_directory "$2"
-    [[ "$3" =~ ^age1[0-9a-z]+$ ]] || die 'Provide an age public recipient, not a private key'
-    backup_artifact "$2" "$3" "${10:-}"
+  restic-init-locked)
+    restic_initialize "$2"
     ;;
-  drill)
-    [[ ( $# == 4 || $# == 6 || $# == 13 ) && "$4" == --approved && "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" ]] ||
-      die 'Usage: drill /absolute/backup/directory /absolute/private/age-identity --approved [--candidate-full-image IMAGE@sha256:DIGEST [--candidate-api-ready --candidate-runtime-settings /absolute/private/runtime.env --candidate-introspection-secret-file /absolute/private/secret --candidate-auth-secret-file /absolute/private/auth-secret]]'
+  restic-probe-locked)
+    restic_probe "$2"
+    ;;
+  restic-check-locked)
+    restic_inspect check "$2"
+    ;;
+  restic-snapshots-locked)
+    restic_inspect snapshots "$2"
+    ;;
+  restic-backup-locked)
+    backup_restic "$2" "$3"
+    ;;
+  restic-verify-run)
+    [[ $# == 3 && "$3" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]] ||
+      die 'Restic recovery requires a revision and run ID'
+    restic_revision "$2"
+    restic_require_identity
+    recovered="$(restic_snapshot_for_run "codexia-run-$3")" || die 'Cannot observe Restic run recovery state'
+    if jq -e 'type == "array" and length == 0' <<< "$recovered" >/dev/null; then
+      jq -cn --arg repositoryId "$restic_repository_id" '{repositoryId:$repositoryId,found:false}'
+    else
+      jq -e 'type == "array" and length == 1 and (.[0].id | test("^[a-f0-9]{64}$"))' <<< "$recovered" >/dev/null ||
+        die 'Restic run recovery is ambiguous'
+      proof="$(restic_snapshot_proof "$2" "$3" "$(jq -er '.[0].id' <<< "$recovered")")" ||
+        die 'Restic run recovery proof failed'
+      restic_apply_retention false
+      jq -ec '. + {found:true}' <<< "$proof"
+    fi
+    ;;
+  drill|restic-drill)
+    [[ ( $# == 4 || $# == 6 || $# == 13 ) && "$4" == --approved ]] ||
+      die 'Restore drill requires explicit approval'
+    if [[ "$operation" == restic-drill ]]; then
+      [[ "$2" =~ ^[1-9][0-9]*$ && "$3" =~ ^[a-f0-9]{64}$ ]] ||
+        die 'Usage: restic-drill REVISION SNAPSHOT_ID --approved [candidate verification options]'
+    else
+      [[ "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" ]] ||
+        die 'Usage: drill /absolute/backup/directory /absolute/private/age-identity --approved [candidate verification options]'
+    fi
     candidate=; candidate_api_ready=false; candidate_runtime_settings=
     if [[ $# -ge 6 ]]; then
       [[ "$5" == --candidate-full-image && "${CODEXIA_IMAGE_REPOSITORY:-}" =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/codexia-backend$ &&
@@ -708,17 +997,38 @@ case "${1:-}" in
       [[ "$candidate_auth_secret" =~ ^[!-~]{32,512}$ ]] ||
         die 'Candidate root auth secret has an invalid format'
     fi
-    backup_directory "$2" read
-    identity_mode="$(stat -Lc '%a' -- "$3")"
-    identity_owner="$(stat -Lc '%u' -- "$3")"
-    [[ "$identity_mode" == 400 || "$identity_mode" == 600 ]] || die 'Recovery identity must be mode 0400 or 0600'
-    [[ "$identity_owner" == "$(id -u)" ]] || die 'Recovery identity must be owned by the current recovery user'
-    dir="$(realpath -- "$2")"
-    # Validate fixed ciphertext names, never execute filenames from the checksum file.
-    artifact_hash="$(validate_artifact "$dir")"
-    manifest="$(age -d -i "$3" "$dir/manifest.age")"
-    mapfile -t fields <<< "$manifest"
-    [[ "${#fields[@]}" == 2 && "${fields[0]}" =~ ^codexia-backup/v[34]$ && "${fields[1]}" =~ ^[0-9a-f]{64}$ ]] || die 'Invalid decrypted backup manifest'
+    if [[ "$operation" == restic-drill ]]; then
+      restic_revision "$2"
+      restic_require_identity
+      snapshot_id="$3"
+      snapshot="$(restic_command cat snapshot "$snapshot_id")" || die 'Cannot read the selected Restic snapshot'
+      restic_run_id="$(jq -er '
+        [.tags[] | select(test("^codexia-run-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"))]
+        | select(length == 1) | .[0] | sub("^codexia-run-"; "")
+      ' <<< "$snapshot")" || die 'Snapshot does not identify one Codexia backup run'
+      restic_proof="$(restic_snapshot_proof "$2" "$restic_run_id" "$snapshot_id")"
+      fingerprint="$(jq -er '
+        select(.paths == ["/database.dump"] and (.tags | index("codexia")))
+        | [.tags[] | select(test("^database-fingerprint-[a-f0-9]{64}$"))]
+        | select(length == 1) | .[0] | sub("^database-fingerprint-"; "")
+      ' <<< "$snapshot")" || die 'Snapshot lacks a unique Codexia database fingerprint'
+      [[ "$(jq -er '.databaseFingerprint' <<< "$restic_proof")" == "$fingerprint" ]] ||
+        die 'Restic snapshot fingerprint and readback proof differ'
+      restic_dump_sha="$(jq -er '.dumpSha256' <<< "$restic_proof")"
+      fields=(codexia-backup/v4 "$fingerprint")
+    else
+      backup_directory "$2" read
+      identity_mode="$(stat -Lc '%a' -- "$3")"
+      identity_owner="$(stat -Lc '%u' -- "$3")"
+      [[ "$identity_mode" == 400 || "$identity_mode" == 600 ]] || die 'Recovery identity must be mode 0400 or 0600'
+      [[ "$identity_owner" == "$(id -u)" ]] || die 'Recovery identity must be owned by the current recovery user'
+      dir="$(realpath -- "$2")"
+      # Validate fixed ciphertext names, never execute filenames from the checksum file.
+      artifact_hash="$(validate_artifact "$dir")"
+      manifest="$(age -d -i "$3" "$dir/manifest.age")"
+      mapfile -t fields <<< "$manifest"
+      [[ "${#fields[@]}" == 2 && "${fields[0]}" =~ ^codexia-backup/v[34]$ && "${fields[1]}" =~ ^[0-9a-f]{64}$ ]] || die 'Invalid decrypted backup manifest'
+    fi
     suffix="$(cat /proc/sys/kernel/random/uuid)"
     db="codexia-restore-drill-$suffix"; data="$db-data"
     api_name="$db-api"; api_created=false; api_runtime_dir=''
@@ -820,8 +1130,11 @@ case "${1:-}" in
     done
     podman exec "$db" psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d codexia -c 'SELECT 1' >/dev/null || die 'Isolated DB not ready on final loopback listener'
     podman exec "$db" psql -X -v ON_ERROR_STOP=1 -U postgres -d codexia -c 'CREATE ROLE codexia; CREATE ROLE codexia_admin; CREATE ROLE codexia_owner NOLOGIN NOINHERIT;' >/dev/null
-    age -d -i "$3" "$dir/database.dump.age" |
-      podman exec -i "$db" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d codexia
+    if [[ "$operation" == restic-drill ]]; then
+      restic_command dump "$snapshot_id" /database.dump
+    else
+      age -d -i "$3" "$dir/database.dump.age"
+    fi | podman exec -i "$db" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d codexia
     restored_database_hash="$(manifest_format="${fields[0]}" db_fingerprint "$db" postgres)" || die 'Could not retrieve restored database fingerprint'
     [[ "$restored_database_hash" == "${fields[1]}" ]] || die 'Restored database logical fingerprint mismatch'
     if [[ -n "$candidate" ]]; then
@@ -830,9 +1143,17 @@ case "${1:-}" in
     fi
     cleanup_restore_resources
     trap - EXIT
-    [[ "$(validate_artifact "$dir")" == "$artifact_hash" ]] || die 'Backup artifact changed during the restore drill'
-    printf 'Isolated restore verified: database fingerprint matches\n'
-    printf 'Verified checksum manifest sha256: %s\n' "$artifact_hash"
+    if [[ "$operation" == restic-drill ]]; then
+      restic_require_identity
+      [[ "$(restic_command cat snapshot "$snapshot_id")" == "$snapshot" ]] || die 'Restic snapshot changed during restore drill'
+      printf 'Isolated restore verified: database fingerprint matches\n'
+      printf 'Verified Restic repository ID: %s\nVerified Restic snapshot ID: %s\n' "$restic_repository_id" "$snapshot_id"
+      printf 'Verified Restic dump sha256: %s\n' "$restic_dump_sha"
+    else
+      [[ "$(validate_artifact "$dir")" == "$artifact_hash" ]] || die 'Backup artifact changed during the restore drill'
+      printf 'Isolated restore verified: database fingerprint matches\n'
+      printf 'Verified checksum manifest sha256: %s\n' "$artifact_hash"
+    fi
     printf 'Verified database logical sha256: %s\n' "${fields[1]}"
     if [[ "$candidate_api_ready" == true ]]; then printf 'Isolated candidate API readiness verified\n'; fi
     ;;
@@ -857,5 +1178,5 @@ case "${1:-}" in
     backup_directory "$2" read
     restore_database "$(realpath -- "$2")" "$3"
     ;;
-  *) die 'Use backup-locked, the explicitly approved drill, or the approved restore';;
+  *) die 'Use the Restic runner, the explicitly approved drill, or the approved restore';;
 esac

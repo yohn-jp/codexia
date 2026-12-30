@@ -120,18 +120,18 @@ test('a zero-diff schema observation is valid during first activation without sc
   assert.equal(vars.codexia_expected_schema_change.steps, 0);
 });
 
-test('a destructive schema plan never omits backup', () => {
-  assert.throws(
-    () =>
-      deployAnsibleVariables({
-        ...updateBase,
-        admitted: admittedFor('update'),
-        schemaPlan: { ...schemaPlan, destructive: true },
-        schemaChangeApproved: true,
-        backupOmissionApproved: true,
-      }),
-    /destructive/u,
-  );
+test('a destructive schema plan requires both approvals to omit backup', () => {
+  const input = {
+    ...updateBase,
+    admitted: admittedFor('update'),
+    schemaPlan: { ...schemaPlan, destructive: true },
+    backupOmissionApproved: true,
+  };
+  assert.throws(() => deployAnsibleVariables(input));
+  const vars = deployAnsibleVariables({ ...input, schemaChangeApproved: true });
+  assert.equal(vars.codexia_backup_omission_approved, true);
+  assert.equal(vars.codexia_database_schema_change_approved, true);
+  assert.equal(vars.codexia_expected_schema_change.destructive, true);
 });
 
 test('a held schema change resumes only as the residual plan of the exact retained journal', () => {

@@ -279,7 +279,7 @@ const afterIngressDigest = plan =>
 function describeSchemaPlan(schemaPlan) {
   if (!schemaPlan) return [];
   return [
-    `DB差分: ${schemaPlan.steps}件（破壊的変更: ${schemaPlan.destructive ? 'あり・バックアップ必須' : 'なし'}）`,
+    `DB差分: ${schemaPlan.steps}件（破壊的変更: ${schemaPlan.destructive ? 'あり・明示承認が必要' : 'なし'}）`,
     ...(schemaPlan.changes ?? []).map(change => `DB変換/対象: ${change}`),
     ...(schemaPlan.operations ?? []).map(({ schema, type, operation, path }) => `DB SQL差分: ${schema} ${operation} ${type} ${path}`),
   ];
@@ -458,7 +458,7 @@ const API_EPOCH_NOTICE = Object.freeze([
 const describeApprovalRisks = plan => [
   ...(plan.requiredApprovals.includes('api-epoch-upgrade') ? API_EPOCH_NOTICE : []),
   ...(plan.requiredApprovals.includes('backup-omission')
-    ? ['更新前バックアップなし。DB変更後の障害では旧データを復元できない場合があります。']
+    ? ['更新前バックアップなし。破壊的DB変更でデータが失われる場合があり、障害時も旧データを復元できない可能性があります。']
     : []),
 ];
 
@@ -1268,6 +1268,11 @@ export async function runLocalBootstrap({ command, deps }) {
             reviewed.blockers.every(code => ['approval-required', 'unconverged-tunnel-ingress'].includes(code))
               ? {
                   digest: stablePlanDigest(reviewed),
+                  approvalId: reviewed.requiredApprovals.includes('backup-omission')
+                    ? 'r8-without-backup'
+                    : reviewed.requiredApprovals.includes('api-epoch-upgrade')
+                      ? 'r8-api-epoch'
+                      : 'cloudflare-r8',
                   details: [
                     ...ingressDetails,
                     `Backend 認定候補: ${release.summary.backendImage}`,
@@ -1294,7 +1299,7 @@ export async function runLocalBootstrap({ command, deps }) {
                 : {}),
               ...(batch
                 ? {
-                    id: 'cloudflare-r8',
+                    id: batch.approvalId,
                     title: 'Cloudflareと通常更新の差分を一括承認',
                     question: '表示したCloudflare、Frontend、Backend、DBの変更を一括で承認しますか？',
                     batch,

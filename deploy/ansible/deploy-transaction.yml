@@ -329,8 +329,7 @@
       - (codexia_expected_schema_change | default(none)) is mapping
       - codexia_expected_schema_change.steps is integer
       - codexia_expected_schema_change.destructive is boolean
-      - not (codexia_expected_schema_change.destructive and (codexia_backup_omission_approved | default(false) | bool))
-      # DDL is applied only under the explicit approval.
+      # DDL is applied only under explicit approval. A zero-step plan still binds the observed catalog.
       - (codexia_expected_schema_change.steps > 0) == (codexia_database_schema_change_approved | default(false) | bool)
       - codexia_expected_schema_change.planDigest is match('^sha256:[a-f0-9]{64}$')
       - codexia_expected_schema_change.stepsDigest is match('^sha256:[a-f0-9]{64}$')

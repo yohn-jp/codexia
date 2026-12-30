@@ -1779,28 +1779,35 @@ model DocumentRevisionPageResponse {
 }
 
 model BackupDestinationView {
-  provider: "aws-s3" | "s3-compatible";
-  endpoint: string;
-  region: string;
-  bucket: string;
+  provider: "aws-s3" | "s3-compatible" | "sftp" | "google-drive";
+  endpoint: string | null;
+  region: string | null;
+  bucket: string | null;
   prefix: string;
-  addressing: "path-style" | "virtual-hosted-style";
-  credentialMode: "operator-role" | "sealed-access-key";
+  addressing: "path-style" | "virtual-hosted-style" | null;
+  host?: string;
+  port?: int32;
+  username?: string;
+  folderName?: string;
+  folderId?: string;
+  credentialMode: "operator-role" | "sealed-access-key" | "sealed-sftp-key" | "google-device";
   credentialConfigured: boolean;
   offVmPolicy: "required" | "secondary";
   retentionRequest?: JsonObject;
-  schedule: "disabled";
+  schedule: "disabled" | "maintenance-window";
   revision: int32;
   ...Record<never>;
 }
 
 model BackupConfigView {
-  provider: "aws-s3" | "s3-compatible" | null;
+  provider: "aws-s3" | "s3-compatible" | "sftp" | "google-drive" | null;
   endpoint: string | null;
   region: string | null;
   bucket: string | null;
   prefix: string | null;
   credentialConfigured: boolean;
+  scheduleWindowAvailable: boolean;
+  googleDriveAvailable: boolean;
   revision: int32;
   draft?: BackupDestinationView | null;
   active?: BackupDestinationView | null;
@@ -1846,7 +1853,7 @@ model AwsS3BackupConfigDraft {
   prefix: BackupPrefix;
   credentialMode: "operator-role" | "sealed-access-key";
   addressing?: "virtual-hosted-style";
-  schedule?: "disabled";
+  schedule?: "disabled" | "maintenance-window";
   @extension("writeOnly", true)
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
   @minLength(1) @maxLength(128) @pattern("^[\\x21-\\x7e]+$")
@@ -1859,6 +1866,10 @@ model AwsS3BackupConfigDraft {
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
   @minLength(1) @maxLength(4096) @pattern("^[\\x21-\\x7e]+$")
   sessionToken?: string;
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "write-only; store outside this VM for independent restore; never return, persist in browser storage, or include in logs")
+  @minLength(32) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
+  resticPassword: string;
   offVmPolicy: "required" | "secondary";
   retentionRequest?: BackupRetentionRequest;
   ...Record<never>;
@@ -1872,7 +1883,7 @@ model CompatibleS3BackupConfigDraft {
   prefix: BackupPrefix;
   credentialMode: "operator-role" | "sealed-access-key";
   addressing?: "path-style";
-  schedule?: "disabled";
+  schedule?: "disabled" | "maintenance-window";
   @extension("writeOnly", true)
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
   @minLength(1) @maxLength(128) @pattern("^[\\x21-\\x7e]+$")
@@ -1885,6 +1896,61 @@ model CompatibleS3BackupConfigDraft {
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
   @minLength(1) @maxLength(4096) @pattern("^[\\x21-\\x7e]+$")
   sessionToken?: string;
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "write-only; store outside this VM for independent restore; never return, persist in browser storage, or include in logs")
+  @minLength(32) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
+  resticPassword: string;
+  offVmPolicy: "required" | "secondary";
+  retentionRequest?: BackupRetentionRequest;
+  ...Record<never>;
+}
+
+@maxLength(253) @pattern("^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$")
+scalar BackupSftpHost extends string;
+
+@pattern("^[A-Za-z0-9._-]{1,64}$")
+scalar BackupSftpUsername extends string;
+
+model SftpBackupConfigDraft {
+  provider: "sftp";
+  host: BackupSftpHost;
+  @minValue(1) @maxValue(65535)
+  port: int32;
+  username: BackupSftpUsername;
+  prefix: BackupPrefix;
+  credentialMode: "sealed-sftp-key";
+  schedule?: "disabled" | "maintenance-window";
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
+  @minLength(1) @maxLength(16384)
+  sftpPrivateKey: string;
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
+  @maxLength(1024)
+  sftpKeyPassphrase?: string;
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "write-only; store outside this VM for independent restore; never return, persist in browser storage, or include in logs")
+  @minLength(32) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
+  resticPassword: string;
+  offVmPolicy: "required" | "secondary";
+  retentionRequest?: BackupRetentionRequest;
+  ...Record<never>;
+}
+
+model GoogleDriveBackupConfigDraft {
+  provider: "google-drive";
+  prefix: BackupPrefix;
+  credentialMode: "google-device";
+  schedule?: "disabled" | "maintenance-window";
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "one-time Owner-bound authorization handle; never store or log")
+  @minLength(36) @maxLength(36)
+  @pattern("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+  googleFlowId: string;
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "write-only; store outside this VM for independent restore; never return, persist in browser storage, or include in logs")
+  @minLength(32) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
+  resticPassword: string;
   offVmPolicy: "required" | "secondary";
   retentionRequest?: BackupRetentionRequest;
   ...Record<never>;
@@ -1894,6 +1960,32 @@ model CompatibleS3BackupConfigDraft {
 union BackupConfigDraftRequest {
   AwsS3: AwsS3BackupConfigDraft,
   CompatibleS3: CompatibleS3BackupConfigDraft,
+  Sftp: SftpBackupConfigDraft,
+  GoogleDrive: GoogleDriveBackupConfigDraft,
+}
+
+model BackupGoogleDeviceRequest {
+  @minValue(0) @maxValue(2147483646)
+  revision: int32;
+  ...Record<never>;
+}
+
+model BackupGoogleDeviceResponse {
+  flowId: BackupResourceId;
+  verificationUrl: "https://www.google.com/device";
+  @pattern("^[A-Za-z0-9-]{4,32}$")
+  userCode: string;
+  expiresAt: utcDateTime;
+  @minValue(1) @maxValue(60)
+  intervalSeconds: int32;
+  ...Record<never>;
+}
+
+model BackupGoogleDevicePollResponse {
+  state: "pending" | "authorized" | "denied" | "failed" | "expired";
+  @minValue(1) @maxValue(60)
+  retryAfterSeconds?: int32;
+  ...Record<never>;
 }
 
 model BackupOperationReceipt {

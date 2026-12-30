@@ -6,13 +6,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { backendImageName } from '../../github/repository.mjs';
 import { runApplicationLifecycle, schemaBindingsForDeploy, seedDatabaseSentinel } from './fixture-app.mjs';
 import { runBetterAuthLifecycle } from './fixture-auth.mjs';
-import {
-  activateBackupDestination,
-  verifyBackupHost,
-  verifyPrivateBackupSocket,
-  verifyProductionRestore,
-  verifyS3Restore,
-} from './fixture-backup.mjs';
 import { cleanupHost, setupHost, verifyUninstall } from './fixture-host.mjs';
 import { createManagementFixture } from './fixture-management.mjs';
 import { createFixtureProcess, must } from './fixture-process.mjs';
@@ -153,11 +146,6 @@ Object.freeze(
     runApplicationLifecycle: () => runApplicationLifecycle(ctx),
     schemaBindingsForDeploy: key => schemaBindingsForDeploy(ctx, key),
     seedDatabaseSentinel: () => seedDatabaseSentinel(ctx),
-    verifyPrivateBackupSocket: () => verifyPrivateBackupSocket(ctx),
-    activateBackupDestination: () => activateBackupDestination(ctx),
-    verifyBackupHost: (...args) => verifyBackupHost(ctx, ...args),
-    verifyS3Restore: (...args) => verifyS3Restore(ctx, ...args),
-    verifyProductionRestore: (...args) => verifyProductionRestore(ctx, ...args),
     runDeploy,
     observeRuntime,
   }),
@@ -167,6 +155,7 @@ async function runDeploy(
   key,
   {
     approved = false,
+    omitBackup = false,
     faultPath,
     stage = `deploy-${key}-${randomUUID()}`,
     varsFile,
@@ -186,6 +175,7 @@ async function runDeploy(
     codexia_lifecycle_candidate_key: key,
     codexia_initial_install_approved: approved,
     codexia_database_initialization_approved: approved,
+    ...(omitBackup ? { codexia_backup_omission_approved: true } : {}),
     ...(faultPath ? { codexia_lifecycle_fault_path: faultPath } : {}),
   };
   // Historical source is used solely to establish its own pre-existing fixture; never run its OCI through the current planner.

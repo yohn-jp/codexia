@@ -307,7 +307,7 @@ STATEMENT: >>>
 - [Backup ConsoleのTypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/routes-backup-console.tsp) が定義する操作を、Fastifyのバックアップ管理プラグインが登録する。公開ワイヤはTypeSpecから一意に生成し、認証宣言・受付条件の既存認可およびAPIの実行時契約との一致を要求する。手書きの乖離注記や時点ごとの適合状態を第二正本にしない。バックアップ実行基盤の有効化手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, バックアップ管理画面の設定] を参照する。
 - 秘密を含む入力は書き込み専用とし、公開契約の例やScalarへ秘密値を含めない。
 - `202`のprobe・activate・manual backup要求は`operationId`/`probeId`/`runId`を返し、成功は**実executor receiptをGETで再取得して**初めて判断する。別にPOST本番復元エンドポイントは存在しない。
-- 異常系として401/403/404/409/412/422/429/503と、重複/応答不明、S3 credential失効、metadata SSRF、bucket越境、CSRF、owner session expirationを実APIで検証する。
+- 異常系として401/403/404/409/412/422/429/503と、重複/応答不明、S3 credential失効、暗黙のmetadata資格取得の禁止、bucket越境、CSRF、owner session expirationを実APIで検証する。
 <<<
 
 [[/SECTION]]

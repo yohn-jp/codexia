@@ -123,7 +123,7 @@ STATEMENT: >>>
 | backup暗号文と独立receipt | 独立保管先と保護された運用記録。利用可能な復旧点を実証する | CI artifactを唯一の復旧点にしない |
 | 復旧鍵、復旧用read権限、復元に不可欠なruntime秘密 | 復旧担当の独立秘密管理／隔離復旧ホスト。実VMやGitHub喪失時にも取得可能 | Consoleからの読出し、Actionsへの常設、Bootstrap専用S3 escrow |
 
-バックアップの正本は [LINK: DOC-DEPLOYMENT-BACKUP, Backup]。初回運用受入前にREQ-DATA-005を完遂し、PostgreSQL単独のage暗号化・S3経路へ収束する。旧v2/history形式との恒久併存・互換readerを要求しない。既存保全物や独立復旧資格を無断破棄しない。
+バックアップの正本は [LINK: DOC-DEPLOYMENT-BACKUP, Backup]。初回運用受入前にREQ-DATA-005を完遂し、PostgreSQL単独のRestic暗号化・外部保存経路へ収束する。旧v2/history形式との恒久併存・互換readerを要求しない。既存保全物や独立復旧資格を無断破棄しない。
 <<<
 
 [[/SECTION]]
@@ -384,7 +384,7 @@ STATEMENT: >>>
 - 子処理が承認済みの完了を明示的に報告した場合だけ、rootの親がVM内を削除する。終了状態だけでは削除しない。
 - unitとサービスアカウントのプロセスが停止したことを確認してから、アカウントとhome（rootless Podmanのvolume、秘密、State、VM内backup）、製品名を持つroot所有の固定パスを削除する。`/usr/bin/cloudflared` はOSパッケージや他サービスと共用の場合があるため削除しない。
 
-DBと原稿はVM内のデータとともに削除され、復元できない。撤去はbackupの取得を必須条件にせず、削除前に作品ごとのオープンエクスポートとVM外backupを案内する。VM外backup、age鍵、`/usr/bin/cloudflared`、OSの依存パッケージ、Bootstrapパッケージは残す。
+DBと原稿はVM内のデータとともに削除され、復元できない。撤去はbackupの取得を必須条件にせず、削除前に作品ごとのオープンエクスポートとVM外backupを案内する。VM外backup、独立復元情報、`/usr/bin/cloudflared`、OSの依存パッケージ、Bootstrapパッケージは残す。
 
 Stateの資格がないVMでは、退避Stateがなく、製品の既定graphrootのPodmanがStateを保持するPostgreSQL volumeの不在を報告した場合に限り、Cloudflare資源を変更せずVM内を削除する。それ以外と、資格があるのにStateを読めない場合は停止し、何も削除しない。
 

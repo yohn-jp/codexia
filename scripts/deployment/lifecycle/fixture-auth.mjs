@@ -366,18 +366,15 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   assert.equal(await checksums(release, quadlet), prior);
   await observe('better-auth-same-digest', 'auth-primary', primary);
   await setState('better_auth_same_digest', 'PASS', 'same release, settings, auth schema and owner session');
-  await ctx.verifyPrivateBackupSocket();
-  await observeRuntime('private-backup-socket-restart', 'auth-primary');
-  await ctx.activateBackupDestination();
   token = bearer((await authFixture(['refresh', ios, owner], session)).stdout);
   assert.deepEqual(await authProof(primary), proof);
 
-  await runDeploy('auth-update', { stage: 'auth-compatible-update' });
+  await runDeploy('auth-update', { stage: 'auth-compatible-update', omitBackup: true });
   await observe('better-auth-compatible-update', 'auth-update', update);
   await setState('better_auth_compatible_update', 'PASS', 'alternate OCI digest with the same auth schema and owner session');
 
   prior = await checksums(release, quadlet);
-  const failed = await rejectDeploy('auth-failed', { stage: 'auth-failed-candidate' });
+  const failed = await rejectDeploy('auth-failed', { stage: 'auth-failed-candidate', omitBackup: true });
   assert.ok(
     Number.isInteger(failed.code) && failed.code > 0 && !failed.signal && !failed.error,
     'Deliberately failing Better Auth candidate unexpectedly deployed',

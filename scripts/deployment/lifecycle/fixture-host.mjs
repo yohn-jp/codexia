@@ -16,7 +16,6 @@ const exists = file =>
   );
 const output = async result => (await result).stdout.trim();
 const status = async result => (await result).code;
-const mountPath = ctx => join(ctx.fixtureHome, '.local/state/codexia-backup-mount');
 const sudo = (ctx, args, options) => ctx.run('sudo', args, options);
 const keygen = (ctx, path) => ctx.run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', path]);
 const fail = message => {
@@ -34,9 +33,8 @@ async function checkHost(ctx) {
   if (env.GITHUB_ACTIONS !== 'true') await unavailable(ctx, 'execution is not on an isolated GitHub Actions runner');
   if ((await output(ctx.run('lsb_release', ['-rs'], { allowFailure: true }))) !== '26.04')
     await unavailable(ctx, 'runner is not Ubuntu 26.04');
-  if (!(await exists('/dev/fuse'))) await unavailable(ctx, 'FUSE device is unavailable for the required SSHFS backup endpoint');
   const commands =
-    'sudo podman systemctl loginctl ssh ssh-keygen sshfs fusermount3 ansible-playbook age age-keygen newuidmap newgidmap fuse-overlayfs slirp4netns pasta ip findmnt flock sha256sum sync stat getent mountpoint curl lsb_release node';
+    'sudo podman systemctl loginctl ssh ssh-keygen ansible-playbook newuidmap newgidmap fuse-overlayfs slirp4netns pasta ip findmnt flock sha256sum sync stat getent curl lsb_release node';
   for (const name of commands.split(' ')) {
     const candidates = (env.PATH ?? '')
       .split(delimiter)
@@ -244,131 +242,7 @@ async function bootstrap(ctx) {
   });
 }
 
-async function mountBackup(ctx) {
-  const { state: s, tmp, fixtureHome: home, fixtureUser: user, env } = ctx;
-  const install = (mode, from, dest) => sudo(ctx, ['install', '-o', user, '-g', user, '-m', mode, from, dest]);
-  await ctx.podman(['network', 'create', 'codexia-lifecycle-backup']);
-  const key = join(tmp, 'backup_key');
-  await keygen(ctx, key);
-  s.buildContext = join(home, '.local/state/codexia-lifecycle-build');
-  const fixtureDir = env.CODEXIA_LIFECYCLE_FIXTURE_DIR;
-  if (!fixtureDir) fail('SSHFS fixture archive is required');
-  await ctx.run(process.execPath, [join(ctx.repoRoot, 'scripts/verification/artifacts/sshfs-fixture.mjs'), fixtureDir]);
-  const manifest = JSON.parse(await read(join(fixtureDir, 'manifest.json')));
-  await ctx.rootless('mkdir', ['-p', s.buildContext]);
-  const authorized = join(s.buildContext, 'authorized_keys');
-  const archive = join(s.buildContext, 'sshfs-fixture.tar');
-  await install('0600', `${key}.pub`, authorized);
-  await ctx.podman(['unshare', 'chown', '1000:1000', authorized]);
-  await install('0644', join(fixtureDir, 'sshfs-fixture.tar'), archive);
-  await ctx.podman(['load', '--input', archive], { stdoutFile: join(tmp, 'sshfs-load.log'), stderrFile: join(tmp, 'sshfs-load.log') });
-  const imageId = await output(ctx.podman(['image', 'inspect', manifest.image, '--format', '{{.Id}}']));
-  if (!/^(sha256:)?[a-f0-9]{64}$/.test(imageId) || imageId.replace(/^sha256:/, '') !== manifest.imageId.replace(/^sha256:/, ''))
-    fail('Imported SSHFS image ID differs from producer');
-  const container = 'codexia-backup-sshfs';
-  const alias = 'codexia-backup-fixture';
-  s.backupMount = mountPath(ctx);
-  await ctx.podman([
-    'run',
-    '-d',
-    '--name',
-    container,
-    '--network',
-    'codexia-lifecycle-backup',
-    '-p',
-    '127.0.0.1:2222:2222',
-    '--volume',
-    `${authorized}:/home/codexia-backup/.ssh/authorized_keys:ro`,
-    '--health-cmd',
-    'test -s /etc/ssh/fixture-host-keys/ssh_host_ed25519_key.pub',
-    '--health-interval',
-    '1s',
-    '--health-start-period',
-    '5s',
-    '--health-retries',
-    '3',
-    manifest.image,
-  ]);
-  await ctx.rootless('mkdir', ['-p', join(home, '.ssh'), s.backupMount]);
-  await ctx.rootless('chmod', ['0700', join(home, '.ssh')]);
-  await install('0600', key, join(home, '.ssh/codexia-backup-key'));
-  const ssh = join(tmp, 'ssh-config');
-  await put(
-    ssh,
-    [
-      `Host ${alias}`,
-      '  HostName 127.0.0.1',
-      '  Port 2222',
-      '  User codexia-backup',
-      `  IdentityFile ${join(home, '.ssh/codexia-backup-key')}`,
-      '  IdentitiesOnly yes',
-      `  HostKeyAlias ${alias}`,
-      `  UserKnownHostsFile ${join(home, '.ssh/known_hosts')}`,
-      '  StrictHostKeyChecking yes',
-      '',
-    ].join('\n'),
-  );
-  const config = join(home, '.ssh/config');
-  await install('0600', ssh, config);
-  const pub = '/etc/ssh/fixture-host-keys/ssh_host_ed25519_key.pub';
-  if (
-    (await status(
-      ctx.rootless('/usr/bin/timeout', ['30s', '/usr/bin/podman', 'wait', '--interval', '250ms', '--condition', 'healthy', container], {
-        allowFailure: true,
-      }),
-    )) !== 0 ||
-    (await status(ctx.podman(['exec', container, 'test', '-s', pub], { allowFailure: true }))) !== 0
-  ) {
-    const result = await ctx.podman(['logs', '--tail', '50', container], { allowFailure: true });
-    const log = join(tmp, 'sshfs-key.log');
-    await put(log, result.stdout + result.stderr);
-    await ctx.redactLog(log, join(ctx.logsDir, 'sshfs-key-bounded.log'));
-    fail('Prebuilt SSHFS fixture did not generate its SSH host key');
-  }
-  const knownHosts = join(tmp, 'known_hosts');
-  await put(knownHosts, `${alias} ${await output(ctx.podman(['exec', container, 'cat', pub]))}\n`);
-  await install('0600', knownHosts, join(home, '.ssh/known_hosts'));
-  await ctx.rootless('ssh', ['-F', config, '-o', 'BatchMode=yes', alias, 'true']);
-  s.fixtureIp = await output(ctx.podman(['inspect', '--format', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', container]));
-  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(s.fixtureIp)) {
-    s.fixtureIp = '';
-    fail('SSHFS container has no verifiable isolated address');
-  }
-  await sudo(ctx, ['tee', '-a', '/etc/hosts'], { input: `${s.fixtureIp} ${alias}\n` });
-  if (!(await output(ctx.run('getent', ['ahosts', alias]))).split('\n').some(line => line.split(/\s+/)[0] === s.fixtureIp))
-    fail('SSHFS fixture hostname did not resolve to its isolated container address');
-  const sshfs = await ctx.rootless(
-    'sshfs',
-    [`codexia-backup@${alias}:/backups`, s.backupMount, '-o', 'reconnect', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3'],
-    { allowFailure: true },
-  );
-  if (sshfs.code !== 0) {
-    const log = join(tmp, 'sshfs.log');
-    await put(log, sshfs.stderr);
-    await ctx.redactLog(log, join(ctx.logsDir, 'sshfs-bounded.log'));
-    if (/fuse|operation not permitted|permission denied/i.test(sshfs.stderr))
-      await unavailable(ctx, 'SSHFS mount capability is unavailable on this hosted runner');
-    fail('SSHFS mounting failed');
-  }
-  s.backupMounted = true;
-  await ctx.rootless('mountpoint', ['-q', s.backupMount]);
-  await ctx.setState(
-    'backup_remote_filesystem',
-    'IN_PROGRESS',
-    'isolated SSHFS container mounted; waiting for the canonical deployment backup',
-  );
-  return manifest;
-}
-
-async function prepareAgeRecipient(ctx) {
-  const { state: s, tmp } = ctx;
-  const identity = join(tmp, 'age-identity');
-  await ctx.run('age-keygen', ['-o', identity]);
-  s.backupRecipient = (await read(identity)).match(/^# public key: (.+)$/m)?.[1];
-  if (!s.backupRecipient) fail('backup age key did not include a public recipient');
-}
-
-async function mirror(ctx, manifest) {
+async function mirror(ctx) {
   const { state: s, tmp, fixtureUser: user, fixtureHome: home } = ctx;
   const lifecycle = join(ctx.repoRoot, 'scripts/deployment/lifecycle/app.mjs');
   const candidateStarted = ctx.now();
@@ -422,7 +296,6 @@ async function mirror(ctx, manifest) {
   const dbName = await inspect('{{.ImageName}}');
   const dbId = await inspect('{{.Image}}');
   const dbDigests = JSON.parse(await imageInspect(dbName, '{{json .RepoDigests}}'));
-  const sshfsId = await imageInspect(manifest.image, '{{.Id}}');
   const registryId = await imageInspect(registry, '{{.Id}}');
   await ctx.updateReport(r => {
     r.updatedAt = new Date().toISOString();
@@ -433,21 +306,6 @@ async function mirror(ctx, manifest) {
         imageId: dbId,
         repoDigests: dbDigests,
         sourceIdentity: 'deploy/quadlet/codexia-db.container pinned upstream OCI reference',
-      },
-      {
-        role: 'backup-sshfs-server',
-        image: manifest.image,
-        imageId: sshfsId,
-        sourceIdentity: {
-          kind: 'same-run prebuilt artifact',
-          sourceSha: manifest.sourceSha,
-          runId: manifest.runId,
-          runAttempt: manifest.runAttempt,
-          archiveSha256: manifest.archiveSha256,
-          baseImage: manifest.baseImage,
-          dockerfileSha256: manifest.dockerfileSha256,
-          entrypointSha256: manifest.entrypointSha256,
-        },
       },
       { role: 'disposable-registry', image: registry, imageId: registryId, sourceIdentity: 'upstream OCI immutable digest' },
     ];
@@ -479,10 +337,6 @@ export async function setupHost(ctx) {
   });
   await bootstrap(ctx);
   await ctx.phase('host_bootstrap', started);
-  const sshfsStarted = ctx.now();
-  const manifest = await mountBackup(ctx);
-  await ctx.phase('sshfs_fixture', sshfsStarted);
-  await prepareAgeRecipient(ctx);
   const prefetchWaitStarted = ctx.now();
   const prefetched = await s.backendPrefetch.wait();
   s.backendPrefetch = undefined;
@@ -495,16 +349,12 @@ export async function setupHost(ctx) {
   }
   await ctx.phase('backend_prefetch_elapsed', prefetchStarted);
   await ctx.phase('backend_prefetch_join_wait', prefetchWaitStarted);
-  await mirror(ctx, manifest);
+  await mirror(ctx);
 }
 
 /** After the lifecycle succeeded, the product removal runs on the same real host: refusal, removal and rerun. */
 export async function verifyUninstall(ctx) {
   const { state: s } = ctx;
-  if (s.backupMounted) {
-    await ctx.rootless('fusermount3', ['-u', mountPath(ctx)]);
-    s.backupMounted = false;
-  }
   const script = join(ctx.repoRoot, 'scripts/deployment/lifecycle/verify-uninstall.py');
   const argv = ['/usr/bin/python3', '-I', script, String(ctx.fixtureUid), String(ctx.fixtureGid), s.disposableToken];
   const result = await sudo(ctx, argv, { allowFailure: true });
@@ -544,21 +394,16 @@ export async function cleanupHost(ctx) {
     await attempt(() => s.backendPrefetch.wait());
     s.backendPrefetch = undefined;
   }
-  if (s.backupMounted || (s.runtimeReady && (await rootless('mountpoint', ['-q', mountPath(ctx)])) === 0)) {
-    await check('SSHFS unmount', async () => (await rootless('fusermount3', ['-u', mountPath(ctx)])) === 0);
-    await check('SSHFS mount remains', async () => (await rootless('mountpoint', ['-q', mountPath(ctx)])) !== 0);
-  }
   await check('publication-gate fixture removal', async () => {
     const v = await ctx.cleanupManagement();
     return v !== false && !v?.code;
   });
   if (s.runtimeReady && (await run('getent', ['passwd', user])) === 0) {
-    await attempt(() => ctx.systemctl(['stop', 'codexia-backup-executor.service', 'codexia-api.service', 'codexia-db.service'], best));
+    await attempt(() => ctx.systemctl(['stop', 'codexia-api.service', 'codexia-db.service'], best));
     const containers = [
       'codexia-api',
       'codexia-db',
       'codexia-lifecycle-registry',
-      'codexia-backup-sshfs',
       'codexia-auth-registration',
       'codexia-lifecycle-proxy',
     ];
@@ -567,7 +412,7 @@ export async function cleanupHost(ctx) {
       await check(`${name} container absence verification`, async () => (await podman(['container', 'exists', name])) === 1);
     for (const [kind, names] of [
       ['volume', ['codexia-postgres', 'codexia-data']],
-      ['network', ['codexia-data', 'codexia', 'codexia-lifecycle-backup']],
+      ['network', ['codexia-data', 'codexia']],
       [
         'secret',
         [
@@ -586,21 +431,6 @@ export async function cleanupHost(ctx) {
         await check(`${name} ${kind} absence verification`, async () => (await podman([kind, 'exists', name])) === 1);
       }
     }
-    if (s.buildContext && (await rootless('test', ['-d', s.buildContext])) === 0) {
-      await check('build context removal', async () => (await rootless('rm', ['-r', s.buildContext])) === 0);
-      await check('build context absence verification', async () => (await rootless('test', ['!', '-e', s.buildContext])) === 0);
-    }
-  }
-  if (s.fixtureIp) {
-    const ip = s.fixtureIp.replaceAll('.', '\\.');
-    await check(
-      'SSHFS fixture host mapping removal',
-      async () => (await superuser(['sed', '-i', `/^${ip} codexia-backup-fixture$/d`, '/etc/hosts'])) === 0,
-    );
-    await check(
-      'SSHFS fixture host mapping remains',
-      async () => !(await read('/etc/hosts')).split('\n').includes(`${s.fixtureIp} codexia-backup-fixture`),
-    );
   }
   if (s.registryConfigured) {
     const config = join(home, '.config/containers/registries.conf');

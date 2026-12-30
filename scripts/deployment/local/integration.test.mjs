@@ -123,6 +123,7 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       else if (blocker === 'destructive') {
         world.host.backupDestination = false;
         world.host.database.schemaPlan = {
+          ...world.host.database.schemaPlan,
           steps: 1,
           destructive: true,
           auth: true,
@@ -136,10 +137,10 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       const approvals = [];
       s.deps.ui.approve = async request => {
         approvals.push(request.id);
-        if (!['public-protocol', 'r8'].includes(request.id)) return false;
+        if (!['public-protocol', 'r8', 'r8-without-backup'].includes(request.id)) return false;
         if (request.id === 'public-protocol') assert.ok(request.binding.planDigest);
         else assert.match(request.binding, /^[a-f0-9]{64}$/u);
-        return blocker !== 'backup';
+        return blocker !== 'backup' && (request.id !== 'r8-without-backup' || blocker === 'destructive');
       };
       s.deps.infrastructure = {
         prepare: async () => {},
@@ -161,15 +162,19 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       };
       assert.equal(
         await runLocalBootstrap({ command: 'run', deps: s.deps }),
-        blocker === 'normal' ? EXIT.OK : EXIT.NEEDS_ACTION,
+        ['normal', 'destructive'].includes(blocker) ? EXIT.OK : EXIT.NEEDS_ACTION,
         s.notices.join('\n'),
       );
       assert.deepEqual(
         approvals,
-        blocker === 'backup' ? ['public-protocol'] : ['public-protocol', blocker === 'changed' ? 'r8-without-backup' : 'r8'],
+        blocker === 'backup' ? ['public-protocol'] : ['public-protocol', ['changed', 'destructive'].includes(blocker) ? 'r8-without-backup' : 'r8'],
       );
+      if (blocker === 'destructive') {
+        assert.equal(s.calls()[0].vars.codexia_backup_omission_approved, true);
+        assert.equal(s.calls()[0].vars.codexia_database_schema_change_approved, true);
+      }
       assert.equal(s.readWorld().edge.ingressConverged, blocker !== 'backup');
-      assert.equal(s.calls().length, blocker === 'normal' ? 1 : 0);
+      assert.equal(s.calls().length, ['normal', 'destructive'].includes(blocker) ? 1 : 0);
       assert.equal(s.uploads.length, ['backup', 'changed'].includes(blocker) ? 0 : 1);
     } finally {
       s.cleanup();

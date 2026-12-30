@@ -164,7 +164,7 @@ STATEMENT: >>>
 
 PostgreSQLは内部専用Podman network上で永続 `codexia-postgres` volumeを使用する。[LINK: DOC-ARCHITECTURE-DATA-MODEL, REQ-DATA-005] の確定状態集約を初回本番運用受入前に完了し、旧 `codexia-history` volumeへの依存を撤去する。[LINK: DOC-DEPLOYMENT-BACKUP, 暗号化バックアップと隔離復元] はPostgreSQL単独artifactを扱う。host lock下でwriterを静止させ、正規backup producerを使用する。運用者はVM外の独立保全物を維持し、隔離hostでの復旧を検証する。DB role・secret・鍵には別途復旧手段を確保する。
 
-[LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, バックアップ制御面] は運用者が準備したS3互換保存先とage暗号化artifactを利用する。[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, ownerのバックアップ画面] は設定、検証、実行要求と証拠を扱う。本番運用受入では実保存先への転送・読戻し、独立hostでの復元を要求する。[LINK: DOC-DEPLOYMENT-BACKUP-受入シナリオ, バックアップ受入]
+[LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, バックアップ制御面] は運用者が準備した承認済みRestic repositoryとsnapshotを利用する。[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, ownerのバックアップ画面] は設定、検証、実行要求と証拠を扱う。本番運用受入では実保存先への転送・読戻し、独立hostでの復元を要求する。[LINK: DOC-DEPLOYMENT-BACKUP-受入シナリオ, バックアップ受入]
 
 `codexia-data` volumeの `/data` は再生成可能なmodule cacheだけを保持する。切戻しのため直前の認定API imageとWorker versionを維持する。[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧handoff] が承認済みR2復元とR3公開の証拠を定める。
 <<<

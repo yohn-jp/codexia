@@ -4,16 +4,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { convergeBackupSchema, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import Fastify from 'fastify';
 import { Pool } from 'pg';
 import { BackupConsoleControl } from '../src/backup-console-control.js';
 import {
   BackupConsoleExecutor,
-  backupExecutorConfigSchema,
   protectedBackupRunner,
-  pythonBackupProbe,
 } from '../src/backup-console-executor.js';
 import { type BackupPolicy, registerBackupConsole } from '../src/backup-console-routes.js';
 import { BackupConsoleStore } from '../src/backup-console-store.js';
@@ -63,7 +60,11 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     offVmPolicy: 'secondary',
     accessKeyId: 'test-fixture-access-key',
     secretAccessKey: 'test-fixture-secret-key',
+    resticPassword: 'R'.repeat(43),
   } as const;
+  const restoreDirectory = await mkdtemp(join(tmpdir(), 'codexia-restore-receipt-'));
+  t.after(() => rm(restoreDirectory, { recursive: true, force: true }));
+  const resticConfigDirectory = join(restoreDirectory, 'restic');
   const policy: BackupPolicy = {
     scheduleWindowId: 'fixture-window',
     maintenanceWindows: [
@@ -86,15 +87,12 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
       },
     ],
   };
-  const python = process.env.CODEXIA_BACKUP_TEST_PYTHON;
-  const realProbe = python
-    ? pythonBackupProbe(python, fileURLToPath(new URL('../../../deploy/backup/s3_probe_tls_fixture_adapter.py', import.meta.url)), policy)
-    : undefined;
   let probes = 0;
   const worker = new BackupConsoleExecutor({
     pool: workerPool,
     policy,
     privateKeys,
+    resticConfigDirectory,
     async run(runId) {
       await admin.query(
         "UPDATE codexia_backup.runs SET state = 'REMOTE_VERIFIED', phase = 'complete', source_sha = $2, image_digest = $3, manifest_sha256 = $4, evidence = $5, observed_at = clock_timestamp() WHERE id = $1",
@@ -106,20 +104,14 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
       assert.equal(credential.accessKeyId, draft.accessKeyId);
       assert.equal(credential.secretAccessKey, revision.revision < 3 ? draft.secretAccessKey : 'test-rotated-credential');
       probes++;
-      return realProbe ? realProbe(revision, credential) : { state: 'PASSED', reason: null };
+      return { state: 'PASSED', reason: null };
     },
   });
-  const restoreDirectory = await mkdtemp(join(tmpdir(), 'codexia-restore-receipt-'));
-  t.after(() => rm(restoreDirectory, { recursive: true, force: true }));
   const privateKey = join(restoreDirectory, 'worker.pem');
   const transferScript = join(restoreDirectory, 'transfer.py');
   const control = new BackupConsoleControl({
     pool: workerPool,
     policy,
-    config: backupExecutorConfigSchema.parse({ privateKeyFiles: [privateKey] }),
-    python: '/usr/bin/python3',
-    transferScript,
-    receiptDirectory: restoreDirectory,
     backupScript: '/unused',
   });
   const sourceSha = 'a'.repeat(40);
@@ -275,7 +267,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   assert.equal(saved.headers.get('etag'), '"1"');
   assert.equal(saved.headers.get('cache-control'), 'no-store');
   const configText = await saved.text();
-  for (const value of [draft.accessKeyId, draft.secretAccessKey, draft.endpoint, draft.bucket, 'encryptedKey']) {
+  for (const value of [draft.accessKeyId, draft.secretAccessKey, draft.resticPassword, draft.endpoint, draft.bucket, 'encryptedKey']) {
     assert.ok(!configText.includes(value));
   }
   const {
@@ -295,8 +287,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   assert.equal((await (await get(`/config/probes/${probeId}`)).json()).status, 'PASSED');
   assert.equal((await (await get('/status')).json()).activeRevision, null);
 
-  const { accessKeyId: _access, secretAccessKey: _secret, ...nonSecret } = draft;
-  assert.equal((await put(nonSecret, '"1"')).status, 200);
+  assert.equal((await put(draft, '"1"')).status, 200);
   assert.equal((await post('activate', { revision: 2, probeId, confirmed: true })).status, 409);
   assert.equal((await post('probes', { revision: 1 })).status, 412);
   const current = await post('probes', { revision: 2 });
@@ -412,7 +403,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     pool: workerPool,
     policy,
     privateKeys,
-    probe: async () => ({ state: 'PASSED', reason: null, evidence: { objectLock: 'enabled', defaultRetentionDays: 30 } }),
+    probe: async () => ({ state: 'PASSED', reason: null, evidence: { retentionPolicyDryRun: true } }),
   });
   const freshProbe = await post('probes', { revision: 4 });
   const { probeId: freshProbeId } = (await freshProbe.json()) as { probeId: string };
@@ -485,18 +476,21 @@ raise SystemExit(75)
   // Other assertions below expect an independent run history.
   await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [interruptedRun]);
 
-  const oldScheduledId = randomUUID();
-  await admin.query(
-    `INSERT INTO codexia_backup.runs (id, request_id, kind, revision, maintenance_window_id, schedule_slot_key)
-     VALUES ($1, $1::uuid::text, 'scheduled', 4, 'fixture-window', 'historical-slot')`,
-    [oldScheduledId],
-  );
-  await assert.rejects(control.manualStart(oldScheduledId, sourceSha, sourceDigest));
-  await worker.processNext();
-  assert.deepEqual((await workerPool.query("SELECT state, reason_code FROM codexia_backup.runs WHERE kind = 'scheduled'")).rows, [
-    { state: 'BLOCKED', reason_code: 'schedule_disabled' },
+  await admin.query("UPDATE codexia_backup.revisions SET destination = jsonb_set(destination, '{schedule}', $1::jsonb) WHERE revision = 4", [
+    '"maintenance-window"',
   ]);
-  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [oldScheduledId]);
+  const scheduledId = randomUUID();
+  assert.equal(await control.scheduledStart(scheduledId, '4', sourceSha, sourceDigest), '4');
+  assert.equal(await control.scheduledStart(randomUUID(), '4', sourceSha, sourceDigest), 'already');
+  const scheduled = (await workerPool.query('SELECT kind, state, maintenance_window_id, schedule_slot_key FROM codexia_backup.runs WHERE id = $1', [scheduledId])).rows[0];
+  assert.equal(scheduled.kind, 'scheduled');
+  assert.equal(scheduled.state, 'RUNNING');
+  assert.equal(scheduled.maintenance_window_id, 'fixture-window');
+  assert.match(scheduled.schedule_slot_key, /^codexia-schedule\/v1:fixture-window:\d{4}-\d{2}-\d{2}$/u);
+  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [scheduledId]);
+  await admin.query("UPDATE codexia_backup.revisions SET destination = jsonb_set(destination, '{schedule}', $1::jsonb) WHERE revision = 4", [
+    '"disabled"',
+  ]);
 
   const runRequestId = randomUUID();
   const runStatusQuery = `/status?${new URLSearchParams({ requestId: runRequestId })}`;
@@ -577,6 +571,14 @@ raise SystemExit(75)
     'independent_restore_drill_for_latest_backup',
   ]);
   const restoreReceipt = join(restoreDirectory, 'receipt.json');
+  const resticProof = {
+    offVmMethod: 'restic',
+    repositoryId: '1'.repeat(64),
+    snapshotId: '2'.repeat(64),
+    databaseFingerprint: 'f'.repeat(64),
+    dumpSha256: 'c'.repeat(64),
+  };
+  await admin.query('UPDATE codexia_backup.runs SET evidence = $2 WHERE id = $1', [runReceipt.runId, resticProof]);
   await writeFile(restoreReceipt, JSON.stringify({ format: 'codexia-restore-receipt/v1', checksumManifestSha256: 'c'.repeat(64) }), {
     mode: 0o600,
   });
@@ -600,10 +602,22 @@ raise SystemExit(75)
   await writeFile(restoreReceipt, JSON.stringify(validReceipt));
   await control.recordRestore(runReceipt.runId, restoreReceipt);
   await control.recordRestore(runReceipt.runId, restoreReceipt);
+  const independentResticReceipt = {
+    format: 'codexia-restore-receipt/v2',
+    repositoryId: resticProof.repositoryId,
+    snapshotId: resticProof.snapshotId,
+    databaseFingerprint: resticProof.databaseFingerprint,
+    dumpSha256: resticProof.dumpSha256,
+    databaseLogicalSha256: resticProof.databaseFingerprint,
+  };
+  await writeFile(restoreReceipt, JSON.stringify({ ...independentResticReceipt, snapshotId: 'f'.repeat(64) }));
+  await assert.rejects(control.recordRestore(runReceipt.runId, restoreReceipt));
+  await writeFile(restoreReceipt, JSON.stringify(independentResticReceipt));
+  await control.recordRestore(runReceipt.runId, restoreReceipt);
   const restoreRows = await workerPool.query('SELECT api_ready FROM codexia_backup.restore_drills WHERE run_id = $1 ORDER BY api_ready', [
     runReceipt.runId,
   ]);
-  assert.deepEqual(restoreRows.rows, [{ api_ready: false }, { api_ready: true }]);
+  assert.deepEqual(restoreRows.rows, [{ api_ready: false }, { api_ready: false }, { api_ready: true }]);
   assert.equal((await (await get('/recovery')).json()).status, 'DRILL_PASSED');
 
   await fixture.expireOwnerFreshProof();
@@ -721,10 +735,6 @@ test('a manual backup that misses its window is blocked, a pre-admission runner 
   const control = new BackupConsoleControl({
     pool: worker,
     policy,
-    config: backupExecutorConfigSchema.parse({}),
-    python: '/unused',
-    transferScript: '/unused',
-    receiptDirectory: '/unused',
     backupScript: '/unused',
   });
   let outcome: 'preflight' | 'admitted' | 'closed' = 'preflight';

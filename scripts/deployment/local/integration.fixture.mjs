@@ -91,6 +91,12 @@ if (stage === 'bootstrap') {
 }
 if (stage === 'deploy') {
   const certificate = JSON.parse(fs.readFileSync(vars.codexia_deployment_certificate_file, 'utf8'));
+  if (world.host.database.schemaPlan && vars.codexia_database_schema_change_approved) {
+    const change = vars.codexia_expected_schema_change;
+    if (change.target !== certificate.identity.migrationFingerprint) process.exit(7);
+    world.host.database.schemaPlan = { ...world.host.database.schemaPlan,
+      from: change.target, target: change.target, steps: 0, destructive: false, auth: false };
+  }
   world.host.backend = { state: 'running', writer: { image: certificate.image, identity: certificate.identity, authMode: 'better-auth' } };
   apiRuntime(true);
   world.edge.backend = { name: 'codexia', version: certificate.identity.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true };

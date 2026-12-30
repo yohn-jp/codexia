@@ -42,15 +42,33 @@ case "${1:-}" in
     [[ ( "$worker_state" == inactive || "$worker_state" == failed ) && "$worker_enablement" == disabled ]] ||
       { echo 'Stop and disable the backup executor before reconciling a restored journal' >&2; exit 1; }
     ;;
-  deploy-check|deploy-backup)
-    staging="$("${runtime_env[@]}" "$node" "${env_files[@]}" -e '
-      const { CODEXIA_BACKUP_DESTINATION: destination, CODEXIA_BACKUP_AGE_RECIPIENT: recipient } = process.env;
-      if (!destination || !recipient || !/^\/[^\x00-\x1f\x7f]+$/.test(destination) || !/^age1[0-9a-z]+$/.test(recipient)) process.exit(1);
-      process.stdout.write(destination + "\n" + recipient);
-    ')" || { echo 'Protected backup staging settings are invalid' >&2; exit 1; }
-    mapfile -t values <<< "$staging"
-    exec "${runtime_env[@]}" CODEXIA_BACKUP_DESTINATION="${values[0]}" CODEXIA_BACKUP_AGE_RECIPIENT="${values[1]}" \
-      "$HOME/.local/bin/codexia-backup-runner" "$@"
+  deploy-check)
+    [[ $# == 1 ]] || { echo 'Invalid Restic backup preflight' >&2; exit 1; }
+    revision="$("${runtime_env[@]}" "$node" "${env_files[@]}" "$entrypoint" deploy-active-revision)" || {
+      echo 'Active Restic backup settings are unavailable' >&2
+      exit 1
+    }
+    [[ "$revision" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid active Restic revision' >&2; exit 1; }
+    exec "${runtime_env[@]}" "$HOME/.local/bin/codexia-backup-runner" deploy-check "$revision"
+    ;;
+  deploy-backup)
+    [[ $# == 2 && "$2" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]] || {
+      echo 'Invalid Restic deployment backup request' >&2
+      exit 1
+    }
+    lock="$HOME/.local/state/codexia-deploy/host.lock"
+    [[ -e /proc/self/fd/9 && "$(stat -Lc '%d:%i' -- /proc/self/fd/9)" == "$(stat -Lc '%d:%i' -- "$lock")" ]] || {
+      echo 'Restic deployment backup requires the canonical host lock' >&2
+      exit 1
+    }
+    flock --unlock 9 || { echo 'Could not hand the host lock to systemd' >&2; exit 1; }
+    unit="codexia-backup-deploy@$2.service"
+    "${runtime_env[@]}" systemctl --user reset-failed "$unit" >/dev/null 2>&1 || :
+    status=0
+    "${runtime_env[@]}" systemctl --user --wait start "$unit" || status=$?
+    flock --exclusive --timeout 60 9 || { echo 'Could not reacquire the deployment lock after backup' >&2; exit 1; }
+    [[ "$status" == 0 ]] || exit "$status"
+    exec "${runtime_env[@]}" "$node" "${env_files[@]}" "$entrypoint" deploy-restic-receipt "$2"
     ;;
 esac
 exec "${runtime_env[@]}" "$node" "${env_files[@]}" "$entrypoint" "$@"

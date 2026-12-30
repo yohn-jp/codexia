@@ -388,7 +388,7 @@ function parseIntent() {
           /^[^\s@]+@sha256:[a-f0-9]{64}$/u.test(v.schemaChange.image ?? ''))) &&
       (v.apiEpochUpgrade === undefined ||
         (v.hadUnit &&
-          v.backupRunId !== undefined &&
+          (v.backupOmitted === true ? v.backupRunId === undefined : v.backupRunId !== undefined) &&
           Number.isSafeInteger(v.apiEpochUpgrade.from) &&
           v.apiEpochUpgrade.from >= 8 &&
           Number.isSafeInteger(v.apiEpochUpgrade.to) &&
@@ -1440,8 +1440,8 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     hadUnit &&
     currentImage === cfg.image &&
     fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
-  // The API epoch may move forward under explicit approval, with a verified backup. In a held resumption the current release record
-  // was verified above to be the retained prior one.
+  // The API epoch may move forward with its own approval and a pre-change backup or separately approved omission. A held resumption
+  // uses the retained prior release record verified above.
   const priorIdentity = hadUnit ? json(release).identity : undefined;
   const epochUpgrade =
     priorIdentity?.apiEpoch !== undefined && cfg.identity?.apiEpoch !== priorIdentity.apiEpoch
@@ -1454,8 +1454,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         epochUpgrade.from >= 8 &&
         Number.isSafeInteger(epochUpgrade.to) &&
         epochUpgrade.to > epochUpgrade.from &&
-        cfg.identity.persistenceFormat === priorIdentity.persistenceFormat &&
-        !backupOmitted),
+        cfg.identity.persistenceFormat === priorIdentity.persistenceFormat),
     'Stale deployment admission: the API epoch step is not approved for this release',
     STALE,
   );
@@ -1628,22 +1627,26 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     const artifact = await command(backupControl, ['deploy-backup', s.backupPendingId], {
       inheritLock: true,
       processGroup: true,
-      timeout: 600000,
+      timeout: OFF_VM_RECEIPT_TIMEOUT_MS,
     });
     if (!artifact.ok) {
       await command(backupControl, ['deploy-fail', s.backupPendingId, 'backup_failed'], { inheritLock: true });
       return fail('Encrypted backup failed; candidate was not applied', 'encrypted backup');
     }
-    const fields = artifact.stdout.split(/\r?\n/u);
-    if (
-      fields.length < 2 ||
-      !(
-        await command(backupControl, ['deploy-finish', s.backupPendingId, fields[0], fields[1]], {
-          inheritLock: true,
-          timeout: OFF_VM_RECEIPT_TIMEOUT_MS,
-        })
-      ).ok
-    )
+    let receipt;
+    try {
+      receipt = JSON.parse(artifact.stdout);
+    } catch {
+      receipt = null;
+    }
+    const validReceipt =
+      receipt &&
+      Number.isSafeInteger(receipt.revision) &&
+      receipt.revision > 0 &&
+      ['repositoryId', 'snapshotId', 'databaseFingerprint', 'dumpSha256'].every(
+        key => typeof receipt[key] === 'string' && /^[a-f0-9]{64}$/u.test(receipt[key]),
+      );
+    if (!validReceipt)
       return fail('Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);
   }
   checkpoint('backup');

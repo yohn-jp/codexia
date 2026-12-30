@@ -167,8 +167,8 @@ STATEMENT: >>>
 | `DLV-R8-03` | 候補のAPI epoch・永続化形式の非互換、または物理差分/必要な変換を認定できない | image-only更新を許さず、無承認で既存Writer/DB/Ownerを変更しない | L＋I＋H | P,O,A |
 | `DLV-R8-04` | 証明済み互換Backend digest更新、公開Frontend互換 | 旧identityとcandidateを記録して正常切替。単一Writer、DB/Volume/実schema/dataを維持 | I＋H | X,K |
 | `DLV-R8-05` | Frontendのみ、CF構成のみ、Backendのみの独立差分 | 差分のない対象のapply/再起動を行わない。CFのみをDBバックアップで阻害しない。認定・公開整合・対象所有を維持 | L＋I＋E | O,A |
-| `DLV-R8-06` | Backend変更前のBackup Executor未設定/未起動 | 既存保全契約に従い、許容される明示省略以外は候補起動前に拒否。破壊的DB変更とepoch更新は省略不可 | I＋H | X,K |
-| `DLV-R8-07` | Console保存先・active revisionが未設定/利用不可 | 必要保全が証明できなければ更新拒否。初回Activationには同条件を課さない | I＋H | X,K |
+| `DLV-R8-06` | Backend変更前のBackup Executor未設定/未起動 | 既存保全契約に従い、許容される明示省略以外は候補起動前に拒否。破壊的DB変更でも未設定時の明示省略は可、epoch更新は省略不可 | I＋H | X,K |
+| `DLV-R8-07` | Console保存先・active revisionが未設定/利用不可 | 未設定時の明示省略を除き、必要保全が証明できなければ更新拒否。設定済みの失敗・不明は省略不可。初回Activationには同条件を課さない | I＋H | X,K |
 | `DLV-R8-08` | Backupのhost lock取得、writer静止、ゲート閉鎖 | lock/Executorを共用し、独立した並行writerなしで保全。静止前に暗号文成功扱いにしない | I＋H | X,B |
 | `DLV-R8-09` | 暗号化・manifest/sha256・保持・公開receipt | 暗号文を検証し、source/candidate/revisionとoff-VM結果を結合。HTTP受理だけで成功にしない | I＋H | X,B |
 | `DLV-R8-10` | 副保存先だけ失敗し、規定された独立mountの保全は成功 | 正本の許容条件に限り更新可能。失敗した転送・保存先を成功と偽装しない | I＋H | X,B |
