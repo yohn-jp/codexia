@@ -318,11 +318,7 @@ export function McpClientDialog({
         </>
       )}
       {step === 'guide' && (
-        <McpConnectionGuide
-          client={start.type === 'add' && preset ? preset : mcpClientGuide(clientId)}
-          published={published}
-          publicationHelp={PUBLICATION_HELP}
-        />
+        <McpConnectionGuide client={mcpClientGuide(clientId)} published={published} publicationHelp={PUBLICATION_HELP} />
       )}
     </Modal>
   );

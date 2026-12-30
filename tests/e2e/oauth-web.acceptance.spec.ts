@@ -306,6 +306,8 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     await save.click();
     await expect(dialog.getByRole('heading', { name: 'Codexiaでの許可が保存されました', exact: true })).toBeVisible();
     await expect(dialog.getByLabel('接続先URL', { exact: true })).toHaveValue(`${origin}/mcp`);
+    // The chosen preset's URL was rewritten, so the saved client is not that product.
+    await expect(dialog.getByRole('link', { name: 'OpenAIの開発者モードの案内' })).toHaveCount(0);
     await close.click();
 
     await page.reload();
