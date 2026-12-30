@@ -1,6 +1,15 @@
 import { CHANGE_OPERATION_EFFECTS, COAUTHOR_PERMISSIONS, type ProjectDelegations } from '@codexia/contracts';
 import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { Pool, PoolClient } from 'pg';
+import { readQueryAsset } from './query-assets.js';
+
+const READ_MEMBER_SQL = readQueryAsset('member-access/read-member');
+const LIST_MEMBERS_SQL = readQueryAsset('member-access/list-members');
+
+const SQL_ASSIGN_INSERT_MEMBER = readQueryAsset('member-access/assign-insert-member');
+const SQL_ASSIGN_DELETE_PROJECT_MEMBER = readQueryAsset('member-access/assign-delete-project-member');
+const SQL_ASSIGN_INSERT_PROJECT_MEMBER = readQueryAsset('member-access/assign-insert-project-member');
+const SQL_SET_ACTIVE_INSERT_MEMBER = readQueryAsset('member-access/set-active-insert-member');
 
 // Business authorization of additional users (docs/architecture/API-AUTHN-AUTHZ.sdoc). The application database is
 // the only authority and every request reads it again; nothing here is cached. The owner never has a row.
@@ -88,9 +97,6 @@ interface MemberRow {
   permissions: MemberPermission[] | null;
 }
 
-const SELECT_MEMBERS = `SELECT m.user_id, m.active, m.create_projects, p.project_id::text AS project_id, p.permissions
-  FROM public.member m LEFT JOIN public.project_member p ON p.user_id = m.user_id`;
-
 function collect(rows: readonly MemberRow[]): MemberAccess[] {
   const members = new Map<string, MemberAccess & { projects: Map<string, ReadonlySet<MemberPermission>> }>();
   for (const row of rows) {
@@ -109,39 +115,27 @@ export class PostgresMemberAccessStore implements MemberAccessStore {
   constructor(private readonly pool: () => Pool) {}
 
   async read(userId: string): Promise<MemberAccess | undefined> {
-    const result = await this.pool().query<MemberRow>(`${SELECT_MEMBERS} WHERE m.user_id = $1`, [userId]);
+    const result = await this.pool().query<MemberRow>(READ_MEMBER_SQL, [userId]);
     return collect(result.rows)[0];
   }
 
   async list(): Promise<MemberAccess[]> {
-    const result = await this.pool().query<MemberRow>(`${SELECT_MEMBERS} ORDER BY m.user_id, p.project_id`);
+    const result = await this.pool().query<MemberRow>(LIST_MEMBERS_SQL);
     return collect(result.rows);
   }
 
   async assign(userId: string, createProjects: boolean, projects: readonly MemberProjectGrant[]): Promise<void> {
     await this.transaction(async client => {
-      await client.query(
-        `INSERT INTO public.member(user_id, create_projects) VALUES ($1, $2)
-         ON CONFLICT (user_id) DO UPDATE SET create_projects = EXCLUDED.create_projects, updated_at = clock_timestamp()`,
-        [userId, createProjects],
-      );
-      await client.query('DELETE FROM public.project_member WHERE user_id = $1', [userId]);
+      await client.query(SQL_ASSIGN_INSERT_MEMBER, [userId, createProjects]);
+      await client.query(SQL_ASSIGN_DELETE_PROJECT_MEMBER, [userId]);
       for (const { projectId, permissions } of projects) {
-        await client.query('INSERT INTO public.project_member(project_id, user_id, permissions) VALUES ($1, $2, $3::text[])', [
-          projectId,
-          userId,
-          permissions,
-        ]);
+        await client.query(SQL_ASSIGN_INSERT_PROJECT_MEMBER, [projectId, userId, permissions]);
       }
     });
   }
 
   async setActive(userId: string, active: boolean): Promise<void> {
-    await this.pool().query(
-      `INSERT INTO public.member(user_id, active) VALUES ($1, $2)
-       ON CONFLICT (user_id) DO UPDATE SET active = EXCLUDED.active, updated_at = clock_timestamp()`,
-      [userId, active],
-    );
+    await this.pool().query(SQL_SET_ACTIVE_INSERT_MEMBER, [userId, active]);
   }
 
   private async transaction(work: (client: PoolClient) => Promise<void>): Promise<void> {

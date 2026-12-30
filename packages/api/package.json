@@ -56,7 +56,8 @@
     "zod": "catalog:production"
   },
   "files": [
-    "dist"
+    "dist",
+    "queries"
   ],
   "devDependencies": {
     "@codexia/http-contract": "workspace:*",

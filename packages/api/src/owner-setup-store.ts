@@ -3,6 +3,16 @@ import type { DBTransactionAdapter } from '@better-auth/core/db/adapter';
 import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { Pool } from 'pg';
 
+import { readQueryAsset } from './query-assets.js';
+
+const SQL_MIGRATE_OWNER_SETUP_CONSTRAINTS_DO_PG_CONSTRAINT = readQueryAsset(
+  'owner-setup-store/migrate-owner-setup-constraints-do-pg-constraint',
+);
+const SQL_READ_OWNER_SETUP_SELECT_USER = readQueryAsset('owner-setup-store/read-owner-setup-select-user');
+const SQL_ISSUE_OWNER_SETUP_GRANT_INSERT_OWNER_SETUP = readQueryAsset('owner-setup-store/issue-owner-setup-grant-insert-owner-setup');
+const SQL_ISSUE_OWNER_SETUP_GRANT_UPDATE_OWNER_SETUP = readQueryAsset('owner-setup-store/issue-owner-setup-grant-update-owner-setup');
+const SQL_OWNER_SETUP_TABLE_EXISTS_SELECT_STATEMENT = readQueryAsset('owner-setup-store/owner-setup-table-exists-select-statement');
+
 const SETUP_ID = 'first-owner';
 const MODEL = 'ownerSetup';
 
@@ -40,37 +50,11 @@ interface SetupRow {
 export async function migrateOwnerSetupConstraints(pool: Pool): Promise<void> {
   // Better Auth creates the model. PostgreSQL enforces the installation singleton and
   // exact enrollment/grant transitions even across replicas.
-  await pool.query(`
-    DO $$ BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_catalog.pg_constraint
-        WHERE conrelid = 'codexia_auth.owner_setup'::regclass AND conname = 'owner_setup_installation'
-      ) THEN
-        ALTER TABLE codexia_auth.owner_setup ADD CONSTRAINT owner_setup_installation CHECK (
-          id = 'first-owner' AND (
-            (grant_id IS NULL AND grant_digest IS NULL AND issued_at IS NULL AND expires_at IS NULL)
-            OR
-            (grant_id IS NOT NULL AND grant_digest IS NOT NULL AND length(grant_digest) = 64
-             AND issued_at IS NOT NULL AND expires_at IS NOT NULL AND expires_at > issued_at)
-          ) AND ((consumed_at IS NULL AND owner_id IS NULL) OR
-                 (consumed_at IS NOT NULL AND owner_id IS NOT NULL AND grant_id IS NOT NULL))
-        );
-      END IF;
-    END $$;
-  `);
+  await pool.query(SQL_MIGRATE_OWNER_SETUP_CONSTRAINTS_DO_PG_CONSTRAINT);
 }
 
 export async function readOwnerSetup(pool: Pool): Promise<SetupRow | undefined> {
-  const { rows } = await pool.query<SetupRow>(
-    `
-    SELECT setup.grant_id, setup.grant_digest, setup.expires_at, setup.consumed_at, setup.owner_id,
-      (SELECT count(*)::int FROM "user") AS owner_count,
-      EXISTS (SELECT 1 FROM "passkey" WHERE "userId" = setup.owner_id)
-        AND EXISTS (SELECT 1 FROM "user" WHERE id = setup.owner_id) AS has_owner_passkey
-    FROM owner_setup setup WHERE setup.id = $1
-  `,
-    [SETUP_ID],
-  );
+  const { rows } = await pool.query<SetupRow>(SQL_READ_OWNER_SETUP_SELECT_USER, [SETUP_ID]);
   return rows[0];
 }
 
@@ -149,39 +133,22 @@ export async function issueOwnerSetupGrant(
     // Identity writes from old operator registration are excluded by its host lock,
     // with the empty-user check in the ceremony retained as an independent guard.
     if ('freshInstall' in operation) {
-      await client.query(
-        `
-        INSERT INTO owner_setup (id)
-        SELECT $1
-        WHERE NOT EXISTS (SELECT 1 FROM "user") AND NOT EXISTS (SELECT 1 FROM "account")
-          AND NOT EXISTS (SELECT 1 FROM "passkey") AND NOT EXISTS (SELECT 1 FROM "session")
-          AND NOT EXISTS (SELECT 1 FROM "verification") AND NOT EXISTS (SELECT 1 FROM "oauthClient")
-        ON CONFLICT (id) DO NOTHING
-      `,
-        [SETUP_ID],
-      );
+      await client.query(SQL_ISSUE_OWNER_SETUP_GRANT_INSERT_OWNER_SETUP, [SETUP_ID]);
     }
     const grantId = randomUUID();
     const previousGrantId = 'replaceGrantId' in operation ? operation.replaceGrantId : null;
-    const { rows } = await client.query<{ expires_at: Date }>(
-      `
-      UPDATE owner_setup
-      SET grant_id = $2, grant_digest = $3, issued_at = statement_timestamp(),
-          expires_at = statement_timestamp() + interval '24 hours',
-          revoked_at = CASE WHEN grant_id IS NOT NULL THEN clock_timestamp() ELSE revoked_at END
-      WHERE id = $1 AND grant_id IS NOT DISTINCT FROM $4::text AND consumed_at IS NULL AND owner_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM "user") AND NOT EXISTS (SELECT 1 FROM "passkey")
-        AND NOT EXISTS (SELECT 1 FROM "account") AND NOT EXISTS (SELECT 1 FROM "oauthClient")
-      RETURNING expires_at
-    `,
-      [SETUP_ID, grantId, grantDigest, previousGrantId],
-    );
+    const { rows } = await client.query<{ expires_at: Date }>(SQL_ISSUE_OWNER_SETUP_GRANT_UPDATE_OWNER_SETUP, [
+      SETUP_ID,
+      grantId,
+      grantDigest,
+      previousGrantId,
+    ]);
     return rows.length === 1;
   });
 }
 
 export async function ownerSetupTableExists(pool: Pool): Promise<boolean> {
-  const { rows } = await pool.query<{ present: boolean }>("SELECT to_regclass('codexia_auth.owner_setup') IS NOT NULL AS present");
+  const { rows } = await pool.query<{ present: boolean }>(SQL_OWNER_SETUP_TABLE_EXISTS_SELECT_STATEMENT);
   return rows[0]?.present === true;
 }
 
