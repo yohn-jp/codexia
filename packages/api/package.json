@@ -32,7 +32,7 @@
   },
   "dependencies": {
     "@better-auth/cimd": "catalog:production",
-    "@better-auth/core": "1.7.31",
+    "@better-auth/core": "1.7.32",
     "@better-auth/oauth-provider": "catalog:production",
     "@better-auth/passkey": "catalog:production",
     "@better-auth/sso": "catalog:production",
