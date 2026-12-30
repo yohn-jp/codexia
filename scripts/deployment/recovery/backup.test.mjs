@@ -163,6 +163,7 @@ test('Restic probe initializes once, binds a recoverable repository identity, an
   await Promise.all([revision, localBin].map(directory => mkdir(directory, { recursive: true, mode: 0o700 })));
   await writeFile(path.join(revision, 'repository'), 's3:https://s3.example.test/codexia/backups\n', { mode: 0o600 });
   await writeFile(path.join(revision, 'password'), `${'p'.repeat(32)}\n`, { mode: 0o600 });
+  await writeFile(path.join(revision, 'retention.json'), '{"days":30,"generations":7}\n', { mode: 0o600 });
   await writeFile(path.join(revision, 'aws-credentials'), '[default]\naws_access_key_id = fixture\naws_secret_access_key = fixture\n', { mode: 0o600 });
   await writeFile(path.join(revision, 'aws-config'), '[default]\nregion = us-east-1\n', { mode: 0o600 });
   const marker = path.join(fixture.directory, 'remote-initialized');
@@ -171,6 +172,7 @@ test('Restic probe initializes once, binds a recoverable repository identity, an
 set -eu
 printf '%s\\n' "$*" >> ${shellQuote(calls)}
 [[ "\${2:-}" != check ]] || exit 0
+[[ "\${2:-}" != forget ]] || exit 0
 shift
 case "$1 $2" in
   'cat config')
@@ -201,6 +203,10 @@ esac
   const trace = await readFile(calls, 'utf8');
   assert.equal(trace.split('\n').filter(line => line.includes('init --repository-version')).length, 1);
   assert.equal(trace.split('\n').filter(line => line.endsWith('check')).length, 2);
+  assert.equal(
+    trace.split('\n').filter(line => line.includes('forget --tag codexia --keep-within 30d --keep-last 7 --dry-run')).length,
+    2,
+  );
 });
 
 test('a stopped enabled backup executor resumes before and after the release symlink switch', async t => {

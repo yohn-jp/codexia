@@ -12,7 +12,6 @@ import {
   type BackupOperation,
   type BackupRevision,
   type BackupRun,
-  backupRetentionProven,
   backupTransaction,
   readBackupRevision,
   readBackupState,
@@ -32,6 +31,7 @@ interface ProbeEvidence {
   objectLock?: 'enabled' | 'disabled' | 'unknown';
   defaultRetentionDays?: number | null;
   cleanupStatus?: 'removed' | 'orphaned_unique_probe_key' | 'retained_by_policy' | 'unknown_maybe_orphaned';
+  retentionPolicyDryRun?: boolean;
 }
 type ProbeResult = { state: 'PASSED' | 'FAILED' | 'BLOCKED'; reason: string | null; evidence?: ProbeEvidence };
 interface ExecutorOptions {
@@ -84,6 +84,26 @@ async function installResticFile(path: string, value: string) {
   }
 }
 
+function obscureRclonePassword(value: string) {
+  return new Promise<string>((resolveResult, rejectResult) => {
+    const child = execFile(
+      join(process.env.HOME ?? '/home/codexia', '.local/bin/rclone'),
+      ['obscure', '-'],
+      { timeout: 10_000, maxBuffer: 4096, env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' } },
+      (error, stdout) => {
+        const obscured = stdout.trim();
+        if (error || !/^[A-Za-z0-9+/]+=*$/u.test(obscured)) {
+          rejectResult(new Error('rclone could not obscure the SFTP key passphrase'));
+          return;
+        }
+        resolveResult(obscured);
+      },
+    );
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(value);
+  });
+}
+
 export const backupExecutorLock = 66502;
 export const restoredBackupUnknownReason = 'restored_outcome_unknown';
 
@@ -103,7 +123,9 @@ export class BackupConsoleExecutor {
       if (!this.scheduleReconciled) {
         try {
           const state = await readBackupState(client);
-          await this.reconcileSystemdSchedule(await readBackupRevision(client, state.active_revision));
+          const active = await readBackupRevision(client, state.active_revision);
+          if (active) await this.installResticRevision(client, active);
+          await this.reconcileSystemdSchedule(active);
           this.scheduleReconciled = true;
         } catch {
           return false;
@@ -119,9 +141,9 @@ export class BackupConsoleExecutor {
         const usable =
           active &&
           allowedBackupDestination(active.destination, this.options.policy) &&
-          (active.destination.credentialMode === 'sealed-access-key'
-            ? Boolean(active.key_id && privateKeys.has(active.key_id))
-            : this.options.operatorCredential?.origin === active.destination.endpoint);
+          (active.destination.credentialMode === 'operator-role'
+            ? active.destination.provider !== 'sftp' && this.options.operatorCredential?.origin === active.destination.endpoint
+            : Boolean(active.key_id && privateKeys.has(active.key_id)));
         await client.query(
           `UPDATE codexia_backup.state
            SET executor_seen_at = clock_timestamp(), executor_key_ids = $1, active_usable = $2, executor_operator_origin = $3, run_executor_enabled = $4`,
@@ -248,9 +270,7 @@ export class BackupConsoleExecutor {
       await backupTransaction(client, async () => {
         const after = await this.blockedReason(client, operation, revision);
         const evidence = 'evidence' in verdict ? verdict.evidence : undefined;
-        const retentionProven = backupRetentionProven(revision?.destination.retentionRequest, evidence);
-        const blocked =
-          after ?? (operation.kind === 'activate' && !retentionProven && verdict.state === 'PASSED' ? 'retention_unverified' : null);
+        const blocked = after;
         if (blocked || verdict.state !== 'PASSED' || operation.kind === 'probe') {
           if (!blocked && operation.kind === 'probe') {
             await client.query('UPDATE codexia_backup.state SET active_health = $1 WHERE active_revision = $2', [
@@ -308,14 +328,21 @@ export class BackupConsoleExecutor {
   private async runProbe(client: PoolClient, revision: BackupRevision): Promise<ProbeResult> {
     const { operatorCredential, privateKeys } = this.options;
     let credential = operatorCredential?.origin === revision.destination.endpoint ? operatorCredential.credential : undefined;
-    if (revision.destination.credentialMode === 'sealed-access-key') {
+    if (revision.destination.credentialMode !== 'operator-role') {
       try {
         const sealed = await this.readRevisionSecret(client, revision);
-        if (!sealed?.accessKeyId || !sealed.secretAccessKey) return { state: 'BLOCKED', reason: 'credential_unavailable' };
+        if (
+          revision.destination.credentialMode === 'sealed-access-key' && (!sealed?.accessKeyId || !sealed.secretAccessKey)
+        ) return { state: 'BLOCKED', reason: 'credential_unavailable' };
+        if (revision.destination.credentialMode === 'sealed-sftp-key' && !sealed?.sftpPrivateKey) {
+          return { state: 'BLOCKED', reason: 'credential_unavailable' };
+        }
         credential = {
-          accessKeyId: sealed.accessKeyId,
-          secretAccessKey: sealed.secretAccessKey,
-          ...(sealed.sessionToken ? { sessionToken: sealed.sessionToken } : {}),
+          ...(sealed?.accessKeyId && sealed.secretAccessKey
+            ? { accessKeyId: sealed.accessKeyId, secretAccessKey: sealed.secretAccessKey }
+            : {}),
+          ...(sealed?.sessionToken ? { sessionToken: sealed.sessionToken } : {}),
+          ...(sealed?.sftpPrivateKey ? { sftpPrivateKey: sealed.sftpPrivateKey } : {}),
         };
       } catch {
         return { state: 'BLOCKED', reason: 'credential_unavailable' };
@@ -340,21 +367,52 @@ export class BackupConsoleExecutor {
 
   private async installResticRevision(client: PoolClient, revision: BackupRevision) {
     const { destination } = revision;
-    if (destination.provider !== 'aws-s3' && destination.provider !== 's3-compatible') {
-      throw new Error('Unsupported Restic destination');
-    }
     const sealed = await this.readRevisionSecret(client, revision);
     if (!sealed?.resticPassword) throw new Error('Restic recovery password is unavailable');
-    const activeOperator = this.options.operatorCredential?.origin === destination.endpoint ? this.options.operatorCredential.credential : undefined;
-    const awsCredential = destination.credentialMode === 'sealed-access-key' ? sealed : activeOperator;
-    if (!awsCredential?.accessKeyId || !awsCredential.secretAccessKey) throw new Error('S3 credential is unavailable');
-
     const root = this.options.resticConfigDirectory ?? join(process.env.HOME ?? '/home/codexia', '.config/codexia-backup/restic');
     const parent = dirname(root);
     const directory = join(root, String(revision.revision));
     await ensurePrivateBackupDirectory(parent);
     await ensurePrivateBackupDirectory(root);
     await ensurePrivateBackupDirectory(directory);
+    if (destination.provider === 'sftp') {
+      if (!sealed.sftpPrivateKey) throw new Error('SFTP private key is unavailable');
+      const knownHost = destination.port === 22 ? destination.host : '[' + destination.host + ']:' + destination.port;
+      const knownHosts = knownHost + ' ' + destination.hostKey + '\n';
+      const keyFile = join(directory, 'sftp-private-key');
+      const knownHostsFile = join(directory, 'known_hosts');
+      const keyPassphrase = sealed.sftpKeyPassphrase ? await obscureRclonePassword(sealed.sftpKeyPassphrase) : null;
+      const configFile =
+        '[codexia]\ntype = sftp\nhost = ' +
+        destination.host +
+        '\nuser = ' +
+        destination.username +
+        '\nport = ' +
+        destination.port +
+        '\nkey_file = ' +
+        keyFile +
+        '\n' +
+        (keyPassphrase ? 'key_file_pass = ' + keyPassphrase + '\n' : '') +
+        'known_hosts_file = ' +
+        knownHostsFile +
+        '\n';
+      await installResticFile(join(directory, 'repository'), `rclone:codexia:${destination.prefix}`);
+      await installResticFile(join(directory, 'password'), sealed.resticPassword);
+      await installResticFile(
+        join(directory, 'retention.json'),
+        JSON.stringify({
+          days: destination.retentionRequest?.days ?? 0,
+          generations: destination.retentionRequest?.generations ?? 0,
+        }) + '\n',
+      );
+      await installResticFile(keyFile, sealed.sftpPrivateKey);
+      await installResticFile(knownHostsFile, knownHosts);
+      await installResticFile(join(directory, 'rclone.conf'), configFile);
+      return;
+    }
+    const activeOperator = this.options.operatorCredential?.origin === destination.endpoint ? this.options.operatorCredential.credential : undefined;
+    const awsCredential = destination.credentialMode === 'sealed-access-key' ? sealed : activeOperator;
+    if (!awsCredential?.accessKeyId || !awsCredential.secretAccessKey) throw new Error('S3 credential is unavailable');
     const endpoint = destination.provider === 'aws-s3' ? `https://s3.${destination.region}.amazonaws.com` : destination.endpoint;
     const repository = `s3:${endpoint}/${destination.bucket}/${destination.prefix}`;
     const credentialFile = `[default]\naws_access_key_id = ${awsCredential.accessKeyId}\naws_secret_access_key = ${awsCredential.secretAccessKey}\n${
@@ -363,6 +421,13 @@ export class BackupConsoleExecutor {
     const configFile = `[default]\nregion = ${destination.region}\n`;
     await installResticFile(join(directory, 'repository'), repository);
     await installResticFile(join(directory, 'password'), sealed.resticPassword);
+    await installResticFile(
+      join(directory, 'retention.json'),
+      JSON.stringify({
+        days: destination.retentionRequest?.days ?? 0,
+        generations: destination.retentionRequest?.generations ?? 0,
+      }) + '\n',
+    );
     await installResticFile(join(directory, 'aws-credentials'), credentialFile);
     await installResticFile(join(directory, 'aws-config'), configFile);
   }
@@ -371,7 +436,12 @@ export class BackupConsoleExecutor {
     const directory = join(process.env.HOME ?? '/home/codexia', '.config/systemd/user');
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const metadata = await lstat(directory);
-    if (!metadata.isDirectory() || metadata.isSymbolicLink() || metadata.uid !== process.getuid?.()) {
+    if (
+      !metadata.isDirectory() ||
+      metadata.isSymbolicLink() ||
+      metadata.uid !== process.getuid?.() ||
+      (metadata.mode & 0o777) !== 0o700
+    ) {
       throw new Error('User systemd unit directory is unsafe');
     }
     const windowId = this.options.policy.scheduleWindowId;
@@ -551,7 +621,7 @@ export function protectedResticProbe(timeoutMs = 10 * 60_000): ExecutorOptions['
         { timeout: timeoutMs, maxBuffer: 4096, killSignal: 'SIGKILL', env: environment },
         error => {
           if (!error) {
-            resolveResult({ state: 'PASSED', reason: null });
+            resolveResult({ state: 'PASSED', reason: null, evidence: { retentionPolicyDryRun: true } });
             return;
           }
           const code = (error as NodeJS.ErrnoException & { code?: string | number }).code;

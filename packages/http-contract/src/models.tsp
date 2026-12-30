@@ -1779,13 +1779,16 @@ model DocumentRevisionPageResponse {
 }
 
 model BackupDestinationView {
-  provider: "aws-s3" | "s3-compatible";
-  endpoint: string;
-  region: string;
-  bucket: string;
+  provider: "aws-s3" | "s3-compatible" | "sftp";
+  endpoint: string | null;
+  region: string | null;
+  bucket: string | null;
   prefix: string;
-  addressing: "path-style" | "virtual-hosted-style";
-  credentialMode: "operator-role" | "sealed-access-key";
+  addressing: "path-style" | "virtual-hosted-style" | null;
+  host?: string;
+  port?: int32;
+  username?: string;
+  credentialMode: "operator-role" | "sealed-access-key" | "sealed-sftp-key";
   credentialConfigured: boolean;
   offVmPolicy: "required" | "secondary";
   retentionRequest?: JsonObject;
@@ -1795,7 +1798,7 @@ model BackupDestinationView {
 }
 
 model BackupConfigView {
-  provider: "aws-s3" | "s3-compatible" | null;
+  provider: "aws-s3" | "s3-compatible" | "sftp" | null;
   endpoint: string | null;
   region: string | null;
   bucket: string | null;
@@ -1899,10 +1902,43 @@ model CompatibleS3BackupConfigDraft {
   ...Record<never>;
 }
 
+@maxLength(253) @pattern("^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$")
+scalar BackupSftpHost extends string;
+
+@pattern("^[A-Za-z0-9._-]{1,64}$")
+scalar BackupSftpUsername extends string;
+
+model SftpBackupConfigDraft {
+  provider: "sftp";
+  host: BackupSftpHost;
+  @minValue(1) @maxValue(65535)
+  port: int32;
+  username: BackupSftpUsername;
+  prefix: BackupPrefix;
+  credentialMode: "sealed-sftp-key";
+  schedule?: "disabled" | "maintenance-window";
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
+  @minLength(1) @maxLength(16384)
+  sftpPrivateKey: string;
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
+  @maxLength(1024)
+  sftpKeyPassphrase?: string;
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "write-only; store outside this VM for independent restore; never return, persist in browser storage, or include in logs")
+  @minLength(32) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
+  resticPassword: string;
+  offVmPolicy: "required" | "secondary";
+  retentionRequest?: BackupRetentionRequest;
+  ...Record<never>;
+}
+
 @oneOf
 union BackupConfigDraftRequest {
   AwsS3: AwsS3BackupConfigDraft,
   CompatibleS3: CompatibleS3BackupConfigDraft,
+  Sftp: SftpBackupConfigDraft,
 }
 
 model BackupOperationReceipt {

@@ -287,8 +287,13 @@ export class BackupConsoleControl {
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(66501)');
-      const state = await client.query<{ active_revision: number | null }>('SELECT active_revision FROM codexia_backup.state');
+      const state = await client.query<{ active_revision: number | null; active_usable: boolean; active_health: string }>(
+        'SELECT active_revision, active_usable, active_health FROM codexia_backup.state',
+      );
       if (state.rows[0]?.active_revision !== revisionNumber) throw new TerminalControlError('Active backup revision changed');
+      if (!state.rows[0]?.active_usable || state.rows[0].active_health !== 'ready') {
+        throw new TerminalControlError('Active backup destination is unavailable');
+      }
       const revision = await readBackupRevision(client, revisionNumber);
       if (!revision || revision.destination.schedule !== 'maintenance-window' ||
           !allowedBackupDestination(revision.destination, this.options.policy)) {

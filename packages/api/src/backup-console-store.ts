@@ -1,18 +1,32 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
-export interface BackupDestination {
-  provider: 'aws-s3' | 's3-compatible';
-  endpoint: string;
-  region: string;
-  bucket: string;
+interface BackupDestinationBase {
   prefix: string;
-  addressing: 'path-style' | 'virtual-hosted-style';
-  credentialMode: 'operator-role' | 'sealed-access-key';
   offVmPolicy: 'required' | 'secondary';
   retentionRequest?: { generations?: number; days?: number };
   schedule: 'disabled' | 'maintenance-window';
 }
+
+export interface S3BackupDestination extends BackupDestinationBase {
+  provider: 'aws-s3' | 's3-compatible';
+  endpoint: string;
+  region: string;
+  bucket: string;
+  addressing: 'path-style' | 'virtual-hosted-style';
+  credentialMode: 'operator-role' | 'sealed-access-key';
+}
+
+export interface SftpBackupDestination extends BackupDestinationBase {
+  provider: 'sftp';
+  host: string;
+  port: number;
+  username: string;
+  hostKey: string;
+  credentialMode: 'sealed-sftp-key';
+}
+
+export type BackupDestination = S3BackupDestination | SftpBackupDestination;
 
 type Kind = 'probe' | 'activate' | 'disable';
 type Phase = 'QUEUED' | 'RUNNING' | 'PASSED' | 'FAILED' | 'BLOCKED' | 'APPLIED';
@@ -134,16 +148,9 @@ export async function readCurrentBackupProbe(client: PoolClient, id: string, rev
 
 export function backupRetentionProven(
   retention: BackupDestination['retentionRequest'],
-  evidence: { objectLock?: unknown; defaultRetentionDays?: unknown } | null | undefined,
+  evidence: { retentionPolicyDryRun?: unknown } | null | undefined,
 ) {
-  // S3 versioning alone says nothing about the number of retained backup generations.
-  if (retention?.generations !== undefined) return false;
-  if (retention?.days === undefined) return true;
-  return (
-    evidence?.objectLock === 'enabled' &&
-    typeof evidence.defaultRetentionDays === 'number' &&
-    evidence.defaultRetentionDays >= retention.days
-  );
+  return retention?.days === undefined && retention?.generations === undefined ? true : evidence?.retentionPolicyDryRun === true;
 }
 
 function viewOperation(operation: BackupOperation | null) {
@@ -162,6 +169,18 @@ function viewOperation(operation: BackupOperation | null) {
 
 function viewRevision(row: BackupRevision | null, state: State) {
   if (!row) return null;
+  if (row.destination.provider === 'sftp') {
+    const { hostKey: _hostKey, ...destination } = row.destination;
+    return {
+      ...destination,
+      endpoint: null,
+      region: null,
+      bucket: null,
+      addressing: null,
+      revision: row.revision,
+      credentialConfigured: Boolean(row.key_id && state.executor_key_ids.includes(row.key_id)),
+    };
+  }
   const { endpoint, bucket, ...destination } = row.destination;
   return {
     ...destination,
@@ -187,11 +206,12 @@ export class BackupConsoleStore {
     const draft = viewRevision(await readBackupRevision(client, state.draft_revision), state);
     const active = viewRevision(await readBackupRevision(client, state.active_revision), state);
     const current = draft ?? active;
+    const s3 = current && current.provider !== 'sftp' ? current : null;
     return {
       provider: current?.provider ?? null,
-      endpoint: current?.endpoint ?? null,
-      region: current?.region ?? null,
-      bucket: current?.bucket ?? null,
+      endpoint: s3?.endpoint ?? null,
+      region: s3?.region ?? null,
+      bucket: s3?.bucket ?? null,
       prefix: current?.prefix ?? null,
       credentialConfigured: current?.credentialConfigured ?? false,
       revision: state.draft_revision ?? 0,
@@ -255,11 +275,18 @@ export class BackupConsoleStore {
       if ((state.draft_revision ?? 0) !== expected) throw stale();
       const previous = await readBackupRevision(client, state.draft_revision);
       // Select the effective credential under the same revision check and mutation lock as the write.
-      if (
-        envelope ||
-        previous?.destination.credentialMode !== destination.credentialMode ||
-        (destination.credentialMode === 'operator-role' && previous?.destination.endpoint !== destination.endpoint)
-      ) {
+      const sameSealedTarget =
+        previous &&
+        previous.destination.provider === destination.provider &&
+        destination.credentialMode !== 'operator-role' &&
+        backupCredentialTarget(previous.destination) === backupCredentialTarget(destination);
+      const operatorCredentialChanged =
+        destination.credentialMode === 'operator-role' &&
+        (previous?.destination.provider !== destination.provider ||
+          (destination.provider !== 'sftp' &&
+            previous?.destination.provider !== 'sftp' &&
+            previous?.destination.endpoint !== destination.endpoint));
+      if (envelope || previous?.destination.credentialMode !== destination.credentialMode || operatorCredentialChanged) {
         await authorizeCredentialChange();
       }
       let credentialId: string | null = null;
@@ -268,17 +295,11 @@ export class BackupConsoleStore {
         credentialId = randomUUID();
         keyId = envelope.keyId;
         await client.query(`INSERT INTO ${scope}credentials (id, envelope) VALUES ($1, $2)`, [credentialId, envelope]);
-      } else if (
-        destination.credentialMode === 'sealed-access-key' &&
-        previous &&
-        (['provider', 'endpoint', 'region', 'bucket', 'prefix', 'addressing'] as const).every(
-          key => destination[key] === previous.destination[key],
-        )
-      ) {
+      } else if (sameSealedTarget && previous) {
         credentialId = previous.credential_id;
         keyId = previous.key_id;
       }
-      if (destination.credentialMode === 'sealed-access-key' && !credentialId) {
+      if (destination.credentialMode !== 'operator-role' && !credentialId) {
         throw new BackupConsoleError(422, 'BACKUP_CREDENTIAL_REQUIRED');
       }
       const revision = expected + 1;
@@ -444,9 +465,9 @@ export class BackupConsoleStore {
       if (!state.executor_live) throw new BackupConsoleError(503, 'BACKUP_EXECUTOR_UNAVAILABLE');
       if (
         kind !== 'disable' &&
-        (settings.destination.credentialMode === 'sealed-access-key'
-          ? !settings.key_id || !state.executor_key_ids.includes(settings.key_id)
-          : state.executor_operator_origin !== settings.destination.endpoint)
+        (settings.destination.credentialMode === 'operator-role'
+          ? settings.destination.provider === 'sftp' || state.executor_operator_origin !== settings.destination.endpoint
+          : !settings.key_id || !state.executor_key_ids.includes(settings.key_id))
       ) {
         throw conflict('BACKUP_CREDENTIAL_UNAVAILABLE');
       }
@@ -479,6 +500,19 @@ export class BackupConsoleStore {
       client.release();
     }
   }
+}
+
+function backupCredentialTarget(destination: BackupDestination) {
+  return destination.provider === 'sftp'
+    ? JSON.stringify([destination.provider, destination.host, destination.port, destination.username, destination.hostKey, destination.prefix])
+    : JSON.stringify([
+        destination.provider,
+        destination.endpoint,
+        destination.region,
+        destination.bucket,
+        destination.prefix,
+        destination.addressing,
+      ]);
 }
 
 function viewRun(run: BackupRun) {

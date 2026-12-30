@@ -414,7 +414,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     pool: workerPool,
     policy,
     privateKeys,
-    probe: async () => ({ state: 'PASSED', reason: null, evidence: { objectLock: 'enabled', defaultRetentionDays: 30 } }),
+    probe: async () => ({ state: 'PASSED', reason: null, evidence: { retentionPolicyDryRun: true } }),
   });
   const freshProbe = await post('probes', { revision: 4 });
   const { probeId: freshProbeId } = (await freshProbe.json()) as { probeId: string };

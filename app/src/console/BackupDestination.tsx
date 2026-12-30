@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useState } from 'react';
 import { Button } from '../ui/Button';
-import { CheckInput, Select, TextInput } from '../ui/Field';
+import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
 import {
   backupObservation,
   beginBackupAction,
@@ -55,29 +55,46 @@ function readDraft(form: HTMLFormElement): BackupDraftInput | null {
   const credentialMode = readText(data, 'credentialMode');
   const offVmPolicy = readText(data, 'offVmPolicy');
   const schedule = readText(data, 'schedule');
-  if (
-    (provider !== 'aws-s3' && provider !== 's3-compatible') ||
-    (credentialMode !== 'operator-role' && credentialMode !== 'sealed-access-key') ||
-    (offVmPolicy !== 'required' && offVmPolicy !== 'secondary') ||
-    (schedule !== 'disabled' && schedule !== 'maintenance-window')
-  ) {
+  if ((offVmPolicy !== 'required' && offVmPolicy !== 'secondary') || (schedule !== 'disabled' && schedule !== 'maintenance-window')) {
     return null;
   }
-  const accessKeyId = readText(data, 'accessKeyId');
-  const secretAccessKey = readText(data, 'secretAccessKey');
-  const sessionToken = readText(data, 'sessionToken');
   const resticPassword = readText(data, 'resticPassword');
-  const fields = {
-    region: readText(data, 'region').trim(),
-    bucket: readText(data, 'bucket').trim(),
-    prefix: readText(data, 'prefix').trim(),
-    credentialMode,
+  const prefix = readText(data, 'prefix').trim();
+  const common = {
+    prefix,
     offVmPolicy,
     schedule,
     resticPassword,
     ...(days || generations
       ? { retentionRequest: { ...(days ? { days: Number(days) } : {}), ...(generations ? { generations: Number(generations) } : {}) } }
       : {}),
+  } as const;
+  if (provider === 'sftp') {
+    const port = Number(readText(data, 'port'));
+    const sftpKeyPassphrase = readText(data, 'sftpKeyPassphrase');
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+    return {
+      ...common,
+      provider,
+      host: readText(data, 'host').trim().toLowerCase(),
+      port,
+      username: readText(data, 'username').trim(),
+      credentialMode: 'sealed-sftp-key',
+      sftpPrivateKey: readText(data, 'sftpPrivateKey'),
+      ...(sftpKeyPassphrase ? { sftpKeyPassphrase } : {}),
+    };
+  }
+  if ((provider !== 'aws-s3' && provider !== 's3-compatible') || (credentialMode !== 'operator-role' && credentialMode !== 'sealed-access-key')) {
+    return null;
+  }
+  const accessKeyId = readText(data, 'accessKeyId');
+  const secretAccessKey = readText(data, 'secretAccessKey');
+  const sessionToken = readText(data, 'sessionToken');
+  const fields = {
+    region: readText(data, 'region').trim(),
+    bucket: readText(data, 'bucket').trim(),
+    ...common,
+    credentialMode,
     ...(credentialMode === 'sealed-access-key' && (accessKeyId || secretAccessKey || sessionToken)
       ? { accessKeyId, secretAccessKey, ...(sessionToken ? { sessionToken } : {}) }
       : {}),
@@ -88,16 +105,21 @@ function readDraft(form: HTMLFormElement): BackupDraftInput | null {
 }
 
 function clearCredentialInputs(form: HTMLFormElement) {
-  for (const name of ['accessKeyId', 'secretAccessKey', 'sessionToken', 'resticPassword']) {
+  for (const name of ['accessKeyId', 'secretAccessKey', 'sessionToken', 'sftpPrivateKey', 'sftpKeyPassphrase', 'resticPassword']) {
     const input = form.elements.namedItem(name);
     if (input instanceof HTMLInputElement) input.value = '';
+    if (input instanceof HTMLTextAreaElement) input.value = '';
   }
 }
 
 function DestinationForm({ config, href, onReauthenticate }: Props & { config: BackupConfiguration }) {
   const current = config.draft ?? config.active;
-  const [provider, setProvider] = useState(current?.provider ?? 'aws-s3');
-  const [credentialMode, setCredentialMode] = useState(current?.credentialMode ?? 'operator-role');
+  const [provider, setProvider] = useState<'aws-s3' | 's3-compatible' | 'sftp'>(
+    current?.provider === 'sftp' ? 'sftp' : current?.provider === 's3-compatible' ? 's3-compatible' : 'aws-s3',
+  );
+  const [credentialMode, setCredentialMode] = useState<'operator-role' | 'sealed-access-key'>(
+    current?.credentialMode === 'sealed-access-key' ? 'sealed-access-key' : 'operator-role',
+  );
   const [latest, setLatest] = useState<BackupConfiguration | null>(null);
   const [revision, setRevision] = useState(config.revision);
   const mutation = useBackupWorkflow();
@@ -137,14 +159,14 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
   return (
     <>
       <p className={styles.hint}>
-        運用担当者が許可した保存先を指定します。バケットと S3 互換先は、現在の設定を表示するときに伏せられます。
+        運用担当者が許可した保存先を指定します。接続先の秘密は現在の設定を表示するときに伏せられます。
       </p>
       {reviewRequired && latest != null && (
         <div className={styles.section}>
           <p role="status">最新の設定案はリビジョン {latest.revision} です。入力内容を保持しています。</p>
           <BackupDetails
             items={[
-              ['保存先', latest.draft?.bucket ?? '未設定'],
+              ['保存先', latest.draft?.bucket ?? latest.draft?.host ?? '未設定'],
               ['プレフィックス', latest.draft?.prefix ?? '未設定'],
               ['リージョン', latest.draft?.region ?? '未設定'],
             ]}
@@ -164,7 +186,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
       )}
       <form
         className={styles.form}
-        aria-label="S3 設定案"
+        aria-label="バックアップ保存先設定案"
         method="post"
         action="/api/console/backups/config/draft"
         autoComplete="off"
@@ -173,31 +195,76 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
         <fieldset className={styles.fieldGroup} disabled={mutation.busy}>
           <legend>接続先</legend>
           <label className={styles.field}>
-            S3 の種類
+            保存先の種類
             <Select
               name="provider"
               value={provider}
-              onChange={event => setProvider(event.currentTarget.value === 's3-compatible' ? 's3-compatible' : 'aws-s3')}
+              onChange={event => {
+                const value = event.currentTarget.value;
+                setProvider(value === 's3-compatible' || value === 'sftp' ? value : 'aws-s3');
+              }}
             >
               <option value="aws-s3">Amazon S3</option>
               <option value="s3-compatible">S3 互換サービス</option>
+              <option value="sftp">SFTP</option>
             </Select>
           </label>
-          {provider === 's3-compatible' && (
-            <label className={styles.field}>
-              許可された HTTPS オリジン（必須）
-              <TextInput type="url" name="endpoint" required maxLength={300} spellCheck={false} autoCapitalize="none" />
-            </label>
+          {provider === 'sftp' ? (
+            <>
+              <label className={styles.field}>
+                許可されたホスト名
+                <TextInput
+                  type="text"
+                  name="host"
+                  required
+                  maxLength={253}
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  defaultValue={current?.provider === 'sftp' ? current.host : ''}
+                />
+              </label>
+              <label className={styles.field}>
+                ポート
+                <TextInput
+                  type="number"
+                  name="port"
+                  min={1}
+                  max={65535}
+                  required
+                  defaultValue={current?.provider === 'sftp' ? current.port : 22}
+                />
+              </label>
+              <label className={styles.field}>
+                ユーザー名
+                <TextInput
+                  name="username"
+                  required
+                  maxLength={64}
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  defaultValue={current?.provider === 'sftp' ? current.username : ''}
+                />
+              </label>
+            </>
+          ) : (
+            <>
+              {provider === 's3-compatible' && (
+                <label className={styles.field}>
+                  許可された HTTPS オリジン（必須）
+                  <TextInput type="url" name="endpoint" required maxLength={300} spellCheck={false} autoCapitalize="none" />
+                </label>
+              )}
+              <p className={styles.hint}>接続方式は {provider === 'aws-s3' ? 'virtual-hosted-style' : 'path-style'} です。</p>
+              <label className={styles.field}>
+                リージョン（必須）
+                <TextInput name="region" required spellCheck={false} autoCapitalize="none" defaultValue={current?.region ?? ''} maxLength={64} />
+              </label>
+              <label className={styles.field}>
+                バケット（必須）
+                <TextInput name="bucket" required spellCheck={false} autoCapitalize="none" maxLength={63} />
+              </label>
+            </>
           )}
-          <p className={styles.hint}>接続方式は {provider === 'aws-s3' ? 'virtual-hosted-style' : 'path-style'} です。</p>
-          <label className={styles.field}>
-            リージョン（必須）
-            <TextInput name="region" required spellCheck={false} autoCapitalize="none" defaultValue={current?.region} maxLength={64} />
-          </label>
-          <label className={styles.field}>
-            バケット（必須）
-            <TextInput name="bucket" required spellCheck={false} autoCapitalize="none" maxLength={63} />
-          </label>
           <label className={styles.field}>
             プレフィックス（必須）
             <TextInput name="prefix" required spellCheck={false} autoCapitalize="none" defaultValue={current?.prefix} maxLength={900} />
@@ -205,20 +272,44 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
         </fieldset>
         <fieldset className={styles.fieldGroup} disabled={mutation.busy}>
           <legend>資格情報と保護方針</legend>
-          <label className={styles.field}>
-            認証方法
-            <Select
-              name="credentialMode"
-              value={credentialMode}
-              onChange={event =>
-                setCredentialMode(event.currentTarget.value === 'sealed-access-key' ? 'sealed-access-key' : 'operator-role')
-              }
-            >
-              <option value="operator-role">運用担当者が設定したロール</option>
-              <option value="sealed-access-key">アクセスキー</option>
-            </Select>
-          </label>
-          {credentialMode === 'sealed-access-key' && (
+          {provider !== 'sftp' && (
+            <label className={styles.field}>
+              認証方法
+              <Select
+                name="credentialMode"
+                value={credentialMode}
+                onChange={event =>
+                  setCredentialMode(event.currentTarget.value === 'sealed-access-key' ? 'sealed-access-key' : 'operator-role')
+                }
+              >
+                <option value="operator-role">運用担当者が設定したロール</option>
+                <option value="sealed-access-key">アクセスキー</option>
+              </Select>
+            </label>
+          )}
+          {provider === 'sftp' ? (
+            <>
+              <p className={styles.hint}>
+                SSH サーバーのホスト鍵は運用ポリシーで固定します。秘密鍵は送信時に消去し、保存後は読み戻せません。VM 全損からの独立復元にはこの鍵も必要なため、VM 外へ保管してください。
+              </p>
+              <label className={styles.field}>
+                SSH 秘密鍵
+                <TextArea
+                  name="sftpPrivateKey"
+                  required
+                  maxLength={16_384}
+                  rows={8}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                />
+              </label>
+              <label className={styles.field}>
+                SSH 秘密鍵のパスフレーズ（任意）
+                <TextInput name="sftpKeyPassphrase" type="password" autoComplete="new-password" maxLength={1024} />
+              </label>
+            </>
+          ) : credentialMode === 'sealed-access-key' ? (
             <>
               <p className={styles.hint}>
                 {current?.credentialConfigured
@@ -251,7 +342,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
                 <TextInput name="sessionToken" type="password" autoComplete="new-password" maxLength={4096} />
               </label>
             </>
-          )}
+          ) : null}
           <label className={styles.field}>
             遠隔保全の方針（必須）
             <Select name="offVmPolicy" defaultValue={current?.offVmPolicy ?? ''} required>
@@ -266,7 +357,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
             Restic 復旧パスワード（必須）
             <TextInput
               name="resticPassword"
-              type="text"
+              type="password"
               autoComplete="new-password"
               minLength={32}
               maxLength={512}
@@ -411,7 +502,7 @@ export function BackupVerification({ href, onReauthenticate }: Props) {
             <BackupDetails
               items={[
                 ['設定案リビジョン', draft.revision],
-                ['保存先', [draft.bucket, draft.prefix].join(' / ')],
+                ['保存先', [draft.bucket ?? draft.host ?? '', draft.prefix].filter(Boolean).join(' / ')],
                 ['資格情報', draft.credentialConfigured ? '設定済み' : '未設定'],
                 [
                   '接続検証',
@@ -436,9 +527,14 @@ export function BackupVerification({ href, onReauthenticate }: Props) {
                     ' / ' +
                     retentionLabel(draft.retentionRequest?.generations, ' 世代', '世代数の指定なし'),
                 ],
-                ['バケットのバージョン管理（検証時）', protectionLabel(probe?.evidence?.bucketVersioning)],
-                ['Object Lock（検証時）', protectionLabel(probe?.evidence?.objectLock)],
-                ['既定の保持日数（検証時）', retentionLabel(probe?.evidence?.defaultRetentionDays, ' 日', '未観測')],
+                ['Restic保持ポリシーのdry-run', probe?.evidence?.retentionPolicyDryRun ? '成功' : '未確認'],
+                ...(draft.provider === 'sftp'
+                  ? []
+                  : ([
+                      ['バケットのバージョン管理（検証時）', protectionLabel(probe?.evidence?.bucketVersioning)],
+                      ['Object Lock（検証時）', protectionLabel(probe?.evidence?.objectLock)],
+                      ['既定の保持日数（検証時）', retentionLabel(probe?.evidence?.defaultRetentionDays, ' 日', '未観測')],
+                    ] as const)),
                 ['現在の適用状態', current ? 'この設定を適用済み' : '現在は未適用'],
                 ...(data.activate.action
                   ? ([

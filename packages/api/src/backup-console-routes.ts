@@ -51,7 +51,10 @@ const prefix = z
       .every(part => /^[A-Za-z0-9._-]{1,128}$/u.test(part) && !part.includes('..') && part !== '.' && part !== '.codexia-probes'),
   );
 const credentialMode = z.enum(['operator-role', 'sealed-access-key']);
-const allowedDestination = z.strictObject({
+const sftpCredentialMode = z.literal('sealed-sftp-key');
+const sftpHost = z.string().max(253).regex(/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u);
+const sftpHostKey = z.string().regex(/^ssh-(?:ed25519|rsa|ecdsa-sha2-nistp256) [A-Za-z0-9+/]{32,}={0,2}$/u);
+const s3AllowedDestination = z.strictObject({
   provider: z.enum(['aws-s3', 's3-compatible']),
   endpoint: origin.optional(),
   region,
@@ -59,6 +62,16 @@ const allowedDestination = z.strictObject({
   prefix,
   credentialModes: z.array(credentialMode).min(1),
 });
+const sftpAllowedDestination = z.strictObject({
+  provider: z.literal('sftp'),
+  host: sftpHost,
+  port: z.number().int().min(1).max(65535),
+  username: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/u),
+  prefix,
+  hostKey: sftpHostKey,
+  credentialModes: z.array(sftpCredentialMode).min(1),
+});
+const allowedDestination = z.discriminatedUnion('provider', [s3AllowedDestination, sftpAllowedDestination]);
 const maintenanceWindow = z
   .strictObject({
     id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/u),
@@ -107,14 +120,27 @@ export function allowedBackupMaintenanceWindow(policy: BackupPolicy, id: string,
 }
 
 export function allowedBackupDestination(destination: BackupDestination, policy: BackupPolicy) {
+  const prefixAllowed = (allowed: string) => allowed === destination.prefix || destination.prefix.startsWith(`${allowed}/`);
+  if (destination.schedule !== 'disabled' && policy.scheduleWindowId === undefined) return false;
+  if (destination.provider === 'sftp') {
+    return policy.destinations.some(
+      rule =>
+        rule.provider === 'sftp' &&
+        rule.host === destination.host &&
+        rule.port === destination.port &&
+        rule.username === destination.username &&
+        rule.hostKey === destination.hostKey &&
+        prefixAllowed(rule.prefix) &&
+        rule.credentialModes.includes(destination.credentialMode),
+    );
+  }
   return policy.destinations.some(
     rule =>
       rule.provider === destination.provider &&
       rule.region === destination.region &&
       rule.bucket === destination.bucket &&
       rule.endpoint === (destination.provider === 's3-compatible' ? destination.endpoint : undefined) &&
-      (rule.prefix === destination.prefix || destination.prefix.startsWith(`${rule.prefix}/`)) &&
-      (destination.schedule === 'disabled' || policy.scheduleWindowId !== undefined) &&
+      prefixAllowed(rule.prefix) &&
       rule.credentialModes.includes(destination.credentialMode),
   );
 }
@@ -146,16 +172,34 @@ export function loadBackupConsole(): BackupConsoleOptions | undefined {
 const path = '/api/console/backups';
 const CSRF = httpContractLiteralHeader('backup_console_runs_post');
 // Wire constraints (provider-specific shape, bucket/prefix/region/endpoint patterns, IDs) are owned by the generated TypeSpec schema.
-type DraftBody = Omit<BackupDestination, 'endpoint' | 'region' | 'addressing' | 'schedule'> & {
+type DraftCommon = {
+  prefix: string;
+  offVmPolicy: BackupDestination['offVmPolicy'];
+  retentionRequest?: BackupDestination['retentionRequest'];
+  schedule?: BackupDestination['schedule'];
+  resticPassword: string;
+};
+type S3DraftBody = DraftCommon & {
+  provider: 'aws-s3' | 's3-compatible';
   endpoint?: string;
   region?: string;
-  addressing?: BackupDestination['addressing'];
-  schedule?: BackupDestination['schedule'];
+  bucket: string;
+  credentialMode: 'operator-role' | 'sealed-access-key';
+  addressing?: 'path-style' | 'virtual-hosted-style';
   accessKeyId?: string;
   secretAccessKey?: string;
   sessionToken?: string;
-  resticPassword?: string;
 };
+type SftpDraftBody = DraftCommon & {
+  provider: 'sftp';
+  host: string;
+  port: number;
+  username: string;
+  credentialMode: 'sealed-sftp-key';
+  sftpPrivateKey: string;
+  sftpKeyPassphrase?: string;
+};
+type DraftBody = S3DraftBody | SftpDraftBody;
 const reject = (status: number, code: string): never => {
   throw new BackupConsoleError(status, code);
 };
@@ -224,42 +268,53 @@ export function registerBackupConsole(
     app.put<{ Body: DraftBody }>(`${path}/config/draft`, { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
       const expected = expectedRevision(request);
       if (request.validationError) return invalid();
-      const { accessKeyId, secretAccessKey, sessionToken, resticPassword, endpoint, region: inputRegion, ...fields } = request.body;
-      const aws = fields.provider === 'aws-s3';
-      const destinationRegion = inputRegion ?? 'us-east-1';
-      const destination: BackupDestination = {
-        ...fields,
-        region: destinationRegion,
-        endpoint: aws ? `https://s3.${destinationRegion}.amazonaws.com` : (endpoint ?? invalid()),
-        addressing: aws ? 'virtual-hosted-style' : 'path-style',
-        schedule: fields.schedule ?? 'disabled',
-      };
-      if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
-      const hasCredential = accessKeyId !== undefined || secretAccessKey !== undefined || sessionToken !== undefined || resticPassword !== undefined;
-      if (!resticPassword || !/^[\x21-\x7e]{32,512}$/u.test(resticPassword)) return reject(422, 'BACKUP_RESTIC_PASSWORD_REQUIRED');
       const authorizeCredentialChange = async () => {
         const { backupReauth } = request.routeOptions.config;
         if (backupReauth !== 'credentials') reject(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
         const freshOwner = await auth.checkOwnerSession(auth.toHeaders(request.raw.headers), { write: true, fresh: true });
         if (freshOwner.status !== 200) reject(freshOwner.status, 'BACKUP_OWNER_SESSION_REQUIRED');
       };
-      let envelope: SealedBackupCredential | undefined;
-      if (hasCredential) {
+      if (!/^[\x21-\x7e]{32,512}$/u.test(request.body.resticPassword)) return reject(422, 'BACKUP_RESTIC_PASSWORD_REQUIRED');
+      const publicKey = configuration().publicKeyPem;
+      if (!publicKey) return reject(503, 'BACKUP_EXECUTOR_KEY_UNAVAILABLE');
+      let destination: BackupDestination;
+      let credential: Parameters<typeof sealBackupCredential>[1];
+      if (request.body.provider === 'sftp') {
+        const { provider, resticPassword, schedule, sftpPrivateKey, sftpKeyPassphrase, ...fields } = request.body;
+        const matchingRule = configuration().policy.destinations.find(
+          rule => rule.provider === 'sftp' && rule.host === fields.host && rule.port === fields.port &&
+            rule.username === fields.username && (rule.prefix === fields.prefix || fields.prefix.startsWith(`${rule.prefix}/`)),
+        );
+        if (!matchingRule) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
+        destination = {
+          ...fields,
+          provider,
+          hostKey: matchingRule.hostKey,
+          schedule: schedule ?? 'disabled',
+        };
+        credential = { sftpPrivateKey, ...(sftpKeyPassphrase ? { sftpKeyPassphrase } : {}), resticPassword };
+      } else {
+        const { accessKeyId, secretAccessKey, sessionToken, resticPassword, endpoint, region: inputRegion, ...fields } = request.body;
+        const aws = fields.provider === 'aws-s3';
+        const destinationRegion = inputRegion ?? 'us-east-1';
+        destination = {
+          ...fields,
+          region: destinationRegion,
+          endpoint: aws ? `https://s3.${destinationRegion}.amazonaws.com` : (endpoint ?? invalid()),
+          addressing: aws ? 'virtual-hosted-style' : 'path-style',
+          schedule: fields.schedule ?? 'disabled',
+        };
         if (fields.credentialMode === 'sealed-access-key' && (!accessKeyId || !secretAccessKey)) return invalid();
         if (fields.credentialMode === 'operator-role' && (accessKeyId || secretAccessKey || sessionToken)) return invalid();
         if (Boolean(accessKeyId) !== Boolean(secretAccessKey) || (sessionToken && fields.credentialMode !== 'sealed-access-key')) return invalid();
-        const publicKey = configuration().publicKeyPem;
-        if (!publicKey) return reject(503, 'BACKUP_EXECUTOR_KEY_UNAVAILABLE');
-        envelope = sealBackupCredential(
-          publicKey,
-          {
-            ...(accessKeyId && secretAccessKey ? { accessKeyId, secretAccessKey } : {}),
-            ...(sessionToken ? { sessionToken } : {}),
-            resticPassword,
-          },
-          backupCredentialBinding(destination),
-        );
+        credential = {
+          ...(accessKeyId && secretAccessKey ? { accessKeyId, secretAccessKey } : {}),
+          ...(sessionToken ? { sessionToken } : {}),
+          resticPassword,
+        };
       }
+      if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
+      const envelope: SealedBackupCredential = sealBackupCredential(publicKey, credential, backupCredentialBinding(destination));
       const config = await store().saveDraft(expected, destination, authorizeCredentialChange, envelope);
       return reply.header('ETag', `"${config.revision}"`).send({
         ...config,

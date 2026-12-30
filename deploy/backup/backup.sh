@@ -275,11 +275,12 @@ restic_revision(){
     [[ -d "$file" && ! -L "$file" && -O "$file" && "$(stat -c %a -- "$file")" == 700 ]] ||
       die 'Restic configuration requires a private revision directory'
   done
-  for file in repository password; do
+  for file in repository password retention.json; do
     [[ -f "$directory/$file" && ! -L "$directory/$file" && -O "$directory/$file" &&
        "$(stat -c %a -- "$directory/$file")" == 600 && -s "$directory/$file" ]] ||
       die 'Restic configuration is missing or unsafe'
   done
+  restic_retention_file="$directory/retention.json"
   repository="$(< "$directory/repository")"
   # Reject traversal in every repository path component even when the protected
   # revision has been produced by the authorized executor.
@@ -305,6 +306,13 @@ restic_revision(){
         die 'Invalid protected rclone repository'
       [[ -f "$directory/rclone.conf" && ! -L "$directory/rclone.conf" && -O "$directory/rclone.conf" &&
          "$(stat -c %a -- "$directory/rclone.conf")" == 600 ]] || die 'rclone configuration is missing or unsafe'
+      if grep -Fxq 'type = sftp' "$directory/rclone.conf"; then
+        for file in sftp-private-key known_hosts; do
+          [[ -f "$directory/$file" && ! -L "$directory/$file" && -O "$directory/$file" &&
+             "$(stat -c %a -- "$directory/$file")" == 600 && -s "$directory/$file" ]] ||
+            die 'Pinned SFTP key material is missing or unsafe'
+        done
+      fi
       require_commands rclone
       restic_env=(RCLONE_CONFIG="$directory/rclone.conf")
       ;;
@@ -328,6 +336,25 @@ restic_command(){
     XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
     DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}" \
     "${restic_env[@]}" restic --no-cache "$@" 2>/dev/null
+}
+restic_apply_retention(){
+  local dry_run="$1" days generations
+  local -a args=(forget --tag codexia)
+  [[ "$dry_run" == true || "$dry_run" == false ]] || die 'Invalid Restic retention operation'
+  jq -e 'type == "object" and (keys == ["days", "generations"]) and (.days | type == "number" and floor == . and . >= 0 and . <= 3650) and (.generations | type == "number" and floor == . and . >= 0 and . <= 10000)' "$restic_retention_file" >/dev/null ||
+    die 'Invalid protected Restic retention policy'
+  days="$(jq -er '.days | tostring' "$restic_retention_file")"
+  generations="$(jq -er '.generations | tostring' "$restic_retention_file")"
+  if [[ "$days" == 0 && "$generations" == 0 ]]; then return 0; fi
+  if [[ "$days" != 0 ]]; then args+=(--keep-within "$days"d); fi
+  if [[ "$generations" != 0 ]]; then args+=(--keep-last "$generations"); fi
+  if [[ "$dry_run" == true ]]; then
+    args+=(--dry-run)
+  else
+    args+=(--prune)
+  fi
+  restic_command "${args[@]}" >/dev/null || die 'Restic retention operation failed'
+  restic_require_identity
 }
 restic_observed_id(){
   restic_command cat config | jq -er '.id | select(test("^[a-f0-9]{64}$"))'
@@ -386,6 +413,7 @@ restic_probe(){
   fi
   restic_command check >/dev/null || die 'Restic repository check failed'
   restic_require_identity
+  restic_apply_retention true
   jq -cn --arg repositoryId "$restic_repository_id" '{repositoryId:$repositoryId,checked:true}'
 }
 restic_inspect(){
@@ -428,7 +456,11 @@ backup_restic(){
   if ! jq -e 'type == "array" and length == 0' <<< "$snapshots" >/dev/null; then
     jq -e 'type == "array" and length == 1 and .[0].id | test("^[a-f0-9]{64}$")' <<< "$snapshots" >/dev/null ||
       die 'Backup run has an ambiguous Restic snapshot result'
-    restic_snapshot_proof "$revision" "$run_id" "$(jq -er '.[0].id' <<< "$snapshots")"
+    local proof
+    proof="$(restic_snapshot_proof "$revision" "$run_id" "$(jq -er '.[0].id' <<< "$snapshots")")" ||
+      die 'Existing Restic snapshot proof failed'
+    restic_apply_retention false
+    printf '%s\n' "$proof"
     return
   fi
   db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint'
@@ -444,7 +476,10 @@ backup_restic(){
   snapshots="$(restic_snapshot_for_run "$tag")" || die 'Cannot observe the completed Restic snapshot'
   snapshot_id="$(jq -er 'if type == "array" and length == 1 then .[0].id | select(test("^[a-f0-9]{64}$")) else empty end' <<< "$snapshots")" ||
     die 'Backup did not produce exactly one identified snapshot'
-  restic_snapshot_proof "$revision" "$run_id" "$snapshot_id"
+  local proof
+  proof="$(restic_snapshot_proof "$revision" "$run_id" "$snapshot_id")" || die 'Restic snapshot proof failed'
+  restic_apply_retention false
+  printf '%s\n' "$proof"
 }
 restic_snapshot_proof(){
   local revision="$1" run_id="$2" snapshot_id="$3" snapshot fingerprint readback
@@ -913,7 +948,9 @@ case "${1:-}" in
     else
       jq -e 'type == "array" and length == 1 and .[0].id | test("^[a-f0-9]{64}$")' <<< "$recovered" >/dev/null ||
         die 'Restic run recovery is ambiguous'
-      proof="$(restic_snapshot_proof "$2" "$3" "$(jq -er '.[0].id' <<< "$recovered")")"
+      proof="$(restic_snapshot_proof "$2" "$3" "$(jq -er '.[0].id' <<< "$recovered")")" ||
+        die 'Restic run recovery proof failed'
+      restic_apply_retention false
       jq -ec '. + {found:true}' <<< "$proof"
     fi
     ;;

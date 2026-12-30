@@ -38,6 +38,7 @@ const operation = z.object({
       bucketVersioning: z.enum(['enabled', 'disabled', 'suspended', 'unknown']).optional(),
       objectLock: z.enum(['enabled', 'disabled', 'unknown']).optional(),
       defaultRetentionDays: z.number().int().nonnegative().nullable().optional(),
+      retentionPolicyDryRun: z.boolean().optional(),
     })
     .nullable()
     .optional(),
