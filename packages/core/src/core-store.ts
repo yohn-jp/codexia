@@ -187,6 +187,10 @@ export class CoreStore implements MutationCoordinator {
     return this.proposals.getProposal(projectId, proposalId);
   }
 
+  proposeModuleChange(...args: Parameters<NativeChangeSets['proposeModuleChange']>): ReturnType<NativeChangeSets['proposeModuleChange']> {
+    return this.nativeChanges.proposeModuleChange(...args);
+  }
+
   async propose(projectId: string, proposal: ChangeProposal, coauthor?: CoauthorGrant, creator?: ProposalCreator): Promise<ChangeProposal> {
     return this.proposals.propose(projectId, proposal, coauthor, creator);
   }

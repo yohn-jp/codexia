@@ -513,6 +513,8 @@ export const CORE_DOCUMENT_PATHS = 'core.document-paths';
 export const PUBLISHING_CHANGESET_SOURCE = 'publishing.native';
 export const STORY_CHANGESET_SOURCE = 'native-story-change';
 export const STORY_ARTIFACTS = 'core.artifacts';
+/** A ChangeSet registered by an optional module other than Story. */
+export const MODULE_CHANGESET_SOURCE = 'native-module-change';
 /** One versioned vocabulary record saved or removed for the author. */
 export const VOCABULARY_CHANGESET_SOURCE = 'native-vocabulary-change';
 
