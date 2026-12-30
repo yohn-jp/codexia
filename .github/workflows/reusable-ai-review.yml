@@ -163,8 +163,10 @@ jobs:
           cd "$RUNNER_TEMP"
           npm install --prefix "$RUNNER_TEMP/devin-cli" --ignore-scripts --no-audit --no-fund \
             --registry https://registry.npmjs.org/ --save-exact devin@3000.18.13
+          # 公式npmレジストリの署名と公開provenanceを検証してから実行する。
+          npm --prefix "$RUNNER_TEMP/devin-cli" audit signatures --registry https://registry.npmjs.org/
           version="$("$RUNNER_TEMP/devin-cli/node_modules/.bin/devin" --version)"
-          [[ "$version" =~ ^devin[[:space:]]+3000\.18\.13([[:space:]]|$) ]]
+          [[ "$version" == 'devin 3000.18.13 (ff4183aacc5a)' ]]
           printf '%s\n' "$version"
       - name: 保存済みCLI認証情報を復元してstatusを確認
         shell: bash
