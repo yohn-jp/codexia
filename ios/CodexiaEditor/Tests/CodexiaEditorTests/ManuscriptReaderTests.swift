@@ -6,7 +6,7 @@ import XCTest
 
 @MainActor
 final class ManuscriptReaderTests: XCTestCase {
-    func testMarkdownRubyEmphasisAndMixedTextAreDerivedWithoutChangingSource() {
+    func testMarkdownRubyEmphasisAndMixedTextAreDerivedWithoutChangingSource() throws {
         let source = "# 見出し\n｜漢字《かんじ》と **強調**。《《｜東京《とうきょう》へ》》😀"
         let original = source
         let rendered = manuscriptReaderAttributedText(source, font: .systemFont(ofSize: 18))
@@ -28,7 +28,13 @@ final class ManuscriptReaderTests: XCTestCase {
 
         let emphasisRange = (rendered.string as NSString).range(of: "東京へ")
         XCTAssertNotEqual(emphasisRange.location, NSNotFound)
-        XCTAssertNotNil(rendered.attribute(.underlineStyle, at: emphasisRange.location, effectiveRange: nil))
+        let rubyKey = NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)
+        let nestedRuby = try XCTUnwrap(rendered.attribute(rubyKey, at: emphasisRange.location, effectiveRange: nil)) as! CTRubyAnnotation
+        XCTAssertEqual(CTRubyAnnotationGetTextForPosition(nestedRuby, .before) as String?, "とうきょう")
+        XCTAssertEqual(CTRubyAnnotationGetTextForPosition(nestedRuby, .after) as String?, "﹅﹅")
+        let dot = try XCTUnwrap(rendered.attribute(rubyKey, at: NSMaxRange(emphasisRange) - 1, effectiveRange: nil)) as! CTRubyAnnotation
+        XCTAssertEqual(CTRubyAnnotationGetTextForPosition(dot, .after) as String?, "﹅")
+        XCTAssertNil(rendered.attribute(.underlineStyle, at: emphasisRange.location, effectiveRange: nil))
     }
 }
 #endif

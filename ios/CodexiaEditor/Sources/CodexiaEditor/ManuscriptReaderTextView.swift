@@ -62,9 +62,11 @@ private func renderReaderMarkdown(_ prepared: ReaderMarkdown, font: UIFont) -> N
     let fullRange = NSRange(location: 0, length: result.length)
     if result.length > 0 { result.addAttribute(.font, value: font, range: fullRange) }
 
-    let markdownText = String(markdown.characters)
+    var offset = 0
     for run in markdown.runs {
-        let range = NSRange(run.range, in: markdownText)
+        let length = String(markdown[run.range].characters).utf16.count
+        let range = NSRange(location: offset, length: length)
+        offset += length
         guard let intent = run.inlinePresentationIntent else { continue }
         let weight: UIFont.Weight = intent.contains(.stronglyEmphasized) ? .bold : .regular
         var traits: UIFontDescriptor.SymbolicTraits = []
@@ -88,15 +90,42 @@ private func renderReaderMarkdown(_ prepared: ReaderMarkdown, font: UIFont) -> N
             result.replaceCharacters(in: range, with: replacement)
         case let .emphasis(content):
             let replacement = NSMutableAttributedString(attributedString: renderReaderMarkdown(content, font: font))
-            if replacement.length > 0 {
-                let style = NSUnderlineStyle.single.rawValue | NSUnderlineStyle.patternDot.rawValue
-                replacement.addAttribute(.underlineStyle, value: style,
-                                         range: NSRange(location: 0, length: replacement.length))
-            }
+            applyBouten(to: replacement)
             result.replaceCharacters(in: range, with: replacement)
         }
     }
     return result
+}
+
+/// Place emphasis on the side opposite the reading so nested ruby remains intact.
+private func applyBouten(to text: NSMutableAttributedString) {
+    let key = NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)
+    let original = NSAttributedString(attributedString: text)
+    original.enumerateAttribute(key, in: NSRange(location: 0, length: original.length)) { value, range, _ in
+        let base = (original.string as NSString).substring(with: range)
+        if let value {
+            let ruby = value as! CTRubyAnnotation
+            guard let reading = CTRubyAnnotationGetTextForPosition(ruby, .before) else { return }
+            let marks = String(repeating: "﹅", count: base.count) as CFString
+            var annotations: [Unmanaged<CFString>?] = [
+                Unmanaged.passUnretained(reading), Unmanaged.passUnretained(marks), nil, nil
+            ]
+            let combined = withExtendedLifetime((reading, marks)) {
+                CTRubyAnnotationCreate(.distributeLetter, .auto, 0.5, &annotations)
+            }
+            text.addAttribute(key, value: combined, range: range)
+        } else {
+            var offset = range.location
+            for character in base {
+                let length = String(character).utf16.count
+                if !character.isWhitespace {
+                    let dot = CTRubyAnnotationCreateWithAttributes(.center, .none, .after, "﹅" as CFString, [:] as CFDictionary)
+                    text.addAttribute(key, value: dot, range: NSRange(location: offset, length: length))
+                }
+                offset += length
+            }
+        }
+    }
 }
 
 private final class ManuscriptReaderTextContainer: NSTextContainer {
@@ -107,7 +136,7 @@ private final class ManuscriptReaderTextContainer: NSTextContainer {
     }
 }
 
-private struct ManuscriptReaderTextView: UIViewRepresentable {
+struct ManuscriptReaderTextView: UIViewRepresentable {
     let text: String
     let size: CGFloat
     let layout: ManuscriptReaderLayout
@@ -172,8 +201,8 @@ private struct ManuscriptReaderTextView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
-        var container: ManuscriptReaderTextContainer?
-        var prepared: ReaderMarkdown?
+        fileprivate var container: ManuscriptReaderTextContainer?
+        fileprivate var prepared: ReaderMarkdown?
         var renderedSource: String?
         var renderedSize: CGFloat?
         var isVertical = false
