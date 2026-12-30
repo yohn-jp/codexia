@@ -174,7 +174,6 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/deployment/lifecycle/fixture.mjs',
   'scripts/deployment/lifecycle/fixture-app.mjs',
   'scripts/deployment/lifecycle/fixture-auth.mjs',
-  'scripts/deployment/lifecycle/fixture-backup.mjs',
   'scripts/deployment/lifecycle/fixture-host.mjs',
   'scripts/deployment/lifecycle/fixture-management.mjs',
   'scripts/deployment/lifecycle/fixture-process.mjs',

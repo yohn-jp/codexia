@@ -4,16 +4,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { convergeBackupSchema, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import Fastify from 'fastify';
 import { Pool } from 'pg';
 import { BackupConsoleControl } from '../src/backup-console-control.js';
 import {
   BackupConsoleExecutor,
-  backupExecutorConfigSchema,
   protectedBackupRunner,
-  pythonBackupProbe,
 } from '../src/backup-console-executor.js';
 import { type BackupPolicy, registerBackupConsole } from '../src/backup-console-routes.js';
 import { BackupConsoleStore } from '../src/backup-console-store.js';
@@ -90,10 +87,6 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
       },
     ],
   };
-  const python = process.env.CODEXIA_BACKUP_TEST_PYTHON;
-  const realProbe = python
-    ? pythonBackupProbe(python, fileURLToPath(new URL('../../../deploy/backup/s3_probe_tls_fixture_adapter.py', import.meta.url)), policy)
-    : undefined;
   let probes = 0;
   const worker = new BackupConsoleExecutor({
     pool: workerPool,
@@ -111,7 +104,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
       assert.equal(credential.accessKeyId, draft.accessKeyId);
       assert.equal(credential.secretAccessKey, revision.revision < 3 ? draft.secretAccessKey : 'test-rotated-credential');
       probes++;
-      return realProbe ? realProbe(revision, credential) : { state: 'PASSED', reason: null };
+      return { state: 'PASSED', reason: null };
     },
   });
   const privateKey = join(restoreDirectory, 'worker.pem');
@@ -119,10 +112,6 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   const control = new BackupConsoleControl({
     pool: workerPool,
     policy,
-    config: backupExecutorConfigSchema.parse({ privateKeyFiles: [privateKey] }),
-    python: '/usr/bin/python3',
-    transferScript,
-    receiptDirectory: restoreDirectory,
     backupScript: '/unused',
   });
   const sourceSha = 'a'.repeat(40);
@@ -746,10 +735,6 @@ test('a manual backup that misses its window is blocked, a pre-admission runner 
   const control = new BackupConsoleControl({
     pool: worker,
     policy,
-    config: backupExecutorConfigSchema.parse({}),
-    python: '/unused',
-    transferScript: '/unused',
-    receiptDirectory: '/unused',
     backupScript: '/unused',
   });
   let outcome: 'preflight' | 'admitted' | 'closed' = 'preflight';

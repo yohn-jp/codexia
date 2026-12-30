@@ -1,25 +1,19 @@
 name: Push deployment app lifecycle
 on:
   workflow_dispatch:
-    inputs:
-      benchmark_backup_extraction:
-        description: Compare extraction methods on the disposable app host
-        type: boolean
-        default: false
   # Disposable hosts validate the *deployment transaction*, not every backend
   # feature change. Ordinary module/core work still has Verify, image and
   # browser proof, while startup/auth/DB/packaging/host inputs retain both
   # real-host acceptance scenarios. Explicit test/documentation exclusions
   # do not discard emitted runtime sources from the production image.
   pull_request:
-    branches: [main]
+    branches: [main, dot/2435-current-candidate]
     paths:
       - 'scripts/shared/python-env.sh'
       - scripts/shared/podman.sh
       - 'Dockerfile.backend'
       - '.dockerignore'
       - 'deploy/backend/**'
-      - 'deploy/fixtures/sshfs-server/**'
       - 'deploy/ansible/**'
       - 'deploy/backup/**'
       - 'deploy/postgres/**'
@@ -60,7 +54,6 @@ on:
       - 'scripts/verification/dependencies/runtime-package-closure.mjs'
       - 'scripts/verification/runtime/backend-image.sh'
       - 'scripts/verification/runtime/better-auth-fixture.sh'
-      - 'scripts/verification/artifacts/sshfs-fixture*.mjs'
       - 'scripts/verification/artifacts/backend.mjs'
       - 'scripts/release/backend/update-identity*.mjs'
       - 'scripts/release/backend/verify-image-identity.mjs'
@@ -101,43 +94,8 @@ concurrency:
   group: push-app-lifecycle-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 jobs:
-  fixture:
-    name: Prebuild and smoke-test source-bound SSHFS fixture
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      producer_attempt: ${{ github.run_attempt }}
-      artifact_id: ${{ steps.archive.outputs.artifact-id }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-      - name: Build and test SSHFS image with temporary SSH credentials
-        env:
-          CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: bash deploy/fixtures/sshfs-server/build.sh
-      - name: Upload immutable producer archive and manifest
-        id: archive
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: sshfs-fixture-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/lifecycle-sshfs/sshfs-fixture.tar
-            ${{ runner.temp }}/lifecycle-sshfs/manifest.json
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
   lifecycle:
     name: Verify ${{ matrix.scenario }} state transitions on disposable rootless host
-    needs: fixture
-    env:
-      CODEXIA_SSHFS_PRODUCER_ATTEMPT: ${{ needs.fixture.outputs.producer_attempt }}
     strategy:
       fail-fast: false
       matrix:
@@ -191,17 +149,6 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/deployment/lifecycle/app.mjs baseline-covered >> "$GITHUB_OUTPUT"
-      - name: Download source-bound prebuilt SSHFS archive
-        if: steps.baseline.outputs.covered != 'true'
-        uses: actions/download-artifact@v8.0.2
-        with:
-          artifact-ids: ${{ needs.fixture.outputs.artifact_id }}
-          path: ${{ runner.temp }}/lifecycle-sshfs
-      - name: Verify exact-run archive manifest and digest
-        if: steps.baseline.outputs.covered != 'true'
-        env:
-          CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node scripts/verification/artifacts/sshfs-fixture.mjs "$RUNNER_TEMP/lifecycle-sshfs"
       - name: Install disposable host and filesystem capabilities
         if: steps.baseline.outputs.covered != 'true'
         env:
@@ -235,8 +182,8 @@ jobs:
             record_unavailable 'runner could not provision required disposable host packages'
             exit 78
           fi
-          if ! sudo apt-get install -y --no-install-recommends podman uidmap netavark aardvark-dns passt slirp4netns fuse-overlayfs dbus-user-session age sshfs fuse3 python3-venv jq acl ca-certificates lsb-release iproute2 openssh-client curl openssl postgresql-client >>"$setup_log" 2>&1; then
-            record_unavailable 'runner could not install required disposable host and SSHFS capabilities'
+          if ! sudo apt-get install -y --no-install-recommends podman uidmap netavark aardvark-dns passt slirp4netns fuse-overlayfs dbus-user-session python3-venv jq acl ca-certificates lsb-release iproute2 openssh-client curl openssl postgresql-client >>"$setup_log" 2>&1; then
+            record_unavailable 'runner could not install required disposable host capabilities'
             exit 78
           fi
           if ! bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ansible" -r deploy/ansible/requirements.txt >>"$setup_log" 2>&1; then
@@ -248,29 +195,12 @@ jobs:
           echo "ANSIBLE_PLAYBOOK=$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" >> "$GITHUB_ENV"
           echo "LIFECYCLE_ANSIBLE_PROFILE strategy=mitogen_linear callback=codexia_profile"
           node --check scripts/deployment/lifecycle/auth-flow.mjs
-      - name: Select backup extraction comparison
-        if: matrix.scenario == 'app'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BENCHMARK_REQUESTED: ${{ inputs.benchmark_backup_extraction }}
-        run: |
-          set -euo pipefail
-          enabled=false
-          if [[ "$BENCHMARK_REQUESTED" == true ]]; then
-            enabled=true
-          elif [[ -n "$BASE_SHA" ]]; then
-            status=0
-            git diff --quiet "$BASE_SHA"...HEAD -- deploy/ansible/backup-extract-runtime.sh deploy/ansible/benchmark-backup-extraction.py || status=$?
-            case "$status" in 0) ;; 1) enabled=true ;; *) exit "$status" ;; esac
-          fi
-          echo "CODEXIA_BENCHMARK_BACKUP_RUNTIME=$enabled" >> "$GITHUB_ENV"
       - name: Run exact-source image selection and real app lifecycle fixture
         if: steps.baseline.outputs.covered != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           CODEXIA_LIFECYCLE_SCENARIO: ${{ matrix.scenario }}
-          CODEXIA_LIFECYCLE_FIXTURE_DIR: ${{ runner.temp }}/lifecycle-sshfs
           CODEXIA_LIFECYCLE_REPORT_FILE: ${{ runner.temp }}/codexia-push-app-lifecycle/outcome.json
           CODEXIA_LIFECYCLE_EVIDENCE_FILE: ${{ runner.temp }}/codexia-push-app-lifecycle/evidence.json
         run: node scripts/deployment/lifecycle/fixture.mjs

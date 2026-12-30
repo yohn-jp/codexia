@@ -6,13 +6,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { backendImageName } from '../../github/repository.mjs';
 import { runApplicationLifecycle, seedDatabaseSentinel } from './fixture-app.mjs';
 import { runBetterAuthLifecycle } from './fixture-auth.mjs';
-import {
-  activateBackupDestination,
-  verifyBackupHost,
-  verifyPrivateBackupSocket,
-  verifyProductionRestore,
-  verifyS3Restore,
-} from './fixture-backup.mjs';
 import { cleanupHost, setupHost, verifyUninstall } from './fixture-host.mjs';
 import { createManagementFixture } from './fixture-management.mjs';
 import { createFixtureProcess, must } from './fixture-process.mjs';
@@ -152,11 +145,6 @@ Object.freeze(
     cleanupManagement: management.cleanup,
     runApplicationLifecycle: () => runApplicationLifecycle(ctx),
     seedDatabaseSentinel: () => seedDatabaseSentinel(ctx),
-    verifyPrivateBackupSocket: () => verifyPrivateBackupSocket(ctx),
-    activateBackupDestination: () => activateBackupDestination(ctx),
-    verifyBackupHost: (...args) => verifyBackupHost(ctx, ...args),
-    verifyS3Restore: (...args) => verifyS3Restore(ctx, ...args),
-    verifyProductionRestore: (...args) => verifyProductionRestore(ctx, ...args),
     runDeploy,
     observeRuntime,
   }),

@@ -50,7 +50,6 @@ export const REQUIREMENTS_TRACE_SURFACE_FILES = Object.freeze([
   'deploy/ansible/deploy.yml',
   'deploy/ansible/restore-drill.yml',
   'deploy/backup/backup.sh',
-  'deploy/backup/s3_transfer.py',
   'deploy/cloudflare/identity-probes.json',
   'deploy/cloudflare/public-protocol-paths.json',
   'deploy/cloudflare/ui-routes.json',
