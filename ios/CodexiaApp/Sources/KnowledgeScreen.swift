@@ -24,7 +24,7 @@ private func typeLabel(_ type: String?) -> String {
 
 struct KnowledgeScreen: View {
     @Environment(\.scenePhase) private var scenePhase
-    let account: AccountSession
+    @ObservedObject var account: AccountSession
     let projectID: String
 
     @State private var nodes: [Node] = []
@@ -86,6 +86,13 @@ struct KnowledgeScreen: View {
             await load(continuing: false)
         }
         .refreshable { await load(continuing: false) }
+        .onChange(of: account.allows("read", projectID: projectID)) { _, allowed in
+            readGeneration += 1
+            nodes = []
+            nextCursor = nil
+            loading = false
+            if allowed { Task { await load(continuing: false) } }
+        }
         .onChange(of: account.projectEventGeneration) { _, _ in
             expectedProjectVersion = nil
             projectVersion = nil

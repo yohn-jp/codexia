@@ -41,6 +41,19 @@ struct ProjectScreen: View {
 #endif
         }
         .task(id: query) { await search() }
+        .onChange(of: account.allows("read", projectID: projectID)) { _, allowed in
+            results = []
+            dictionaryResult = nil
+            if allowed {
+                Task {
+                    await model.load()
+                    if !query.isEmpty { await search() }
+                }
+            } else {
+                model.invalidateContents()
+                searchMessage = nil
+            }
+        }
         .onChange(of: account.projectEventGeneration) { _, _ in
             Task {
                 await model.load()
@@ -236,7 +249,7 @@ struct ProjectScreen: View {
             try await Task.sleep(for: .milliseconds(300))
             let text = query
             let body = try await account.searchProject(projectID: projectID, query: text)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, account.allows("read", projectID: projectID) else { return }
             results = body.items
             if body.isOfflineSnapshot {
                 if body.coverage?.hasCachedResources != true {
@@ -279,7 +292,7 @@ private extension ProjectSearchSource {
 }
 
 private struct ReadingDictionarySearchScreen: View {
-    let account: AccountSession
+    @ObservedObject var account: AccountSession
     let projectID: String
     let query: String
     let projectVersion: Int64
@@ -287,7 +300,9 @@ private struct ReadingDictionarySearchScreen: View {
 
     var body: some View {
         List {
-            if let entries {
+            if !account.allows("read", projectID: projectID) {
+                Text("作品の閲覧権限を確認できません。")
+            } else if let entries {
                 if entries.isEmpty {
                     Text("取得済みの辞書に一致する語彙はありません。")
                         .foregroundStyle(.secondary)
@@ -306,9 +321,16 @@ private struct ReadingDictionarySearchScreen: View {
             }
         }
         .navigationTitle("作品辞書")
-        .task {
-            entries = await account.cachedReadingDictionary(projectID: projectID, query: query,
+        .task(id: account.allows("read", projectID: projectID)) {
+            entries = nil
+            guard account.allows("read", projectID: projectID) else { return }
+            let fetched = await account.cachedReadingDictionary(projectID: projectID, query: query,
                 expectedProjectVersion: projectVersion)
+            guard !Task.isCancelled, account.allows("read", projectID: projectID) else { return }
+            entries = fetched
+        }
+        .onChange(of: account.projectEventGeneration) { _, _ in
+            entries = nil
         }
     }
 }
@@ -342,6 +364,12 @@ final class ProjectContentsModel: ObservableObject {
         self.account = account
     }
 
+    func invalidateContents() {
+        activeLoadID = nil
+        chapters = []
+        projectVersion = nil
+    }
+
     func load() async {
         guard !Task.isCancelled else { return }
         let id = UUID()
@@ -350,7 +378,7 @@ final class ProjectContentsModel: ObservableObject {
         var isCurrent: Bool { activeLoadID == id && !Task.isCancelled }
         do {
             let loaded = try await account.loadProjectDocuments(projectID: projectID)
-            guard isCurrent else { return }
+            guard isCurrent, account.allows("read", projectID: projectID) else { return }
             let documents = loaded.documents
             projectVersion = loaded.projectVersion
             let sceneDocs = documents.filter { $0.kind == "scene" }

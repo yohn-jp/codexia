@@ -270,11 +270,6 @@ final class AccountSession: ObservableObject {
         guard !continuing || cursor != nil else { return }
         let localScope = LocalPersistenceScope(authorID: scope.ownerID,
             apiOrigin: config?.origin.absoluteString ?? "", projectID: "@library")
-        if !continuing, await hasConfirmedOfflineOwner(),
-           let cached = await cached([Components.Schemas.Project].self, scope: localScope,
-                                                   kind: .projectList, resourceID: "first-page") {
-            projects = cached
-        }
         isLoadingProjects = true
         projectLoadMessage = nil
         defer { isLoadingProjects = false }
@@ -350,7 +345,7 @@ final class AccountSession: ObservableObject {
             if !continuing, let cached = await cached([Components.Schemas.Project].self, scope: localScope,
                                                        kind: .projectList, resourceID: "first-page"),
                isOfflineOnly, isOfflineFailure(error) {
-                projects = cached
+                projects = cached.filter { allows("read", projectID: $0.id) }
                 projectNextCursor = nil
                 projectLoadMessage = "オフラインです。端末に取得済みの作品一覧を表示しています。"
             } else {
@@ -401,17 +396,15 @@ final class AccountSession: ObservableObject {
                 guard page.projectVersion == project.version else { throw ProductAPIError.staleProjectVersion }
                 return (page.documents, Int64(page.projectVersion))
             }
+            guard localScope(projectID: projectID) == scope else { throw OAuthError.signInRequired }
             if let persistence = localPersistence, let payload = try? JSONEncoder().encode(loaded.0) {
                 let outline = loaded.0.map(\.title).joined(separator: "\n")
-                _ = try? await persistence.store(payload, scope: scope, kind: .outline,
-                    resourceID: "project-outline", serverProjectVersion: loaded.1,
-                    searchTitle: "構成", searchText: outline)
-                try? await persistence.setCoverage(scope: scope, kind: .outline, projectVersion: loaded.1,
-                    complete: loaded.0.count < 1000)
+                try? await persistence.storePage(scope: scope, kind: .outline, projectVersion: loaded.1,
+                    resources: [("project-outline", payload, "構成", outline)], complete: loaded.0.count < 1000)
             }
             return LoadedProjectDocuments(documents: loaded.0, projectVersion: loaded.1, isOfflineSnapshot: false)
         } catch {
-            guard isOfflineFailure(error), await hasConfirmedOfflineOwner(),
+            guard isOfflineFailure(error), await canReadCachedProject(projectID),
                   let snapshot = await localSnapshot(scope: scope, kind: .outline, resourceID: "project-outline"),
                   let version = snapshot.serverProjectVersion,
                   (try? await localPersistence?.latestProjectVersion(scope: scope)) == version,
@@ -446,6 +439,7 @@ final class AccountSession: ObservableObject {
                   document.headRevisionId == revision.id,
                   revision.projectId == projectID, revision.documentId == documentID,
                   !revision.id.isEmpty else { throw ProductAPIError.unexpectedResponse }
+            guard localScope(projectID: projectID) == scope else { throw OAuthError.signInRequired }
             let loaded = LoadedSceneDocument(id: document.id, title: document.title, text: revision.markdown,
                 revisionID: revision.id, projectVersion: projectVersion, isOfflineSnapshot: false)
             if let persistence = localPersistence, let encoded = try? JSONEncoder().encode(payload) {
@@ -473,7 +467,7 @@ final class AccountSession: ObservableObject {
                 await clearOfflineOwnerForCurrentSession()
                 throw error
             }
-            guard isOfflineFailure(error), await hasConfirmedOfflineOwner() else { throw error }
+            guard isOfflineFailure(error), await canReadCachedProject(projectID) else { throw error }
             isOfflineOnly = true
             cancelProjectEventStream()
             guard let snapshot = await localSnapshot(scope: scope, kind: .document, resourceID: documentID),
@@ -501,6 +495,7 @@ final class AccountSession: ObservableObject {
 
     func loadKnowledge(projectID: String, query: String?, cursor: String?,
                        projectVersion: Int64? = nil) async throws -> LoadedKnowledgePage {
+        guard let scope = localScope(projectID: projectID) else { throw OAuthError.signInRequired }
         do {
             let page = try await read { client in
                 if let projectVersion {
@@ -515,18 +510,19 @@ final class AccountSession: ObservableObject {
                     )).ok.body.json
                 }
             }
+            guard localScope(projectID: projectID) == scope else { throw OAuthError.signInRequired }
             let responseVersion = Int64(page.projectVersion)
             guard projectVersion == nil || projectVersion == responseVersion else { throw ProductAPIError.staleProjectVersion }
             if query == nil {
-                await cacheKnowledge(page.nodes, projectID: projectID, projectVersion: responseVersion,
-                    complete: page.nextCursor == nil)
+                await cacheKnowledge(page.nodes, scope: scope, projectVersion: responseVersion,
+                    cursor: cursor, nextCursor: page.nextCursor)
             }
             return LoadedKnowledgePage(nodes: page.nodes, nextCursor: page.nextCursor,
                 projectVersion: responseVersion, coverageComplete: page.nextCursor == nil && query == nil,
                 knowledgeAvailable: true,
                 isOfflineSnapshot: false)
         } catch {
-            guard cursor == nil, isOfflineFailure(error), await hasConfirmedOfflineOwner(),
+            guard cursor == nil, isOfflineFailure(error), await canReadCachedProject(projectID),
                   let scope = localScope(projectID: projectID), let localPersistence else { throw error }
             isOfflineOnly = true
             let coverage = try await localPersistence.coverage(scope: scope)
@@ -563,18 +559,18 @@ final class AccountSession: ObservableObject {
         }
     }
 
-    private func cacheKnowledge(_ nodes: [Components.Schemas.KnowledgeNodeBody], projectID: String,
-                                projectVersion: Int64, complete: Bool) async {
-        guard let scope = localScope(projectID: projectID), let persistence = localPersistence else { return }
+    private func cacheKnowledge(_ nodes: [Components.Schemas.KnowledgeNodeBody], scope: LocalPersistenceScope,
+                                projectVersion: Int64, cursor: String?, nextCursor: String?) async {
+        guard localScope(projectID: scope.projectID) == scope, let persistence = localPersistence else { return }
+        var resources: [(resourceID: String, payload: Data, searchTitle: String, searchText: String)] = []
         for node in nodes {
-            guard let id = node.id, let payload = try? JSONEncoder().encode(node) else { continue }
+            guard let id = node.id, let payload = try? JSONEncoder().encode(node) else { return }
             let encoded = String(data: payload, encoding: .utf8) ?? ""
-            _ = try? await persistence.store(payload, scope: scope, kind: .knowledge, resourceID: id,
-                serverProjectVersion: projectVersion, searchTitle: node.name ?? "",
-                searchText: [node.name, node._type, node.status?.rawValue, encoded]
-                    .compactMap { $0 }.joined(separator: " "))
+            resources.append((id, payload, node.name ?? "",
+                [node.name, node._type, node.status?.rawValue, encoded].compactMap { $0 }.joined(separator: " ")))
         }
-        try? await persistence.setCoverage(scope: scope, kind: .knowledge, projectVersion: projectVersion, complete: complete)
+        try? await persistence.storePage(scope: scope, kind: .knowledge, projectVersion: projectVersion,
+            resources: resources, complete: nextCursor == nil, cursor: cursor, nextCursor: nextCursor)
     }
 
     func searchProject(projectID: String, query: String) async throws -> ProjectSearchResponse {
@@ -595,7 +591,8 @@ final class AccountSession: ObservableObject {
                     serverProjectVersion: version)
             }, isOfflineSnapshot: false, coverage: nil)
         } catch {
-            guard isOfflineOnly, isOfflineFailure(error), let scope = localScope(projectID: projectID),
+            guard isOfflineOnly, isOfflineFailure(error), await canReadCachedProject(projectID),
+                  let scope = localScope(projectID: projectID),
                   let localPersistence else { throw error }
             let coverage = try await localPersistence.coverage(scope: scope)
             guard let coverage, coverage.hasCachedResources else {
@@ -638,15 +635,10 @@ final class AccountSession: ObservableObject {
                         projectVersion: projectVersion)
                     if !result.isUnavailable, let persistence = localPersistence,
                        let payload = try? JSONEncoder().encode(result.entries) {
-                        _ = try? await persistence.store(payload,
-                            scope: LocalPersistenceScope(authorID: prepared.scope.ownerID,
-                                apiOrigin: prepared.apiOrigin.absoluteString, projectID: projectID),
-                            kind: .dictionary, resourceID: "readings", serverProjectVersion: projectVersion,
-                            searchTitle: "作品辞書",
-                            searchText: result.entries.map { "\($0.surface) \($0.readings.joined(separator: " "))" }.joined(separator: "\n"))
-                        try? await persistence.setCoverage(scope: LocalPersistenceScope(authorID: prepared.scope.ownerID,
+                        let text = result.entries.map { "\($0.surface) \($0.readings.joined(separator: " "))" }.joined(separator: "\n")
+                        try? await persistence.storePage(scope: LocalPersistenceScope(authorID: prepared.scope.ownerID,
                             apiOrigin: prepared.apiOrigin.absoluteString, projectID: projectID), kind: .dictionary,
-                            projectVersion: projectVersion, complete: true)
+                            projectVersion: projectVersion, resources: [("readings", payload, "作品辞書", text)], complete: true)
                     }
                     return result
                 }
@@ -656,7 +648,7 @@ final class AccountSession: ObservableObject {
                 || (APIFailure.unwrap(error) as? APIFailure)?.status == 403 {
                 await clearOfflineOwnerForCurrentSession()
             }
-            guard isOfflineFailure(error), await hasConfirmedOfflineOwner() else { return .unavailable }
+            guard isOfflineFailure(error), await canReadCachedProject(prepared.projectID) else { return .unavailable }
             isOfflineOnly = true
             guard
                   let snapshot = await localSnapshot(scope: LocalPersistenceScope(authorID: prepared.scope.ownerID,
@@ -669,12 +661,14 @@ final class AccountSession: ObservableObject {
     }
 
     func cachedReadingDictionary(projectID: String, query: String, expectedProjectVersion: Int64) async -> [RegisteredReading]? {
-        guard let scope = localScope(projectID: projectID), let localPersistence,
+        guard await canReadCachedProject(projectID),
+              let scope = localScope(projectID: projectID), let localPersistence,
               let coverage = try? await localPersistence.coverage(scope: scope),
               coverage.projectVersion == expectedProjectVersion, coverage.dictionaryComplete,
               let snapshot = try? await localPersistence.snapshot(scope: scope, kind: .dictionary, resourceID: "readings"),
               snapshot.serverProjectVersion == expectedProjectVersion,
-              let entries = try? JSONDecoder().decode([RegisteredReading].self, from: snapshot.payload) else { return nil }
+              let entries = try? JSONDecoder().decode([RegisteredReading].self, from: snapshot.payload),
+              localScope(projectID: projectID) == scope, await canReadCachedProject(projectID) else { return nil }
         return entries.filter { $0.surface.localizedStandardContains(query)
             || $0.readings.contains { $0.localizedStandardContains(query) } }
     }
@@ -817,6 +811,9 @@ final class AccountSession: ObservableObject {
 
     private func clearOfflineOwnerForCurrentSession() async {
         isOfflineOnly = false
+        access = .unknown
+        projects = []
+        projectNextCursor = nil
         cancelProjectEventStream()
         guard let origin = config?.origin.absoluteString else { return }
         guard let localPersistence else { return }
@@ -830,10 +827,23 @@ final class AccountSession: ObservableObject {
         return true
     }
 
+    private func canReadCachedProject(_ projectID: String) async -> Bool {
+        guard status.isSignedIn, allows("read", projectID: projectID), let scope = lifetime.scope,
+              await hasConfirmedOfflineOwner() else { return false }
+        return status.isSignedIn && lifetime.scope == scope && allows("read", projectID: projectID)
+    }
+
     private func localSnapshot(scope: LocalPersistenceScope, kind: LocalResourceKind,
                                resourceID: String) async -> LocalResourceSnapshot? {
         guard let localPersistence else { return nil }
-        return try? await localPersistence.snapshot(scope: scope, kind: kind, resourceID: resourceID)
+        if kind != .authorization && kind != .projectList {
+            guard await canReadCachedProject(scope.projectID), localScope(projectID: scope.projectID) == scope else { return nil }
+        }
+        let snapshot = try? await localPersistence.snapshot(scope: scope, kind: kind, resourceID: resourceID)
+        if kind != .authorization && kind != .projectList {
+            guard await canReadCachedProject(scope.projectID), localScope(projectID: scope.projectID) == scope else { return nil }
+        }
+        return snapshot
     }
 
     private func cached<Value: Decodable>(_ type: Value.Type, scope: LocalPersistenceScope,
@@ -862,8 +872,7 @@ final class AccountSession: ObservableObject {
                 subject = try await session.subject()
             } catch {
                 guard isOfflineFailure(error), let ownerID = lifetime.scope?.ownerID,
-                      let origin = config.origin.absoluteString,
-                      (try? await localPersistence?.offlineOwner(apiOrigin: origin)) == ownerID else {
+                      (try? await localPersistence?.offlineOwner(apiOrigin: config.origin.absoluteString)) == ownerID else {
                     if SessionLifetime.requiresSignIn(after: error) {
                         status = .reauthenticationRequired
                         await clearOfflineOwnerForCurrentSession()
@@ -1029,6 +1038,15 @@ final class AccountSession: ObservableObject {
     func unregisterActiveEditorGuard(_ id: UUID) {
         guard activeEditorGuard?.id == id else { return }
         activeEditorGuard = nil
+    }
+
+    func protectBeforeLeavingProject() async -> Bool {
+        do { try await activeEditorGuard?.protect() }
+        catch {
+            accountNotice = "画面を切り替える前に、最新の入力を端末へ保護できませんでした。"
+            return false
+        }
+        return lifetime.activeOperations == 0
     }
 
     func requireReauthentication() { status = .reauthenticationRequired }

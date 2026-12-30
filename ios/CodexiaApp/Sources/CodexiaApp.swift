@@ -45,6 +45,10 @@ private struct LibraryView: View {
     @State private var holdRound = 0
 #endif
 
+    private var restrictedProject: Bool {
+        path.last.map { !account.allows("read", projectID: $0) } ?? false
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             library
@@ -53,6 +57,26 @@ private struct LibraryView: View {
                     ProjectScreen(projectID: projectID, account: account)
                         .id(projectID)
                 }
+        }
+        .allowsHitTesting(!restrictedProject)
+        .accessibilityHidden(restrictedProject)
+        .overlay {
+            if restrictedProject {
+                VStack(spacing: 16) {
+                    Text("作品の閲覧権限を確認できません。")
+                    Button("再読み込み") { Task { await account.loadProjects() } }
+                    Button("作品一覧へ戻る") {
+                        Task {
+                            if await account.protectBeforeLeavingProject() { path = [] }
+                        }
+                    }
+                    if account.status == .reauthenticationRequired {
+                        Button("再認証") { Task { await account.signIn() } }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(uiColor: .systemBackground))
+            }
         }
         .onChange(of: account.pendingProjectID) { _, projectID in
             guard let projectID else { return }

@@ -172,7 +172,7 @@ public actor LocalPersistence {
                 case .document, .projectList, .authorization: coverageColumn = nil
                 }
                 if let coverageColumn {
-                    try db.execute(sql: "UPDATE local_project_versions SET \(coverageColumn) = 0 WHERE author_id = ? AND api_origin = ? AND project_id = ?",
+                    try db.execute(sql: "UPDATE local_project_versions SET \(coverageColumn) = 0\(kind == .knowledge ? ", knowledge_next_cursor = NULL" : "") WHERE author_id = ? AND api_origin = ? AND project_id = ?",
                         arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
                 }
             } else {
@@ -180,7 +180,7 @@ public actor LocalPersistence {
                     arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
                 try db.execute(sql: "DELETE FROM local_search WHERE author_id = ? AND api_origin = ? AND project_id = ?",
                     arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
-                try db.execute(sql: "UPDATE local_project_versions SET outline_complete = 0, knowledge_complete = 0, dictionary_complete = 0 WHERE author_id = ? AND api_origin = ? AND project_id = ?",
+                try db.execute(sql: "UPDATE local_project_versions SET outline_complete = 0, knowledge_complete = 0, dictionary_complete = 0, knowledge_next_cursor = NULL WHERE author_id = ? AND api_origin = ? AND project_id = ?",
                     arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
             }
         }
@@ -196,21 +196,46 @@ public actor LocalPersistence {
         }
     }
 
-    public func setCoverage(scope: LocalPersistenceScope, kind: LocalResourceKind, projectVersion: Int64,
-                            complete: Bool) throws {
+    /// Commits fetched resources and the coverage they prove in one transaction.
+    /// A continuation can only complete a knowledge scan if every preceding page was stored.
+    public func storePage(scope: LocalPersistenceScope, kind: LocalResourceKind, projectVersion: Int64,
+                          resources: [(resourceID: String, payload: Data, searchTitle: String, searchText: String)],
+                          complete: Bool, cursor: String? = nil, nextCursor: String? = nil) throws {
         try Self.validate(scope, resourceID: "_")
-        guard Self.requiresProjectVersion(kind), projectVersion > 0 else { throw LocalPersistenceError.invalidProjectVersion }
+        guard projectVersion > 0 else { throw LocalPersistenceError.invalidProjectVersion }
+        let column: String
+        switch kind {
+        case .outline: column = "outline_complete"
+        case .knowledge: column = "knowledge_complete"
+        case .dictionary: column = "dictionary_complete"
+        case .document, .projectList, .authorization: throw LocalPersistenceError.invalidProjectVersion
+        }
+        guard kind == .knowledge || (cursor == nil && nextCursor == nil),
+              !complete || nextCursor == nil else { throw LocalPersistenceError.invalidProjectVersion }
         try databaseQueue.write { db in
             try Self.advanceProjectVersion(db, scope: scope, to: projectVersion)
-            let column: String
-            switch kind {
-            case .outline: column = "outline_complete"
-            case .knowledge: column = "knowledge_complete"
-            case .dictionary: column = "dictionary_complete"
-            case .document, .projectList, .authorization: throw LocalPersistenceError.invalidProjectVersion
+            if let cursor {
+                let expected = try String.fetchOne(db, sql: """
+                    SELECT knowledge_next_cursor FROM local_project_versions
+                    WHERE author_id = ? AND api_origin = ? AND project_id = ?
+                    """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
+                guard expected == cursor else { throw LocalPersistenceError.staleProjectVersion }
             }
-            try db.execute(sql: "UPDATE local_project_versions SET \(column) = ? WHERE author_id = ? AND api_origin = ? AND project_id = ?",
-                arguments: [complete, scope.authorID, scope.apiOrigin, scope.projectID])
+            for resource in resources {
+                try Self.validate(scope, resourceID: resource.resourceID)
+                _ = try Self.store(db, resource.payload, scope: scope, kind: kind, resourceID: resource.resourceID,
+                    serverRevisionID: nil, serverProjectVersion: projectVersion,
+                    searchTitle: resource.searchTitle, searchText: resource.searchText)
+            }
+            if kind == .knowledge {
+                try db.execute(sql: """
+                    UPDATE local_project_versions SET knowledge_complete = ?, knowledge_next_cursor = ?
+                    WHERE author_id = ? AND api_origin = ? AND project_id = ?
+                    """, arguments: [complete, nextCursor, scope.authorID, scope.apiOrigin, scope.projectID])
+            } else {
+                try db.execute(sql: "UPDATE local_project_versions SET \(column) = ? WHERE author_id = ? AND api_origin = ? AND project_id = ?",
+                    arguments: [complete, scope.authorID, scope.apiOrigin, scope.projectID])
+            }
         }
     }
 
@@ -333,49 +358,47 @@ public actor LocalPersistence {
 
     public func search(scope: LocalPersistenceScope, query: String, limit: Int = 50) throws -> [LocalSearchResult] {
         try Self.validate(scope, resourceID: "_")
-        let terms = query.split(whereSeparator: \.isWhitespace).map { term in
-            "\"" + term.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let first = terms.first else { return [] }
+        // Trigram LIKE supports Japanese substrings. SQLite scans for short patterns; literal
+        // wildcard characters use instr so that user input never acquires pattern semantics.
+        let predicates = terms.map { term in
+            term.contains("%") || term.contains("_")
+                ? "(instr(lower(s.search_title), lower(?)) > 0 OR instr(lower(s.search_text), lower(?)) > 0)"
+                : "(s.search_title LIKE ? OR s.search_text LIKE ?)"
         }.joined(separator: " AND ")
-        guard !terms.isEmpty else { return [] }
-        do {
-            return try databaseQueue.read { db in
-                let rows = try Row.fetchAll(db, sql: """
-                    SELECT s.kind, s.resource_id, s.generation, r.server_revision_id, r.server_project_version,
-                        s.search_title AS search_title, snippet(local_search, 7, '', '', ' … ', 24) AS excerpt
-                    FROM local_search AS s
-                    JOIN local_resources AS r ON r.author_id = s.author_id AND r.api_origin = s.api_origin
-                        AND r.project_id = s.project_id AND r.kind = s.kind AND r.resource_id = s.resource_id
-                        AND r.generation = s.generation
-                    WHERE local_search MATCH ? AND s.author_id = ? AND s.api_origin = ? AND s.project_id = ?
-                    LIMIT ?
-                    """, arguments: [terms, scope.authorID, scope.apiOrigin, scope.projectID, max(1, min(limit, 100))])
-                return rows.compactMap { row in
+        var arguments: StatementArguments = [first, scope.authorID, scope.apiOrigin, scope.projectID]
+        for term in terms {
+            let value = term.contains("%") || term.contains("_") ? term : "%\(term)%"
+            arguments += StatementArguments([value, value])
+        }
+        arguments += StatementArguments([max(1, min(limit, 100))])
+        let sql = """
+            SELECT s.kind, s.resource_id, s.generation, r.server_revision_id, r.server_project_version,
+                s.search_title AS search_title,
+                substr(s.search_text, max(1, instr(lower(s.search_text), lower(?)) - 36), 96) AS excerpt
+            FROM local_search AS s
+            JOIN local_resources AS r ON r.author_id = s.author_id AND r.api_origin = s.api_origin
+                AND r.project_id = s.project_id AND r.kind = s.kind AND r.resource_id = s.resource_id
+                AND r.generation = s.generation
+            WHERE s.author_id = ? AND s.api_origin = ? AND s.project_id = ? AND \(predicates)
+            LIMIT ?
+            """
+        let queryArguments = arguments
+        func read() throws -> [LocalSearchResult] {
+            try databaseQueue.read { db in
+                try Row.fetchAll(db, sql: sql, arguments: queryArguments).compactMap { row in
                     guard let kind = LocalResourceKind(rawValue: row["kind"]) else { return nil }
                     return LocalSearchResult(kind: kind, resourceID: row["resource_id"], generation: row["generation"],
                         serverProjectVersion: row["server_project_version"], serverRevisionID: row["server_revision_id"],
                         searchTitle: row["search_title"], excerpt: row["excerpt"])
                 }
             }
-        } catch {
+        }
+        do { return try read() }
+        catch {
             try rebuildSearchIndex(scope: scope)
-            return try databaseQueue.read { db in
-                let rows = try Row.fetchAll(db, sql: """
-                    SELECT s.kind, s.resource_id, s.generation, r.server_revision_id, r.server_project_version,
-                        s.search_title AS search_title, snippet(local_search, 7, '', '', ' … ', 24) AS excerpt
-                    FROM local_search AS s
-                    JOIN local_resources AS r ON r.author_id = s.author_id AND r.api_origin = s.api_origin
-                        AND r.project_id = s.project_id AND r.kind = s.kind AND r.resource_id = s.resource_id
-                        AND r.generation = s.generation
-                    WHERE local_search MATCH ? AND s.author_id = ? AND s.api_origin = ? AND s.project_id = ?
-                    LIMIT ?
-                    """, arguments: [terms, scope.authorID, scope.apiOrigin, scope.projectID, max(1, min(limit, 100))])
-                return rows.compactMap { row in
-                    guard let kind = LocalResourceKind(rawValue: row["kind"]) else { return nil }
-                    return LocalSearchResult(kind: kind, resourceID: row["resource_id"], generation: row["generation"],
-                        serverProjectVersion: row["server_project_version"], serverRevisionID: row["server_revision_id"],
-                        searchTitle: row["search_title"], excerpt: row["excerpt"])
-                }
-            }
+            return try read()
         }
     }
 
@@ -422,6 +445,22 @@ public actor LocalPersistence {
                 )
                 """)
         }
+        migrator.registerMigration("codexia-local-resources-v3") { db in
+            try db.execute(sql: "ALTER TABLE local_project_versions ADD COLUMN knowledge_next_cursor TEXT")
+            try db.execute(sql: "DROP TABLE local_search")
+            try db.execute(sql: """
+                CREATE VIRTUAL TABLE local_search USING fts5(
+                    author_id UNINDEXED, api_origin UNINDEXED, project_id UNINDEXED,
+                    kind UNINDEXED, resource_id UNINDEXED, generation UNINDEXED,
+                    search_title, search_text, tokenize = 'trigram'
+                )
+                """)
+            try db.execute(sql: """
+                INSERT INTO local_search(author_id, api_origin, project_id, kind, resource_id, generation, search_title, search_text)
+                SELECT author_id, api_origin, project_id, kind, resource_id, generation, search_title, search_text
+                FROM local_resources WHERE search_title <> '' OR search_text <> ''
+                """)
+        }
         try migrator.migrate(queue)
     }
 
@@ -466,7 +505,7 @@ public actor LocalPersistence {
                 arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
             try db.execute(sql: """
                 UPDATE local_project_versions SET server_project_version = ?, outline_complete = 0,
-                    knowledge_complete = 0, dictionary_complete = 0
+                    knowledge_complete = 0, dictionary_complete = 0, knowledge_next_cursor = NULL
                 WHERE author_id = ? AND api_origin = ? AND project_id = ?
                 """, arguments: [version, scope.authorID, scope.apiOrigin, scope.projectID])
         } else {

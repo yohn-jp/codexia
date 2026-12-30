@@ -44,13 +44,21 @@ final class LocalPersistenceTests: XCTestCase {
             searchTitle: "序章", searchText: "古い本文")
         let second = try await store.store(Data("second".utf8), scope: owner, kind: .document,
             resourceID: "document", serverRevisionID: "r2", serverProjectVersion: 1,
-            searchTitle: "序章", searchText: "青い灯り")
+            searchTitle: "序章", searchText: "猫が東京に行き、青い灯りを見た。100%")
         XCTAssertEqual(first, 1)
         XCTAssertEqual(second, 2)
         let active = try await store.snapshot(scope: owner, kind: .document, resourceID: "document")
         let other = try await store.snapshot(scope: otherOwner, kind: .document, resourceID: "document")
         let currentResults = try await store.search(scope: owner, query: "青い灯り")
         let replacedResults = try await store.search(scope: owner, query: "古い本文")
+        let singleCharacter = try await store.search(scope: owner, query: "猫")
+        let shortTerm = try await store.search(scope: owner, query: "東京")
+        let literalWildcard = try await store.search(scope: owner, query: "100%")
+        let otherResults = try await store.search(scope: otherOwner, query: "猫")
+        XCTAssertEqual(singleCharacter.first?.resourceID, "document")
+        XCTAssertEqual(shortTerm.first?.resourceID, "document")
+        XCTAssertEqual(literalWildcard.first?.resourceID, "document")
+        XCTAssertTrue(otherResults.isEmpty)
         XCTAssertEqual(active?.serverRevisionID, "r2")
         XCTAssertNil(other)
         XCTAssertTrue(currentResults.contains { $0.serverRevisionID == "r2" })
@@ -99,9 +107,28 @@ final class LocalPersistenceTests: XCTestCase {
         _ = try await store.store(Data("old document".utf8), scope: scope, kind: .document,
             resourceID: "old", serverRevisionID: "r10", serverProjectVersion: 10,
             searchTitle: "old", searchText: "old document")
-        _ = try await store.store(Data("knowledge".utf8), scope: scope, kind: .knowledge,
-            resourceID: "node", serverProjectVersion: 10, searchTitle: "person", searchText: "offline person")
-        try await store.setCoverage(scope: scope, kind: .knowledge, projectVersion: 10, complete: true)
+        try await store.storePage(scope: scope, kind: .knowledge, projectVersion: 10,
+            resources: [("node", Data("knowledge".utf8), "person", "offline person")],
+            complete: false, nextCursor: "next")
+        do {
+            try await store.storePage(scope: scope, kind: .knowledge, projectVersion: 10,
+                resources: [("new-node", Data("next".utf8), "", ""), ("", Data(), "", "")],
+                complete: true, cursor: "next")
+            XCTFail("invalid resource must roll back the page")
+        } catch LocalPersistenceError.invalidScope { }
+        let incomplete = try await store.coverage(scope: scope)
+        let rolledBackNode = try await store.snapshot(scope: scope, kind: .knowledge, resourceID: "new-node")
+        XCTAssertEqual(incomplete?.knowledgeComplete, false)
+        XCTAssertNil(rolledBackNode)
+        do {
+            try await store.storePage(scope: scope, kind: .knowledge, projectVersion: 10,
+                resources: [], complete: true, cursor: "wrong")
+            XCTFail("missing page must not complete coverage")
+        } catch LocalPersistenceError.staleProjectVersion { }
+        try await store.storePage(scope: scope, kind: .knowledge, projectVersion: 10,
+            resources: [], complete: true, cursor: "next")
+        let completed = try await store.coverage(scope: scope)
+        XCTAssertEqual(completed?.knowledgeComplete, true)
         try await store.markAuthenticated(ownerID: scope.authorID, apiOrigin: scope.apiOrigin)
 
         let coordinator = try JournalSaveCoordinator(authorID: scope.authorID, apiOrigin: origin,
