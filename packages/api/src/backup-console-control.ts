@@ -474,13 +474,14 @@ export class BackupConsoleControl {
       evidence: Record<string, unknown> | null;
     }>(SQL_RECORD_RESTORE_SELECT_RUNS, [runId]);
     const resticMatches =
-      receipt.format !== 'codexia-restore-receipt/v2' ||
-      (run?.evidence?.offVmMethod === 'restic' &&
-        run.evidence.repositoryId === receipt.repositoryId &&
-        run.evidence.snapshotId === receipt.snapshotId &&
-        run.evidence.databaseFingerprint === receipt.databaseFingerprint &&
-        run.evidence.dumpSha256 === receipt.dumpSha256 &&
-        receipt.databaseLogicalSha256 === receipt.databaseFingerprint);
+      receipt.format === 'codexia-restore-receipt/v1'
+        ? run?.evidence?.offVmMethod !== 'restic'
+        : run?.evidence?.offVmMethod === 'restic' &&
+          run.evidence.repositoryId === receipt.repositoryId &&
+          run.evidence.snapshotId === receipt.snapshotId &&
+          run.evidence.databaseFingerprint === receipt.databaseFingerprint &&
+          run.evidence.dumpSha256 === receipt.dumpSha256 &&
+          receipt.databaseLogicalSha256 === receipt.databaseFingerprint;
     const sourceDigestMatches =
       receipt.format === 'codexia-restore-receipt/v2'
         ? run?.manifest_sha256 === receipt.dumpSha256
