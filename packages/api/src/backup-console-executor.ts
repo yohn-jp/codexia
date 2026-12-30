@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
-import { createPublicKey } from 'node:crypto';
+import { createPublicKey, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, readFile } from 'node:fs/promises';
-import { isAbsolute, resolve } from 'node:path';
+import { link, lstat, mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
@@ -42,6 +42,46 @@ interface ExecutorOptions {
   probe: (revision: BackupRevision, credential: BackupCredential) => Promise<ProbeResult>;
   run?: (runId: string) => Promise<void>;
   recoverRuns?: () => Promise<void>;
+  resticConfigDirectory?: string;
+}
+
+async function ensurePrivateBackupDirectory(path: string) {
+  await mkdir(path, { recursive: true, mode: 0o700 });
+  const metadata = await lstat(path);
+  if (!metadata.isDirectory() || metadata.isSymbolicLink() || metadata.uid !== process.getuid?.() || (metadata.mode & 0o777) !== 0o700) {
+    throw new Error('Restic configuration directory is not private');
+  }
+}
+
+async function installResticFile(path: string, value: string) {
+  try {
+    if ((await readPrivateBackupFile(path)) === value) return;
+    throw new Error('Existing Restic revision does not match the approved configuration');
+  } catch (error) {
+    if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') throw error;
+  }
+  const temporary = join(dirname(path), `.restic-${randomUUID()}`);
+  const file = await open(temporary, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+  try {
+    await file.writeFile(value, 'utf8');
+    await file.sync();
+  } catch (error) {
+    await file.close();
+    await unlink(temporary).catch(() => undefined);
+    throw error;
+  }
+  await file.close();
+  try {
+    await link(temporary, path);
+  } finally {
+    await unlink(temporary).catch(() => undefined);
+  }
+  const directory = await open(dirname(path), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    await directory.sync();
+  } finally {
+    await directory.close();
+  }
 }
 
 export const backupExecutorLock = 66502;
@@ -170,12 +210,19 @@ export class BackupConsoleExecutor {
       }
       const revision = await readBackupRevision(client, operation.revision);
       const before = await this.blockedReason(client, operation, revision);
-      const verdict =
+      let verdict =
         before || !revision
           ? { state: 'BLOCKED' as const, reason: before ?? 'revision_missing' }
           : operation.kind === 'disable'
             ? { state: 'PASSED' as const, reason: null }
             : await this.runProbe(client, revision);
+      if (operation.kind === 'activate' && verdict.state === 'PASSED' && revision) {
+        try {
+          await this.installResticRevision(client, revision);
+        } catch {
+          verdict = { state: 'BLOCKED', reason: 'restic_configuration_failed' };
+        }
+      }
       await backupTransaction(client, async () => {
         const after = await this.blockedReason(client, operation, revision);
         const evidence = 'evidence' in verdict ? verdict.evidence : undefined;
@@ -240,22 +287,62 @@ export class BackupConsoleExecutor {
     const { operatorCredential, privateKeys } = this.options;
     let credential = operatorCredential?.origin === revision.destination.endpoint ? operatorCredential.credential : undefined;
     if (revision.destination.credentialMode === 'sealed-access-key') {
-      const key = revision.key_id ? privateKeys.get(revision.key_id) : undefined;
-      if (!key || !revision.credential_id) return { state: 'BLOCKED', reason: 'worker_key_unavailable' };
-      const {
-        rows: [record],
-      } = await client.query<{ envelope: SealedBackupCredential }>('SELECT envelope FROM codexia_backup.credentials WHERE id = $1', [
-        revision.credential_id,
-      ]);
       try {
-        if (!record || record.envelope.keyId !== revision.key_id) return { state: 'BLOCKED', reason: 'credential_unavailable' };
-        credential = openBackupCredential(key, record.envelope, backupCredentialBinding(revision.destination));
+        const sealed = await this.readRevisionSecret(client, revision);
+        if (!sealed?.accessKeyId || !sealed.secretAccessKey) return { state: 'BLOCKED', reason: 'credential_unavailable' };
+        credential = {
+          accessKeyId: sealed.accessKeyId,
+          secretAccessKey: sealed.secretAccessKey,
+          ...(sealed.sessionToken ? { sessionToken: sealed.sessionToken } : {}),
+        };
       } catch {
         return { state: 'BLOCKED', reason: 'credential_unavailable' };
       }
     }
     if (!credential) return { state: 'BLOCKED', reason: 'credential_unavailable' };
     return this.options.probe(revision, credential);
+  }
+
+  private async readRevisionSecret(client: PoolClient, revision: BackupRevision) {
+    if (!revision.key_id || !revision.credential_id) return null;
+    const key = this.options.privateKeys.get(revision.key_id);
+    if (!key) return null;
+    const {
+      rows: [record],
+    } = await client.query<{ envelope: SealedBackupCredential }>('SELECT envelope FROM codexia_backup.credentials WHERE id = $1', [
+      revision.credential_id,
+    ]);
+    if (!record || record.envelope.keyId !== revision.key_id) return null;
+    return openBackupCredential(key, record.envelope, backupCredentialBinding(revision.destination));
+  }
+
+  private async installResticRevision(client: PoolClient, revision: BackupRevision) {
+    const { destination } = revision;
+    if (destination.provider !== 'aws-s3' && destination.provider !== 's3-compatible') {
+      throw new Error('Unsupported Restic destination');
+    }
+    const sealed = await this.readRevisionSecret(client, revision);
+    if (!sealed?.resticPassword) throw new Error('Restic recovery password is unavailable');
+    const activeOperator = this.options.operatorCredential?.origin === destination.endpoint ? this.options.operatorCredential.credential : undefined;
+    const awsCredential = destination.credentialMode === 'sealed-access-key' ? sealed : activeOperator;
+    if (!awsCredential?.accessKeyId || !awsCredential.secretAccessKey) throw new Error('S3 credential is unavailable');
+
+    const root = this.options.resticConfigDirectory ?? join(process.env.HOME ?? '/home/codexia', '.config/codexia-backup/restic');
+    const parent = dirname(root);
+    const directory = join(root, String(revision.revision));
+    await ensurePrivateBackupDirectory(parent);
+    await ensurePrivateBackupDirectory(root);
+    await ensurePrivateBackupDirectory(directory);
+    const endpoint = destination.provider === 'aws-s3' ? `https://s3.${destination.region}.amazonaws.com` : destination.endpoint;
+    const repository = `s3:${endpoint}/${destination.bucket}/${destination.prefix}`;
+    const credentialFile = `[default]\naws_access_key_id = ${awsCredential.accessKeyId}\naws_secret_access_key = ${awsCredential.secretAccessKey}\n${
+      awsCredential.sessionToken ? `aws_session_token = ${awsCredential.sessionToken}\n` : ''
+    }`;
+    const configFile = `[default]\nregion = ${destination.region}\n`;
+    await installResticFile(join(directory, 'repository'), repository);
+    await installResticFile(join(directory, 'password'), sealed.resticPassword);
+    await installResticFile(join(directory, 'aws-credentials'), credentialFile);
+    await installResticFile(join(directory, 'aws-config'), configFile);
   }
 
   private record(client: PoolClient, id: string, state: BackupOperation['state'], reason: string | null, evidence?: ProbeEvidence) {
@@ -307,7 +394,20 @@ export function protectedBackupRunner(executable: string, timeoutMs = 40 * 60_00
       }
       const unit = `codexia-backup-run@${runId}.service`;
       await invoke(['reset-failed', unit]).catch(() => undefined);
-      await invoke(['--wait', 'start', unit]);
+      try {
+        await invoke(['--wait', 'start', unit]);
+      } catch (error) {
+        const status = await new Promise<string | null>(resolveStatus => {
+          execFile(
+            systemctl,
+            ['--user', 'show', '--property=ExecMainStatus', '--value', unit],
+            { timeout: 5_000, maxBuffer: 256, env: environment },
+            (_statusError, stdout) => resolveStatus(stdout.trim() || null),
+          );
+        });
+        if (status === '75') throw Object.assign(new Error('Backup host lock is busy'), { code: 75 });
+        throw error;
+      }
     },
     recoverRuns: async () => {
       await invoke(['reset-failed', 'codexia-backup-recover.service']).catch(() => undefined);
@@ -485,6 +585,7 @@ async function main() {
       : {}),
     probe: pythonBackupProbe(python, script, policy, config.transportByOrigin),
     ...(runnerPath ? protectedBackupRunner(runnerPath) : {}),
+    resticConfigDirectory: join(process.env.HOME ?? '/home/codexia', '.config/codexia-backup/restic'),
   });
   const stop = new AbortController();
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => stop.abort());

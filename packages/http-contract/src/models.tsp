@@ -1859,6 +1859,10 @@ model AwsS3BackupConfigDraft {
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
   @minLength(1) @maxLength(4096) @pattern("^[\\x21-\\x7e]+$")
   sessionToken?: string;
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "write-only; store outside this VM for independent restore; never return, persist in browser storage, or include in logs")
+  @minLength(32) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
+  resticPassword: string;
   offVmPolicy: "required" | "secondary";
   retentionRequest?: BackupRetentionRequest;
   ...Record<never>;
@@ -1885,6 +1889,10 @@ model CompatibleS3BackupConfigDraft {
   @extension("x-codexia-sensitive", "write-only; never return, persist in browser storage, or include in logs")
   @minLength(1) @maxLength(4096) @pattern("^[\\x21-\\x7e]+$")
   sessionToken?: string;
+  @extension("writeOnly", true)
+  @extension("x-codexia-sensitive", "write-only; store outside this VM for independent restore; never return, persist in browser storage, or include in logs")
+  @minLength(32) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
+  resticPassword: string;
   offVmPolicy: "required" | "secondary";
   retentionRequest?: BackupRetentionRequest;
   ...Record<never>;

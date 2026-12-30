@@ -140,6 +140,10 @@ case "$operation" in
       die 'Restic backup requires the approved revision, run ID and canonical host lock'
     verify_lock_descriptor "$6" "$8"
     ;;
+  restic-verify-run)
+    [[ $# == 3 && "$2" =~ ^[1-9][0-9]*$ && "$3" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]] ||
+      die 'Restic recovery requires a revision and run ID'
+    ;;
   backup-locked)
     [[ ( $# == 8 || ( $# == 10 && "${9}" == --artifact-id &&
       "${10}" =~ ^codexia-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ) ) &&
@@ -376,16 +380,25 @@ restic_snapshot_for_run(){
   restic_command snapshots --json --tag "$1"
 }
 backup_restic(){
-  local revision="$1" run_id="$2" db_hash after_hash snapshots snapshot_id readback
+  local revision="$1" run_id="$2" db_hash after_hash snapshots snapshot_id
   local tag="codexia-run-$run_id"
   local -a restic_env
   local restic_repository_id restic_identity_file
   require_quiesced
-  restic_revision "$revision"
+  if [[ -f "$HOME/.config/codexia-backup/restic/$revision/repository-id" ]]; then
+    restic_revision "$revision"
+  else
+    restic_initialize "$revision"
+    restic_revision "$revision"
+  fi
   restic_require_identity
   snapshots="$(restic_snapshot_for_run "$tag")" || die 'Cannot observe Restic snapshots'
-  jq -e 'type == "array" and length == 0' <<< "$snapshots" >/dev/null ||
-    die 'Backup run already has a snapshot or cannot be observed'
+  if ! jq -e 'type == "array" and length == 0' <<< "$snapshots" >/dev/null; then
+    jq -e 'type == "array" and length == 1 and .[0].id | test("^[a-f0-9]{64}$")' <<< "$snapshots" >/dev/null ||
+      die 'Backup run has an ambiguous Restic snapshot result'
+    restic_snapshot_proof "$revision" "$run_id" "$(jq -er '.[0].id' <<< "$snapshots")"
+    return
+  fi
   db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint'
   # Restic detects a failed producer instead of publishing an apparently successful
   # snapshot of a truncated pipe. PostgreSQL compression is disabled for deduplication.
@@ -399,14 +412,27 @@ backup_restic(){
   snapshots="$(restic_snapshot_for_run "$tag")" || die 'Cannot observe the completed Restic snapshot'
   snapshot_id="$(jq -er 'if type == "array" and length == 1 then .[0].id | select(test("^[a-f0-9]{64}$")) else empty end' <<< "$snapshots")" ||
     die 'Backup did not produce exactly one identified snapshot'
-  # Force a complete authenticated read from the repository. The separate restore
-  # drill verifies PostgreSQL restoration and the database fingerprint.
+  restic_snapshot_proof "$revision" "$run_id" "$snapshot_id"
+}
+restic_snapshot_proof(){
+  local revision="$1" run_id="$2" snapshot_id="$3" snapshot fingerprint readback
+  local -a restic_env
+  local restic_repository_id restic_identity_file
+  restic_revision "$revision"
+  restic_require_identity
+  snapshot="$(restic_command cat snapshot "$snapshot_id")" || die 'Cannot read the Restic snapshot metadata'
+  fingerprint="$(jq -er --arg tag "codexia-run-$run_id" --arg snapshotId "$snapshot_id" '
+    select(.id == $snapshotId and (.id | test("^[a-f0-9]{64}$")))
+    | select(.paths == ["/database.dump"] and (.tags | index("codexia")) and (.tags | index($tag)))
+    | [.tags[] | select(test("^database-fingerprint-[a-f0-9]{64}$"))]
+    | select(length == 1) | .[0] | sub("^database-fingerprint-"; "")
+  ' <<< "$snapshot")" || die 'Restic snapshot does not match the requested database run'
   readback="$(restic_command dump "$snapshot_id" /database.dump | sha256sum | cut -d' ' -f1)" ||
     die 'Restic snapshot readback failed'
   restic_require_identity
   [[ "$readback" =~ ^[a-f0-9]{64}$ ]] || die 'Invalid Restic readback digest'
   jq -cn --arg repositoryId "$restic_repository_id" --arg snapshotId "$snapshot_id" \
-    --arg databaseFingerprint "$db_hash" --arg dumpSha256 "$readback" \
+    --arg databaseFingerprint "$fingerprint" --arg dumpSha256 "$readback" \
     '{repositoryId:$repositoryId,snapshotId:$snapshotId,databaseFingerprint:$databaseFingerprint,dumpSha256:$dumpSha256}'
 }
 
@@ -840,6 +866,21 @@ case "${1:-}" in
     ;;
   restic-backup-locked)
     backup_restic "$2" "$3"
+    ;;
+  restic-verify-run)
+    [[ $# == 3 && "$3" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]] ||
+      die 'Restic recovery requires a revision and run ID'
+    restic_revision "$2"
+    restic_require_identity
+    recovered="$(restic_snapshot_for_run "codexia-run-$3")" || die 'Cannot observe Restic run recovery state'
+    if jq -e 'type == "array" and length == 0' <<< "$recovered" >/dev/null; then
+      jq -cn --arg repositoryId "$restic_repository_id" '{repositoryId:$repositoryId,found:false}'
+    else
+      jq -e 'type == "array" and length == 1 and .[0].id | test("^[a-f0-9]{64}$")' <<< "$recovered" >/dev/null ||
+        die 'Restic run recovery is ambiguous'
+      proof="$(restic_snapshot_proof "$2" "$3" "$(jq -er '.[0].id' <<< "$recovered")")"
+      jq -ec '. + {found:true}' <<< "$proof"
+    fi
     ;;
   backup-locked)
     backup_directory "$2"

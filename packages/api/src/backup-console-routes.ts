@@ -152,6 +152,7 @@ type DraftBody = Omit<BackupDestination, 'endpoint' | 'region' | 'addressing' | 
   accessKeyId?: string;
   secretAccessKey?: string;
   sessionToken?: string;
+  resticPassword?: string;
 };
 const reject = (status: number, code: string): never => {
   throw new BackupConsoleError(status, code);
@@ -218,7 +219,7 @@ export function registerBackupConsole(
     app.put<{ Body: DraftBody }>(`${path}/config/draft`, { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
       const expected = expectedRevision(request);
       if (request.validationError) return invalid();
-      const { accessKeyId, secretAccessKey, sessionToken, endpoint, region: inputRegion, ...fields } = request.body;
+      const { accessKeyId, secretAccessKey, sessionToken, resticPassword, endpoint, region: inputRegion, ...fields } = request.body;
       const aws = fields.provider === 'aws-s3';
       const destinationRegion = inputRegion ?? 'us-east-1';
       const destination: BackupDestination = {
@@ -229,7 +230,8 @@ export function registerBackupConsole(
         schedule: 'disabled',
       };
       if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
-      const hasCredential = accessKeyId !== undefined || secretAccessKey !== undefined || sessionToken !== undefined;
+      const hasCredential = accessKeyId !== undefined || secretAccessKey !== undefined || sessionToken !== undefined || resticPassword !== undefined;
+      if (!resticPassword || !/^[\x21-\x7e]{32,512}$/u.test(resticPassword)) return reject(422, 'BACKUP_RESTIC_PASSWORD_REQUIRED');
       const authorizeCredentialChange = async () => {
         const { backupReauth } = request.routeOptions.config;
         if (backupReauth !== 'credentials') reject(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
@@ -238,12 +240,18 @@ export function registerBackupConsole(
       };
       let envelope: SealedBackupCredential | undefined;
       if (hasCredential) {
-        if (fields.credentialMode !== 'sealed-access-key' || !accessKeyId || !secretAccessKey) return invalid();
+        if (fields.credentialMode === 'sealed-access-key' && (!accessKeyId || !secretAccessKey)) return invalid();
+        if (fields.credentialMode === 'operator-role' && (accessKeyId || secretAccessKey || sessionToken)) return invalid();
+        if (Boolean(accessKeyId) !== Boolean(secretAccessKey) || (sessionToken && fields.credentialMode !== 'sealed-access-key')) return invalid();
         const publicKey = configuration().publicKeyPem;
         if (!publicKey) return reject(503, 'BACKUP_EXECUTOR_KEY_UNAVAILABLE');
         envelope = sealBackupCredential(
           publicKey,
-          { accessKeyId, secretAccessKey, ...(sessionToken ? { sessionToken } : {}) },
+          {
+            ...(accessKeyId && secretAccessKey ? { accessKeyId, secretAccessKey } : {}),
+            ...(sessionToken ? { sessionToken } : {}),
+            resticPassword,
+          },
           backupCredentialBinding(destination),
         );
       }

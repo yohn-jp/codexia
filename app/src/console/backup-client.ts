@@ -63,7 +63,12 @@ const run = z
     manifestSha256: digest.nullable(),
     offVmConfirmation: z
       .object({
-        offVmMethod: z.enum(['s3', 'independent_mount']),
+        offVmMethod: z.enum(['restic', 's3', 'independent_mount']),
+        repositoryId: digest.optional(),
+        snapshotId: digest.optional(),
+        databaseFingerprint: digest.optional(),
+        dumpSha256: digest.optional(),
+        verifiedAt: observedAt.optional(),
         receiptSha256: digest.optional(),
         markerSha256: digest.optional(),
         independentArtifactSha256: digest.optional(),
@@ -78,9 +83,14 @@ const run = z
       value.status !== 'REMOTE_VERIFIED' ||
       Boolean(
         value.manifestSha256 &&
-          value.offVmConfirmation?.offVmMethod === 's3' &&
-          value.offVmConfirmation.receiptSha256 &&
-          value.offVmConfirmation.markerSha256,
+          ((value.offVmConfirmation?.offVmMethod === 'restic' &&
+            value.offVmConfirmation.repositoryId &&
+            value.offVmConfirmation.snapshotId &&
+            value.offVmConfirmation.databaseFingerprint &&
+            value.offVmConfirmation.dumpSha256 === value.manifestSha256) ||
+            (value.offVmConfirmation?.offVmMethod === 's3' &&
+              value.offVmConfirmation.receiptSha256 &&
+              value.offVmConfirmation.markerSha256)),
       ),
   );
 export type BackupRun = z.infer<typeof run>;

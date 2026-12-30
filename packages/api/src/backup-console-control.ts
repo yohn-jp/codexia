@@ -29,6 +29,12 @@ const uuid = z.uuid();
 const sourceShaSchema = z.string().regex(/^[a-f0-9]{40}$/u);
 const imageDigestSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/u);
 const manifestSchema = z.string().regex(/^[a-f0-9]{64}$/u);
+const resticReceiptSchema = z.strictObject({
+  repositoryId: manifestSchema,
+  snapshotId: manifestSchema,
+  databaseFingerprint: manifestSchema,
+  dumpSha256: manifestSchema,
+});
 const transferReceiptSchema = z.object({
   format: z.literal('codexia-backup-receipt/v1'),
   backupId: uuid,
@@ -142,6 +148,57 @@ export class BackupConsoleControl {
     }
   }
 
+  async activeRevisionForDeploy() {
+    const {
+      rows: [state],
+    } = await this.options.pool.query<{ active_revision: number | null; active_usable: boolean; active_health: string }>(
+      'SELECT active_revision, active_usable, active_health FROM codexia_backup.state',
+    );
+    if (!state?.active_revision || !state.active_usable || state.active_health !== 'ready') {
+      throw new Error('Active Restic backup destination is unavailable');
+    }
+    return String(state.active_revision);
+  }
+
+  async deployRevision(runId: string) {
+    if (!uuid.safeParse(runId).success) throw new Error('Deployment backup run identity is invalid');
+    const {
+      rows: [run],
+    } = await this.options.pool.query<{ revision: number | null; state: string }>(
+      "SELECT revision, state FROM codexia_backup.runs WHERE id = $1 AND kind = 'deploy'",
+      [runId],
+    );
+    const {
+      rows: [state],
+    } = await this.options.pool.query<{ active_revision: number | null }>(
+      'SELECT active_revision FROM codexia_backup.state',
+    );
+    if (!run?.revision || run.revision !== state?.active_revision || !['RUNNING', 'REMOTE_VERIFIED'].includes(run.state)) {
+      throw new Error('Deployment backup revision is unavailable');
+    }
+    return String(run.revision);
+  }
+
+  async deployResticReceipt(runId: string) {
+    if (!uuid.safeParse(runId).success) throw new Error('Deployment backup run identity is invalid');
+    const {
+      rows: [run],
+    } = await this.options.pool.query<{ revision: number | null; state: string; evidence: Record<string, unknown> | null }>(
+      "SELECT revision, state, evidence FROM codexia_backup.runs WHERE id = $1 AND kind = 'deploy'",
+      [runId],
+    );
+    if (run?.state !== 'REMOTE_VERIFIED' || !run.revision || run.evidence?.offVmMethod !== 'restic') {
+      throw new Error('Deployment backup has no Restic verification receipt');
+    }
+    const receipt = resticReceiptSchema.parse({
+      repositoryId: run.evidence.repositoryId,
+      snapshotId: run.evidence.snapshotId,
+      databaseFingerprint: run.evidence.databaseFingerprint,
+      dumpSha256: run.evidence.dumpSha256,
+    });
+    return JSON.stringify({ revision: run.revision, ...receipt });
+  }
+
   async manualStart(runId: string, sourceSha: string, imageDigest: string) {
     if (
       !uuid.safeParse(runId).success ||
@@ -185,9 +242,90 @@ export class BackupConsoleControl {
           "UPDATE codexia_backup.runs SET state = 'RUNNING', phase = 'quiescing', source_sha = $2, image_digest = $3, reason_code = NULL, observed_at = clock_timestamp() WHERE id = $1",
           [runId, sourceSha, imageDigest],
         );
-        return true;
+        return run.revision;
       });
       if (!admitted) throw new TerminalControlError('Maintenance window is closed');
+      return String(admitted);
+    } finally {
+      client.release();
+    }
+  }
+
+  async finishRestic(
+    runId: string,
+    revisionValue: string,
+    repositoryId: string,
+    snapshotId: string,
+    databaseFingerprint: string,
+    dumpSha256: string,
+    kind: 'manual' | 'scheduled' | 'deploy',
+  ) {
+    const revisionNumber = Number(revisionValue);
+    const receipt = resticReceiptSchema.parse({ repositoryId, snapshotId, databaseFingerprint, dumpSha256 });
+    if (!uuid.safeParse(runId).success || !Number.isSafeInteger(revisionNumber) || revisionNumber < 1) {
+      throw new Error('Restic backup receipt input is invalid');
+    }
+    const { stdout } = await execute(
+      this.options.backupScript,
+      ['restic-verify-run', String(revisionNumber), runId],
+      {
+        timeout: 10 * 60_000,
+        maxBuffer: 4096,
+        killSignal: 'SIGKILL',
+        env: {
+          HOME: process.env.HOME ?? '/home/codexia',
+          PATH: '/home/codexia/.local/bin:/usr/local/bin:/usr/bin:/bin',
+          LANG: 'C.UTF-8',
+          XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 1000}`,
+        },
+      },
+    );
+    const observed = z.union([
+      z.strictObject({ repositoryId: manifestSchema, found: z.literal(false) }),
+      resticReceiptSchema.extend({ found: z.literal(true) }),
+    ]).parse(JSON.parse(stdout));
+    if (!observed.found || observed.repositoryId !== receipt.repositoryId || observed.snapshotId !== receipt.snapshotId ||
+        observed.databaseFingerprint !== receipt.databaseFingerprint || observed.dumpSha256 !== receipt.dumpSha256) {
+      throw new Error('Restic backup receipt does not match the repository snapshot');
+    }
+
+    const client = await this.options.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(66501)');
+      const kindClause = kind === 'deploy' ? "kind = 'deploy'" : "kind IN ('manual', 'scheduled')";
+      const {
+        rows: [run],
+      } = await client.query<{
+        revision: number | null;
+        state: string;
+        reason_code: string | null;
+        evidence: Record<string, unknown> | null;
+      }>(
+        `SELECT revision, state, reason_code, evidence FROM codexia_backup.runs WHERE id = $1 AND ${kindClause} FOR UPDATE`,
+        [runId],
+      );
+      if (!run || run.revision !== revisionNumber) throw new Error('Restic receipt identifies a different backup revision');
+      if (run.reason_code === restoredBackupUnknownReason) throw new Error('Restored run needs independent reconciliation');
+      if (run.state === 'REMOTE_VERIFIED' && run.evidence?.offVmMethod === 'restic' &&
+          run.evidence.repositoryId === receipt.repositoryId && run.evidence.snapshotId === receipt.snapshotId &&
+          run.evidence.dumpSha256 === receipt.dumpSha256) {
+        await client.query('COMMIT');
+        return;
+      }
+      if (run.state !== 'RUNNING' && run.state !== 'UNKNOWN') throw new Error('Backup run is not eligible to finish');
+      const evidence = { offVmMethod: 'restic', ...receipt, verifiedAt: new Date().toISOString() };
+      const { rowCount } = await client.query(
+        `UPDATE codexia_backup.runs SET state = 'REMOTE_VERIFIED', phase = 'complete', reason_code = NULL,
+         manifest_sha256 = $2, evidence = $3, observed_at = clock_timestamp()
+         WHERE id = $1 AND revision = $4 AND state IN ('RUNNING', 'UNKNOWN')`,
+        [runId, receipt.dumpSha256, evidence, revisionNumber],
+      );
+      if (rowCount !== 1) throw new Error('Restic backup receipt could not be committed');
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
     } finally {
       client.release();
     }
@@ -561,7 +699,13 @@ export class BackupConsoleControl {
       try {
         const pem = await readPrivateBackupFile(file);
         if (backupCredentialKeyId(createPublicKey(pem).export({ type: 'spki', format: 'pem' }).toString()) !== revision.key_id) continue;
-        return openBackupCredential(pem, record.envelope, backupCredentialBinding(destination));
+        const credential = openBackupCredential(pem, record.envelope, backupCredentialBinding(destination));
+        if (!credential.accessKeyId || !credential.secretAccessKey) return null;
+        return {
+          accessKeyId: credential.accessKeyId,
+          secretAccessKey: credential.secretAccessKey,
+          ...(credential.sessionToken ? { sessionToken: credential.sessionToken } : {}),
+        };
       } catch {
         // An unreadable or invalid key does not block a later matching key.
       }
@@ -718,14 +862,21 @@ async function main(argv: string[]) {
   try {
     const [command, ...args] = argv;
     // Each branch below checks the exact argument count before using these.
-    const [arg0 = '', arg1 = '', arg2 = '', arg3 = '', arg4 = ''] = args;
+    const [arg0 = '', arg1 = '', arg2 = '', arg3 = '', arg4 = '', arg5 = ''] = args;
     let output = '';
     if (command === 'deploy-start' && args.length === 5) output = await control.deployStart(arg0, arg1, arg2, arg3, arg4);
+    else if (command === 'deploy-active-revision' && args.length === 0) output = await control.activeRevisionForDeploy();
+    else if (command === 'deploy-revision' && args.length === 1) output = await control.deployRevision(arg0);
+    else if (command === 'deploy-restic-receipt' && args.length === 1) output = await control.deployResticReceipt(arg0);
     else if (command === 'deploy-finish' && args.length === 3) await control.finish(arg0, arg1, arg2, 'deploy');
+    else if (command === 'deploy-restic-finish' && args.length === 6)
+      await control.finishRestic(arg0, arg1, arg2, arg3, arg4, arg5, 'deploy');
     else if (command === 'deploy-interrupted' && args.length === 1) await control.deployInterrupted(arg0);
     else if (command === 'deploy-finished' && args.length === 1) output = await control.deployFinished(arg0);
     else if (command === 'deploy-fail' && args.length === 2) await control.deployFail(arg0, arg1);
-    else if (command === 'manual-start' && args.length === 3) await control.manualStart(arg0, arg1, arg2);
+    else if (command === 'manual-start' && args.length === 3) output = await control.manualStart(arg0, arg1, arg2);
+    else if (command === 'manual-restic-finish' && args.length === 6)
+      await control.finishRestic(arg0, arg1, arg2, arg3, arg4, arg5, 'manual');
     else if (command === 'manual-finish' && args.length === 3) {
       try {
         await control.finish(arg0, arg1, arg2, 'manual');

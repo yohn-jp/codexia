@@ -43,3 +43,13 @@ test('credential envelope rejects a tampered key ID and supports rotation by pub
   envelope.keyId = backupCredentialKeyId(firstPublic);
   assert.throws(() => openBackupCredential(second.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), envelope));
 });
+
+test('the executor retains the write-only Restic recovery password with a revision secret', () => {
+  const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const publicPem = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const privatePem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const password = 'A'.repeat(43);
+  const envelope = sealBackupCredential(publicPem, { resticPassword: password }, 'restic-revision-7');
+  assert.deepEqual(openBackupCredential(privatePem, envelope, 'restic-revision-7'), { resticPassword: password });
+  assert.throws(() => sealBackupCredential(publicPem, { resticPassword: 'short' }, 'restic-revision-7'));
+});

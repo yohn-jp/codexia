@@ -64,6 +64,7 @@ function readDraft(form: HTMLFormElement): BackupDraftInput | null {
   const accessKeyId = readText(data, 'accessKeyId');
   const secretAccessKey = readText(data, 'secretAccessKey');
   const sessionToken = readText(data, 'sessionToken');
+  const resticPassword = readText(data, 'resticPassword');
   const fields = {
     region: readText(data, 'region').trim(),
     bucket: readText(data, 'bucket').trim(),
@@ -71,6 +72,7 @@ function readDraft(form: HTMLFormElement): BackupDraftInput | null {
     credentialMode,
     offVmPolicy,
     schedule: 'disabled' as const,
+    resticPassword,
     ...(days || generations
       ? { retentionRequest: { ...(days ? { days: Number(days) } : {}), ...(generations ? { generations: Number(generations) } : {}) } }
       : {}),
@@ -84,7 +86,7 @@ function readDraft(form: HTMLFormElement): BackupDraftInput | null {
 }
 
 function clearCredentialInputs(form: HTMLFormElement) {
-  for (const name of ['accessKeyId', 'secretAccessKey', 'sessionToken']) {
+  for (const name of ['accessKeyId', 'secretAccessKey', 'sessionToken', 'resticPassword']) {
     const input = form.elements.namedItem(name);
     if (input instanceof HTMLInputElement) input.value = '';
   }
@@ -218,7 +220,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
             <>
               <p className={styles.hint}>
                 {current?.credentialConfigured
-                  ? '資格情報は設定済みです。同じ保存先で既存のキーを使う場合は空欄にしてください。'
+                  ? '保存済みのキーは読み戻せません。新しい設定案へ移すキーを再入力してください。'
                   : 'アクセスキー ID とシークレットアクセスキーを入力してください。'}
                 キーの入力欄は送信時に消去します。
               </p>
@@ -229,7 +231,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
                   type="password"
                   autoComplete="new-password"
                   maxLength={128}
-                  required={!current?.credentialConfigured}
+                  required
                 />
               </label>
               <label className={styles.field}>
@@ -239,7 +241,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
                   type="password"
                   autoComplete="new-password"
                   maxLength={256}
-                  required={!current?.credentialConfigured}
+                  required
                 />
               </label>
               <label className={styles.field}>
@@ -258,6 +260,36 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               <option value="secondary">補助</option>
             </Select>
           </label>
+          <label className={styles.field}>
+            Restic 復旧パスワード（必須）
+            <TextInput
+              name="resticPassword"
+              type="text"
+              autoComplete="new-password"
+              minLength={32}
+              maxLength={512}
+              required
+              spellCheck={false}
+              autoCapitalize="none"
+            />
+          </label>
+          <p className={styles.hint}>
+            独立復元に必要です。32 文字以上の値を使い、VM 外のパスワード管理先へ保存してください。保存後は Console から読み戻せません。
+          </p>
+          <Button
+            tone="quiet"
+            type="button"
+            onClick={event => {
+              const form = event.currentTarget.closest('form');
+              const input = form?.elements.namedItem('resticPassword');
+              if (!(input instanceof HTMLInputElement)) return;
+              const random = new Uint8Array(32);
+              window.crypto.getRandomValues(random);
+              input.value = btoa(String.fromCharCode(...random)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '');
+            }}
+          >
+            復旧パスワードを生成
+          </Button>
           <label className={styles.field}>
             保持を要求する日数（任意）
             <TextInput

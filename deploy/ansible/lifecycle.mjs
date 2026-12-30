@@ -1645,22 +1645,26 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     const artifact = await command(backupControl, ['deploy-backup', s.backupPendingId], {
       inheritLock: true,
       processGroup: true,
-      timeout: 600000,
+      timeout: OFF_VM_RECEIPT_TIMEOUT_MS,
     });
     if (!artifact.ok) {
       await command(backupControl, ['deploy-fail', s.backupPendingId, 'backup_failed'], { inheritLock: true });
       return fail('Encrypted backup failed; candidate was not applied', 'encrypted backup');
     }
-    const fields = artifact.stdout.split(/\r?\n/u);
-    if (
-      fields.length < 2 ||
-      !(
-        await command(backupControl, ['deploy-finish', s.backupPendingId, fields[0], fields[1]], {
-          inheritLock: true,
-          timeout: OFF_VM_RECEIPT_TIMEOUT_MS,
-        })
-      ).ok
-    )
+    let receipt;
+    try {
+      receipt = JSON.parse(artifact.stdout);
+    } catch {
+      receipt = null;
+    }
+    const validReceipt =
+      receipt &&
+      Number.isSafeInteger(receipt.revision) &&
+      receipt.revision > 0 &&
+      ['repositoryId', 'snapshotId', 'databaseFingerprint', 'dumpSha256'].every(
+        key => typeof receipt[key] === 'string' && /^[a-f0-9]{64}$/u.test(receipt[key]),
+      );
+    if (!validReceipt)
       return fail('Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);
   }
   checkpoint('backup');

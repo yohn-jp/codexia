@@ -63,7 +63,11 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     offVmPolicy: 'secondary',
     accessKeyId: 'test-fixture-access-key',
     secretAccessKey: 'test-fixture-secret-key',
+    resticPassword: 'R'.repeat(43),
   } as const;
+  const restoreDirectory = await mkdtemp(join(tmpdir(), 'codexia-restore-receipt-'));
+  t.after(() => rm(restoreDirectory, { recursive: true, force: true }));
+  const resticConfigDirectory = join(restoreDirectory, 'restic');
   const policy: BackupPolicy = {
     scheduleWindowId: 'fixture-window',
     maintenanceWindows: [
@@ -95,6 +99,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     pool: workerPool,
     policy,
     privateKeys,
+    resticConfigDirectory,
     async run(runId) {
       await admin.query(
         "UPDATE codexia_backup.runs SET state = 'REMOTE_VERIFIED', phase = 'complete', source_sha = $2, image_digest = $3, manifest_sha256 = $4, evidence = $5, observed_at = clock_timestamp() WHERE id = $1",
@@ -109,8 +114,6 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
       return realProbe ? realProbe(revision, credential) : { state: 'PASSED', reason: null };
     },
   });
-  const restoreDirectory = await mkdtemp(join(tmpdir(), 'codexia-restore-receipt-'));
-  t.after(() => rm(restoreDirectory, { recursive: true, force: true }));
   const privateKey = join(restoreDirectory, 'worker.pem');
   const transferScript = join(restoreDirectory, 'transfer.py');
   const control = new BackupConsoleControl({
@@ -275,7 +278,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   assert.equal(saved.headers.get('etag'), '"1"');
   assert.equal(saved.headers.get('cache-control'), 'no-store');
   const configText = await saved.text();
-  for (const value of [draft.accessKeyId, draft.secretAccessKey, draft.endpoint, draft.bucket, 'encryptedKey']) {
+  for (const value of [draft.accessKeyId, draft.secretAccessKey, draft.resticPassword, draft.endpoint, draft.bucket, 'encryptedKey']) {
     assert.ok(!configText.includes(value));
   }
   const {
@@ -295,8 +298,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   assert.equal((await (await get(`/config/probes/${probeId}`)).json()).status, 'PASSED');
   assert.equal((await (await get('/status')).json()).activeRevision, null);
 
-  const { accessKeyId: _access, secretAccessKey: _secret, ...nonSecret } = draft;
-  assert.equal((await put(nonSecret, '"1"')).status, 200);
+  assert.equal((await put(draft, '"1"')).status, 200);
   assert.equal((await post('activate', { revision: 2, probeId, confirmed: true })).status, 409);
   assert.equal((await post('probes', { revision: 1 })).status, 412);
   const current = await post('probes', { revision: 2 });

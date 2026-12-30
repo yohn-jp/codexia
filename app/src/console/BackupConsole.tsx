@@ -139,8 +139,14 @@ function RunResults({ run }: { run: BackupRun }) {
           ['設定リビジョン', run.revision ?? '未確認'],
           ['ソース', run.sourceSha ? backupValue(run.sourceSha) : '未確認'],
           ['イメージダイジェスト', run.imageDigest ? backupValue(run.imageDigest) : '未確認'],
-          ['マニフェスト SHA-256', run.manifestSha256 ? backupValue(run.manifestSha256) : '未確認'],
-          ...(run.offVmConfirmation?.offVmMethod === 's3'
+          ['バックアップデータ SHA-256', run.manifestSha256 ? backupValue(run.manifestSha256) : '未確認'],
+          ...(run.offVmConfirmation?.offVmMethod === 'restic'
+            ? ([
+                ['Restic repository ID', backupValue(run.offVmConfirmation.repositoryId ?? '未確認')],
+                ['Restic snapshot ID', backupValue(run.offVmConfirmation.snapshotId ?? '未確認')],
+                ['DB 論理 fingerprint', backupValue(run.offVmConfirmation.databaseFingerprint ?? '未確認')],
+              ] as const)
+            : run.offVmConfirmation?.offVmMethod === 's3'
             ? ([
                 ['遠隔照合', 'S3'],
                 ['独立した保全証拠の SHA-256', backupValue(run.offVmConfirmation.receiptSha256 ?? '未確認')],

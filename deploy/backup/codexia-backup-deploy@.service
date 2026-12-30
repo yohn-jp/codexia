@@ -1,0 +1,12 @@
+[Unit]
+Description=Codexia Restic pre-update backup %i
+Requires=codexia-db.service
+After=codexia-db.service
+
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=%h/.config/codexia-backup/executor.env
+ExecStart=%h/.local/bin/codexia-backup-runner deploy-backup %i
+TimeoutStartSec=60min
+KillMode=control-group

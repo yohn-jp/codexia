@@ -2,9 +2,10 @@
 import { constants, createCipheriv, createHash, createPublicKey, publicEncrypt, randomBytes } from 'node:crypto';
 
 export interface BackupCredential {
-  accessKeyId: string;
-  secretAccessKey: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
   sessionToken?: string;
+  resticPassword?: string;
 }
 
 export interface SealedBackupCredential {
@@ -63,17 +64,18 @@ export function sealBackupCredential(publicKeyPem: string, credential: BackupCre
 }
 
 export function validateBackupCredential(value: BackupCredential): void {
+  const accessKeyIdValid = typeof value?.accessKeyId === 'string' && /^[\x21-\x7e]{1,128}$/u.test(value.accessKeyId);
+  const secretAccessKeyValid = typeof value?.secretAccessKey === 'string' && /^[\x21-\x7e]{1,256}$/u.test(value.secretAccessKey);
+  const resticPasswordValid = typeof value?.resticPassword === 'string' && /^[\x21-\x7e]{32,512}$/u.test(value.resticPassword);
   if (
     !value ||
-    typeof value.accessKeyId !== 'string' ||
-    !value.accessKeyId ||
-    typeof value.secretAccessKey !== 'string' ||
-    !value.secretAccessKey ||
-    (value.sessionToken !== undefined && typeof value.sessionToken !== 'string')
+    accessKeyIdValid !== secretAccessKeyValid ||
+    (!resticPasswordValid && !accessKeyIdValid) ||
+    (value.sessionToken !== undefined && (!accessKeyIdValid || !/^[\x21-\x7e]{1,4096}$/u.test(value.sessionToken)))
   ) {
-    throw new TypeError('Invalid S3 credential input');
+    throw new TypeError('Invalid backup secret input');
   }
-  if (Object.keys(value).some(key => !['accessKeyId', 'secretAccessKey', 'sessionToken'].includes(key))) {
-    throw new TypeError('Unsupported S3 credential field');
+  if (Object.keys(value).some(key => !['accessKeyId', 'secretAccessKey', 'sessionToken', 'resticPassword'].includes(key))) {
+    throw new TypeError('Unsupported backup secret field');
   }
 }

@@ -350,7 +350,7 @@ test('restored target fingerprints are read-only and require quiescence under th
   assert.deepEqual(await readdir(fixture.backupDestination), []);
 });
 
-test('update backup uses the private executor settings and inherited deployment lock', async t => {
+test('update backup uses the pinned Restic revision and inherited deployment lock', async t => {
   const fixture = await createFixture();
   t.after(() => rm(fixture.directory, { recursive: true, force: true }));
   const config = path.join(fixture.home, '.config', 'codexia-backup');
@@ -360,63 +360,80 @@ test('update backup uses the private executor settings and inherited deployment 
   const settings = path.join(config, 'executor.env');
   const runId = '1485f702-eb68-4854-979d-fad9fd12d90d';
   const digest = 'a'.repeat(64);
+  const repositoryId = 'd'.repeat(64);
+  const snapshotId = 'e'.repeat(64);
+  const fingerprint = 'f'.repeat(64);
   await mkdir(config, { recursive: true, mode: 0o700 });
   await mkdir(localBin, { recursive: true });
   await symlink(backupRunner, path.join(localBin, 'codexia-backup-runner'));
+  await symlink(backupControl, path.join(localBin, 'codexia-backup-control'));
   const nodeBin = path.join(fixture.home, '.local/share/codexia-backup/current/bin');
   await mkdir(nodeBin, { recursive: true });
   await symlink(process.execPath, path.join(nodeBin, 'node'));
   await mkdir(path.dirname(entrypoint), { recursive: true });
-  await writeFile(entrypoint, 'throw new Error("Unexpected control command");\n');
+  const receiptJson = JSON.stringify({ revision: 7, repositoryId, snapshotId, databaseFingerprint: fingerprint, dumpSha256: digest });
+  await writeFile(
+    entrypoint,
+    "if (['deploy-active-revision', 'deploy-revision'].includes(process.argv[2])) process.stdout.write('7\\n'); " +
+      "else if (process.argv[2] === 'deploy-restic-receipt') process.stdout.write(" + JSON.stringify(receiptJson + '\n') +
+      "); else if (process.argv[2] !== 'deploy-restic-finish') process.exit(2);\n",
+  );
   await writeFile(
     settings,
-    `${[`CODEXIA_BACKUP_DESTINATION=${fixture.backupDestination}`, 'CODEXIA_BACKUP_AGE_RECIPIENT=age1private'].join('\n')}\n`,
+    ['CODEXIA_BACKUP_DESTINATION=/untrusted', 'CODEXIA_BACKUP_AGE_RECIPIENT=age1private'].join('\n') + '\n',
     { mode: 0o600 },
   );
   await writeFile(
     path.join(localBin, 'codexia-backup'),
-    `${[
+    [
       '#!/bin/bash',
       'set -eu',
       'case "$1" in',
-      `  validate-destination) [[ "$2" == ${shellQuote(fixture.backupDestination)} ]];;`,
-      '  backup-locked)',
-      `    [[ "$2" == ${shellQuote(fixture.backupDestination)} && "$3" == age1private ]]`,
-      `    [[ "$4 $5 $6 $7 $8" == ${shellQuote(`--approved --lock-file ${fixture.lockFile} --lock-fd 9`)} ]]`,
+      '  restic-check-locked)',
+      '    [[ "$2 $3 $4 $5 $6 $7" == ' + shellQuote('7 --approved --lock-file ' + fixture.lockFile + ' --lock-fd 9') + ' ]]',
       '    test -e /proc/self/fd/9 || exit 1',
       '    flock --exclusive --nonblock 9',
-      `    [[ "\${10}" == *-${runId} ]]`,
-      `    printf "Encrypted backup committed: %s/%s\nPublished checksum manifest sha256: %s\n" "$2" "\${10}" ${digest}`,
+      "    echo '{\"repositoryId\":\"" + repositoryId + "\",\"checked\":true}'",
       '    ;;',
-      `  validate-artifact) printf "%s\n" ${digest};;`,
+      '  restic-backup-locked)',
+      '    [[ "$2 $4 $5 $6 $7 $8" == ' + shellQuote('7 --approved --lock-file ' + fixture.lockFile + ' --lock-fd 9') + ' ]]',
+      '    [[ "$3" == ' + runId + ' ]]',
+      '    test -e /proc/self/fd/9 || exit 1',
+      '    flock --exclusive --nonblock 9',
+      "    echo '{\"repositoryId\":\"" + repositoryId + "\",\"snapshotId\":\"" + snapshotId +
+        "\",\"databaseFingerprint\":\"" + fingerprint + "\",\"dumpSha256\":\"" + digest + "\"}'",
+      '    ;;',
       '  *) exit 2;;',
       'esac',
-    ].join('\n')}\n`,
+    ].join('\n') + '\n',
     { mode: 0o700 },
   );
   const env = {
     ...process.env,
     HOME: fixture.home,
-    PATH: `${fixture.bin}:${process.env.PATH}`,
+    PATH: fixture.bin + ':' + process.env.PATH,
     CODEXIA_BACKUP_DESTINATION: '/untrusted',
     CODEXIA_BACKUP_AGE_RECIPIENT: 'age1untrusted',
   };
   const invoke = command => spawnSync('bash', ['-c', command], { encoding: 'utf8', env });
   const launcher = shellQuote(backupControl);
-  const validate = invoke(`${launcher} deploy-check`);
-  assert.equal(validate.status, 0, validate.stderr);
-  assert.notEqual(invoke(`${launcher} deploy-backup ${runId}`).status, 0);
-  const locked = invoke(`exec 9>${shellQuote(fixture.lockFile)}; flock -nx 9 && ${launcher} deploy-backup ${runId}`);
+  assert.notEqual(invoke(launcher + ' deploy-check').status, 0);
+  assert.notEqual(invoke(launcher + ' deploy-backup ' + runId).status, 0);
+  const preflight = invoke('exec 9>' + shellQuote(fixture.lockFile) + '; flock -nx 9 && ' + launcher + ' deploy-check');
+  assert.equal(preflight.status, 0, preflight.stderr);
+  assert.deepEqual(JSON.parse(preflight.stdout), { repositoryId, checked: true });
+  const locked = invoke(shellQuote(path.join(localBin, 'codexia-backup-runner')) + ' deploy-backup ' + runId);
   assert.equal(locked.status, 0, locked.stderr);
-  const [artifact, manifest, end] = locked.stdout.split('\n');
-  assert.equal(path.dirname(artifact), fixture.backupDestination);
-  assert.match(path.basename(artifact), new RegExp(`^codexia-[0-9]{8}T[0-9]{6}Z-${runId}$`, 'u'));
-  assert.equal(manifest, digest);
-  assert.equal(end, '');
+  assert.deepEqual(JSON.parse(locked.stdout), {
+    repositoryId,
+    snapshotId,
+    databaseFingerprint: fingerprint,
+    dumpSha256: digest,
+    revision: 7,
+  });
   await chmod(settings, 0o644);
-  assert.notEqual(invoke(`${launcher} deploy-check`).status, 0);
+  assert.notEqual(invoke('exec 9>' + shellQuote(fixture.lockFile) + '; flock -nx 9 && ' + launcher + ' deploy-check').status, 0);
 });
-
 test('the protected run shares the deploy lock and recovers the API and its publication gate after SIGKILL', async t => {
   const fixture = await createFixture();
   t.after(() => rm(fixture.directory, { recursive: true, force: true }));
@@ -467,19 +484,27 @@ test('the protected run shares the deploy lock and recovers the API and its publ
       '*) exit 4;; esac',
     ],
     [path.join(localBin, 'codexia-backup')]: [
-      `case "$1" in validate-destination) exit 0;; validate-artifact) echo ${manifest}; exit 0;; backup-locked) :;; *) exit 2;; esac`,
-      '[[ ! -e "$FIXTURE/api" && $(cat "$FIXTURE/gate") == closed ]] || exit 2',
-      'echo backup >> "$FIXTURE/trace"',
-      'if [[ "$KILL_RUNNER" == 1 ]]; then kill -KILL "$RUNNER_PID"; exit 137; fi',
-      'for artifact_id; do :; done',
-      'archive="$2/$artifact_id"',
-      'mkdir -p "$archive"',
-      'if [[ "$KILL_PUBLISHED" == 1 ]]; then kill -KILL "$RUNNER_PID"; exit 137; fi',
-      `printf "Encrypted backup committed: %s\\nPublished checksum manifest sha256: %s\\n" "$archive" ${manifest}`,
+      'case "$1" in',
+      '  restic-backup-locked)',
+      '    [[ "$2" == 7 && "$4 $5 $6 $7 $8" == "--approved --lock-file $CODEXIA_PUSH_STATE_DIR/host.lock --lock-fd 9" ]] || exit 2',
+      '    test -e /proc/self/fd/9 || exit 1',
+      '    [[ ! -e "$FIXTURE/api" && $(cat "$FIXTURE/gate") == closed ]] || exit 2',
+      '    echo backup >> "$FIXTURE/trace"',
+      '    if [[ "$KILL_RUNNER" == 1 ]]; then kill -KILL "$RUNNER_PID"; exit 137; fi',
+      '    touch "$FIXTURE/snapshot-$3"',
+      '    if [[ "$KILL_PUBLISHED" == 1 ]]; then kill -KILL "$RUNNER_PID"; exit 137; fi',
+      `    printf '{"repositoryId":"%s","snapshotId":"%s","databaseFingerprint":"%s","dumpSha256":"%s"}\\n' ${'d'.repeat(64)} ${'e'.repeat(64)} ${manifest} ${'f'.repeat(64)}`,
+      '    ;;',
+      '  restic-verify-run)',
+      `    if [[ -f "$FIXTURE/snapshot-$3" ]]; then printf '{"repositoryId":"%s","snapshotId":"%s","databaseFingerprint":"%s","dumpSha256":"%s"}\\n' ${'d'.repeat(64)} ${'e'.repeat(64)} ${manifest} ${'f'.repeat(64)}; else printf '{"repositoryId":"%s","found":false}\\n' ${'d'.repeat(64)}; fi`,
+      '    ;;',
+      '  *) exit 2;;',
+      'esac',
     ],
     [path.join(localBin, 'codexia-backup-control')]: [
       'echo "$*" >> "$FIXTURE/trace"',
-      'if [[ "$1" == manual-finish ]]; then',
+      'if [[ "$1" == manual-start ]]; then echo 7; fi',
+      'if [[ "$1" == manual-restic-finish ]]; then',
       '  [[ -f "$FIXTURE/api" && $(cat "$FIXTURE/gate") == open ]] || exit 2',
       '  if [[ "$KILL_UPLOAD" == 1 ]]; then kill -KILL "$RUNNER_PID"; fi',
       'fi',
@@ -492,8 +517,6 @@ test('the protected run shares the deploy lock and recovers the API and its publ
   const env = {
     HOME: fixture.home,
     CODEXIA_PUSH_STATE_DIR: fixture.stateDir,
-    CODEXIA_BACKUP_DESTINATION: fixture.backupDestination,
-    CODEXIA_BACKUP_AGE_RECIPIENT: 'age1test',
     FIXTURE: fixture.directory,
     PATH: `${fixture.bin}:/usr/bin:/bin`,
   };
@@ -536,13 +559,13 @@ test('the protected run shares the deploy lock and recovers the API and its publ
   assert.equal(publicationKilled.signal, 'SIGKILL', publicationKilled.stderr);
   const publicationRecovered = invoke('recover', 'recover');
   assert.equal(publicationRecovered.status, 0, publicationRecovered.stderr);
-  assert.match(await readFile(trace, 'utf8'), new RegExp(`manual-finish ${publishedRun} .+ ${manifest}`));
+  assert.match(await readFile(trace, 'utf8'), new RegExp(`manual-restic-finish ${publishedRun} 7`));
 
   const transferKilled = invoke('during-upload', transferRun);
   assert.equal(transferKilled.signal, 'SIGKILL', transferKilled.stderr);
   const completed = invoke('recover', 'recover');
   assert.equal(completed.status, 0, completed.stderr);
-  const transfers = (await readFile(trace, 'utf8')).split('\n').filter(line => line.startsWith(`manual-finish ${transferRun}`));
+  const transfers = (await readFile(trace, 'utf8')).split('\n').filter(line => line.startsWith(`manual-restic-finish ${transferRun}`));
   assert.equal(transfers.length, 2, 'recovery must retry the same run after local publication');
   assert.equal(transfers[0], transfers[1], 'the run UUID, artifact path and manifest digest remain fixed');
 });
