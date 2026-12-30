@@ -92,16 +92,13 @@ struct KnowledgeScreen: View {
         let cursor = continuing ? nextCursor : nil
         let text = requestedQuery.isEmpty ? nil : requestedQuery
         do {
-            let page = try await account.read { client in
-                try await client.persistence_nodes_get(.init(
-                    path: .init(projectId: projectID), query: .init(q: text, limit: 50, cursor: cursor)
-                )).ok.body.json
-            }
+            let page = try await account.loadKnowledge(projectID: projectID, query: text, cursor: cursor)
             guard !Task.isCancelled, generation == readGeneration, requestedQuery == query else { return }
             nodes = continuing ? nodes + page.nodes : page.nodes
             nextCursor = page.nextCursor
-            message = nodes.isEmpty
-                ? (text == nil ? "登録された知識はありません。" : "一致する知識はありません。") : nil
+            message = page.isOfflineSnapshot
+                ? "オフラインです。端末に取得済みの知識を表示しています。"
+                : (nodes.isEmpty ? (text == nil ? "登録された知識はありません。" : "一致する知識はありません。") : nil)
         } catch {
             guard !Task.isCancelled, generation == readGeneration, requestedQuery == query else { return }
             message = failureMessage(error)

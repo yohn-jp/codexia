@@ -10,7 +10,7 @@ struct ProjectScreen: View {
     @State private var reading: ProjectScene?
     @State private var history: ProjectScene?
     @State private var query = ""
-    @State private var results: [Components.Schemas.SearchResultBody] = []
+    @State private var results: [ProjectSearchItem] = []
     @State private var searchMessage: String?
     @State private var section: ProjectSection?
 
@@ -156,17 +156,17 @@ struct ProjectScreen: View {
         }
         ForEach(Array(results.enumerated()), id: \.offset) { _, result in
             Button {
-                guard result._type == .scene, let id = result.id else { return }
-                open(ProjectScene(id: id, title: result.name ?? ""))
+                guard result.isScene else { return }
+                open(ProjectScene(id: result.id, title: result.name))
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(result.name ?? "名称なし")
+                    Text(result.name)
                     if let snippet = result.snippet, !snippet.isEmpty {
                         Text(snippet).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
                 }
             }
-            .disabled(result._type != .scene)
+            .disabled(!result.isScene)
         }
     }
 
@@ -201,13 +201,9 @@ struct ProjectScreen: View {
         do {
             try await Task.sleep(for: .milliseconds(300))
             let text = query
-            let body = try await account.read { client in
-                try await client.project_search_get(.init(
-                    path: .init(projectId: projectID), query: .init(q: text, limit: 50)
-                )).ok.body.json
-            }
+            let body = try await account.searchProject(projectID: projectID, query: text)
             guard !Task.isCancelled else { return }
-            results = body.results ?? []
+            results = body
             searchMessage = results.isEmpty ? "一致する内容はありません。" : nil
         } catch {
             // A replaced search can also end as a network error.
@@ -261,8 +257,9 @@ final class ProjectContentsModel: ObservableObject {
         defer { if activeLoadID == id { activeLoadID = nil } }
         var isCurrent: Bool { activeLoadID == id && !Task.isCancelled }
         do {
-            let documents = try await account.loadProjectDocuments(projectID: projectID)
+            let loaded = try await account.loadProjectDocuments(projectID: projectID)
             guard isCurrent else { return }
+            let documents = loaded.documents
             let sceneDocs = documents.filter { $0.kind == "scene" }
             let documentByID = Dictionary(uniqueKeysWithValues: documents.map { ($0.id, $0) })
             let grouped = Dictionary(grouping: sceneDocs) { $0.parentId ?? "root" }
@@ -281,7 +278,9 @@ final class ProjectContentsModel: ObservableObject {
                         .map { ProjectScene(id: $0.id, title: $0.title) }
                 )
             }
-            message = chapters.isEmpty ? "この作品には表示できる原稿がありません。" : nil
+            message = loaded.isOfflineSnapshot
+                ? "オフラインです。端末に取得済みの構成を表示しています。"
+                : (chapters.isEmpty ? "この作品には表示できる原稿がありません。" : nil)
         } catch is CancellationError {
             return
         } catch OAuthError.signInRequired {

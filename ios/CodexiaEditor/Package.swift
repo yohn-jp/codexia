@@ -15,6 +15,7 @@ let package = Package(
     products: [.library(name: "CodexiaEditor", targets: ["CodexiaEditor"])],
     dependencies: [
         .package(path: "../CodexiaTransport"),
+        .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.1"),
     ] + cryptoPackages + [
         .package(url: "https://github.com/apple/swift-http-types", exact: "1.8.0"),
         .package(url: "https://github.com/apple/swift-openapi-runtime", exact: "1.13.4"),
@@ -23,14 +24,16 @@ let package = Package(
         .target(name: "CodexiaEditor", dependencies: [
             .product(name: "CodexiaAPI", package: "CodexiaTransport"),
             .product(name: "CodexiaTransport", package: "CodexiaTransport"),
+            .product(name: "GRDB", package: "GRDB.swift"),
         ] + cryptoProducts),
         .testTarget(name: "CodexiaEditorTests", dependencies: [
             "CodexiaEditor",
+            .product(name: "GRDB", package: "GRDB.swift"),
             .product(name: "CodexiaAPI", package: "CodexiaTransport"),
             .product(name: "CodexiaTransport", package: "CodexiaTransport"),
             .product(name: "HTTPTypes", package: "swift-http-types"),
             .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
-        ], resources: [
+        ] + cryptoProducts, resources: [
             .copy("Fixtures/work-completion.json"),
         ]),
     ]

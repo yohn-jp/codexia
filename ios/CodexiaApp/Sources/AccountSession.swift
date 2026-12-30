@@ -3,6 +3,7 @@ import CodexiaAPI
 import CodexiaAppCore
 import CodexiaEditor
 import CodexiaTransport
+import Foundation
 import SwiftUI
 import UIKit
 
@@ -37,12 +38,24 @@ final class AccountSession: ObservableObject {
     @Published private(set) var projectNextCursor: String?
     @Published private(set) var isLoadingProjects = false
     @Published private(set) var accountNotice: String?
+    @Published private(set) var isOfflineOnly = false
     @Published var pendingProjectID: String?
     private enum Access {
         /// Not read yet, or the read failed. Nothing that changes a work is offered.
         case unknown
         case owner
-        case member(Components.Schemas.ApiSessionMember)
+        case member([CachedProjectPermissions])
+    }
+
+    private struct CachedProjectPermissions: Codable, Sendable {
+        let projectID: String
+        let permissions: [String]
+    }
+
+    private struct CachedAuthorization: Codable, Sendable {
+        let ownerID: String
+        let isOwner: Bool
+        let projects: [CachedProjectPermissions]
     }
 
     @Published private var access = Access.unknown
@@ -50,6 +63,7 @@ final class AccountSession: ObservableObject {
     private let config: OAuthConfiguration?
     private let oauth: NativeOAuthSession?
     private let session: (any AuthorSession)?
+    private let localPersistence: LocalPersistence?
     private let journal: ProtectedDraftJournal?
     private var coordinators: [String: JournalSaveCoordinator] = [:]
     private var lifetime = SessionLifetime()
@@ -63,7 +77,9 @@ final class AccountSession: ObservableObject {
             oauth = nil
             config = FixtureAPI.configuration
             session = FixtureAPI.session
-            journal = FixtureAPI.journal()
+            let persistence = FixtureAPI.persistence()
+            localPersistence = persistence
+            journal = persistence?.journal
             return
         }
 #endif
@@ -76,11 +92,14 @@ final class AccountSession: ObservableObject {
             let oauth = NativeOAuthSession(configuration: config)
             self.oauth = oauth
             session = oauth
-            journal = try? ProtectedDraftJournal()
+            let persistence = try? LocalPersistence()
+            localPersistence = persistence
+            journal = persistence?.journal
         } else {
             config = nil
             oauth = nil
             session = nil
+            localPersistence = nil
             journal = nil
             status = .unavailable("このアプリには接続先が設定されていません。")
         }
@@ -92,13 +111,23 @@ final class AccountSession: ObservableObject {
         guard let session else { return }
         // A retry shows that it is running.
         status = .checking
+        isOfflineOnly = false
         do {
             let subject = try await session.subject()
             authenticated(subject)
             status = .signedIn(subject: subject)
             await loadProjects()
-            await resolvePendingDeepLink()
+            if !isOfflineOnly { await resolvePendingDeepLink() }
         } catch {
+            if isOfflineFailure(error), let localPersistence, let origin = config?.origin.absoluteString,
+               let owner = try? await localPersistence.offlineOwner(apiOrigin: origin) {
+                authenticated(owner)
+                isOfflineOnly = true
+                status = .signedIn(subject: owner)
+                accountNotice = "オフラインです。以前確認した作者の端末内データを開いています。"
+                await loadProjects()
+                return
+            }
             guard !SessionLifetime.requiresSignIn(after: error) else {
                 dropDeepLink()
                 status = .signedOut
@@ -151,6 +180,10 @@ final class AccountSession: ObservableObject {
             }
             let subject = try await oauth.signIn(presentation: OAuthPresentation(anchor: anchor))
             authenticated(subject)
+            if let localPersistence, let origin = config?.origin.absoluteString {
+                try? await localPersistence.markAuthenticated(ownerID: subject, apiOrigin: origin)
+            }
+            isOfflineOnly = false
             status = .signedIn(subject: subject)
             await loadProjects()
             await resolvePendingDeepLink()
@@ -187,7 +220,11 @@ final class AccountSession: ObservableObject {
         defer { lifetime.endClosing() }
         dropDeepLink()
         do {
+            if let ownerID = lifetime.scope?.ownerID, let origin = config?.origin.absoluteString {
+                try await localPersistence?.clearOfflineOwner(ownerID: ownerID, apiOrigin: origin)
+            }
             let revocation = try await session.signOut()
+            isOfflineOnly = false
             access = .unknown
             projects = []
             projectNextCursor = nil
@@ -197,6 +234,11 @@ final class AccountSession: ObservableObject {
             status = .signedOut
             accountNotice = revocationNotice(revocation)
         } catch {
+            access = .unknown
+            projects = []
+            projectNextCursor = nil
+            projectLoadMessage = nil
+            isOfflineOnly = false
             status = .reauthenticationRequired
             accountNotice = "セッションを安全に終了できませんでした。未送信の下書きは保持されています。"
         }
@@ -211,6 +253,13 @@ final class AccountSession: ObservableObject {
         guard status.isSignedIn, let scope = lifetime.scope, !isLoadingProjects else { return }
         let cursor = continuing ? projectNextCursor : nil
         guard !continuing || cursor != nil else { return }
+        let localScope = LocalPersistenceScope(authorID: scope.ownerID,
+            apiOrigin: config?.origin.absoluteString ?? "", projectID: "@library")
+        if !continuing, await hasConfirmedOfflineOwner(),
+           let cached = await cached([Components.Schemas.Project].self, scope: localScope,
+                                                   kind: .projectList, resourceID: "first-page") {
+            projects = cached
+        }
         isLoadingProjects = true
         projectLoadMessage = nil
         defer { isLoadingProjects = false }
@@ -221,11 +270,39 @@ final class AccountSession: ObservableObject {
         if !continuing {
             let current = try? await read({ try await $0.api_session_get().ok.body.json })
             guard sameSession() else { return }
-            // A failed read offers no permission from an earlier one.
-            access = switch current?.principal {
-            case .ApiSessionOwner: .owner
-            case .ApiSessionMember(let member): .member(member)
-            case nil: .unknown
+            if let current {
+                if let persistence = localPersistence, let origin = config?.origin.absoluteString {
+                    try? await persistence.markAuthenticated(ownerID: scope.ownerID, apiOrigin: origin)
+                }
+                let saved: CachedAuthorization
+                switch current.principal {
+                case .ApiSessionOwner:
+                    access = .owner
+                    saved = CachedAuthorization(ownerID: scope.ownerID, isOwner: true, projects: [])
+                case .ApiSessionMember(let member):
+                    let projects = member.projects.map { CachedProjectPermissions(projectID: $0.projectId,
+                        permissions: $0.permissions.map(\.rawValue)) }
+                    access = .member(projects)
+                    saved = CachedAuthorization(ownerID: scope.ownerID, isOwner: false, projects: projects)
+                }
+                if let persistence = localPersistence, let origin = config?.origin.absoluteString,
+                   let payload = try? JSONEncoder().encode(saved) {
+                    let localScope = LocalPersistenceScope(authorID: scope.ownerID, apiOrigin: origin, projectID: "@authorization")
+                    _ = try? await persistence.store(payload, scope: localScope, kind: .authorization,
+                        resourceID: "current-session")
+                }
+            } else if isOfflineOnly, let origin = config?.origin.absoluteString,
+                      let saved = await cached(CachedAuthorization.self,
+                        scope: LocalPersistenceScope(authorID: scope.ownerID, apiOrigin: origin, projectID: "@authorization"),
+                        kind: .authorization, resourceID: "current-session"), saved.ownerID == scope.ownerID {
+                access = saved.isOwner ? .owner : .member(saved.projects)
+            } else {
+                if !isOfflineOnly {
+                    projects = []
+                    projectNextCursor = nil
+                }
+                // A known denial does not reuse a previously cached permission snapshot.
+                access = .unknown
             }
         }
         if case .unknown = access, sameSession() {
@@ -243,13 +320,27 @@ final class AccountSession: ObservableObject {
             projects = kept + page.projects.filter { seen.insert($0.id).inserted }
             projectNextCursor = page.nextCursor
             projectLoadMessage = projects.isEmpty ? "作品はまだありません。" : nil
+            if !continuing, let persistence = localPersistence,
+               let payload = try? JSONEncoder().encode(page.projects) {
+                _ = try? await persistence.store(payload, scope: localScope, kind: .projectList,
+                    resourceID: "first-page", searchText: page.projects.map(\.title).joined(separator: "\n"))
+            }
         } catch {
             guard sameSession() else { return }
-            if (error as? APIFailure)?.status == 403 {
+            if SessionLifetime.requiresSignIn(after: error)
+                || (APIFailure.unwrap(error) as? APIFailure)?.status == 403 {
                 projects = []
                 projectNextCursor = nil
             }
-            projectLoadMessage = failureMessage(error)
+            if !continuing, let cached = await cached([Components.Schemas.Project].self, scope: localScope,
+                                                       kind: .projectList, resourceID: "first-page"),
+               isOfflineOnly, isOfflineFailure(error) {
+                projects = cached
+                projectNextCursor = nil
+                projectLoadMessage = "オフラインです。端末に取得済みの作品一覧を表示しています。"
+            } else {
+                projectLoadMessage = failureMessage(error)
+            }
         }
     }
 
@@ -257,8 +348,8 @@ final class AccountSession: ObservableObject {
         switch access {
         case .unknown: return false
         case .owner: return true
-        case .member(let member):
-            return member.projects.contains { $0.projectId == projectID && $0.permissions.contains { $0.rawValue == permission } }
+        case .member(let projects):
+            return projects.contains { $0.projectID == projectID && $0.permissions.contains(permission) }
         }
     }
 
@@ -268,25 +359,48 @@ final class AccountSession: ObservableObject {
             return try await withTransport { try await operation($0.strictClient) }
         } catch {
             let cause = APIFailure.unwrap(error)
-            if SessionLifetime.requiresSignIn(after: cause) { status = .reauthenticationRequired }
+            if isOfflineFailure(cause), await hasConfirmedOfflineOwner() { isOfflineOnly = true }
+            if SessionLifetime.requiresSignIn(after: cause) {
+                status = .reauthenticationRequired
+                await clearOfflineOwnerForCurrentSession()
+            } else if (cause as? APIFailure)?.status == 403 {
+                await clearOfflineOwnerForCurrentSession()
+            }
             throw cause
         }
     }
 
-    func loadProjectDocuments(projectID: String) async throws -> [Components.Schemas.PersistenceDocument] {
-        try await read { client in
-            try await client.persistence_documents_get(.init(
-                path: .init(projectId: projectID), query: .init(limit: 1000)
-            )).ok.body.json.documents
+    func loadProjectDocuments(projectID: String) async throws -> LoadedProjectDocuments {
+        guard let scope = localScope(projectID: projectID) else { throw OAuthError.signInRequired }
+        do {
+            let documents = try await read { client in
+                try await client.persistence_documents_get(.init(
+                    path: .init(projectId: projectID), query: .init(limit: 1000)
+                )).ok.body.json.documents
+            }
+            if let persistence = localPersistence, let payload = try? JSONEncoder().encode(documents) {
+                let outline = documents.map(\.title).joined(separator: "\n")
+                _ = try? await persistence.store(payload, scope: scope, kind: .outline,
+                    resourceID: "project-outline", searchTitle: "構成", searchText: outline)
+            }
+            return LoadedProjectDocuments(documents: documents, isOfflineSnapshot: false)
+        } catch {
+            guard isOfflineFailure(error), await hasConfirmedOfflineOwner(),
+                  let documents = await cached([Components.Schemas.PersistenceDocument].self, scope: scope,
+                                                kind: .outline, resourceID: "project-outline") else { throw error }
+            isOfflineOnly = true
+            return LoadedProjectDocuments(documents: documents, isOfflineSnapshot: true)
         }
     }
 
     func loadDocument(projectID: String, documentID: String) async throws -> LoadedSceneDocument {
-        let output = try await withTransport { transport in
-            try await transport.client.persistence_document_get(.init(
-                path: .init(projectId: projectID, documentId: documentID)
-            ))
-        }
+        guard let scope = localScope(projectID: projectID) else { throw OAuthError.signInRequired }
+        do {
+            let output = try await withTransport { transport in
+                try await transport.client.persistence_document_get(.init(
+                    path: .init(projectId: projectID, documentId: documentID)
+                ))
+            }
         switch output {
         case .ok(let response):
             let payload = try response.body.json
@@ -296,12 +410,107 @@ final class AccountSession: ObservableObject {
                   document.headRevisionId == revision.id,
                   revision.projectId == projectID, revision.documentId == documentID,
                   !revision.id.isEmpty else { throw ProductAPIError.unexpectedResponse }
-            return LoadedSceneDocument(id: document.id, title: document.title, text: revision.markdown, revisionID: revision.id)
+            let loaded = LoadedSceneDocument(id: document.id, title: document.title, text: revision.markdown,
+                revisionID: revision.id, isOfflineSnapshot: false)
+            if let persistence = localPersistence, let payload = try? JSONEncoder().encode(loaded) {
+                _ = try? await persistence.store(payload, scope: scope, kind: .document,
+                    resourceID: documentID, serverRevisionID: revision.id,
+                    searchTitle: document.title, searchText: revision.markdown)
+            }
+            return loaded
         case .unauthorized:
             status = .reauthenticationRequired
+            await clearOfflineOwnerForCurrentSession()
             throw OAuthError.signInRequired
-        case .notFound: throw ProductAPIError.documentNotFound
+        case .notFound:
+            try? await localPersistence?.removeSnapshots(scope: scope)
+            throw ProductAPIError.documentNotFound
         default: throw ProductAPIError.unexpectedResponse
+        }
+        } catch {
+            if SessionLifetime.requiresSignIn(after: error)
+                || (APIFailure.unwrap(error) as? APIFailure)?.status == 403 {
+                await clearOfflineOwnerForCurrentSession()
+                throw error
+            }
+            guard isOfflineFailure(error), await hasConfirmedOfflineOwner() else { throw error }
+            isOfflineOnly = true
+            guard let snapshot = await localSnapshot(scope: scope, kind: .document, resourceID: documentID),
+                  let cachedDocument = try? JSONDecoder().decode(LoadedSceneDocument.self, from: snapshot.payload),
+                  cachedDocument.id == documentID, cachedDocument.revisionID == snapshot.serverRevisionID else { throw error }
+            return LoadedSceneDocument(id: cachedDocument.id, title: cachedDocument.title, text: cachedDocument.text,
+                revisionID: cachedDocument.revisionID, isOfflineSnapshot: true)
+        }
+    }
+
+    func cachedKnowledge(projectID: String) async throws -> [Components.Schemas.KnowledgeNodeBody]? {
+        guard let scope = localScope(projectID: projectID),
+              let snapshot = await localSnapshot(scope: scope, kind: .knowledge, resourceID: "first-page") else { return nil }
+        return try JSONDecoder().decode([Components.Schemas.KnowledgeNodeBody].self, from: snapshot.payload)
+    }
+
+    func loadKnowledge(projectID: String, query: String?, cursor: String?) async throws -> LoadedKnowledgePage {
+        do {
+            let page = try await read { client in
+                try await client.persistence_nodes_get(.init(
+                    path: .init(projectId: projectID), query: .init(q: query, limit: 50, cursor: cursor)
+                )).ok.body.json
+            }
+            if query == nil, cursor == nil { await cacheKnowledge(page.nodes, projectID: projectID) }
+            return LoadedKnowledgePage(nodes: page.nodes, nextCursor: page.nextCursor, isOfflineSnapshot: false)
+        } catch {
+            guard cursor == nil, isOfflineFailure(error), await hasConfirmedOfflineOwner(),
+                  let nodes = try await cachedKnowledge(projectID: projectID) else { throw error }
+            isOfflineOnly = true
+            let matchingQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let matches: [Components.Schemas.KnowledgeNodeBody]
+            if let matchingQuery, !matchingQuery.isEmpty {
+                matches = nodes.filter { node in
+                    [node.name, node._type, node.status?.rawValue]
+                        .compactMap { $0 }
+                        .contains { $0.localizedStandardContains(matchingQuery) }
+                }
+            } else {
+                matches = nodes
+            }
+            return LoadedKnowledgePage(nodes: matches, nextCursor: nil, isOfflineSnapshot: true)
+        }
+    }
+
+    func cacheKnowledge(_ nodes: [Components.Schemas.KnowledgeNodeBody], projectID: String) async {
+        guard let scope = localScope(projectID: projectID), let persistence = localPersistence,
+              let payload = try? JSONEncoder().encode(nodes) else { return }
+        let searchable = nodes.map { "\($0.name ?? "") \($0._type) \($0.status?.rawValue ?? "")" }.joined(separator: "\n")
+        _ = try? await persistence.store(payload, scope: scope, kind: .knowledge,
+            resourceID: "first-page", searchTitle: "知識", searchText: searchable)
+    }
+
+    func searchProject(projectID: String, query: String) async throws -> [ProjectSearchItem] {
+        do {
+            let body = try await read { client in
+                try await client.project_search_get(.init(
+                    path: .init(projectId: projectID), query: .init(q: query, limit: 50)
+                )).ok.body.json
+            }
+            return (body.results ?? []).map { result in
+                ProjectSearchItem(id: result.id ?? UUID().uuidString, name: result.name ?? "名称なし",
+                    snippet: result.snippet, isScene: result._type == .scene)
+            }
+        } catch {
+            guard isOfflineOnly, isOfflineFailure(error), let scope = localScope(projectID: projectID),
+                  let localPersistence else { throw error }
+            var results: [ProjectSearchItem] = []
+            for hit in try await localPersistence.search(scope: scope, query: query) where hit.kind == .document {
+                results.append(ProjectSearchItem(id: hit.resourceID, name: hit.searchTitle,
+                    snippet: hit.excerpt, isScene: true))
+            }
+            if let outline = await cached([Components.Schemas.PersistenceDocument].self, scope: scope,
+                                           kind: .outline, resourceID: "project-outline") {
+                let existing = Set(results.map(\.id))
+                results += outline.filter { $0.kind == "scene" && $0.title.localizedStandardContains(query) && !existing.contains($0.id) }
+                    .map { ProjectSearchItem(id: $0.id, name: $0.title, snippet: nil, isScene: true) }
+            }
+            return Array(results.prefix(50))
         }
     }
 
@@ -311,21 +520,41 @@ final class AccountSession: ObservableObject {
             return try await withPreparedCoordinator(prepared) { _ in
                 try await withTransport { transport -> ReadingDictionary in
                     let projectID = prepared.projectID
-                    let modules = try await transport.client.project_modules_get(.init(path: .init(projectId: projectID)))
-                    guard case .ok(let listed) = modules,
-                          let enabled = ReadingDictionary.isSearchEnabled(modules: try JSONEncoder().encode(listed.body.json))
+                    let modules = try await transport.strictClient.project_modules_get(.init(path: .init(projectId: projectID))).ok.body.json
+                    guard let enabled = ReadingDictionary.isSearchEnabled(modules: try JSONEncoder().encode(modules))
                     else { return ReadingDictionary.unavailable }
                     guard enabled else { return .disabled }
-                    let output = try await transport.client.project_action_post(.init(
+                    let response = try await transport.strictClient.project_action_post(.init(
                         path: .init(projectId: projectID, actionId: "search.readings.list"),
                         body: .json(.init(additionalProperties: ["input": try .init(unvalidatedValue: [String: (any Sendable)?]())]))
-                    ))
-                    guard case .ok(let response) = output else { return .unavailable }
-                    return ReadingDictionary.decode(
-                        actionResult: try JSONEncoder().encode(response.body.json), projectID: projectID)
+                    )).ok.body.json
+                    let result = ReadingDictionary.decode(
+                        actionResult: try JSONEncoder().encode(response), projectID: projectID)
+                    if !result.isUnavailable, let persistence = localPersistence,
+                       let payload = try? JSONEncoder().encode(result.entries) {
+                        _ = try? await persistence.store(payload,
+                            scope: LocalPersistenceScope(authorID: prepared.scope.ownerID,
+                                apiOrigin: prepared.apiOrigin.absoluteString, projectID: projectID),
+                            kind: .dictionary, resourceID: "readings", searchTitle: "作品辞書",
+                            searchText: result.entries.map { "\($0.surface) \($0.readings.joined(separator: " "))" }.joined(separator: "\n"))
+                    }
+                    return result
                 }
             }
-        } catch { return .unavailable }
+        } catch {
+            if SessionLifetime.requiresSignIn(after: error)
+                || (APIFailure.unwrap(error) as? APIFailure)?.status == 403 {
+                await clearOfflineOwnerForCurrentSession()
+            }
+            guard isOfflineFailure(error), await hasConfirmedOfflineOwner() else { return .unavailable }
+            isOfflineOnly = true
+            guard
+                  let snapshot = await localSnapshot(scope: LocalPersistenceScope(authorID: prepared.scope.ownerID,
+                    apiOrigin: prepared.apiOrigin.absoluteString, projectID: prepared.projectID),
+                    kind: .dictionary, resourceID: "readings"),
+                  let entries = try? JSONDecoder().decode([RegisteredReading].self, from: snapshot.payload) else { return .unavailable }
+            return ReadingDictionary(entries: entries)
+        }
     }
 
     func prepareCoordinator(projectID: String) async throws -> PreparedProjectSession {
@@ -438,21 +667,80 @@ final class AccountSession: ObservableObject {
             authenticated(subject)
             let transport = try session.makeTransport()
             guard transport.origin == config.origin else { throw APITransportError.invalidOrigin }
-            return try await operation(transport)
+            let result = try await operation(transport)
+            isOfflineOnly = false
+            return result
         } catch OAuthError.signInRequired {
             status = .reauthenticationRequired
+            await clearOfflineOwnerForCurrentSession()
             throw OAuthError.signInRequired
         }
+    }
+
+    private func localScope(projectID: String) -> LocalPersistenceScope? {
+        guard let ownerID = lifetime.scope?.ownerID, let origin = config?.origin.absoluteString else { return nil }
+        return LocalPersistenceScope(authorID: ownerID, apiOrigin: origin, projectID: projectID)
+    }
+
+    private func clearOfflineOwnerForCurrentSession() async {
+        isOfflineOnly = false
+        guard let ownerID = lifetime.scope?.ownerID, let origin = config?.origin.absoluteString else { return }
+        guard let localPersistence else { return }
+        try? await localPersistence.clearOfflineOwner(ownerID: ownerID, apiOrigin: origin)
+        let scope = LocalPersistenceScope(authorID: ownerID, apiOrigin: origin, projectID: "@authorization")
+        try? await localPersistence.removeSnapshots(scope: scope, kind: .authorization)
+    }
+
+    private func hasConfirmedOfflineOwner() async -> Bool {
+        guard let ownerID = lifetime.scope?.ownerID, let origin = config?.origin.absoluteString,
+              let localPersistence,
+              (try? await localPersistence.offlineOwner(apiOrigin: origin)) == ownerID else { return false }
+        return true
+    }
+
+    private func localSnapshot(scope: LocalPersistenceScope, kind: LocalResourceKind,
+                               resourceID: String) async -> LocalResourceSnapshot? {
+        guard let localPersistence else { return nil }
+        return try? await localPersistence.snapshot(scope: scope, kind: kind, resourceID: resourceID)
+    }
+
+    private func cached<Value: Decodable>(_ type: Value.Type, scope: LocalPersistenceScope,
+                                          kind: LocalResourceKind, resourceID: String) async -> Value? {
+        guard let snapshot = await localSnapshot(scope: scope, kind: kind, resourceID: resourceID) else { return nil }
+        return try? JSONDecoder().decode(type, from: snapshot.payload)
+    }
+
+    private func isOfflineFailure(_ error: any Error) -> Bool {
+        let cause = APIFailure.unwrap(error)
+        if let failure = cause as? APIFailure { return failure.status >= 500 || failure.status == 429 }
+        if let urlError = cause as? URLError {
+            return urlError.code != .cancelled && urlError.code != .userAuthenticationRequired
+        }
+        return false
     }
 
     private func withCoordinator<T>(projectID: String, operation: (JournalSaveCoordinator) async throws -> T) async throws -> T {
         guard let session, let config, let journal, lifetime.beginOperation() else { throw OAuthError.sessionBusy }
         defer { endSessionOperation() }
         let subject: String
-        do { subject = try await session.subject() }
-        catch OAuthError.signInRequired {
-            status = .reauthenticationRequired
-            throw OAuthError.signInRequired
+        if isOfflineOnly, let ownerID = lifetime.scope?.ownerID {
+            subject = ownerID
+        } else {
+            do {
+                subject = try await session.subject()
+            } catch {
+                guard isOfflineFailure(error), let ownerID = lifetime.scope?.ownerID,
+                      let origin = config.origin.absoluteString,
+                      (try? await localPersistence?.offlineOwner(apiOrigin: origin)) == ownerID else {
+                    if SessionLifetime.requiresSignIn(after: error) {
+                        status = .reauthenticationRequired
+                        await clearOfflineOwnerForCurrentSession()
+                    }
+                    throw error
+                }
+                isOfflineOnly = true
+                subject = ownerID
+            }
         }
         let transport = try session.makeTransport()
         guard transport.origin == config.origin else { throw APITransportError.invalidOrigin }
@@ -595,11 +883,30 @@ enum ProductAPIError: Error {
     case unexpectedResponse, documentNotFound, compositionInProgress, editorUnavailable
 }
 
-struct LoadedSceneDocument: Sendable, Hashable, Identifiable {
+struct LoadedSceneDocument: Codable, Sendable, Hashable, Identifiable {
     let id: String
     let title: String
     let text: String
     let revisionID: String
+    let isOfflineSnapshot: Bool
+}
+
+struct LoadedProjectDocuments: Sendable {
+    let documents: [Components.Schemas.PersistenceDocument]
+    let isOfflineSnapshot: Bool
+}
+
+struct LoadedKnowledgePage: Sendable {
+    let nodes: [Components.Schemas.KnowledgeNodeBody]
+    let nextCursor: String?
+    let isOfflineSnapshot: Bool
+}
+
+struct ProjectSearchItem: Identifiable, Sendable {
+    let id: String
+    let name: String
+    let snippet: String?
+    let isScene: Bool
 }
 
 struct PreparedProjectSession: Sendable {

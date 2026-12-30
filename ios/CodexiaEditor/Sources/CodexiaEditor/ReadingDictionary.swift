@@ -1,7 +1,7 @@
 import Foundation
 
 /// A reading the author registered for the work (MODULES: 作品読み辞書).
-public struct RegisteredReading: Decodable, Equatable, Sendable {
+public struct RegisteredReading: Codable, Equatable, Sendable {
     public let id: String
     public let surface: String
     public let readings: [String]

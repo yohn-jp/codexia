@@ -21,6 +21,7 @@ final class ProductEditorModel: ObservableObject {
 
     let projectID: String
     let documentID: String
+    let isOfflineSnapshot: Bool
     let account: AccountSession
     private var baseRevisionID: String
     private var baseText: String
@@ -35,6 +36,7 @@ final class ProductEditorModel: ObservableObject {
         prepared = route.prepared
         projectID = route.prepared.projectID
         documentID = document.id
+        isOfflineSnapshot = document.isOfflineSnapshot
         self.account = account
         baseRevisionID = document.revisionID
         baseText = document.text
@@ -392,6 +394,11 @@ struct ProductEditorScreen: View {
 #endif
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(alignment: .leading, spacing: 8) {
+                        if model.isOfflineSnapshot {
+                            Text("端末に取得済みの版を編集中。同期前の変更は端末に保存されます。")
+                                .font(.caption)
+                                .accessibilityIdentifier("save.offline-source")
+                        }
                         if !model.saveMessage.isEmpty {
                             Text(model.saveMessage)
                                 .font(.caption)
