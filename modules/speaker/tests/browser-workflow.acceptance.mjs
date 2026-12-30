@@ -128,7 +128,7 @@ const actionData = {
     ],
   },
   'speaker.count.update': { proposed: true },
-  'speaker.override': { proposal: { id: 'speaker-confirm-1' } },
+  'speaker.override': { changeSet: { id: 'speaker-confirm-1' } },
   'speaker.evaluation.latest': { exists: true, report },
   'speaker.ruleGates': {
     exists: true,
@@ -185,7 +185,7 @@ try {
     }
     const data = actionData[actionId];
     assert.ok(data, `unknown speaker action ${actionId}`);
-    return { ok: true, snapshot, data, ...(data.proposal ? { proposals: [data.proposal] } : []) };
+    return { ok: true, snapshot, data };
   });
   await page.evaluate(
     async ({ origin, snapshot }) => {

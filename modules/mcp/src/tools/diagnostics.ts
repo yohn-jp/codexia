@@ -165,7 +165,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
           });
           if (!replay.ok) return actionResult(replay);
           const data = isRecord(replay.data) ? replay.data : {};
-          if (replay.proposals?.length || (Array.isArray(data.proposalIds) && data.proposalIds.length)) return actionResult(replay);
+          if (replay.changeSets?.length || (Array.isArray(data.changeSetIds) && data.changeSetIds.length)) return actionResult(replay);
         }
         return errorResult(
           'STALE_PRECONDITION',
@@ -309,8 +309,8 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
       if (!result.ok) return actionResult(result);
       // The result carries identities only; the manuscript text stays behind the read scope.
       const data = isRecord(result.data) ? result.data : {};
-      const proposalIds = Array.isArray(data.proposalIds) ? data.proposalIds : [data.proposalId];
-      const changeSetId = proposalIds.find(id => typeof id === 'string');
+      const disclosed = Array.isArray(data.changeSetIds) ? data.changeSetIds : (result.changeSets ?? []).map(reference => reference.id);
+      const changeSetId = disclosed.find(id => typeof id === 'string');
       return structuredRecord(
         { snapshot: result.snapshot, data: { action_id: 'format-manuscript', change_set_id: changeSetId ?? null } },
         changeSetId === undefined ? undefined : [changeSetId],

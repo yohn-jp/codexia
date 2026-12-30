@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import type { ChangeOperation, ChangeProposal, NativeStoryDocument, SnapshotId } from '@codexia/contracts';
+import type { ModuleChangeSetProposal, NativeStoryDocument, SnapshotId } from '@codexia/contracts';
 import { createModule as createNlpModule } from '@codexia/module-nlp';
 import { ModuleRuntime } from '@codexia/module-runtime';
 import YAML from 'yaml';
@@ -56,9 +56,19 @@ const initialFiles = new Map<string, { content: string; revision: string; docume
   ],
 ]);
 
+type Registered = ModuleChangeSetProposal & { id: string };
+
+/** The text the single operation of a registered ChangeSet writes, with its target path. */
+function written(proposal: Registered | undefined) {
+  const operation = proposal?.operations[0];
+  assert.ok(operation?.type === 'manuscript.save' || operation?.type === 'module.artifact.save');
+  assert.ok(operation.content !== null);
+  return { path: operation.path, content: operation.content };
+}
+
 async function createRuntime(
   files: Map<string, { content: string; revision: string; documentKind?: string }>,
-  proposals: ChangeProposal[],
+  proposals: Registered[],
   capabilityProviders: Record<string, { create(): unknown; dispose?(value: unknown): void | Promise<void> }> = {},
 ) {
   const packageManifest = (url: URL) => JSON.parse(readFileSync(url, 'utf8')).codexiaModule;
@@ -91,16 +101,17 @@ async function createRuntime(
         return [...files.keys()].filter(path => path.startsWith(`${prefix}/`)).sort();
       },
     },
-    async propose(operations: ChangeOperation[], evidence?: ChangeProposal['evidence'], proposalId?: string) {
-      const proposal = {
-        id: proposalId ?? `proposal-${proposals.length + 1}`,
-        snapshot,
-        operations,
-        source: 'module' as const,
-        ...(evidence ? { evidence } : {}),
-      };
-      proposals.push(proposal);
-      return proposal;
+    async propose(): Promise<never> {
+      throw new Error('diagnostics registers Native ChangeSets only');
+    },
+    async proposeChangeSet(_moduleId: string, input: ModuleChangeSetProposal) {
+      const id = input.proposalId ?? `change-${proposals.length + 1}`;
+      proposals.push({ ...input, id });
+      return { id, projectId: snapshot.projectId };
+    },
+    async findChangeSet(_moduleId: string, proposalId: string) {
+      const found = proposals.find(proposal => proposal.id === proposalId);
+      return found && { reference: { id: proposalId, projectId: snapshot.projectId }, evidence: found.evidence ?? [] };
     },
   };
   return { runtime, host };
@@ -110,7 +121,7 @@ test('production modules lazily run the real Lindera child and preserve snapshot
   timeout: 90_000,
 }, async () => {
   const files = new Map(initialFiles);
-  const proposals: ChangeProposal[] = [];
+  const proposals: Registered[] = [];
   const { runtime, host } = await createRuntime(files, proposals);
   try {
     assert.equal(runtime.status('nlp').availability, 'enabled-idle');
@@ -241,7 +252,7 @@ test('source manuscript formatter proposes a frontmatter-preserving edit without
   const frontMatter = '---\ntitle: 遺跡\nauthor_note: keep this\ncustom:\n  nested: true\n---\n';
   const original = `${frontMatter}　地の文…\n\t「会話」\n\n`;
   files.set('manuscript/v1/scene-1.md', { content: original, revision: 'format-r1' });
-  const proposals: ChangeProposal[] = [];
+  const proposals: Registered[] = [];
   const { runtime, host } = await createRuntime(files, proposals);
   try {
     const result = await runtime.invokeAction('diagnostics', 'diagnostics.formatManuscript', { sceneId: 'scene-1' }, host);
@@ -253,16 +264,15 @@ test('source manuscript formatter proposes a frontmatter-preserving edit without
       resultId: string;
       proposalId: string | null;
       formattedText: string;
-      proposal: ChangeProposal | null;
+      changeSet: { id: string } | null;
     };
     assert.equal(data.actionId, 'format-manuscript');
     assert.match(data.resultId, /^na-[a-f0-9]{64}$/u);
     assert.equal(data.formattedText, '地の文……\n\n「会話」');
-    assert.equal(data.proposalId, data.proposal?.id);
+    assert.equal(data.proposalId, data.changeSet?.id);
     assert.equal(proposals.length, 1);
-    assert.equal(data.proposal?.operations[0]?.id, `${data.proposalId}-replace`);
-    assert.deepEqual(data.proposal?.operations[0]?.reads, [{ path: 'manuscript/v1/scene-1.md', revision: 'format-r1' }]);
-    assert.equal(data.proposal?.operations[0]?.writes[0]?.content, `${frontMatter}${data.formattedText}`);
+    assert.deepEqual(proposals[0]?.evidence?.[0]?.paths, [{ path: 'manuscript/v1/scene-1.md', revision: 'format-r1' }]);
+    assert.deepEqual(written(proposals[0]), { path: 'manuscript/v1/scene-1.md', content: `${frontMatter}${data.formattedText}` });
     assert.equal(files.get('manuscript/v1/scene-1.md')?.content, original, 'formatting is proposal-only');
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'local formatting does not start tokenizer, semantic, or LLM workers');
 
@@ -273,7 +283,7 @@ test('source manuscript formatter proposes a frontmatter-preserving edit without
       const noChange = unchanged.data as typeof data;
       assert.equal(noChange.formattedText, data.formattedText);
       assert.equal(noChange.proposalId, null);
-      assert.equal(noChange.proposal, null);
+      assert.equal(noChange.changeSet, null);
     }
     assert.equal(proposals.length, 1, 'already formatted text produces no empty proposal');
   } finally {
@@ -329,7 +339,7 @@ test('native scene body formatting and lint fixes are revision-bound proposals a
   const rulesWith = (pattern: string) =>
     `rules:\n  - id: ellipsis-single-piece\n    kind: regex_sequence\n    pattern: '${pattern}'\n    flags: u\n    replacement: ……\n    message: ellipsis\n`;
   files.set(rulesPath, { content: rulesWith(ellipsisPattern), revision: 'lint-rules-r1' });
-  const proposals: ChangeProposal[] = [];
+  const proposals: Registered[] = [];
   const { runtime, host: runtimeHost } = await createRuntime(files, proposals);
   const host = { ...runtimeHost, reader: { ...runtimeHost.reader, nativeStoryDocuments: [nativeScene] } };
   const lintReads: string[] = [];
@@ -368,14 +378,14 @@ test('native scene body formatting and lint fixes are revision-bound proposals a
     assert.equal(lintResult.ok, true, JSON.stringify(lintResult));
     assert.deepEqual(lintResult.snapshot, snapshot);
     if (!lintResult.ok) return;
-    const lintProposal = lintResult.proposals?.[0];
-    assert.ok(lintProposal, 'native lint fix returns a Core proposal');
-    assert.deepEqual(lintProposal.operations[0]?.reads, [{ path: nativePath, revision: 'native-body-r1' }]);
-    assert.deepEqual(
-      lintProposal.operations[0]?.writes.map(({ path }) => path),
-      [nativePath],
-    );
-    assert.equal(lintProposal.operations[0]?.writes[0]?.content, '---\n正体と真相……\n---\n星野は夜明けを待った……。\n\t「もう大丈夫だ。」');
+    const lintProposal = proposals[0];
+    assert.ok(lintProposal, 'native lint fix registers a ChangeSet');
+    assert.deepEqual(lintResult.changeSets, [{ id: lintProposal.id, projectId: snapshot.projectId }]);
+    assert.deepEqual(lintProposal.evidence?.[0]?.paths, [{ path: nativePath, revision: 'native-body-r1' }]);
+    assert.deepEqual(written(lintProposal), {
+      path: nativePath,
+      content: '---\n正体と真相……\n---\n星野は夜明けを待った……。\n\t「もう大丈夫だ。」',
+    });
     assert.equal(files.get(nativePath)?.content, original, 'lint proposals do not change the selected snapshot');
     assert.deepEqual(lintReads, [nativePath, 'meta/scriptorium/modules/diagnostics/lint-rules.yaml']);
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'lint worker is released before proposing');
@@ -387,8 +397,8 @@ test('native scene body formatting and lint fixes are revision-bound proposals a
       lintHost,
     );
     assert.equal(retried.ok, true, JSON.stringify(retried));
-    assert.deepEqual(retried.ok && retried.proposals?.[0], lintProposal, 'a retry reproduces the whole proposal so Core can replay it');
-    proposals.pop();
+    assert.deepEqual(retried.ok && retried.changeSets, lintResult.changeSets, 'a retry returns the registered ChangeSet');
+    assert.equal(proposals.length, 1, 'a retry registers nothing');
 
     // A catastrophic custom regex stalls the supervised Worker, never the parent, and cannot register a proposal.
     const cancelledPath = nativePath;
@@ -436,16 +446,15 @@ test('native scene body formatting and lint fixes are revision-bound proposals a
     if (!formatResult.ok) return;
     const formatData = formatResult.data as {
       formattedText: string;
-      proposal: ChangeProposal | null;
+      changeSet: { id: string } | null;
       sourceProposal: {
         operations: Array<{ target: { manuscriptId: string; sceneId: string }; precondition: { value: string } }>;
         evidence: Array<{ revision: string }>;
       } | null;
     };
     assert.equal(formatData.formattedText, '---\n正体と真相……\n---\n星野は夜明けを待った……。\n\n「もう大丈夫だ。」');
-    assert.equal(formatData.proposal?.operations[0]?.writes[0]?.content, formatData.formattedText);
-    assert.deepEqual(formatData.proposal?.operations[0]?.reads, [{ path: nativePath, revision: 'native-body-r1' }]);
-    assert.equal(formatData.proposal?.operations[0]?.writes[0]?.path, nativePath);
+    assert.deepEqual(written(proposals.at(-1)), { path: nativePath, content: formatData.formattedText });
+    assert.deepEqual(proposals.at(-1)?.evidence?.[0]?.paths, [{ path: nativePath, revision: 'native-body-r1' }]);
     assert.equal(formatData.sourceProposal?.operations[0]?.target.manuscriptId, `doc-ms-${nativeDocumentId}`);
     assert.equal(formatData.sourceProposal?.operations[0]?.target.sceneId, nativeSceneId);
     assert.equal(formatData.sourceProposal?.operations[0]?.precondition.value, formatData.sourceProposal?.evidence[0]?.revision);
@@ -490,7 +499,7 @@ for (const indexAvailable of [true, false]) {
     : 'analysis without a built semantic index skips corpus mining instead of building one';
   test(title, { timeout: 90_000 }, async () => {
     const files = new Map(initialFiles);
-    const proposals: ChangeProposal[] = [];
+    const proposals: Registered[] = [];
     const providerCalls: Array<{ kind: string; values: unknown[] }> = [];
     const model = { id: 'p06-test-semantic', version: 'test-model-v1', dimensions: 3 };
     const capabilityProviders = {
@@ -607,7 +616,7 @@ test('public actions read namespaced dictionaries/settings and lint changes rema
   files.set('bible/locations/loc-b.yaml', { content: 'id: loc-b\nname: 村\n', revision: 'loc-b-r1' });
   files.set('plot/threads/thread-1.yaml', { content: 'id: thread-1\nname: 古い約束\nstatus: open\n', revision: 'thread-r1' });
   files.set('manuscript/v1/scene-2.md', { content: '---\ntitle: 帰路\n---\n前日、旅人は遺物を手にした。', revision: 'manuscript-2-r1' });
-  const proposals: ChangeProposal[] = [];
+  const proposals: Registered[] = [];
   const { runtime, host } = await createRuntime(files, proposals);
   try {
     const dictionary = await runtime.invokeAction('nlp', 'nlp.dictionary', { term: '強い' }, host);
@@ -617,18 +626,18 @@ test('public actions read namespaced dictionaries/settings and lint changes rema
     const synonymUpdate = await runtime.invokeAction('nlp', 'nlp.saveSynonymGroup', { words: ['剛健'], mergeGroupIndex: 0 }, host);
     assert.equal(synonymUpdate.ok, true, JSON.stringify(synonymUpdate));
     assert.equal(proposals.length, 1);
-    assert.equal(proposals[0]?.operations[0]?.writes[0]?.path, 'meta/scriptorium/modules/nlp/synonyms.yaml');
-    assert.match(proposals[0]?.operations[0]?.writes[0]?.content ?? '', /ownerNote: preserve/u);
-    assert.match(proposals[0]?.operations[0]?.writes[0]?.content ?? '', /sourceNote: preserve-group/u);
-    assert.match(proposals[0]?.operations[0]?.writes[0]?.content ?? '', /剛健/u, 'a single word can be added to an existing source group');
+    assert.equal(written(proposals[0]).path, 'meta/scriptorium/modules/nlp/synonyms.yaml');
+    assert.match(written(proposals[0]).content, /ownerNote: preserve/u);
+    assert.match(written(proposals[0]).content, /sourceNote: preserve-group/u);
+    assert.match(written(proposals[0]).content, /剛健/u, 'a single word can be added to an existing source group');
 
     const ignoreUpdate = await runtime.invokeAction('nlp', 'nlp.ignoreCandidates', { terms: ['新候補'] }, host);
     assert.equal(ignoreUpdate.ok, true, JSON.stringify(ignoreUpdate));
     assert.equal(proposals.length, 2);
-    assert.equal(proposals[1]?.operations[0]?.writes[0]?.path, 'meta/scriptorium/modules/nlp/candidate-ignore-list.yaml');
-    assert.match(proposals[1]?.operations[0]?.writes[0]?.content ?? '', /ownerNote: preserve/u);
-    assert.match(proposals[1]?.operations[0]?.writes[0]?.content ?? '', /既存語/u);
-    assert.match(proposals[1]?.operations[0]?.writes[0]?.content ?? '', /新候補/u);
+    assert.equal(written(proposals[1]).path, 'meta/scriptorium/modules/nlp/candidate-ignore-list.yaml');
+    assert.match(written(proposals[1]).content, /ownerNote: preserve/u);
+    assert.match(written(proposals[1]).content, /既存語/u);
+    assert.match(written(proposals[1]).content, /新候補/u);
 
     const mappedBody = 'manuscript/v1/scene-1.md';
     const mappedMetadata = 'plot/volumes/volume-1/scenes/scene-1.yaml';
@@ -675,10 +684,8 @@ test('public actions read namespaced dictionaries/settings and lint changes rema
     );
     assert.equal(lint.ok, true, JSON.stringify(lint));
     assert.equal(proposals.length, 3, 'lint output is proposed for review, never written directly');
-    const operation = proposals[2].operations[0];
-    assert.equal(operation.id, 'mcp-p06-lint-1');
-    assert.equal(operation.reads[0].revision, 'manuscript-r1');
-    assert.ok(operation.writes[0].content?.startsWith('---\ntitle: 遺跡\n---\n'));
+    assert.deepEqual(proposals[2]?.evidence?.[0]?.paths, [{ path: 'manuscript/v1/scene-1.md', revision: 'manuscript-r1' }]);
+    assert.ok(written(proposals[2]).content.startsWith('---\ntitle: 遺跡\n---\n'));
     assert.equal(files.get('manuscript/v1/scene-1.md')?.content, initialFiles.get('manuscript/v1/scene-1.md')?.content);
 
     const consistency = await runtime.invokeAction('diagnostics', 'diagnostics.checkConsistency', {}, host);

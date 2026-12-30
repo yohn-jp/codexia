@@ -5,14 +5,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import {
-  assertChangeOperation,
-  type ChangeOperation,
-  type ChangeProposal,
-  type ModuleManifest,
-  type SnapshotId,
-  type SpeakerStatePort,
-} from '@codexia/contracts';
+import type { ModuleChangeSetProposal, ModuleManifest, SnapshotId, SpeakerStatePort } from '@codexia/contracts';
 import { createModule as createDiagnosticsModule } from '@codexia/module-diagnostics';
 import { createModule as createNlpModule } from '@codexia/module-nlp';
 import { ModuleRuntime } from '@codexia/module-runtime';
@@ -192,6 +185,7 @@ async function createRuntime(
     },
   });
   const jobProgress = new Map<string, number[][]>();
+  const proposals: Array<ModuleChangeSetProposal & { id: string }> = [];
   const host: Parameters<ModuleRuntime['invokeAction']>[3] = {
     projectId: repository,
     signal: new AbortController().signal,
@@ -206,17 +200,13 @@ async function createRuntime(
         return [...files.keys()].filter(filePath => filePath === prefix || filePath.startsWith(`${prefix}/`)).sort();
       },
     },
-    async propose(operations: ChangeOperation[], evidence?: ChangeProposal['evidence'], proposalId?: string) {
-      const snapshot = getSnapshot();
-      for (const operation of operations) assertChangeOperation(operation);
-      const proposal: ChangeProposal = {
-        id: proposalId ?? `p10-proposal-${Date.now()}`,
-        snapshot,
-        operations,
-        source: 'module',
-        ...(evidence ? { evidence } : {}),
-      };
-      return proposal;
+    async propose(): Promise<never> {
+      throw new Error('speaker registers Native ChangeSets only');
+    },
+    async proposeChangeSet(_moduleId: string, input: ModuleChangeSetProposal) {
+      const id = `change-${proposals.length + 1}`;
+      proposals.push({ ...input, id });
+      return { id, projectId: getSnapshot().projectId };
     },
     async trackDomainJob(descriptor, _snapshot, _signal, execute) {
       const invocations = jobProgress.get(descriptor.job.type) ?? [];
@@ -228,26 +218,25 @@ async function createRuntime(
       });
     },
   };
-  return { runtime, host, jobProgress };
+  return { runtime, host, jobProgress, proposals };
 }
 
 function applyReviewedProposal(
-  proposal: ChangeProposal,
+  proposal: ModuleChangeSetProposal,
   files: Map<string, { content: string; revision: string }>,
-  getSnapshot: () => SnapshotId,
   setSnapshot: (snapshot: SnapshotId) => void,
 ): void {
-  assert.deepEqual(proposal.snapshot, getSnapshot(), 'Core proposal must be bound to the pinned snapshot being reviewed');
   for (const operation of proposal.operations) {
-    assertChangeOperation(operation);
-    assert.equal(operation.baseProjectVersion, proposal.snapshot.projectVersion);
-    for (const read of operation.reads) assert.equal(files.get(read.path)?.revision ?? null, read.revision, `${read.path} read revision`);
-    for (const write of operation.writes) {
-      if (write.content === null) files.delete(write.path);
-      else files.set(write.path, { content: write.content, revision: fileRevision(write.content) });
-    }
+    assert.ok(operation.type === 'module.artifact.save' || operation.type === 'story.metadata.save');
+    assert.ok(operation.content !== null);
+    files.set(operation.path, { content: operation.content, revision: fileRevision(operation.content) });
   }
   setSnapshot(snapshotFor(files));
+}
+
+function present<T>(value: T | null | undefined): T {
+  assert.ok(value !== null && value !== undefined);
+  return value;
 }
 
 function dataOf(result: Awaited<ReturnType<ModuleRuntime['invokeAction']>>): Record<string, unknown> {
@@ -287,7 +276,7 @@ test('speaker actions retain dialogue from Markdown beginning with a horizontal 
   try {
     const first = await createRuntime(files, () => snapshot, state.port);
     runtime = first.runtime;
-    const { host, jobProgress } = first;
+    const { host, jobProgress, proposals } = first;
 
     assert.equal(runtime.status('speaker').availability, 'enabled-idle');
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'enabled-idle speaker allocates neither tokenizer nor speaker worker');
@@ -305,7 +294,7 @@ test('speaker actions retain dialogue from Markdown beginning with a horizontal 
       reason: string;
     }>;
     assert.equal(attributions.length, 1, JSON.stringify(attributions));
-    const predicted = attributions[0]!;
+    const predicted = present(attributions[0]);
     assert.equal(predicted.text, '『俺が行く。』');
     assert.equal(predicted.speakerEntityId, 'char-hero', JSON.stringify(predicted));
     assert.equal(predicted.confidence, 'high', JSON.stringify(predicted));
@@ -496,7 +485,7 @@ test('speaker actions retain dialogue from Markdown beginning with a horizontal 
           { sceneId: currentSceneId },
           host,
         );
-        const row: (typeof attributions)[number] = (dataOf(sceneResult).attributions as typeof attributions)[0]!;
+        const row: (typeof attributions)[number] = present((dataOf(sceneResult).attributions as typeof attributions)[0]);
         assert.equal(row.speakerEntityId, 'char-hero', `synthetic rule attribution ${currentSceneId}`);
         holdoutPredictionsBeforeTraining.set(currentSceneId, row.speakerEntityId);
       }
@@ -515,24 +504,16 @@ test('speaker actions retain dialogue from Markdown beginning with a horizontal 
       );
       const proposalData = dataOf(proposed);
       if (index === 0) assertSpeakerIdentity(proposalData, null);
-      assert.equal(proposed.ok && proposed.proposals?.length, 1, JSON.stringify(proposed));
-      const proposal: ChangeProposal | undefined = proposed.ok ? proposed.proposals?.[0] : undefined;
+      assert.equal(proposed.ok && proposed.changeSets?.length, 1, JSON.stringify(proposed));
+      const proposal = proposals.at(-1);
       assert.ok(proposal, JSON.stringify(proposalData));
-      assert.deepEqual(
-        proposal.operations[0]?.writes.map(write => write.path).sort(),
-        [
-          `meta/scriptorium/modules/speaker/corrections.jsonl`,
-          `plot/volumes/volume-1/chapters/chapter-1/scenes/${currentSceneId}.yaml`,
-        ].sort(),
-      );
-      applyReviewedProposal(
-        proposal,
-        files,
-        () => snapshot,
-        next => {
-          snapshot = next;
-        },
-      );
+      assert.deepEqual(proposal.operations.map(operation => ('path' in operation ? operation.path : '')).sort(), [
+        `meta/scriptorium/modules/speaker/corrections.jsonl`,
+        `plot/volumes/volume-1/chapters/chapter-1/scenes/${currentSceneId}.yaml`,
+      ]);
+      applyReviewedProposal(proposal, files, next => {
+        snapshot = next;
+      });
       assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'each action releases both supervised CPU processes');
     }
 
@@ -546,7 +527,7 @@ test('speaker actions retain dialogue from Markdown beginning with a horizontal 
       assert.equal(runs?.length, expectedRuns);
       for (const updates of runs ?? []) {
         assert.ok(updates.length >= 2, 'a domain job reports progress before completion');
-        assert.ok(updates[0]! >= 0 && updates[0]! < 1);
+        assert.ok(present(updates[0]) >= 0 && present(updates[0]) < 1);
         assert.deepEqual(
           updates,
           updates.toSorted((a, b) => a - b),
@@ -583,36 +564,23 @@ test('speaker actions retain dialogue from Markdown beginning with a horizontal 
     assert.equal(trainingProvenance.engineVersion, '1.0.0');
     assert.equal(trainingProvenance.moduleVersion, '0.1.0');
     assert.ok(Array.isArray(trainingData.model && (trainingData.model as Record<string, unknown>).weights));
-    const modelProposal = trained.ok
-      ? trained.proposals?.find(proposal =>
-          proposal.operations.some(operation =>
-            operation.writes.some(write => write.path === 'meta/scriptorium/modules/speaker/adopted-model.json'),
-          ),
-        )
-      : undefined;
+    const modelProposal = proposals.at(-1);
     assert.ok(modelProposal, 'only the host proposal boundary receives the adopted CPU model');
-    const modelOperation = modelProposal.operations[0]!;
-    assert.equal(modelOperation.effect, 'project-settings');
     assert.deepEqual(
-      modelOperation.writes.map(write => write.path),
-      ['meta/scriptorium/modules/speaker/adopted-model.json'],
+      modelProposal.operations.map(operation => [operation.effect, 'path' in operation ? operation.path : '']),
+      [['project-settings', 'meta/scriptorium/modules/speaker/adopted-model.json']],
     );
-    applyReviewedProposal(
-      modelProposal,
-      files,
-      () => snapshot,
-      next => {
-        snapshot = next;
-      },
-    );
+    applyReviewedProposal(modelProposal, files, next => {
+      snapshot = next;
+    });
 
     addModelProbeScene(files);
     snapshot = snapshotFor(files);
     const applied = await runtime.invokeAction('speaker', 'speaker.attribute', { sceneId: 'sc-synthetic-model-probe' }, host);
     const appliedData = dataOf(applied);
-    const adoptedModelRevision = files.get('meta/scriptorium/modules/speaker/adopted-model.json')!.revision;
+    const adoptedModelRevision = present(files.get('meta/scriptorium/modules/speaker/adopted-model.json')).revision;
     assertSpeakerIdentity(appliedData, adoptedModelRevision);
-    const appliedRow = (appliedData.attributions as typeof attributions)[0]!;
+    const appliedRow = present((appliedData.attributions as typeof attributions)[0]);
     assert.equal(appliedRow.speakerEntityId, null, JSON.stringify(appliedRow));
     assert.equal(appliedRow.reason, 'rerank', JSON.stringify(appliedRow));
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, []);
@@ -663,7 +631,7 @@ test('speaker actions retain dialogue from Markdown beginning with a horizontal 
     runtime = undefined;
     assert.deepEqual(
       files.get('meta/scriptorium/modules/speaker/adopted-model.json') &&
-        JSON.parse(files.get('meta/scriptorium/modules/speaker/adopted-model.json')!.content).weights,
+        JSON.parse(present(files.get('meta/scriptorium/modules/speaker/adopted-model.json')).content).weights,
       (trainingData.model as Record<string, unknown>).weights,
     );
 
@@ -672,7 +640,7 @@ test('speaker actions retain dialogue from Markdown beginning with a horizontal 
     assert.equal(runtime.status('speaker').availability, 'enabled-idle');
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'recreated runtime starts idle and reloads only on demand');
     const reloaded = await runtime.invokeAction('speaker', 'speaker.attribute', { sceneId: 'sc-synthetic-model-probe' }, restarted.host);
-    const reloadedRow = (dataOf(reloaded).attributions as typeof attributions)[0]!;
+    const reloadedRow = present((dataOf(reloaded).attributions as typeof attributions)[0]);
     assert.equal(reloadedRow.speakerEntityId, null, JSON.stringify(reloadedRow));
     assert.equal(reloadedRow.reason, 'rerank', JSON.stringify(reloadedRow));
     assert.equal(dataOf(await runtime.invokeAction('speaker', 'speaker.evaluation.latest', {}, restarted.host)).exists, true);

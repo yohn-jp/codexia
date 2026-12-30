@@ -1007,7 +1007,8 @@ export class NativeChangeSets {
       };
       const saveHierarchy = async (documentId: DocumentId, metadata: JsonObject, paths?: HierarchyPathMapping) => {
         const current = await record(PATHS, documentId);
-        const mapping = paths ?? (current?.value as Partial<HierarchyPathMapping> | undefined);
+        // The recorded paths stay authoritative: the projected metadata may name a default the record never stored.
+        const mapping = (current?.value as Partial<HierarchyPathMapping> | undefined) ?? paths;
         if (typeof mapping?.metadataPath !== 'string')
           fail(422, 'invalid_hierarchy_metadata', 'The hierarchy document has no Story attributes');
         planned.push({
