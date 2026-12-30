@@ -28,8 +28,7 @@ import {
   relationDirectionAllowed,
   STORY_ENTITY_TYPES,
   sanitizeEntityLabels,
-  sceneManuscriptPath,
-  sceneManuscriptStub,
+  sceneCreationDraft,
   serializeEntityYaml,
   storyEntityScopes,
   validateEntityReferences,
@@ -499,7 +498,7 @@ export async function buildNarrativeChangeProposal(
         fail(`Entity creation type is unsupported: ${type}`);
       }
       assertPrecondition(findUnique(id), condition, `Entity ${id}`);
-      const raw = validateEntityValues(type, id, op.values as ObjectValue, entities, story.duplicateIds);
+      let raw = validateEntityValues(type, id, op.values as ObjectValue, entities, story.duplicateIds);
       addReferenceReads(raw);
       const path = pathForEntity(type, id, raw);
       if (files.has(path)) fail(`Entity file already exists: ${path}`, 'operation_precondition_conflict');
@@ -522,6 +521,8 @@ export async function buildNarrativeChangeProposal(
       if ((type === 'chapter' || type === 'scene') && (raw.order === undefined || raw.order === null)) {
         raw.order = nextSiblingOrder(entities.values(), type, type === 'chapter' ? raw.volume : raw.chapter);
       }
+      const sceneDraft = op.kind === 'scene.create' ? sceneCreationDraft(id, raw) : undefined;
+      if (sceneDraft) raw = sceneDraft.raw;
       const entity: WorkEntity = {
         id,
         type: type as StoryEntityType,
@@ -531,12 +532,10 @@ export async function buildNarrativeChangeProposal(
       };
       setFileWrite(files, reads, writes, path, serializeEntityYaml(raw));
       entities.set(id, entity);
-      if (op.kind === 'scene.create') {
-        const manuscriptPath = sceneManuscriptPath(String(raw.volume), String(raw.chapter), id);
-        if (files.has(manuscriptPath)) fail(`Manuscript file already exists: ${manuscriptPath}`, 'operation_precondition_conflict');
-        raw.manuscript = manuscriptPath;
-        setFileWrite(files, reads, writes, path, serializeEntityYaml(raw));
-        setFileWrite(files, reads, writes, manuscriptPath, sceneManuscriptStub(id, raw.title));
+      if (sceneDraft) {
+        const { manuscript } = sceneDraft;
+        if (files.has(manuscript.path)) fail(`Manuscript file already exists: ${manuscript.path}`, 'operation_precondition_conflict');
+        setFileWrite(files, reads, writes, manuscript.path, manuscript.content);
         createdScenes.set(id, op.id);
       }
     } else if (op.kind === 'entity.update' || op.kind === 'scene.update') {

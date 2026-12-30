@@ -254,11 +254,18 @@ export function nextSiblingOrder(
   return nextOrderKey(siblingOrders);
 }
 
-export const sceneManuscriptPath = (volume: string, chapter: string, sceneId: string): string =>
-  `manuscript/${volume}/${chapter}/${sceneId}.md`;
-
-export const sceneManuscriptStub = (sceneId: string, title: unknown): string =>
-  `---\n${YAML.stringify({ title: typeof title === 'string' ? title : sceneId, status: 'planned' })}---\n`;
+/** Both Story creation adapters project the same scene metadata and initial manuscript. */
+export function sceneCreationDraft(id: string, raw: ObjectValue) {
+  const path = `manuscript/${String(raw.volume)}/${String(raw.chapter)}/${id}.md`;
+  return {
+    raw: { ...raw, manuscript: path },
+    manuscript: {
+      path,
+      revision: null,
+      content: `---\n${YAML.stringify({ title: typeof raw.title === 'string' ? raw.title : id, status: 'planned' })}---\n`,
+    },
+  };
+}
 
 export function orderChapterScenesWithInsertion(
   entities: Iterable<StoryEntity>,
