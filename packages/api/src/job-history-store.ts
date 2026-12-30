@@ -7,7 +7,6 @@ import type { Pool, PoolClient } from 'pg';
 import { readQueryAsset } from './query-assets.js';
 
 const SQL_RECORD_UPDATE_JOB = readQueryAsset('job-history-store/record-update-job');
-const SQL_FINISH_DOMAIN_JOB_UPDATE_JOB = readQueryAsset('job-history-store/finish-domain-job-update-job');
 const SQL_MARK_ALL_INBOX_READ_UPDATE_INBOX = readQueryAsset('job-history-store/mark-all-inbox-read-update-inbox');
 const SQL_RECOVER_INTERRUPTED_UPDATE_JOB = readQueryAsset('job-history-store/recover-interrupted-update-job');
 const SQL_ADMIT_JOB_INSERT_JOB = readQueryAsset('job-history-store/admit-job-insert-job');
@@ -277,7 +276,7 @@ export class JobHistoryStore {
       completed.updatedAt = nextTimestamp(current.job.updatedAt);
       completed.finishedAt = completed.updatedAt;
       // The reservation made at registration covers this record, so a registered job's end is never refused for capacity.
-      await client.query(SQL_FINISH_DOMAIN_JOB_UPDATE_JOB, [
+      await client.query(SQL_RECORD_UPDATE_JOB, [
         id,
         completed.status,
         completed.progress,
@@ -421,7 +420,15 @@ async function admitJob(client: PoolClient, entry: StoredJob): Promise<void> {
   const reserve = entry.kind === 'domain' ? DOMAIN_RESERVATION_BYTES : WORKER_RESERVATION_BYTES;
   const retained = isFinalStatus(entry.job.status) ? recordBytes(entry) : null;
   const counted = (retained ?? reserve) + 1;
-  const [left] = (await client.query<{ n: number; total: number }>(SQL_EVICT_JOBS, [counted])).rows;
+  const [left] = (
+    await client.query<{ n: number; total: number }>(SQL_EVICT_JOBS, [
+      counted,
+      DOMAIN_RESERVATION_BYTES,
+      WORKER_RESERVATION_BYTES,
+      MAX_STATE_BYTES,
+      MAX_RETAINED_JOBS,
+    ])
+  ).rows;
   if (!left) throw new Error('Job history eviction returned no totals');
   if (left.n > MAX_RETAINED_JOBS || left.total > MAX_STATE_BYTES) {
     throw new JobHistoryError('job_history_full', 'Host job history cannot retain another job beside unfinished work');

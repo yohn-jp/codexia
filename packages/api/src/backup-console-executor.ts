@@ -46,7 +46,7 @@ const SQL_PROCESS_NEXT_UPDATE_RUNS_7 = readQueryAsset('backup-console-executor/p
 const SQL_PROCESS_NEXT_UPDATE_STATE_2 = readQueryAsset('backup-console-executor/process-next-update-state-2');
 const SQL_PROCESS_NEXT_UPDATE_STATE_3 = readQueryAsset('backup-console-executor/process-next-update-state-3');
 const SQL_PROCESS_NEXT_SELECT_STATEMENT_2 = readQueryAsset('backup-console-executor/process-next-select-statement-2');
-const SQL_RUN_PROBE_SELECT_CREDENTIALS = readQueryAsset('backup-console-executor/run-probe-select-credentials');
+const SQL_RUN_PROBE_SELECT_CREDENTIALS = readQueryAsset('backup-console/read-credential');
 const SQL_RECORD_UPDATE_OPERATIONS = readQueryAsset('backup-console-executor/record-update-operations');
 
 interface ProbeEvidence {
