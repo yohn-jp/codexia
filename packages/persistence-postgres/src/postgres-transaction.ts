@@ -13,7 +13,6 @@ import {
   type Assertion,
   type AssertionEvidence,
   type AssertionId,
-  assertRevisionUtf16Boundary,
   type ChangeSet,
   type ChangeSetApplicationResult,
   type ChangeSetId,
@@ -109,7 +108,7 @@ import {
   validateChangeSetOperations,
 } from './change-set-validation.js';
 import { saveFactReviewRecord } from './fact-reviews.js';
-import { assertKnowledgeConfirmation } from './knowledge-confirmation.js';
+import { assertKnowledgeConfirmation, isCurrentConfirmedAnchor, KnowledgeConfirmationError } from './knowledge-confirmation.js';
 import { applyKnowledgeMerge, knowledgeMergeOperation, planKnowledgeMerge } from './knowledge-merge.js';
 import {
   assertConfidence,
@@ -1884,24 +1883,28 @@ export class PostgresTransaction implements PersistenceTransaction {
     return mapKnowledgeRelation(firstRow(result));
   }
 
-  async saveEvidenceAnchor(command: SaveEvidenceAnchorCommand): Promise<EvidenceAnchor> {
-    this.ensureWritable();
-    await this.lockProject(command.projectId);
+  private async validateEvidenceAnchorTarget(command: SaveEvidenceAnchorCommand, lockHead: boolean): Promise<Document> {
     assertHash(command.quoteSha256, 'quoteSha256');
-    if (!Number.isInteger(command.fromUtf16) || !Number.isInteger(command.toUtf16) || command.fromUtf16 >= command.toUtf16) {
-      throw validationError('Evidence anchors require a non-empty UTF-16 range');
-    }
     const revision = await this.getRevision(command.projectId, command.documentId, command.revisionId);
     if (!revision) throw notFound('evidence document revision', command.revisionId);
-    // Serialize head validation with document saves; an anchor must not be
-    // created against an already-superseded revision in a concurrent writer.
-    const document = await this.lockedHead(command.projectId, command.documentId);
+    // Applying a write serializes head validation with document saves. A proposal reads the same target for its read set.
+    const document = lockHead
+      ? await this.lockedHead(command.projectId, command.documentId)
+      : await this.getDocument(command.projectId, command.documentId);
+    if (!document) throw notFound('evidence document revision', command.revisionId);
     if (document.headRevisionId !== command.revisionId) {
       throw conflict('document_revision', command.documentId, command.revisionId, document.headRevisionId);
     }
     if (bodyDigest(evidenceQuote(revision.markdown, command.fromUtf16, command.toUtf16)) !== command.quoteSha256) {
       throw validationError('Evidence quote hash does not match the referenced revision range');
     }
+    return document;
+  }
+
+  async saveEvidenceAnchor(command: SaveEvidenceAnchorCommand): Promise<EvidenceAnchor> {
+    this.ensureWritable();
+    await this.lockProject(command.projectId);
+    await this.validateEvidenceAnchorTarget(command, true);
 
     let result: QueryResult<DbRow>;
     if (command.expectedVersion === null) {
@@ -1967,8 +1970,13 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (!node) throw notFound('knowledge node', command.nodeId);
     if (command.status === 'confirmed' && !options?.preserveHistory) {
       assertLinkableKnowledgeNode(node);
-      if (!(await this.getDocument(command.projectId, anchor.documentId)))
-        throw validationError('A deleted document cannot receive a confirmed mention');
+      const document = await this.getDocument(command.projectId, anchor.documentId);
+      if (!document) throw validationError('A deleted document cannot receive a confirmed mention');
+      if (!isCurrentConfirmedAnchor(anchor, document))
+        throw new KnowledgeConfirmationError(
+          'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION',
+          'Confirm the current Text Anchor before confirming its Knowledge link',
+        );
     }
     const result = await this.query(
       `INSERT INTO mention_link(project_id, evidence_id, node_id, status, source, confidence, extractor_version)
@@ -2435,16 +2443,7 @@ export class PostgresTransaction implements PersistenceTransaction {
           break;
         case 'evidence.anchor.save': {
           const c = operation.command;
-          const document = await this.getDocument(projectId, c.documentId);
-          const revision = await this.getRevision(projectId, c.documentId, c.revisionId);
-          if (!document || !revision) throw notFound('evidence document revision', c.revisionId);
-          if (document.headRevisionId !== c.revisionId)
-            throw conflict('document_revision', c.documentId, c.revisionId, document.headRevisionId);
-          if (c.fromUtf16 >= c.toUtf16) throw validationError('Evidence anchors require a non-empty UTF-16 range');
-          assertRevisionUtf16Boundary(revision.markdown, c.fromUtf16);
-          assertRevisionUtf16Boundary(revision.markdown, c.toUtf16);
-          if (bodyDigest(revision.markdown.slice(c.fromUtf16, c.toUtf16)) !== c.quoteSha256)
-            throw validationError('Evidence quote hash does not match the referenced revision range');
+          const document = await this.validateEvidenceAnchorTarget(c, false);
           const current = await this.getEvidenceAnchor(projectId, c.id);
           if (current && current.documentId !== c.documentId) throw validationError('Evidence anchor document identity cannot change');
           resolved.set(changeSetResourceKey('document', c.documentId), {

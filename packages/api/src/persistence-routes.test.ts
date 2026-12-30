@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import type { Persistence, ProjectId } from '@codexia/persistence-contracts';
+import { KnowledgeConfirmationError } from '@codexia/persistence-postgres';
 import { handlePersistenceOperation } from './persistence-routes.js';
 
 test('persistence status reports database health and knowledge lists are bounded', async () => {
@@ -233,6 +234,8 @@ test('mention confirmation observes an overlapping edit that holds the project l
         },
         async saveMentionLink(command: { status: string }) {
           acquireProjectLock();
+          if (command.status === 'confirmed' && anchorStatus !== 'confirmed')
+            throw new KnowledgeConfirmationError('ANCHOR_REQUIRES_AUTHOR_CONFIRMATION', 'Confirm the current Text Anchor');
           linkStatus = command.status;
           return { status: linkStatus };
         },

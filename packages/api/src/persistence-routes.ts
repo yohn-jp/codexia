@@ -6,6 +6,7 @@ import {
   type DocumentId,
   EVIDENCE_ROLES,
   type EvidenceId,
+  evidenceQuote,
   type JsonObject,
   KNOWLEDGE_ALIAS_STATUSES,
   KNOWLEDGE_NODE_STATUSES,
@@ -611,8 +612,7 @@ const handlers: Record<string, PersistenceHandler> = {
     const result = await write(async transaction => {
       const revision = await transaction.getRevision(projectId, documentId, revisionId);
       if (!revision) failure(404, 'PERSISTENCE_NOT_FOUND', 'Document revision was not found');
-      if (toUtf16 <= fromUtf16 || toUtf16 > revision.markdown.length)
-        failure(400, 'INVALID_BODY', 'Anchor offsets must select text in the revision');
+      const quote = evidenceQuote(revision.markdown, fromUtf16, toUtf16);
       const anchor = await transaction.saveEvidenceAnchor({
         projectId,
         id: evidenceId,
@@ -620,7 +620,7 @@ const handlers: Record<string, PersistenceHandler> = {
         revisionId,
         fromUtf16,
         toUtf16,
-        quoteSha256: sha256(revision.markdown.slice(fromUtf16, toUtf16)),
+        quoteSha256: sha256(quote),
         status,
         expectedVersion: null,
       });
@@ -635,7 +635,7 @@ const handlers: Record<string, PersistenceHandler> = {
           extractorVersion: null,
         });
       }
-      return { anchor, quote: revision.markdown.slice(fromUtf16, toUtf16), nodeId: nodeId ?? null, authorId };
+      return { anchor, quote, nodeId: nodeId ?? null, authorId };
     });
     return { status: 201, body: result };
   },
@@ -656,8 +656,7 @@ const handlers: Record<string, PersistenceHandler> = {
       if (!revision) failure(404, 'PERSISTENCE_NOT_FOUND', 'Document revision was not found');
       const fromUtf16 = integer(body.fromUtf16, 'fromUtf16');
       const toUtf16 = integer(body.toUtf16, 'toUtf16');
-      if (toUtf16 <= fromUtf16 || toUtf16 > revision.markdown.length)
-        failure(400, 'INVALID_BODY', 'Confirmed anchors must select text in the revision');
+      const quote = evidenceQuote(revision.markdown, fromUtf16, toUtf16);
       const status = allowedStatus(body.status, ['proposed', 'confirmed'] as const, 'status');
       return transaction.saveEvidenceAnchor({
         projectId,
@@ -666,7 +665,7 @@ const handlers: Record<string, PersistenceHandler> = {
         revisionId,
         fromUtf16,
         toUtf16,
-        quoteSha256: sha256(revision.markdown.slice(fromUtf16, toUtf16)),
+        quoteSha256: sha256(quote),
         status,
         expectedVersion: integer(body.expectedVersion, 'expectedVersion', 1),
       });
@@ -740,9 +739,6 @@ const handlers: Record<string, PersistenceHandler> = {
       await transaction.assertProjectVersion(projectId);
       const anchor = await transaction.getEvidenceAnchor(projectId, evidenceId);
       if (!anchor || anchor.documentId !== documentId) failure(404, 'PERSISTENCE_NOT_FOUND', 'Text Anchor was not found');
-      if (status === 'confirmed' && (anchor.status !== 'confirmed' || anchor.fromUtf16 === anchor.toUtf16)) {
-        failure(409, 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION', 'Confirm the current Text Anchor before confirming its Knowledge link');
-      }
       return transaction.saveMentionLink({
         projectId,
         evidenceId,
