@@ -198,8 +198,8 @@ export function StorySubjectDetail(props: StorySubjectDetailProps) {
       <>
         <dl className={styles.facts}>
           <div>
-            <dt>状態</dt>
-            <dd>{entity.status ?? '未登録'}</dd>
+            <dt className={styles.factTerm}>状態</dt>
+            <dd className={styles.factValue}>{entity.status ?? '未登録'}</dd>
           </div>
           {fields
             .filter(field => field.key !== 'status')
@@ -208,8 +208,8 @@ export function StorySubjectDetail(props: StorySubjectDetailProps) {
               const values = Array.isArray(value) ? value : value === undefined || value === null || value === '' ? [] : [value];
               return (
                 <div key={field.key}>
-                  <dt>{field.label}</dt>
-                  <dd>
+                  <dt className={styles.factTerm}>{field.label}</dt>
+                  <dd className={styles.factValue}>
                     {values.length === 0
                       ? '未登録'
                       : field.kind === 'ref' || field.kind === 'refs'

@@ -4,14 +4,14 @@ import { themeVars } from '../../theme.css';
 export const tabs = style({
   display: 'flex',
   flexWrap: 'wrap',
-  gap: '0.25rem',
   borderBottom: `1px solid ${themeVars.line}`,
   marginBlockEnd: '0.6rem',
 });
 
 export const tab = style({
   minBlockSize: '36px',
-  padding: '0.3rem 0.6rem',
+  padding: '0.3rem 0.4rem',
+  whiteSpace: 'nowrap',
   border: '0',
   borderBottom: '2px solid transparent',
   background: 'transparent',
@@ -41,3 +41,5 @@ export const item = style({
   selectors: { '&[aria-pressed="true"]': { borderColor: themeVars.ink } },
 });
 export const facts = style({ display: 'grid', gap: '0.35rem', margin: '0' });
+export const factTerm = style({ color: themeVars.muted, fontSize: '0.8rem' });
+export const factValue = style({ margin: '0' });
