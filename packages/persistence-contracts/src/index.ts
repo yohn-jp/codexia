@@ -231,6 +231,8 @@ export interface RestoreDocumentRevisionCommand {
 export interface DocumentWriteResult {
   document: Document;
   revision: DocumentRevision;
+  /** Project Version after the committed operation, when this receipt predates version recording. */
+  projectVersion?: number;
   replayed: boolean;
 }
 

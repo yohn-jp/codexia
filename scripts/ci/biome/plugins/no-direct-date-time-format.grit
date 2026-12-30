@@ -1,0 +1,11 @@
+language js
+
+or {
+  `new Date($...).toLocaleString($...)` as $format,
+  or {
+    `function $name($params): $result { const $date = new Date($...); return $value; }`,
+    `function $name($params) { const $date = new Date($...); return $value; }`
+  } as $format where { $value <: contains `$date.toLocaleString($...)` }
+} where {
+  register_diagnostic(span=$format, message="Use the shared date-time formatter.", severity="error")
+}

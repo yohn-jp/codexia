@@ -52,8 +52,8 @@ class LegacyOperatorOidcTests(unittest.TestCase):
             self.assertTrue(observer.legacy_operator_oidc(directory, unit))
 
 
-class ReleaseCertificateTests(unittest.TestCase):
-    def test_host_observation_reports_only_the_certificate_stored_with_the_release(self):
+class ReleaseRecordTests(unittest.TestCase):
+    def test_host_observation_does_not_require_a_previous_publication_certificate(self):
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
         certificate = {"image": image, "identity": {"profile": "full"}}
 
@@ -98,8 +98,8 @@ class ReleaseCertificateTests(unittest.TestCase):
                         patch.object(observer, "observe_database", return_value={"state": "absent"}), \
                         patch.object(observer, "command", side_effect=command):
                     observed = observer.observe()
-                self.assertEqual(observed.get("releaseCertificate"), stored.get("certificate"))
-                self.assertEqual("releaseCertificate" in observed, bool(stored))
+                self.assertTrue(observed["topology"]["releaseRecord"])
+                self.assertNotIn("releaseCertificate", observed)
 
 
 class SetupWriterIdentityTests(unittest.TestCase):
@@ -166,7 +166,7 @@ def recovery_record():
         },
         "target": {
             "hostId": "c" * 64, "clusterId": "123", "databaseOid": "456",
-            "ledgerSha256": sha, "authSchemaSha256": f"sha256:{sha}",
+            "authSchemaSha256": f"sha256:{sha}",
             "ownerBindingSha256": f"sha256:{sha}", "settingsSha256": sha, "secretSetSha256": sha,
         },
         "release": {
@@ -205,8 +205,6 @@ class ProtectedRecoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             directory = Path(folder)
             record = recovery_record()
-            ledger = "sha256:" + "d" * 64
-            record["target"]["ledgerSha256"] = observer.digest(ledger)
             none = dict.fromkeys(
                 (
                     "sessions", "consents", "authorizationCodes", "firstOwnerGrants",
@@ -220,7 +218,7 @@ class ProtectedRecoveryTests(unittest.TestCase):
                 "backupId": record["backup"]["id"], "artifactSha256": record["backup"]["manifestSha256"],
                 "databaseFingerprint": record["backup"]["databaseFingerprint"],
                 "clusterId": record["target"]["clusterId"], "databaseOid": record["target"]["databaseOid"],
-                "releaseImage": record["release"]["image"], "releaseLedger": ledger, "quarantinedOid": "",
+                "releaseImage": record["release"]["image"], "quarantinedOid": "",
                 "writerStoppedEvidenceSha256": "e" * 64, "revoked": dict(none, sessions=2),
                 "retainedFingerprint": "f" * 64,
             }
@@ -241,7 +239,7 @@ class ProtectedRecoveryTests(unittest.TestCase):
                 self.assertEqual(observer.require_revocation_complete(directory, record, observe_live=False), "f" * 64)
             for changed in ({"operationId": "restore-other"}, {"databaseOid": "999"},
                             {"releaseImage": "ghcr.io/yohn-jp/codexia-backend@sha256:" + "b" * 64},
-                            {"releaseLedger": "sha256:" + "0" * 64}):
+                            {"artifactSha256": "e" * 64}):
                 with self.assertRaises(ValueError):
                     check(dict(evidence, **changed))
             with self.assertRaises(ValueError):
@@ -340,11 +338,11 @@ class ProtectedRecoveryTests(unittest.TestCase):
 
 class ObserveDatabaseTests(unittest.TestCase):
     def observe(self, *, volume=True, container=True, layout="ready", writer=None,
-                directory=Path("/unused"), resume_clean=False, inspect_restored=False, held_from=None):
+                directory=Path("/unused"), resume_clean=False, inspect_restored=False):
         return observer.observe_database(
             {"codexia-postgres": volume}, {"codexia-db": container},
             directory, directory, writer, "cluster query", "auth query", layout, resume_clean=resume_clean, inspect_restored=inspect_restored,
-            held_from=held_from)
+        )
 
     def test_retained_history_volume_stops_before_any_change(self):
         with patch.object(observer, "command", return_value=(1, "")) as absent:
@@ -366,14 +364,34 @@ class ObserveDatabaseTests(unittest.TestCase):
                         "ownerBindingSha256": owner, "settingsSha256": settings}), \
                     patch.object(observer, "json_sql", side_effect=[
                         {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True},
-                        {"schemaBindingExists": True, "authExists": True, "appRelations": 5},
-                        "sha256:" + "a" * 64, {"empty": False},
+                        {"authExists": True, "appRelations": 5, "managedSchemas": 3},
+                        {"empty": False},
                     ]):
                 result = self.observe(directory=Path(folder), inspect_restored=True)
             self.assertEqual(result["authState"], "ready")
             self.assertEqual(result["ownerBindingSha256"], owner)
             self.assertEqual(result["settingsSha256"], settings)
             self.assertNotIn("bootstrapIntent", result)
+
+    def test_local_running_auth_observation_defers_candidate_verification(self):
+        owner = "sha256:" + "a" * 64
+        writer = {"authMode": "better-auth", "ownerBindingSha256": owner, "containerId": "writer"}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.dict(os.environ, {"CODEXIA_DEFER_RUNNING_AUTH_VERIFICATION": "true"}), \
+                patch.object(observer, "command", return_value=(0, "true")) as command, \
+                patch.object(observer, "sql", return_value="auth catalog"), \
+                patch.object(observer, "read_staged_owner_settings", return_value={
+                    "ownerBindingSha256": owner, "settingsSha256": "b" * 64}), \
+                patch.object(observer, "json_sql", side_effect=[
+                    {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True},
+                    {"authExists": True, "appRelations": 5, "managedSchemas": 3},
+                    {"empty": False},
+                ]):
+            result = self.observe(directory=Path(folder), writer=writer)
+        self.assertEqual(result["authState"], "unknown")
+        self.assertEqual(result["ownerBindingSha256"], owner)
+        self.assertEqual(result["authSchemaSha256"], "sha256:" + hashlib.sha256(b'["auth catalog"]').hexdigest())
+        self.assertFalse(any(call.args[0][:2] == ["podman", "exec"] for call in command.call_args_list))
 
     def test_positive_absence_and_empty_volume_need_no_sql_or_container_start(self):
         with patch.object(observer, "command") as command:
@@ -390,7 +408,6 @@ class ObserveDatabaseTests(unittest.TestCase):
 
     def test_missing_database_and_legacy_writer(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
-        schemaFingerprint = "sha256:" + "a" * 64
         with patch.object(observer, "command", return_value=(0, "true")):
             with patch.object(observer, "json_sql", return_value={**cluster, "appExists": False}):
                 self.assertEqual(self.observe(), {"state": "missing", "authState": "absent", "clusterId": "123"})
@@ -398,16 +415,16 @@ class ObserveDatabaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.observe()
             with patch.object(observer, "json_sql", side_effect=[
-                cluster, {"schemaBindingExists": True, "authExists": False, "appRelations": 5}, schemaFingerprint
+                cluster, {"authExists": False, "appRelations": 5, "managedSchemas": 3}
             ]):
                 result = self.observe(writer={"authMode": "legacy"})
                 self.assertEqual(result["authState"], "legacy")
-                self.assertEqual(result["schemaFingerprint"], schemaFingerprint)
                 self.assertEqual(result["databaseOid"], "456")
+                self.assertNotIn("schemaFingerprint", result)
 
     def test_untouched_database_reports_the_recorded_installation_image(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
-        row = {"schemaBindingExists": False, "authExists": False, "appRelations": 0, "managedSchemas": 0}
+        row = {"authExists": False, "appRelations": 0, "managedSchemas": 0}
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
         with tempfile.TemporaryDirectory() as tmp:
             intent = Path(tmp) / "owner-setup.intent"
@@ -418,59 +435,56 @@ class ObserveDatabaseTests(unittest.TestCase):
                 result = self.observe(directory=Path(tmp))
         self.assertEqual((result["state"], result["intentImage"]), ("pristine", image))
 
-    def test_unbound_application_objects_are_unconverged_never_pristine(self):
+    def test_live_application_objects_are_initialized_and_resume_needs_installation_intent(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
         for db in ({"appRelations": 1, "managedSchemas": 0}, {"appRelations": 0, "managedSchemas": 2}):
             with self.subTest(db=db), tempfile.TemporaryDirectory() as tmp:
                 directory = Path(tmp)
-                row = {"schemaBindingExists": False, "authExists": False, **db}
+                row = {"authExists": False, **db}
 
                 def observe_unbound(**kwargs):
                     with patch.object(observer, "command", return_value=(0, "true")), \
-                            patch.object(observer, "json_sql", side_effect=[cluster, row]):
+                            patch.object(observer, "json_sql", side_effect=[cluster, row]), \
+                            patch.object(observer, "sql", return_value="f"):
                         return self.observe(directory=directory, **kwargs)
 
                 result = observe_unbound(resume_clean=True)
-                self.assertEqual(result["state"], "unconverged")
+                self.assertEqual(result["state"], "initialized")
                 self.assertNotIn("bootstrapIntent", result)
                 (directory / "owner-setup.intent").write_text(f"yohn-jp/codexia:401:502:123:456:{image}\n")
                 (directory / "owner-setup.intent").chmod(0o600)
-                self.assertEqual(observe_unbound(resume_clean=True)["bootstrapIntent"],
-                                 {"clusterId": "123", "databaseOid": "456", "image": image})
+                resumed = observe_unbound(resume_clean=True)
+                self.assertEqual(resumed["bootstrapIntent"], {"clusterId": "123", "databaseOid": "456", "image": image})
+                self.assertFalse(resumed["authoringEmpty"])
                 self.assertNotIn("bootstrapIntent", observe_unbound(resume_clean=True, writer={"authMode": "legacy"}))
         with patch.object(observer, "command", return_value=(0, "true")), patch.object(observer, "json_sql", side_effect=[
-                cluster, {"schemaBindingExists": False, "authExists": True, "appRelations": 1, "managedSchemas": 1}]):
-            with self.assertRaises(ValueError):
-                self.observe()
+                cluster, {"authExists": True, "appRelations": 1, "managedSchemas": 1}, {"empty": False}]), \
+                patch.object(observer, "sql", return_value="auth catalog"):
+            observed = self.observe()
+        self.assertEqual((observed["state"], observed["authState"]), ("initialized", "unknown"))
+        self.assertNotIn("schemaFingerprint", observed)
 
-    def test_part_applied_schema_change_without_binding_is_observed_only_with_its_journal(self):
+    def test_observation_uses_current_relations_without_a_stored_schema_marker(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
-        unbound = {"schemaBindingExists": False, "authExists": True, "appRelations": 9, "managedSchemas": 2}
-        origin = "sha256:" + "c" * 64
-        with patch.object(observer, "command", return_value=(0, "true")):
-            with patch.object(observer, "json_sql", side_effect=[cluster, unbound]):
-                with self.assertRaises(ValueError):
-                    self.observe()
-            with patch.object(observer, "sql", return_value="auth catalog"), \
-                    patch.object(observer, "json_sql", side_effect=[cluster, unbound, {"empty": False}]):
-                observed = self.observe(held_from=origin)
-            self.assertEqual((observed["state"], observed["schemaFingerprint"]), ("initialized", origin))
-            with patch.object(observer, "json_sql", side_effect=[cluster, {**unbound, "authExists": False, "appRelations": 0, "managedSchemas": 0}]):
-                self.assertEqual(self.observe(held_from=origin)["state"], "pristine")
+        db = {"authExists": False, "appRelations": 9, "managedSchemas": 2}
+        with patch.object(observer, "command", return_value=(0, "true")), \
+                patch.object(observer, "json_sql", side_effect=[cluster, db]):
+            observed = self.observe(writer={"authMode": "legacy"})
+        self.assertEqual((observed["state"], observed["authState"]), ("initialized", "legacy"))
+        self.assertNotIn("schemaFingerprint", observed)
 
     def test_bootstrap_resume_evidence_requires_bound_installation_and_no_auth(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
-        schemaFingerprint = "sha256:" + "a" * 64
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
-        db = {"schemaBindingExists": True, "authExists": False, "appRelations": 5}
+        db = {"authExists": False, "appRelations": 5, "managedSchemas": 3}
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             intent = directory / "owner-setup.intent"
 
             def observe_initialized(**kwargs):
                 with patch.object(observer, "command", return_value=(0, "true")), \
-                        patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint]), \
+                        patch.object(observer, "json_sql", side_effect=[cluster, db]), \
                         patch.object(observer, "sql", return_value="t"):
                     return self.observe(directory=directory, **kwargs)
 
@@ -481,7 +495,7 @@ class ObserveDatabaseTests(unittest.TestCase):
             self.assertEqual(result["authState"], "absent")
             self.assertEqual(result["databaseOid"], "456")
             self.assertEqual(result["bootstrapIntent"], {"clusterId": "123", "databaseOid": "456", "image": image})
-            self.assertEqual(result["schemaFingerprint"], schemaFingerprint)
+            self.assertNotIn("schemaFingerprint", result)
             self.assertTrue(result["authoringEmpty"])
             self.assertNotIn("bootstrapIntent", observe_initialized(resume_clean=True, writer={"authMode": "legacy"}))
             handoff = directory / "owner-setup.grant"
@@ -495,7 +509,6 @@ class ObserveDatabaseTests(unittest.TestCase):
 
     def test_empty_auth_schema_checkpoint_requires_locked_clean_intent(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
-        schemaFingerprint = "sha256:" + "a" * 64
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
@@ -504,7 +517,7 @@ class ObserveDatabaseTests(unittest.TestCase):
             intent.chmod(0o600)
             with patch.object(observer, "command", return_value=(0, "true")), \
                     patch.object(observer, "json_sql", side_effect=[cluster,
-                        {"schemaBindingExists": True, "authExists": True, "appRelations": 5}, schemaFingerprint,
+                        {"authExists": True, "appRelations": 5, "managedSchemas": 3},
                         {"empty": True}]), patch.object(observer, "sql", side_effect=lambda _db, query: "t" if "public.project" in query else ""):
                 result = self.observe(directory=directory, resume_clean=True)
                 self.assertEqual(result["authState"], "absent")
@@ -514,7 +527,7 @@ class ObserveDatabaseTests(unittest.TestCase):
                     {"clusterId": "123", "databaseOid": "456", "image": image})
             with patch.object(observer, "command", return_value=(0, "true")), \
                     patch.object(observer, "json_sql", side_effect=[cluster,
-                        {"schemaBindingExists": True, "authExists": True, "appRelations": 5}, schemaFingerprint,
+                        {"authExists": True, "appRelations": 5, "managedSchemas": 3},
                         {"empty": True}]), patch.object(observer, "sql", return_value=""):
                 result = self.observe(directory=directory, resume_clean=False)
                 self.assertNotIn("emptyAuthSchema", result)
@@ -537,7 +550,6 @@ class ObserveDatabaseTests(unittest.TestCase):
 
     def test_initialized_setup_without_grant_needs_matching_fresh_intent(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
-        schemaFingerprint = "sha256:" + "a" * 64
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
         no_grant = {"grant": False, "hasGrant": False, "expired": False, "grantBinding": None, "consumed": False,
                     "ownerCount": 0, "ownerBinding": None, "pristine": True}
@@ -556,7 +568,7 @@ class ObserveDatabaseTests(unittest.TestCase):
                     with patch.object(observer, "command", return_value=(0, "true")), \
                             patch.object(observer, "sql", return_value="t"), \
                             patch.object(observer, "json_sql", side_effect=[
-                                cluster, {"schemaBindingExists": True, "authExists": True, "appRelations": 10}, schemaFingerprint,
+                                cluster, {"authExists": True, "appRelations": 10, "managedSchemas": 3},
                                 {"empty": False}, no_grant
                             ]):
                         result = self.observe(directory=directory)
@@ -565,7 +577,7 @@ class ObserveDatabaseTests(unittest.TestCase):
             with patch.object(observer, "command", return_value=(0, "true")), \
                     patch.object(observer, "sql", return_value="t"), \
                     patch.object(observer, "json_sql", side_effect=[
-                        cluster, {"schemaBindingExists": True, "authExists": True, "appRelations": 10}, schemaFingerprint,
+                        cluster, {"authExists": True, "appRelations": 10, "managedSchemas": 3},
                         {"empty": False}, no_grant
                     ]):
                 with self.assertRaises(ValueError):
@@ -573,8 +585,7 @@ class ObserveDatabaseTests(unittest.TestCase):
 
     def test_owner_setup_checkpoints_bind_marker_and_grant(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
-        schemaFingerprint = "sha256:" + "a" * 64
-        db = {"schemaBindingExists": True, "authExists": True, "appRelations": 5}
+        db = {"authExists": True, "appRelations": 5, "managedSchemas": 3}
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
         no_grant = {"grant": False, "hasGrant": False, "expired": False, "grantBinding": None, "consumed": False,
                     "ownerCount": 0, "ownerBinding": None, "pristine": True}
@@ -588,7 +599,7 @@ class ObserveDatabaseTests(unittest.TestCase):
                 with patch.object(observer, "command", return_value=(0, "true")), \
                         patch.object(observer, "sql", side_effect=lambda _database, query:
                                      ("t" if authoring_empty else "f") if "public.project" in query else "t"), \
-                        patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint, {"empty": False}, owner]):
+                        patch.object(observer, "json_sql", side_effect=[cluster, db, {"empty": False}, owner]):
                     return self.observe(directory=directory, resume_clean=resume_clean)
 
             before_marker = observe_owner(no_grant)

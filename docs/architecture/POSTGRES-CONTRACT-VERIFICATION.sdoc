@@ -14,7 +14,7 @@ MID: 70b151900e858e52e84145696d3c98aa
 STATEMENT: >>>
 **種別: 物理契約検証の規範。** データの意味・正本・整合性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, PostgreSQLデータモデル]、PostgreSQL固有の保存・復旧契約は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細]、schemaを更新してよい条件は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] / [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧] / [LINK: DOC-VERIFICATION-CI-CD, CI/CD] が所有する。SQL-first + pgTAP + `pg_catalog` + tblsを**仕様と実DBを照合する方式**として採用する。PostgreSQL正本がGit/ORMへ移るわけではない。
 
-実装は `packages/persistence-postgres/tests/db-contract/` と `scripts/postgres-contract/` に置く。各実行は検証対象文書、API auth schema、宣言的DDL正本、pgschema固定版、lockfile、runnerのexact-source identityとschema fingerprintを記録し、実DBから一度だけ観測したcatalogをCI証跡へ保存する。期待catalogはGitで追跡せず、正本は宣言的DDL、Better Auth公式migration、role/ACL定義とする。
+実装は `packages/persistence-postgres/tests/db-contract/` と `scripts/postgres-contract/` に置く。各実行は検証対象文書、API auth schema、宣言的DDL正本、pgschema固定版、lockfile、runnerのexact-source identityとcandidate schema fingerprintを記録し、実DBから一度だけ観測したcatalogをCI証跡へ保存する。期待catalogはGitで追跡せず、正本は宣言的DDL、Better Auth公式migration、role/ACL定義とする。
 <<<
 
 [[SECTION]]
@@ -25,9 +25,9 @@ TITLE: 二択の理由
 [TEXT]
 MID: 34939204fadc42f6ce09cab82b9a8a00
 STATEMENT: >>>
-- **採用:** 固定版pgschemaによる宣言的DDL正本（schema/*.sql）とpgTAP / pg_catalog検査。revision不変trigger、複合FK、CHECK、index、release binding/fingerprint、認証の別schemaを同じ正本から再現し、pgTAP・pgschema plan差分ゼロ・認証fingerprintで独立に検証する。
+- **採用:** 固定版pgschemaによる宣言的DDL正本（schema/*.sql）とpgTAP / pg_catalog検査。revision不変trigger、複合FK、CHECK、index、認証の別schemaを同じ正本から再現し、pgTAP・実DBから最新宣言へのpgschema plan差分ゼロ・認証catalog fingerprintで独立に検証する。
 - **不採用:** Drizzle Schema/Drizzle Kitを物理schemaの正本にする方式。TypeScriptで型安全な構築は有用だが、PostgreSQL固有DDLとBetter Auth schemaの完全再現で別の手書きSQLが残るなら正本が二重化する。
-- **クエリ層:** `pg`を採用し、Kyselyは採用しない。Query Builderは運用上のSQL契約とschema release identityを直接検証しない。
+- **クエリ層:** `pg`を採用し、Kyselyは採用しない。Query Builderは運用上のSQL契約と実DBから最新宣言へのschema差分を直接検証しない。
 - **可視化:** tblsで隔離した実DBからデータ辞書/ERDを生成。手書きDBMLは導入しない。
 - **Atlas:** 比較検証器の採否は設計判断として管理する。DBスキーマ管理はpgschemaを採用済みで、Atlasとの併用や二重管理をしない。
 
@@ -48,7 +48,7 @@ STATEMENT: >>>
 | --- | --- | --- |
 | データ不変条件と採否 | [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細契約] | 要求/受入シナリオを明文化 |
 | 正式なアプリDDL | packages/persistence-postgres/schema/ 配下の宣言的SQL（backup/ を含む） | 隔離DBへpgschemaで適用しschema catalogを取得し、再planの差分ゼロを確認 |
-| release識別 | schema-source.ts、schema.ts、public schemaのcomment | DDL正本ファイルSHA-256から成るfingerprintとbindingの完全一致。物理一致はpgschema plan差分ゼロで別に証明 |
+| candidate識別 | schema-source.ts、schema.ts、Backend artifact identity | DDL正本ファイルSHA-256から成るfingerprint。DBへの導入記録には使わず、実DBの物理一致は最新宣言へのpgschema plan差分ゼロで確認 |
 | 認証DDL | Better Auth公式migration + Codexiaのrevocation追加、独立したcodexia_auth schema | 専用role/schema、catalog fingerprint、公式バージョン間の変更の明示承認 |
 | 作成済みDBの観測 | PostgreSQL pg_catalog | table/column/PK/FK/CHECK/index/trigger/function/grantsを実DBから読取し、CI証跡に保存 |
 | DB受入test | pgTAP + SQL/Nodeの統合テスト | スキーマ構造、拒否、実transaction、異常系、復旧 |
@@ -67,7 +67,7 @@ TITLE: 物理不変条件の照合
 [TEXT]
 MID: c90c8cee238c4fdca88a27f79f61965e
 STATEMENT: >>>
-照合対象の物理定義は [宣言的DDL](https://github.com/yohn-jp/codexia/tree/main/packages/persistence-postgres/schema) と専用の認証スキーマとする。プロジェクト境界、Revision不変性、再送、Evidenceの範囲、ChangeSetの整合、module記録の所有と認証スキーマとの分離を検証する。受領印の意味と発行条件は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細契約] に従い、未収束時の拒否と受領印なしの観測を実DBで検証する。
+照合対象の物理定義は [宣言的DDL](https://github.com/yohn-jp/codexia/tree/main/packages/persistence-postgres/schema) と専用の認証スキーマとする。プロジェクト境界、Revision不変性、再送、Evidenceの範囲、ChangeSetの整合、module記録の所有と認証スキーマとの分離を検証する。実DBから最新宣言への差分生成と未収束時の拒否を実DBで検証し、DBコメント等の適用記録を前提にしない。
 
 構造検査は、APIにおけるowner権限、snapshotの固定、保存のTOCTOU防止を証明しない。これらは実DBとサービスの統合テストで別途証明する。
 <<<
@@ -87,14 +87,14 @@ TITLE: V-DB-01 — 純粋schema検証
 [TEXT]
 MID: 42d7a97d4c216ccbb4de68de52cf9c29
 STATEMENT: >>>
-毎回新規の合成PostgreSQL 18 DBを用い、宣言的DDL正本を空DBへ適用して再plan差分ゼロを確認する。実在する旧認定schemaから候補へnative planと必要な意味変換を適用し、物理一致・既存データと権限の保持を検証する。
+毎回新規の合成PostgreSQL 18 DBを用い、宣言的DDL正本を空DBへ適用して再plan差分ゼロを確認する。導入版を認定せず、実在する既存DBのcatalogとデータ条件から候補へのnative planと必要な意味変換を判断し、物理一致・既存データと権限の保持を検証する。
 
 - `pg_catalog` からrelation/column type/default/nullability、PK/UK/FK/CHECK、index definition、trigger/function、schema/role/grantを一度抽出し、source identityと結び付けてCI証跡へ保存する。同じDBの観測を期待値にした自己照合はしない。版間の物理差分が必要な場合は、対象SHAの証跡同士を比較し、証跡がなければ正本から再生成する。
 - 物理定義は宣言的DDLとの再plan差分ゼロと認証catalog fingerprintで認定する。所有者、PUBLIC・列・付与権の有無、default privileges、拡張、RLS、無効なtrigger・index・制約はpgTAPとrole SQLの不変条件で検査する。
 - **pgTAP** は実際に適用したDBのオブジェクト構造を試験する。pgTAP extensionを**使い捨て検証DBにだけ**導入可能な環境で起動し、宣言的DDL正本へ `CREATE EXTENSION pgtap` を混入させない。
 - pgTAPで直接表現できないtransaction/permission/recoveryは既存NodeテストやSQLのnegativeケースを維持する。「pgTAPが成功したから全APIに異常がない」としない。
 - アプリだけでなくauth schemaも、Better Authの承認済みバージョンと対応する公式migrationで再現して照合する。
-- release bindingのfingerprintをpackagedなDDL正本と同じ方法で計算し、適用したSQL・実schema・pgschema plan差分ゼロを結合して認定する。bindingの一致だけで物理一致とみなさない。
+- candidate fingerprintはpackagedなDDL正本から計算する。物理収束は実DB catalogから最新宣言へのpgschema plan差分ゼロで判定し、候補fingerprintをDB状態の証拠にしない。
 <<<
 
 [[/SECTION]]
@@ -113,10 +113,10 @@ STATEMENT: >>>
 | DBV-002 | FK/project boundary | 他projectのparent、revision、node、assertion/evidence、ChangeSetを渡すと拒否 |
 | DBV-003 | nullable/default/check | 無効なtype/status/length/confidence/rangeに対するDB制約違反 |
 | DBV-004 | edit_operation | idempotency_key再使用と異なるpayload、同じ保存のreplay、競合、receiptが正しい |
-| DBV-005 | schema release | 欠落/改変/新しいschema、未管理object、物理drift、未収束の初期化、認証schema mismatchで停止 |
+| DBV-005 | 実DBから最新宣言へのschema plan | 未管理object、物理drift、未収束の初期化、認証schema mismatchで停止し、DBコメントや導入版記録に依存しない |
 | DBV-006 | roles/grants | 認証ロールとアプリロールが異なり、権限昇格・意図しないschema accessが拒否 |
-| DBV-007 | backup/restore | encrypted backupをisolated targetへ復元し、schema fingerprint、原稿/Revision/ownerの同一性と可用性を確認 |
-| DBV-008 | schema update | 正規の明示メンテナンスだけがnative planと必要な意味変換を適用し、到達状態が宣言的DDL・認証catalogに一致して既存データを保持する。OCI起動やimage-only更新は暗黙にschemaを変更しない |
+| DBV-007 | backup/restore | encrypted backupをisolated targetへ復元し、candidateの最新宣言へのplan、原稿/Revision/ownerの同一性と可用性を確認 |
+| DBV-008 | schema update | 正規の明示メンテナンスだけが実DBからのnative planと必要な意味変換を適用し、到達状態が宣言的DDL・認証catalogに一致して既存データを保持する。OCI起動やimage-only更新は暗黙にschemaを変更しない |
 
 各TEST-IDを [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 追跡性登録簿] に関連付け、アプリ単体/実DB/デプロイのどの層が証明するかを明確にする。
 <<<
@@ -132,7 +132,7 @@ TITLE: V-DB-03 — 実DBからのデータ辞書
 MID: bcf27678abb68066c4af91ed27fe58b4
 STATEMENT: >>>
 - tblsは合成データで隔離再構築したPostgreSQLへ**read-only**で接続し、Markdownのtable/column/PK/FK/constraintとERD、元DDLの同一性に必要なmetadataを生成する。
-- 生成物にsource SHA、schema fingerprint、auth schema version、generator version、DB versionを付与する。生成された辞書を手編集しない。
+- 生成物にsource SHA、candidate schema fingerprint、auth schema version、generator version、DB versionを付与する。生成された辞書を手編集しない。
 - tblsがtrigger/function、複合CHECK等を完全に可視化しない場合は、pg_catalog/pgTAPのcoverageを保つ。ERDの見た目だけでschema coverageとしない。
 - 実DB接続情報・実原稿・credentialを公開Pagesへ含めない。
 <<<
@@ -153,7 +153,7 @@ STATEMENT: >>>
 - schema単独の軽い構造検証、実DB操作の中間層、隔離復元の高コストな受入を分ける。未実行の層をgreenと報告しない。
 - PostgreSQL/pgTAPバイナリとimage digestのpin、schemaとtest sourceのexact-source証明、run/job/attempt/artifact digestを受入の一部にする。DBV-007は使い捨てLinux runnerのローカルrootless Podmanを直接利用し、別のDocker内Podmanイメージ・特権コンテナ・イメージtar転送は要求しない。実際のPodman versionとrootless/local状態を証跡に残し、認定は既存runner identityとsource-bound入力を照合する。source DBと復元先は同じローカルrootless Podmanを使用し、復元先は別コンテナ・volume・network noneで隔離する。PostgreSQLの固定digestと実イメージIDを照合し、他の資源に触れず、正規drillの正常/改変拒否・復元データ照合と資源cleanupを維持する。
 - schema変更PRには必ず**新旧DDL差分、破壊的変更、データ移行とバックアップ計画、関連API/MCP/UI contract、テスト、restore結果**を含める。
-- 新規版のPostgreSQLまたはpgTAPを採用する場合は、既定schema fingerprintを無言で置換しない。role/trigger/SQLの動作を再確認する。
+- 新規版のPostgreSQLまたはpgTAPを採用する場合は、candidate schema fingerprintを無言で置換しない。role/trigger/SQLの動作を再確認する。
 <<<
 
 [[/SECTION]]
@@ -168,7 +168,7 @@ MID: b85b2ed1182b42d3d6fb836ed6029a22
 STATEMENT: >>>
 物理スキーマのすべての表、列、索引、キー、制約、trigger、function、roleを所有正本へ結び付け、実DBの構造・権限・drift拒否を検証する。生成した辞書とERDは検証タスクのreport directoryに保存し、スキーマ正本やリポジトリへ書き戻さない。
 
-トランザクション、再送、明示承認、起動時の挙動は実行経路ごとのテストで検証し、pgTAPの代替にしない。独立復元では合成owner・作品の正規バックアップを隔離環境へ戻し、受領印、認証、作者と原稿・Revisionの同一性を照合する。検証データの準備は復元drillの代替にせず、本番のバックアップや資格情報は使わない。実行対象と証拠は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 追跡規約] および対象ソースに紐付くCI証拠を参照する。
+トランザクション、再送、明示承認、起動時の挙動は実行経路ごとのテストで検証し、pgTAPの代替にしない。独立復元では合成owner・作品の正規バックアップを隔離環境へ戻し、最新宣言との差分、認証、作者と原稿・Revisionの同一性を照合する。検証データの準備は復元drillの代替にせず、本番のバックアップや資格情報は使わない。実行対象と証拠は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 追跡規約] および対象ソースに紐付くCI証拠を参照する。
 <<<
 
 [[/SECTION]]

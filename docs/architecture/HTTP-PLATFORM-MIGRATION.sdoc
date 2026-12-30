@@ -127,7 +127,7 @@ MID: 1ac85228f64f93bf0508ffb777e7665d
 STATEMENT: >>>
 1. **Raw responseとSSE:** Fastify `reply.raw` / `reply.hijack` 等の処理では標準serializer/hooksを迂回し得る。SSE、Better Auth、MCP adapter、module streamingに対して、CSP/CORS/Origin、status/header、close/abort、buffer/backpressure、5秒drainの**独立した受入テスト**を要求する。
 2. **MCP RPC:** 単一JSON-RPC URLの外側でmethod/pathだけを検証してもtool/effectの権限は保証されない。SDK schemaとresource server認証、toolごとのscope/project/object/versionとサイズ/実行時間を検証し、MCPによるauthor-only approve/applyを禁止する。
-3. **Host/Origin:** 公式MCP handler任せにせず、Fastify outer ingressでDNS rebinding対策、trusted proxy/Host/Originの整合、URL encodingを検査する。
+3. **Host/Origin:** 公式MCP handler任せにせず、Fastify outer ingressでtrusted proxy/Host/Originの整合、URL encodingを検査する。
 4. **Schema serializer:** Fastifyのresponse schemaが未定義のrouteやraw応答で、出力が暗黙に検証されると主張しない。意図した2xx/4xx/5xx statusごとにresponse schemaまたは明示的な検証根拠を持つ。
 5. **認可の失敗:** 401/403/404/405/409/413/415/503の適用条件、機械可読code、存在漏えい禁止、method偽装、preflightとContent-Typeの違いをテストする。
 <<<

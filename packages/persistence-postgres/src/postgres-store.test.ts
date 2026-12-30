@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -25,13 +25,13 @@ import {
 } from '@codexia/persistence-contracts';
 import { Client, Pool } from 'pg';
 import {
+  assertPostgresSchemaConverged,
   createHostDatabasePool,
   createPostgresPersistence,
   initializeFreshPostgresSchema,
   inspectPostgresSchema,
   POSTGRES_WAIT_BUDGET,
   packagedSchemaFingerprint,
-  verifyPostgresSchema,
 } from './index.js';
 import { applyKnowledgeMerge, planKnowledgeMerge } from './knowledge-merge.js';
 
@@ -158,27 +158,26 @@ test('fresh schema initialization is repeatable and rejects untracked database o
     state: 'converged',
     fingerprint: await packagedSchemaFingerprint(),
   });
-  assert.equal(await verifyPostgresSchema(target.toString()), await packagedSchemaFingerprint());
-  await pool.query(`COMMENT ON SCHEMA public IS 'codexia-schema:sha256:${'f'.repeat(64)}'`);
-  await assert.rejects(initializeFreshPostgresSchema(target.toString()));
+  await pool.query("COMMENT ON SCHEMA public IS 'operator note'");
+  assert.equal(await assertPostgresSchemaConverged(target.toString()), await packagedSchemaFingerprint());
 });
 
-test('packaged fingerprint works without a database and verified fingerprint works on a read-only binding', () => {
+test('candidate schema fingerprint works without a database and physical assertion checks the live catalog', () => {
   const cli = fileURLToPath(new URL('../dist/schema.js', import.meta.url));
   const packaged = execFileSync(process.execPath, [cli, '--fingerprint'], {
     encoding: 'utf8',
     env: { ...process.env, CODEXIA_DATABASE_URL: '' },
   });
   assert.match(packaged, /^sha256:[a-f0-9]{64}\n$/u);
-  const verified = execFileSync(process.execPath, [cli, '--verify-fingerprint'], {
+  const verified = execFileSync(process.execPath, [cli, '--assert-converged'], {
     encoding: 'utf8',
-    env: { ...process.env, CODEXIA_DATABASE_URL: connectionString, PGOPTIONS: '-c default_transaction_read_only=on' },
+    env: { ...process.env, CODEXIA_DATABASE_URL: connectionString },
   });
   assert.equal(verified, packaged);
 });
 
-test('[TEST-DATA-004-001] read-only schema verification rejects missing, altered and newer release bindings', async t => {
-  const db = `codexia_binding_${randomUUID().replaceAll('-', '')}`;
+test('[TEST-DATA-004-001] schema convergence uses the live catalog and ignores schema comments', async t => {
+  const db = `codexia_direct_schema_${randomUUID().replaceAll('-', '')}`;
   await directPool.query(`CREATE DATABASE "${db}"`);
   const target = new URL(connectionString);
   target.pathname = `/${db}`;
@@ -187,20 +186,13 @@ test('[TEST-DATA-004-001] read-only schema verification rejects missing, altered
     await pool.end();
     await directPool.query(`DROP DATABASE "${db}"`);
   });
-  const config = { connectionString: target.toString(), options: '-c default_transaction_read_only=on' };
-  await assert.rejects(verifyPostgresSchema(config));
-  const cli = fileURLToPath(new URL('../dist/schema.js', import.meta.url));
-  const missing = spawnSync(process.execPath, [cli, '--verify-fingerprint'], {
-    encoding: 'utf8',
-    env: { ...process.env, CODEXIA_DATABASE_URL: target.toString(), PGOPTIONS: config.options },
-  });
-  assert.equal(missing.error, undefined);
-  assert.equal(missing.status, 1);
-  assert.equal(missing.stdout, '');
+  await assert.rejects(assertPostgresSchemaConverged(target.toString()));
   await initializeFreshPostgresSchema(target.toString());
-  await verifyPostgresSchema(config);
-  await pool.query(`COMMENT ON SCHEMA public IS 'codexia-schema:sha256:${'f'.repeat(64)}'`);
-  await assert.rejects(verifyPostgresSchema(config));
+  await assertPostgresSchemaConverged(target.toString());
+  await pool.query("COMMENT ON SCHEMA public IS 'operator note'");
+  await assertPostgresSchemaConverged(target.toString());
+  await pool.query('ALTER TABLE public.project ADD COLUMN unreviewed_drift text');
+  await assert.rejects(assertPostgresSchemaConverged(target.toString()));
 });
 
 test('[TEST-DATA-002-001] migrations are repeatable and document revisions stay immutable', async () => {

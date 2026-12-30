@@ -10,7 +10,6 @@ export const phases = [
   'auth_schema_verified',
   'auth_verified',
   'profile_loaded',
-  'db_schema_verified',
   'db_connected',
   'projections_verified',
   'history_verified',

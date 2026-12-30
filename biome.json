@@ -224,6 +224,63 @@
   },
   "overrides": [
     {
+      "includes": ["app/src/**/*.{ts,tsx}", "!app/src/ui/date-time.ts", "!app/src/**/*.test.{ts,tsx}"],
+      "plugins": ["./scripts/ci/biome/plugins/no-direct-date-time-format.grit"]
+    },
+    {
+      "includes": [
+        "packages/{core,contracts,http-contract,module-runtime,persistence-contracts}/src/**/*.ts",
+        "modules/*/src/**/*.{ts,tsx}",
+        "!**/*.test.{ts,tsx}",
+        "!**/*.spec.{ts,tsx}"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "pg",
+                      "pg/**",
+                      "@codexia/persistence-postgres",
+                      "@codexia/persistence-postgres/**",
+                      "better-auth",
+                      "better-auth/**",
+                      "@better-auth/**"
+                    ],
+                    "message": "Use the public ports and contracts; PostgreSQL and authentication implementations belong to their owning infrastructure boundaries."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/api/src/**/*.ts", "!packages/api/src/**/*.test.ts", "!packages/api/src/**/*.spec.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/core/src/**", "**/core/dist/**"],
+                    "message": "The API uses Core's public package exports, not its implementation or build output."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["scripts/verification/artifacts/pages-smoke.mjs"],
       "javascript": { "globals": ["RAW_NODES", "LEGEND", "nodesDS", "network"] }
     },

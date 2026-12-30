@@ -1,0 +1,12 @@
+[Unit]
+Description=Recover an interrupted Codexia backup run
+Requires=codexia-db.service
+After=codexia-db.service
+
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=%h/.config/codexia-backup/executor.env
+ExecStart=%h/.local/bin/codexia-backup-runner recover
+TimeoutStartSec=5min
+KillMode=control-group

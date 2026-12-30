@@ -264,7 +264,7 @@ def read_recovery_handoff(state_dir):
     require_fields(value["backup"], point)
     require_fields(value["target"], {
         "hostId": RAW_HASH, "clusterId": r"[1-9][0-9]{0,19}", "databaseOid": r"[1-9][0-9]{0,9}",
-        "ledgerSha256": RAW_HASH, "authSchemaSha256": "sha256:" + RAW_HASH,
+        "authSchemaSha256": "sha256:" + RAW_HASH,
         "ownerBindingSha256": "sha256:" + RAW_HASH, "settingsSha256": RAW_HASH, "secretSetSha256": RAW_HASH,
     })
     source, target = value["backup"], value["target"]
@@ -308,14 +308,6 @@ def sql(database, query):
 
 def json_sql(database, query):
     return json.loads(sql(database, query))
-
-
-def read_schema_fingerprint():
-    fingerprint = json_sql("codexia", """SELECT to_json(COALESCE(substring(
-        obj_description('public'::regnamespace, 'pg_namespace')
-        from '^codexia-schema:(sha256:[a-f0-9]{64})$'), ''));""")
-    require(isinstance(fingerprint, str) and re.fullmatch(r"sha256:[a-f0-9]{64}", fingerprint))
-    return fingerprint
 
 
 def backup_destination_active():
@@ -365,7 +357,7 @@ def machine_identity():
 
 def assert_restored_target(record, database, host_id):
     target = record["target"]
-    require(target["hostId"] == host_id and target["ledgerSha256"] == digest(database["schemaFingerprint"]))
+    require(target["hostId"] == host_id)
     require(all(target[key] == database[key]
                 for key in ("clusterId", "databaseOid", "ownerBindingSha256", "settingsSha256")))
     require(target["authSchemaSha256"] == database["authSchemaSha256"])
@@ -419,7 +411,7 @@ def revocable_rows_query():
 
 
 def require_revocation_complete(state_dir, record, observe_live=True):
-    """Publication needs the restore evidence of this operation, database and release, and no revoked row left."""
+    """Publication needs this operation's restore evidence and no revoked row left."""
     found = read_protected_record(state_dir / f"restore-{record['operationId']}.json")
     require(found is not None)
     evidence = found[0]
@@ -431,9 +423,8 @@ def require_revocation_complete(state_dir, record, observe_live=True):
         "releaseImage": record["release"]["image"],
     }
     require(isinstance(evidence, dict) and evidence.keys() == bound.keys() |
-            {"quarantinedOid", "writerStoppedEvidenceSha256", "releaseLedger", "revoked", "retainedFingerprint"})
+            {"quarantinedOid", "writerStoppedEvidenceSha256", "revoked", "retainedFingerprint"})
     require(all(evidence[key] == value for key, value in bound.items()))
-    require(digest(evidence["releaseLedger"]) == record["target"]["ledgerSha256"])
     retained = evidence["retainedFingerprint"]
     require(isinstance(retained, str) and re.fullmatch(RAW_HASH, retained))
     if observe_live:
@@ -470,7 +461,6 @@ def verify_recovery_handoff(expected_digest, operation_id, image, source_sha, lo
     database = json_sql("codexia", """SELECT json_build_object('clusterId', system_identifier::text,
         'databaseOid', (SELECT oid::text FROM pg_database WHERE datname=current_database()))
         FROM pg_control_system();""")
-    database["schemaFingerprint"] = read_schema_fingerprint()
     database["authSchemaSha256"] = read_auth_schema_fingerprint(os.environ["CODEXIA_AUTH_SCHEMA_QUERY"])
     database.update(restored_owner_settings(home / ".config/codexia-auth"))
     assert_restored_target(record, database, machine_identity())
@@ -540,7 +530,9 @@ def observe_transaction(state_dir):
                     and type(epoch.get("from")) is int and type(epoch.get("to")) is int
                     and 8 <= epoch["from"] < epoch["to"] <= 2**53 - 1
                     and re.fullmatch(full_image_pattern(), epoch.get("image", ""))
-                    and type(epoch.get("frontendPending", False)) is bool and "backupOmitted" not in data)
+                    and type(epoch.get("frontendPending", False)) is bool
+                    and (data.get("backupOmitted") is True or
+                         re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", data.get("backupRunId", ""))))
         pending_frontend = data["phase"] == "pending" and epoch is not None and epoch.get("frontendPending", False)
         change = data.get("schemaChange")
         # Committed transactions retain their change record until cleanup; only pending changes have work left to resume.
@@ -595,7 +587,7 @@ def authoring_empty():
 
 
 def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_query, auth_query, volume_layout,
-                     resume_clean=False, inspect_restored=False, held_from=None):
+                     resume_clean=False, inspect_restored=False):
     if not volumes["codexia-postgres"]:
         require(not containers["codexia-db"])
         return {"state": "absent", "authState": "absent"}
@@ -609,42 +601,22 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     if not cluster["appExists"]:
         return {"state": "missing", "authState": "absent", "clusterId": cluster["clusterId"]}
     db = json_sql("codexia", """SELECT json_build_object(
-        'schemaBindingExists', COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), 'standard public schema') <> 'standard public schema'
-          AND COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), '') !~ '^codexia-schema-migrating:',
         'authExists', EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_auth'),
         'managedSchemas', (SELECT count(*) FROM pg_namespace
-          WHERE nspname IN ('codexia_job_history','codexia_activity','codexia_speaker_state','codexia_backup')),
+          WHERE nspname IN ('codexia_job_history','codexia_activity','codexia_speaker_state')),
         'appRelations', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_toast' AND c.relkind IN ('r','p','v','m','f','S'))) ;""")
-    # A held schema change committed its steps without a receipt: the journal names the release it started from, and
-    # the certification of the same steps is what proves the database, not this observation.
-    interrupted = held_from is not None and not db["schemaBindingExists"] and db["appRelations"] > 0
-    if not db["schemaBindingExists"] and not interrupted:
-        require(not db["authExists"])
-        if db["appRelations"] == 0 and db["managedSchemas"] == 0:
-            pristine = {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
-            intent = state_dir / "owner-setup.intent"
-            if metadata(intent) is not None:
-                # A first installation that stopped before creating any object still binds the next one to its image.
-                image = private_text(intent).removesuffix("\n").split(":", 5)[-1]
-                require(re.fullmatch(full_image_pattern(), image))
-                pristine.update({"intentImage": image, "authoringEmpty": True})
-            return pristine
-        # An unbound database holding application objects is an interrupted first initialization, never a
-        # normal state. It is reported as such; only the recorded installation intent can resume it.
-        require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
-        result = {"state": "unconverged", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"],
-                  "authState": "absent"}
-        if (resume_clean and writer is None and not containers.get("codexia-api")
-                and all(metadata(state_dir / name) is None for name in (
-                    "owner-setup.installation", "owner-setup.promoted", "owner-setup.grant", "owner-setup.grant.pending"))):
-            intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
-            if intent is not None:
-                result["bootstrapIntent"] = intent
-        return result
-    schema_fingerprint = held_from if interrupted else read_schema_fingerprint()
+          WHERE n.nspname IN ('public','codexia_job_history','codexia_activity','codexia_speaker_state')
+            AND c.relkind IN ('r','p','v','m','f','S'))) ;""")
+    if db["appRelations"] == 0 and db["managedSchemas"] == 0 and not db["authExists"]:
+        pristine = {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
+        intent = state_dir / "owner-setup.intent"
+        if metadata(intent) is not None:
+            image = private_text(intent).removesuffix("\n").split(":", 5)[-1]
+            require(re.fullmatch(full_image_pattern(), image))
+            pristine.update({"intentImage": image, "authoringEmpty": True})
+        return pristine
     require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
-    result = {"state": "initialized", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"], "schemaFingerprint": schema_fingerprint,
+    result = {"state": "initialized", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"],
               "authState": "unknown", "authSchemaSha256": None, "ownerBindingSha256": None}
     if not db["authExists"]:
         result["authState"] = "legacy" if writer and writer.get("authMode") == "legacy" else "absent"
@@ -692,8 +664,12 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
         return result
     if writer and writer.get("authMode") == "better-auth":
         result.update(read_staged_owner_settings(auth_dir, writer["ownerBindingSha256"]))
-        # Reuse the existing read-only Better Auth schema/client verifier in the
-        # already running API container. Never start a setup or candidate image.
+        # The local deployment controller verifies the admitted candidate with
+        # this actual catalog and the protected active settings during planning.
+        # This raw observation does not establish that verification.
+        if os.environ.get("CODEXIA_DEFER_RUNNING_AUTH_VERIFICATION") == "true":
+            return result
+        # Remote read-only diagnostics have no admitted candidate image.
         status, _ = command(["podman", "exec", writer["containerId"], "node",
                              "/app/node_modules/@codexia/api/dist/verify-auth-clients.js"], (0, 1))
         result["authState"] = "ready" if status == 0 else "unknown"
@@ -840,15 +816,13 @@ def observe():
         # enough to rule out a clean slot, and its target is checked by writer observation.
         residue = any(os.path.lexists(p) for p in residues)
         deployed_release = residues[2]
-        # The certificate the lifecycle stored with the committed release; a record without one yields no evidence.
-        release_certificate = None
+        # The installed record is local ownership/rollback evidence, not another publication to certify.
         if metadata(deployed_release) is not None:
             record = json.loads(private_text(deployed_release), object_pairs_hook=no_duplicate_keys)
             require(isinstance(record, dict) and record.get("format") == "codexia-push-deployment/v1"
                     and re.fullmatch(full_image_pattern(), record.get("image", "")))
             if any(key in record for key in ("repository", "repositoryId", "ownerId")):
                 require(matches_repository(record))
-            release_certificate = record.get("certificate")
         storage = home / ".local/share/containers/storage"
         store = metadata(storage)
         require((store is not None) == facts["storagePresent"])
@@ -938,7 +912,19 @@ def observe():
             # which the planner hands to lifecycle recovery; recovery holds it again.
             require(stopped or (transaction or {}).get("apiEpochUpgrade"))
         if stopped:
-            backend = {"state": "held", "priorImage": held_change["priorImage"]}
+            snapshot = state_dir / "rollback-release.json"
+            require(stat.S_IMODE(metadata(snapshot).st_mode) == 0o600)
+            retained = json.loads(private_text(snapshot), object_pairs_hook=no_duplicate_keys)
+            identity = retained.get("identity")
+            require(isinstance(identity, dict) and retained.get("format") == "codexia-push-deployment/v1"
+                    and retained.get("image") == held_change["priorImage"] and retained.get("authMode") == "better-auth"
+                    and (not any(key in retained for key in ("repository", "repositoryId", "ownerId")) or matches_repository(retained))
+                    and identity.get("profile") == "full")
+            prior_unit = private_text(state_dir / "rollback-api.container")
+            settings = re.findall(r"(?m)^Environment=CODEXIA_AUTH_SETTINGS_SHA256=([a-f0-9]{64})$", prior_unit)
+            require(len(settings) == 1 and retained.get("authSettingsSha256") == settings[0]
+                    and hashlib.sha256(private_text(auth_dir / f"runtime-{settings[0]}.env").encode()).hexdigest() == settings[0])
+            backend = {"state": "held", "priorImage": retained["image"], "identity": identity}
         elif containers["codexia-api"]:
             info = command(["podman", "inspect", "--format",
                             "{{.Id}} {{.State.Running}} {{.ImageName}}", "codexia-api"])[1].split()
@@ -984,8 +970,7 @@ def observe():
                                     resume_clean=not observe_restore and lock_handle is not None and transaction is None and
                                     backend.get("state") == "absent" and not residue and
                                     not containers["codexia-api"],
-                                    inspect_restored=observe_restore and clean_restore,
-                                    held_from=(transaction or {}).get("schemaChange", {}).get("from"))
+                                    inspect_restored=observe_restore and clean_restore)
         if setup_container is not None:
             backend = observe_setup_backend(setup_unit, setup_container, database)
         if database["state"] in ("missing", "absent"):
@@ -1020,8 +1005,6 @@ def observe():
                   "transaction": transaction, "topology": topology}
         if full and database["state"] == "initialized":
             result["backupDestination"] = backup_destination_active()
-        if release_certificate is not None:
-            result["releaseCertificate"] = release_certificate
         if recovery is not None:
             record, evidence_digest = recovery
             require(h == "ready" and database["state"] == "initialized" and database["authState"] == "ready")

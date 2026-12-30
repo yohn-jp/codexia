@@ -73,35 +73,37 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
       applyContinueRequest(requested, isCurrent);
     } else {
       if (event.intent !== undefined) setReading(false);
+      // A refreshed revision does not open a new editor. Its existing selection takes precedence over the saved resume.
+      // If the text changed, ManuscriptInput's replacement already resets the old selection and history.
+      if (event.sameDocument) return;
       const resumePosition = loadWritingResume(authorScope, openedProjectId);
       const restoreResume = resumePosition?.sceneId === openedDocumentId;
-      if (restoreResume || !event.sameDocument)
-        requestAnimationFrame(() => {
-          const open = coordinator.readSession();
-          if (
-            isCurrent() &&
-            open?.document.projectId === openedProjectId &&
-            open.document.id === openedDocumentId &&
-            open.generation === openedGeneration &&
-            open.revision.id === openedRevisionId &&
-            open.markdown === openedMarkdown &&
-            editorPositionVersionRef.current === positionVersion
-          ) {
-            const editor = editorRef.current;
-            if (!editor || editor.isComposing()) return;
-            if (restoreResume && resumePosition) {
-              if (!editor.restorePosition(resumePosition)) {
-                onPositionMismatch();
-                // A position from another text cannot be reused. Reveal the new document from its own beginning.
-                editor.revealCaret();
-              }
-            } else {
-              // The editor panel body remains mounted across document changes. Reveal its new caret so the body
-              // does not keep showing the previous document's scroll offset.
+      requestAnimationFrame(() => {
+        const open = coordinator.readSession();
+        if (
+          isCurrent() &&
+          open?.document.projectId === openedProjectId &&
+          open.document.id === openedDocumentId &&
+          open.generation === openedGeneration &&
+          open.revision.id === openedRevisionId &&
+          open.markdown === openedMarkdown &&
+          editorPositionVersionRef.current === positionVersion
+        ) {
+          const editor = editorRef.current;
+          if (!editor || editor.isComposing()) return;
+          if (restoreResume && resumePosition) {
+            if (!editor.restorePosition(resumePosition)) {
+              onPositionMismatch();
+              // A position from another text cannot be reused. Reveal the new document from its own beginning.
               editor.revealCaret();
             }
+          } else {
+            // The editor panel body remains mounted across document changes. Reveal its new caret so the body
+            // does not keep showing the previous document's scroll offset.
+            editor.revealCaret();
           }
-        });
+        }
+      });
     }
   }
 

@@ -1,11 +1,51 @@
 import XCTest
 import CodexiaTransport
+import GRDB
+#if canImport(CryptoKit)
+import CryptoKit
+#else
+import Crypto
+#endif
 @testable import CodexiaEditor
 #if os(Linux)
 import Glibc
 #endif
 
 final class JournalSaveCoordinatorTests: XCTestCase {
+    func testLegacyDraftFileMigratesToTheProtectedSQLiteJournal() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let origin = URL(string: "https://api.example.test")!
+        let authorID = "author"
+        let projectID = "project"
+        let documentID = "document"
+        let seedJournal = try ProtectedDraftJournal(directory: root.appendingPathComponent("seed", isDirectory: true))
+        let seedCoordinator = try JournalSaveCoordinator(authorID: authorID, apiOrigin: origin,
+            projectID: projectID, clientID: "ios-test", journal: seedJournal,
+            api: APITransport(origin: origin).client)
+        var editor = EditorState(documentID: documentID, text: "基準稿")
+        editor.edit("未送信の確定稿")
+        let draft = try await seedCoordinator.protect(snapshot: editor.snapshot,
+            baseRevisionID: "revision-1", baseText: "基準稿")
+
+        let legacyRoot = root.appendingPathComponent("Drafts", isDirectory: true)
+        try FileManager.default.createDirectory(at: legacyRoot, withIntermediateDirectories: true)
+        let keyData = try JSONEncoder().encode([authorID, origin.absoluteString, projectID, documentID])
+        let key = SHA256.hash(data: keyData).map { String(format: "%02x", $0) }.joined()
+        let legacyFile = legacyRoot.appendingPathComponent(key).appendingPathExtension("json")
+        try JSONEncoder().encode([draft]).write(to: legacyFile, options: .atomic)
+
+        let journal = try ProtectedDraftJournal(directory: root)
+        let coordinator = try JournalSaveCoordinator(authorID: authorID, apiOrigin: origin,
+            projectID: projectID, clientID: "ios-test", journal: journal,
+            api: APITransport(origin: origin).client)
+        let recovered = try await coordinator.recover(documentID: documentID)
+
+        XCTAssertEqual(recovered?.operationID, draft.operationID)
+        XCTAssertEqual(recovered?.text, "未送信の確定稿")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacyFile.path))
+    }
+
     func testDistantEditsInLongDraftPreserveUnchangedInterior() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -184,13 +224,21 @@ final class JournalSaveCoordinatorTests: XCTestCase {
             api: APITransport(origin: origin).client)
         var editor = EditorState(documentID: "document", text: "base")
         editor.updateComposition("local manuscript かな")
-        try await coordinator.protect(snapshot: editor.snapshot, baseRevisionID: "revision-1", baseText: "base")
-        let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-        let url = try XCTUnwrap(files.first)
-        let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
-        var records = try XCTUnwrap(raw as? [[String: Any]])
-        records[0].removeValue(forKey: "compositionBaseText")
-        try JSONSerialization.data(withJSONObject: records).write(to: url, options: .atomic)
+        let protected = try await coordinator.protect(snapshot: editor.snapshot,
+            baseRevisionID: "revision-1", baseText: "base")
+        let database = try DatabaseQueue(path: root.appendingPathComponent("Codexia.sqlite").path)
+        let storedPayload = try await database.read { db in
+            try Data.fetchOne(db, sql: "SELECT payload FROM draft_records WHERE operation_id = ?",
+                arguments: [protected.operationID])
+        }
+        let payload = try XCTUnwrap(storedPayload)
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        record.removeValue(forKey: "compositionBaseText")
+        let updated = try JSONSerialization.data(withJSONObject: record)
+        try await database.write { db in
+            try db.execute(sql: "UPDATE draft_records SET payload = ? WHERE operation_id = ?",
+                arguments: [updated, protected.operationID])
+        }
 
         let recovered = try await coordinator.recover(documentID: "document")
         editor = try XCTUnwrap(recovered).restoreEditor()
@@ -266,13 +314,22 @@ final class JournalSaveCoordinatorTests: XCTestCase {
             projectID: "project", clientID: "ios-test", journal: journal, api: api)
         var editor = EditorState(documentID: "document", text: "基準稿")
         editor.edit("改変前")
-        _ = try await coordinator.protect(snapshot: editor.snapshot, baseRevisionID: "revision-1", baseText: "基準稿")
+        let protected = try await coordinator.protect(snapshot: editor.snapshot,
+            baseRevisionID: "revision-1", baseText: "基準稿")
 
-        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first)
-        let data = try Data(contentsOf: file)
-        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-        object[0]["text"] = "改ざん済み"
-        try JSONSerialization.data(withJSONObject: object).write(to: file, options: .atomic)
+        let database = try DatabaseQueue(path: root.appendingPathComponent("Codexia.sqlite").path)
+        let storedPayload = try await database.read { db in
+            try Data.fetchOne(db, sql: "SELECT payload FROM draft_records WHERE operation_id = ?",
+                arguments: [protected.operationID])
+        }
+        let payload = try XCTUnwrap(storedPayload)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        object["text"] = "改ざん済み"
+        let updated = try JSONSerialization.data(withJSONObject: object)
+        try await database.write { db in
+            try db.execute(sql: "UPDATE draft_records SET payload = ? WHERE operation_id = ?",
+                arguments: [updated, protected.operationID])
+        }
 
         do {
             _ = try await coordinator.recover(documentID: "document")

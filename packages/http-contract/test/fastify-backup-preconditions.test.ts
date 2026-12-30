@@ -97,20 +97,24 @@ test('generated backup status schema serializes unset recovery observations with
 test('generated backup draft schema requires If-Match and serializes the stale revision error', async t => {
   const url = '/api/console/backups/config/draft';
   const payload = {
-    provider: 'aws-s3',
+    provider: 's3-compatible',
     region: 'ap-northeast-1',
+    endpoint: 'https://backup.example.test',
+    resticPassword: 'R'.repeat(43),
     bucket: 'backup-example',
     prefix: 'codexia',
     credentialMode: 'operator-role',
     offVmPolicy: 'required',
   };
   const config = {
-    provider: 'aws-s3',
+    provider: 's3-compatible',
     endpoint: null,
     region: payload.region,
     bucket: payload.bucket,
     prefix: payload.prefix,
     credentialConfigured: true,
+    scheduleWindowAvailable: false,
+    googleDriveAvailable: false,
     revision: 3,
   };
   const staleRevision = { error: 'The backup configuration revision changed', code: 'STALE_REVISION', details: { revision: 2 } };

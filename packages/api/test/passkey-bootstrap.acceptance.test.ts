@@ -12,7 +12,7 @@ import { createPostgresPersistence, initializeFreshPostgresSchema, inspectPostgr
 import { type Browser, type BrowserContext, type CDPSession, chromium, expect, type Page } from '@playwright/test';
 import type { LightMyRequestResponse } from 'fastify';
 import { Pool } from 'pg';
-import { verifyAuthSchema } from '../src/auth-schema.js';
+import { authSchemaFingerprint, verifyAuthSchema } from '../src/auth-schema.js';
 import { type BetterAuthRuntimeConfig, createBetterAuthRuntime } from '../src/better-auth.js';
 import { JobHistoryStore } from '../src/job-history-store.js';
 import { migrateBetterAuth } from '../src/migrate-auth.js';
@@ -759,8 +759,34 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   assert.equal(introspectionClient.client_id, bootstrapConfig.oauthIntrospectionClientId);
   await oauthRuntime.assertRegisteredClients(owner.id);
   await oauthRuntime.verifyIntrospectionCredentials();
-  const admitted = runPackageCli('verify-auth-clients', [], { ...migrationEnvironment, CODEXIA_OAUTH_OWNER_SUBJECT: owner.id });
+  const admittedEnvironment = { ...migrationEnvironment, CODEXIA_OAUTH_OWNER_SUBJECT: owner.id };
+  const admitted = runPackageCli('verify-auth-clients', [], admittedEnvironment);
   assert.equal(admitted.status, 0, 'a compatible schema and registered clients pass read-only deployment verification');
+  // A protected plan can bind a different source catalog without relaxing the client/Owner checks.
+  await adminPool.query('CREATE INDEX candidate_auth_source_fixture_idx ON codexia_auth."user" (name)');
+  try {
+    const observed = await authSchemaFingerprint(oauthRuntime.pool);
+    const expected = ['--expected-auth-catalog-sha256', observed];
+    assert.notEqual(runPackageCli('verify-auth-clients', [], admittedEnvironment).status, 0);
+    assert.equal(runPackageCli('verify-auth-clients', expected, admittedEnvironment).status, 0);
+    assert.notEqual(
+      runPackageCli('verify-auth-clients', ['--expected-auth-catalog-sha256', `sha256:${'0'.repeat(64)}`], admittedEnvironment).status,
+      0,
+    );
+    assert.notEqual(
+      runPackageCli('verify-auth-clients', expected, { ...admittedEnvironment, CODEXIA_OAUTH_OWNER_SUBJECT: 'wrong-owner' }).status,
+      0,
+    );
+    assert.notEqual(
+      runPackageCli('verify-auth-clients', expected, {
+        ...admittedEnvironment,
+        CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET: 'wrong-introspection-secret-over-32-bytes',
+      }).status,
+      0,
+    );
+  } finally {
+    await adminPool.query('DROP INDEX codexia_auth.candidate_auth_source_fixture_idx');
+  }
 
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');

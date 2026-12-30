@@ -7,12 +7,7 @@ import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import { ModuleRuntime, type ModuleRuntimeOptions, type WorkerJobLifecycleSnapshot } from '@codexia/module-runtime';
 import { type Persistence, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
-import {
-  createHostDatabasePool,
-  createPostgresPersistence,
-  type PostgresPersistence,
-  verifyPostgresSchema,
-} from '@codexia/persistence-postgres';
+import { createHostDatabasePool, createPostgresPersistence, type PostgresPersistence } from '@codexia/persistence-postgres';
 import Fastify, { type FastifyError, type FastifyInstance, type HTTPMethods } from 'fastify';
 import type { Pool } from 'pg';
 import { WebSocketServer } from 'ws';
@@ -56,7 +51,6 @@ import { createPostgresSpeakerState } from './speaker-state-store.js';
 export {
   inspectPostgresSchema,
   packagedSchemaFingerprint,
-  verifyPostgresSchema,
 } from '@codexia/persistence-postgres';
 
 const BETTER_AUTH_HTTP_ROUTES = [
@@ -483,6 +477,14 @@ function createApiServer(
         try {
           if (mutation && !admitted.isBearer) await admitted.commit(run);
           else await run();
+          const projectMutation =
+            mutation &&
+            contract &&
+            (contract.url === '/api/projects' ||
+              contract.url.startsWith('/api/projects/') ||
+              contract.url.startsWith('/api/v1/persistence/projects/'));
+          if (projectMutation && reply.statusCode >= 200 && reply.statusCode < 300)
+            projectEventStreams.publish('event: project-changed\ndata: {}\n\n');
         } catch (error) {
           if (reply.raw.headersSent || reply.sent) {
             reply.raw.destroy(error instanceof Error ? error : undefined);
@@ -895,9 +897,6 @@ async function postgresPersistenceOptions() {
   if (!connectionString) {
     throw new Error('CODEXIA_DATABASE_URL is required for Codexia authoring');
   }
-  // A healthy connection alone cannot prove that this image supports the deployed schema.
-  await verifyPostgresSchema(connectionString);
-  startupMark('db_schema_verified');
   const persistence = createPostgresPersistence(connectionString);
   try {
     await persistence.checkHealth();

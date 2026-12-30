@@ -1,3 +1,4 @@
+import { codePointLength } from '@codexia/contracts';
 import { splitIntoSentenceOffsets } from '@codexia/module-nlp';
 import { isDialogue } from '../dialogueDetection.js';
 import { extractEnding, normalizeEnding } from '../sentenceEnding.js';
@@ -122,12 +123,12 @@ function evaluateSentenceLengthRule(text: string, rule: SentenceLengthRule): Lin
   const warnings: LintWarning[] = [];
 
   for (const { sentence, start, end } of splitIntoSentencesWithOffsets(text)) {
-    const trimmed = sentence.trim();
-    if (trimmed.length <= rule.maxLength) continue;
+    const charCount = codePointLength(sentence.trim());
+    if (charCount <= rule.maxLength) continue;
     warnings.push({
       ruleId: rule.id,
       kind: 'sentence_length',
-      message: rule.message ?? `${rule.description ?? '一文'}が${rule.maxLength}字を超えています（${trimmed.length}字）。`,
+      message: rule.message ?? `${rule.description ?? '一文'}が${rule.maxLength}字を超えています（${charCount}字）。`,
       offset: start,
       length: end - start,
       excerpt: sentence,

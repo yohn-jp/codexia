@@ -1,16 +1,23 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { verifyAuthSchema } from './auth-schema.js';
+import { authSchemaFingerprint, verifyAuthSchema } from './auth-schema.js';
 import { CODEXIA_IOS_REDIRECT_URI, createBetterAuthRuntime } from './better-auth.js';
 import { assertAuthMigrationDatabaseIdentity, readBetterAuthMigrationConfig } from './migrate-auth.js';
 import { installedSetupOwner } from './owner-setup-store.js';
 
-export async function verifyBetterAuthClientRegistrations(): Promise<void> {
+export async function verifyBetterAuthClientRegistrations(expectedAuthCatalogSha256?: string): Promise<void> {
+  if (expectedAuthCatalogSha256 !== undefined && !/^sha256:[a-f0-9]{64}$/u.test(expectedAuthCatalogSha256)) {
+    throw new Error('Invalid expected Auth catalog fingerprint');
+  }
   const config = readBetterAuthMigrationConfig();
   const runtime = createBetterAuthRuntime({ ...config, readOnlyDatabase: true });
   try {
     await assertAuthMigrationDatabaseIdentity(runtime.pool);
-    await verifyAuthSchema(runtime.pool);
+    if (expectedAuthCatalogSha256 === undefined) {
+      await verifyAuthSchema(runtime.pool);
+    } else if ((await authSchemaFingerprint(runtime.pool)) !== expectedAuthCatalogSha256) {
+      throw new Error('Auth catalog differs from the reviewed source observation');
+    }
     await installedSetupOwner(runtime.pool, config.ownerSubject);
     const [iosClientId] = config.ownerClientIds;
     if (!iosClientId || config.ownerClientIds.length !== 1) {
@@ -29,7 +36,14 @@ export async function verifyBetterAuthClientRegistrations(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  await verifyBetterAuthClientRegistrations();
+  const args = process.argv.slice(2);
+  if (args.length === 0) await verifyBetterAuthClientRegistrations();
+  else if (args.length === 2 && args[0] === '--expected-auth-catalog-sha256' && args[1]) {
+    // The protected deployment engine supplies the source catalog bound to its approved plan.
+    await verifyBetterAuthClientRegistrations(args[1]);
+  } else {
+    throw new Error('Unexpected Auth verification arguments');
+  }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {

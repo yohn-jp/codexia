@@ -116,7 +116,7 @@ export function validatePushDeploymentCertificate(certificate, expectedMainSha, 
 export function assertPushDeploymentAdmission(
   certificate,
   installedValue,
-  { expectedMainSha, deployedUiEpoch, context, schemaChangeApproved = false, apiEpochUpgradeApproved = false },
+  { expectedMainSha, deployedUiEpoch, context, apiEpochUpgradeApproved = false },
 ) {
   const admitted = validatePushDeploymentCertificate(certificate, expectedMainSha, context);
   const { producer, identity: candidate, image: candidateImage, verifiedMainSha, verifyRun } = admitted;
@@ -131,7 +131,6 @@ export function assertPushDeploymentAdmission(
     candidateImage,
     installedImage: installedValue.image,
     deployedUiEpoch,
-    schemaChangeApproved,
     apiEpochUpgradeApproved,
   });
   return Object.freeze({
@@ -158,7 +157,7 @@ function runCli() {
     !uiEpochValue ||
     !path.isAbsolute(certificatePath) ||
     !/^[1-9][0-9]*$/u.test(uiEpochValue) ||
-    approvals.some(value => !['database-schema-change', 'api-epoch-upgrade'].includes(value))
+    approvals.some(value => value !== 'api-epoch-upgrade')
   ) {
     throw new Error('Usage: validate.mjs --admit /absolute/certificate.json <installed-json-base64> <main-sha> <ui-epoch> [approval...]');
   }
@@ -168,8 +167,6 @@ function runCli() {
     expectedMainSha,
     deployedUiEpoch: Number(uiEpochValue),
     context: targetFromEnvironment(process.env),
-    // The playbook passes only what the approved Deployment plan granted.
-    schemaChangeApproved: approvals.includes('database-schema-change'),
     apiEpochUpgradeApproved: approvals.includes('api-epoch-upgrade'),
   });
   console.log(`Admitted certified image ${admitted.image} for verified main ${admitted.verifiedMainSha}.`);

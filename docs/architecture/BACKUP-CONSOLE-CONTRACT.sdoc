@@ -12,12 +12,12 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 4d894a40d11383e320294292729b533a
 STATEMENT: >>>
-**種別: 採用済みの機能・安全設計。** 本書は `/console/backups` の**運用設定・S3保管先・ジョブ要求・監視**についての責務境界、バックエンド契約、受入条件を所有する。画面のIDと操作は [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面操作カタログ]、状態遷移図は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態図]、権限の正本は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約]、生成する暗号化アーティファクトと実復旧は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧]、初期配備/更新とhost lockは [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push型の配備] に従う。
+**種別: 採用済みの機能・安全設計。** 本書は `/console/backups` の**運用設定・Restic保存先・実行要求・監視**についての責務境界、バックエンド契約、受入条件を所有する。画面のIDと操作は [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面操作カタログ]、状態遷移図は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態図]、権限の正本は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約]、生成する暗号化アーティファクトと実復旧は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧]、初期配備/更新とhost lockは [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push型の配備] に従う。
 
-対象は**単一ownerのインストール**。BKC-001〜010のAPIとexecutorはオペレーターによる明示的な設定で有効になる。導入条件と運用手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, バックアップ管理画面の設定] を参照。
+対象は**単一ownerのインストール**。BKC-001〜010のAPIと固定型実行境界はR6で休止状態として配備する。導入条件と運用手順は [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, バックアップ管理画面の設定] を参照。
 
 Desktop Web の OWNER-SESSION 向け画面は、バックアップ先の指定、検証、有効化、保全状態と証拠の参照に対応する。
-実 S3 での保全および独立復旧の運用受入には、それぞれの環境での証拠を要する。
+実providerでの保全および独立復旧の運用受入には、それぞれの環境での証拠を要する。
 ownerセッション/公開HTTP APIはOPERATOR、SSH、Ansible、Podman、PG管理者、S3 bucket管理者の資格ではない。**本番DBの復元、任意コマンド実行、IAM/Object Lock変更、秘密鍵の読取、保全済みオブジェクトの削除を管理画面に提供しない。**
 <<<
 
@@ -29,18 +29,18 @@ TITLE: 配備との一意の責務分担
 [TEXT]
 MID: 6d391c8a329151d8a394d3377150116e
 STATEMENT: >>>
-純新規R4〜R6ではバックアップ先、保存資格、復号鍵、復元証拠を要求しない。R6が通常Consoleを利用可能にする。配備運用者は必要な既存backup実行主体と運用schemaを既存Ansible/認定成果物で配備する（独自の手製bundleや新Environmentは作らない）。所有者はACTIVE後に本画面で保存先・資格・scheduleを設定し、手動保全を実行する。復旧担当は別ホストで復元を実証して運用受入に進む。詳細の時点・責務は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番配備のライフサイクル] に従う。
+純新規R4〜R6ではバックアップ先、保存資格、復号鍵、復元証拠を要求しない。R6が通常Consoleと未設定の保全制御面を利用可能にする。既存の保護policyは上書きしない。新規の明示的Owner管理policyではOwnerの再認証済みdraft revisionが保存先境界の正本となる。空allowlistは暗黙全許可を意味しない。配備運用者は必要な既存Ansibleで制限付き実行主体とRestic/rcloneを配備する（独自の手製bundleや新Environmentは作らない）。所有者はACTIVE後に本画面で保存先・資格・scheduleを設定し、手動保全を実行する。復旧担当は別ホストで復元を実証して運用受入に進む。詳細の時点・責務は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番配備のライフサイクル] に従う。
 
 | 対象 | 正本・実行主体 | Webからの許可 |
 | --- | --- | --- |
 | ローカル暗号化バックアップ生成・writer quiesce・host lock・rollback | 現行 `deploy/backup/backup.sh` とAnsible push運用 | 表示／限定ジョブ要求のみ。公開WebでVMを操作しない |
-| ローカルステージングディレクトリ、age受取公開鍵、復号秘密鍵、Podman DB/role | OPERATOR保護設定、復旧ホスト | 表示は秘匿値を除く能力・状態だけ。変更不可 |
-| S3互換のoff-VM保存先の**希望設定** | ownerが入力するconsole設定（保護された業務外運用schema） | draft作成・変更・接続試験・有効化・停止 |
-| 実際に適用したS3設定・credential・バックアップ実行結果 | 独立した権限のバックアップexecutorとdurable receipt | 隔離された読み取りAPIで結果を再取得 |
-| AWS S3／互換storeの実bucket/IAM/versioning/Object Lock/retention | operator/provisioned provider policy | 読取・検査した能力を表示。providerの管理権限や削除権限をWebへ渡さない |
+| Restic保護設定、独立復元情報、Podman DB/role | 保護設定、独立復旧ホスト | 表示は秘匿値を除く能力・状態だけ。変更不可 |
+| S3互換のoff-VM保存先の**希望設定** | ownerが入力するConsoleの保護設定 | draft作成・変更・接続試験・有効化・停止 |
+| 実際に適用したS3設定・credential・バックアップ実行結果 | 独立した実行権限とRestic snapshot/systemd | 隔離された読み取りAPIで結果を再取得 |
+| 外部資源の実bucket・IAM・保持/削除耐性 | operator/provisioned provider policy | 読取・検査した能力を表示。providerの管理権限や削除権限をWebへ渡さない |
 | 災害復旧・本番DB復元 | 独立復旧hostと別途承認済みOPERATOR手順 | 説明・復元確認証拠の表示のみ。本番restore実行ボタンなし |
 
-**競合解決:** ローカルstagingパスはVMの保護設定とし、GitHub Environmentのbackup入力にはしない。WebのS3設定でローカルパス/Ansible inventoryを上書きしない。現行v4の `database.dump.age`、`manifest.age`、`SHA256SUMS`を一度だけ生成し、executorが**active revisionとして確定したS3設定**をバックアップ開始時に読み取って暗号文を遠隔保管する。設定変更は進行中のジョブに遡及適用せず、各run receiptに採用revisionを固定する。通常Backend更新時は、S3必須指定の場合、アップロード・再取得照合が完了するまでadmissionを成功としない。純新規の初回activationとは別である。S3接続失敗時に別の保存先へ暗黙フォールバックしない。
+**競合解決:** 保護設定・revisionは一意とし、実行中の設定に遡及しない。Resticは製品DBの単一dumpを保全する。新規と更新の承認境界は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ] に従い、設定済みの接続失敗は別保存先へ暗黙fallbackしない。
 <<<
 
 [[SECTION]]
@@ -51,22 +51,7 @@ TITLE: VM 内での executor 配備
 [TEXT]
 MID: d0725335496c679d27bb735010196178
 STATEMENT: >>>
-配備運用者は既存 Ansible と認定済み Full イメージから既存 executor を配備する。
-systemd の user service はこの executor を監視する。
-API、定期実行、R8 保全は既存の operation/run journal と共有 host lock の境界に従う。
-実行枠と定期スロットの取得は executor が担う。
-
-host executor の PostgreSQL 接続は、専用の private Unix socket を第一候補として隔離環境で検証する。
-専用 DB ログインと SCRAM を使用し、共有ディレクトリは PostgreSQL と承認済み host 実行主体に限定する。
-API コンテナは既存の内部 TCP 経路と専用 API ログインを使う。
-rootless Podman の UID 対応と実効権限、既存の管理コマンド、再起動後の動作が条件を満たさない場合に限り、loopback TCP を比較する。
-PostgreSQL のポートを外部に公開しない。
-
-DB 管理者は既存の運用 schema、DDL、role の所有を保持する。
-二つの専用ログインは、それぞれ既存の `codexia_backup_api` と `codexia_backup_executor` の実効権限に制限する。
-API には保護された policy と封印公開鍵、executor には必要な封印解除鍵と保管先へのアクセスを渡す。
-既存 ACTIVE 環境の配備再実行では role、鍵、設定と journal を維持し、不明な不一致を検出したら停止する。
-接続認証・リリース同定・再起動時の隔離検証は既存の配備・検証契約に従う。
+既存Ansibleで標準Restic/rcloneと制限付き実行主体を宣言配備する。systemd service/timer/journalが実行、snapshotが保存結果の正本となる。APIはOwner/Passkey/CSRF/revisionを検証し、固定型操作を要求する。host lock・OS上の専用実行identity・秘密の分離を維持する。APIコンテナへ任意systemd/Podman/SSH権限を渡さない。常駐queue executorと実行結果を二重に記録するDB state machineは設けない。
 <<<
 
 [[/SECTION]]
@@ -81,13 +66,13 @@ TITLE: 受理するS3設定の契約
 [TEXT]
 MID: b190ff298eb71635c4bf3b29dcdf90ef
 STATEMENT: >>>
-インストールごとに**最大1つのactive S3 off-VM保存先**と、更新のためのdraftを許可する。複数destの同時組替え/自動複製は対象外。既存ローカルstagingは残す。
+インストールごとに**最大1つのactive Restic保存先**と、変更候補のdraftを許可する。複数dest同時組替え/自動複製は対象外。
 
 | フィールド | 入力・制約 |
 | --- | --- |
-| provider | `aws-s3` または `s3-compatible` |
-| endpoint | AWS選択時はregionから固定の公式endpointを導出する。互換先は運用者が承認した**正規HTTPS Origin**のみ。URLのuserinfo、query、fragment、リダイレクトを拒否する。宛先と送信経路の拘束は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-decision-and-trust-boundaries, 通信・信頼の境界]に従う |
-| region / bucket / prefix | 非空の正規化値。bucket/prefixは固定したallowlist・権限境界を越えない。prefixに `..`、先頭 `/`、制御文字、別環境の領域を含めない |
+| provider | `s3-compatible`（R2を含む固定HTTPS Origin。AWS自動endpoint構成は別途検証するまで対象外） |
+| endpoint | S3互換先はOwnerが再認証して明示承認した**正規HTTPS Origin**のみ。URLのuserinfo、query、fragment、リダイレクトを拒否する。宛先と送信経路の拘束は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-decision-and-trust-boundaries, 通信・信頼の境界]に従う |
+| region / bucket / prefix | 非空の正規化値。bucket/prefixは承認したrevision・権限境界を越えない。prefixに `..`、先頭 `/`、制御文字、別環境の領域を含めない |
 | addressing | path-style / virtual-hosted-style。providerとTLSホスト名に適合する組合せのみ |
 | credentialMode | `operator-role` または `sealed-access-key`。前者はoperatorが明示的にpreprovisionしたservice identityのみ。後者は画面から**一回だけwrite-only**で資格情報を提出する |
 | offVmPolicy | `required` または `secondary`。requiredの場合にはS3の保全未成立はdeploymentを停止。secondaryでも代替の独立オフVM保全が証明されない場合、DRの「保護済み」と表示しない |
@@ -97,7 +82,7 @@ STATEMENT: >>>
 
 `sealed-access-key`はHTTPSの入力フォームからAPIへ送るが、**ブラウザー永続領域、URL、応答、監査ログ、アプリの通常DB roleに平文保存しない**。APIはoperatorが用意したバックアップexecutor公開鍵で資格情報をsealed envelopeにし、専用の制限付き運用schemaへ格納する。秘密鍵はAPIの実行identityと分離してrootless executorにのみ配布する。資格情報は**読み戻し不可**とし、更新・失効・鍵ローテーションを専用operationで扱う。schemaの設置は正式な宣言的schema収束（pgschema）とrole権限検査に従い、起動時の暗黙migrationをしない。**業務原稿のCore PostgreSQL tablesを設定ストアとして流用しない。** 同じPGクラスタ内の運用schemaを利用しても原稿の第二正本は作らない。
 
-S3互換endpointへのprobeと転送は、専用executorが行う。未承認のサービス、内部の管理入口やメタデータサービス、任意のプロキシ、別bucket/prefixへの要求を拒否する。SDKの自動retryも同じobject key・checksumに制約する。
+固定S3互換endpointへのprobeと転送は、Restic native S3を利用する。SDKが接続先を再生成するAWS特有のregion/endpointは対象外。承認済みHTTPS OriginのTLS証明書を検証し、リダイレクト追従を許可しない。明示された資格とregion、path-styleのbucket/prefixに限定し、環境から別資格、Assume Role、メタデータ資格、プロキシを継承しない。DNSの完全性・経路制御はインフラの責務とし、IP固定は行わない。
 <<<
 
 [[/SECTION]]
@@ -110,20 +95,20 @@ TITLE: Web APIの目標契約
 [TEXT]
 MID: 46c5f53ad5173728fb564390c62800d7
 STATEMENT: >>>
-**BKC-001〜010はoperatorによる明示的な有効化が必要。** `/api/console/backups/*` はCloudflare Tunnelを経由するFastify上の**OWNER-SESSION専用のcookie/CSRF保護経路**。OWNER-API bearer、MCP bearer、SETUP、ANON、SHARE-READER、EDGE-CIには権限を与えない。fresh reauthenticationはcredentialの登録/再設定、activate、disable、手動バックアップ要求時に**API側で**検査する。新しい外部管理APIやshell実行RPCは作らない。
+**BKC-001〜010はR6完了後に利用できる。** `/api/console/backups/*` はCloudflare Tunnelを経由するFastify上の**OWNER-SESSION専用のcookie/CSRF保護経路**。OWNER-API bearer、MCP bearer、SETUP、ANON、SHARE-READER、EDGE-CIには権限を与えない。fresh reauthenticationはcredentialの登録/再設定、activate、disable、手動バックアップ要求時に**API側で**検査する。新しい外部管理APIやshell実行RPCは作らない。
 
 | 要求ID | 行為・意味 | 必須の拒否条件 |
 | --- | --- | --- |
 | BKC-001 | active revision、有効・劣化状態、最後に確認したオフVM保全、復元演習の有無・日時、stagingの非機密状態を参照できる。未観測を成功として扱わない | 認可範囲外、資格情報の露出 |
 | BKC-002 | active/draft、版、資格設定の有無だけを参照できる | 資格、秘密値、署名済みS3 URLの露出 |
-| BKC-003 | 対象revisionの一致と入力の妥当性を確認してdraftを保存する。秘密値はwrite-only | 古いrevision、無効な入力、認可範囲外、operator allowlist外、送信中の二重操作 |
-| BKC-004 | draft revisionを固定してexecutorにS3検査を要求する。probeは専用一時keyでPUT/GET/照合し、検査後は権限に応じて安全に片付ける | 未設定・古いrevision、実運用prefixの既存object上書き、未知endpoint、資格失効 |
+| BKC-003 | 対象revisionの一致と入力の妥当性を確認してdraftを保存する。秘密値はwrite-only | 古いrevision、無効な入力、認可範囲外、承認済み保存先の境界外、送信中の二重操作 |
+| BKC-004 | draft revisionを固定してexecutorにrepository検査を要求する。標準Restic checkで照合する | 未設定・古いrevision、実運用prefixの既存object上書き、未知endpoint、資格失効 |
 | BKC-005 | 指定したprobeの状態と証拠分類を資格情報なしで参照できる | 他owner・別run、不明ID、安全情報を超える例外の露出 |
 | BKC-006 | draft revisionと合格したprobeの一致、fresh再認証、再承認を確かめてactiveへの適用を要求する。受付は有効化成功ではない | 古いrevision、未検証・失効したprobe、認可範囲外、実policyと矛盾 |
 | BKC-007 | オフVM保護を失う影響を明示確認して無効化を要求する | 代替保全のない必須DRの無効化、遠隔object削除要求 |
-| BKC-008 | maintenance windowとwriter停止の確認後、手動保全をdurable queueへ要求する。受付はバックアップ成功ではない | 重複request identity、lock競合、未承認のlive writer停止、executor不在 |
-| BKC-009 | 実行履歴、source/version、active revision、phase、manifest digest、オフVM保全の確認、詳細エラー区分をマスキングして参照できる | 未存在・他identity、receiptのない成功、秘密の露出 |
-| BKC-010 | 復元演習の最終成功・対象と不足条件を参照できる。実復旧はOPERATOR手順への導線だけとする | Webからの本番復元、age private keyダウンロード、VM操作 |
+| BKC-008 | maintenance windowと固定されたrevisionを確認して手動保全を要求する。受付はバックアップ成功ではない | 重複request identity、lock競合、未承認のlive writer停止、executor不在 |
+| BKC-009 | systemd実行結果、active revision、snapshot ID、オフVM保全の確認、詳細エラー区分をマスキングして参照できる | 未存在・他identity、receiptのない成功、秘密の露出 |
+| BKC-010 | 復元演習の最終成功・対象と不足条件を参照できる。実復旧はOPERATOR手順への導線だけとする | Webからの本番復元、Restic復元秘密ダウンロード、VM操作 |
 
 既知の対象revision、明示確認、probeやmaintenance windowの指定は上記の操作の意味に従う。未知のリクエスト項目は受け付けない。同じ冪等キーで同じ入力を再送したときは同じ受付結果を返し、異なる入力は拒否する。タイムアウト・応答不明時は受付を再照会し、二重実行しない。資格・endpoint・バケット詳細は応答とログで安全にマスキングする。未認証、権限不足、存在隠蔽、稼働状態不整合、revision不一致、入力不正、頻度超過、executor/DB/S3停止を区別する。
 
@@ -140,31 +125,7 @@ TITLE: 実行状態と保護境界
 [TEXT]
 MID: 5d250fe527d0f3811fc3eed3ecd41fcb
 STATEMENT: >>>
-```text
-Cloudflare Workers /console/backups (OWNER-SESSION)
-                |
-        Fastify /api/console/backups/*
-           config/version/CSRF/fresh reauth
-                |
-       専用PostgreSQL運用schema
-       draft/active・sealed credentials・job/receipt
-                |
-       rootless backup executor (公開portなし)
-       制限付きDB roleと独立secret key
-           /              \
-host lock + backup.sh     S3 probe/upload/download
-API/Tunnel quiesce        allowlisted HTTPS egress
-          \               /
-           verifiable receipt
-                   |
-       GET status/runs/recovery to owner
-```
-
-- owner APIは**希望する設定**とbounded command（probe/backup）をdurable requestとして記録するだけ。host lock・Podman・Ansible・実S3副作用はoperatorが導入したexecutorが行う。任意コマンド名、bash引数、任意path、任意S3 URL・HTTPヘッダーをブラウザーから受け取らない。
-- backup executorは**第二のデプロイコントローラーではない**。既存`backup.sh`とhost lockを再利用し、現在のrun tokenで明示された保全処理だけを許可する。deploy pipelineと手動・scheduled jobは同じexclusive host lockを使い、書込中に別バックアップが走らない。
-- writerをquiesceする必要があるmanual/scheduled backup中はAPI/Tunnelが一時停止し、Webはジョブ受付後に接続を失い得る。UIは保存済みrun IDを保持し、サービス復帰後に結果を再取得する。「接続が切れた＝失敗/成功」と推定しない。クライアントの原稿下書きと異なる。
-- interrupted/timeout時には、既存deploymentのロック・サービス復旧不変条件を維持。復旧と結果確認が済まない限りrunを`SUCCEEDED`にしない。副作用完了とAPI通知の順序を逆転させない。
-- 本番S3にuploadしたことをrestore可能性の唯一証拠にしない。**独立した復旧hostでのdrill receipt**、外部保護したage鍵/backup receipt/認証role/secretsの可用性を別々に照合する。
+Owner向けFastify APIは設定と固定型操作だけを受理し、制限付きhost実行主体へ渡す。任意shell/path/endpoint・権限委譲は禁止。systemdは実行と結果、Resticは実snapshotと健全性を所有する。UIは接続断・受付・実行結果を混同せず、同じ実行identityで再取得する。手動・定期・R8のhost lock・writer静止・ゲート復旧を共有する。独立復元の成立はsnapshot取得だけで判断しない。
 <<<
 
 [[SECTION]]
@@ -175,13 +136,7 @@ TITLE: 復元した journal からの再開
 [TEXT]
 MID: 4392cd05c7498751002f8a01383d11b8
 STATEMENT: >>>
-独立復元と照合の間は、復元先の executor を停止する。
-元の executor が停止または書込み経路から遮断されたことを確認し、共有 host lock の下で既存 journal を独立した復旧証拠と照合する。
-復元された `QUEUED`、`RUNNING`、結果不明の処理や期限切れの定期スロットは自動再実行しない。
-一致する独立 receipt で転送を確認できた場合は元の run に結果を記録し、独立復元の結果は別の証拠で記録する。
-外部の副作用を確認できない場合は結果不明の履歴を保持し、既存 journal に照合結果と判断を記録する。
-未解決の処理がなく、保存先、設定 revision、鍵、policy が有効なことを確認した後、worker の再開を許可する。
-以後の処理には新規の承認済み要求または次の適格な定期スロットを使う。
+復元先と元の実行主体を停止またはfenceし、host lockで排他する。復元時に旧ジョブを自動再実行しない。実repository/snapshotとsystemd結果、外部独立復元情報を照合し、不明な結果は不明のまま保持する。設定・資格・実行境界が一致してから新規の明示要求または次回定期処理を許可する。
 <<<
 
 [[/SECTION]]
@@ -214,12 +169,12 @@ STATEMENT: >>>
 | ID | 独立の検証義務 |
 | --- | --- |
 | BKC-T01 | owner/ANON/SETUP/OWNER-API/MCP/SHARE/EDGE-CIで10 operationを交差試験し、許可対象外はfail-closed。CSRF、Origin、fresh reauthをAPI側で証明 |
-| BKC-T02 | AWS S3と互換providerに対し、allowlist・TLS・redirect拒否・DNS rebinding・metadata SSRF・bucket/prefix越境を否定テスト |
+| BKC-T02 | R2および固定S3互換providerに対し、allowlist・TLS本人性・別Origin redirect拒否・暗黙資格取得の禁止・bucket/prefix越境を確認 |
 | BKC-T03 | draft revision競合/古いprobe、二重activate/timeout/retryは実行を重複させず、完了結果を再取得。機密値は保存後に読み返せない |
-| BKC-T04 | OPERATORが保護設定したlocal stagingとage鍵がUI入力によって置換されない。復元秘密鍵とS3資格が公開UI、CI、ログ、MCPに露出しない |
-| BKC-T05 | backup.shのartifact一式をS3送信・照合。ETagのみで合格としない。外部独立receiptと暗号文digestが一致しないと失敗 |
+| BKC-T04 | 保護されたRestic設定・復元情報が任意のUI入力で上書きされない。Restic passwordとprovider資格が公開UI、CI、ログ、MCPに露出しない |
+| BKC-T05 | backup.shの実snapshotを取得してrepository ID・snapshot ID・DB fingerprintを照合する |
 | BKC-T06 | 手動/定期ジョブとdeployが同じhost lockを競合して安全停止。writer quiesce、API/Tunnel復帰、中断回復を実ホストfixtureで検証 |
-| BKC-T07 | 必須S3障害時のdeployment停止、secondary障害時の別保管証明、不明/未設定時のDR未認定を確認 |
+| BKC-T07 | 設定済み失敗時・未設定未承認時の更新停止、未設定明示承認時の通常更新を確認 |
 | BKC-T08 | 使い捨てDB/S3互換fixtureで異常系を検証。独立restore hostで暗号文取得→復号→PostgreSQLのデータ・schema・認証整合とAPI readinessを証明 |
 | BKC-T09 | Desktopとコンソールの直接URL・戻る操作、キーボード操作・320 CSS pxでの表示・WCAG 2.2 AA、IME・原稿下書き保持、owner session失効・通信中断をPlaywrightで確認 |
 | BKC-T10 | 本番復元/SSH/Ansible/Podman/IAM/Object Lock変更をpublic API経由で要求できず、Web入力から任意副作用を起こせない |

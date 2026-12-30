@@ -199,20 +199,12 @@ test('fails closed on API epoch, persistence format, migration, profile, or plat
   );
 });
 
-test('a database schema change is admitted only with its explicit approval, and only that axis is relaxed', () => {
+test('a candidate schema identity is admitted for direct database-plan review while other compatibility limits remain', () => {
   const changed = certificate({ identity: identity(sha('d'), { migrationFingerprint: digest('9') }) });
-  assert.throws(
-    () => assertPushDeploymentAdmission(changed, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1 }),
-    /approved database schema change/,
-  );
-  assert.equal(
-    assertPushDeploymentAdmission(changed, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1, schemaChangeApproved: true })
-      .unchanged,
-    false,
-  );
+  assert.equal(assertPushDeploymentAdmission(changed, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1 }).unchanged, false);
   const both = certificate({ identity: identity(sha('d'), { migrationFingerprint: digest('9'), persistenceFormat: 2 }) });
   assert.throws(
-    () => assertPushDeploymentAdmission(both, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1, schemaChangeApproved: true }),
+    () => assertPushDeploymentAdmission(both, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1 }),
     /persistent-format/,
   );
 });
@@ -299,7 +291,7 @@ test('CLI admits the same certificate and installed identity Ansible supplies', 
     );
     assert.equal(rejected.status, 1);
     assert.match(rejected.stderr, /main revision/u);
-    // The approvals of the reviewed plan reach the admission; without them the same change is refused.
+    // API epoch approval belongs to release admission. Live DB DDL is separately planned from the catalog.
     const changed = certificate({
       identity: identity(sha('d'), { apiEpoch: 17, migrationFingerprint: digest('9') }),
     });
@@ -322,8 +314,7 @@ test('CLI admits the same certificate and installed identity Ansible supplies', 
         { encoding: 'utf8', env: targetEnvironment },
       );
     assert.equal(admit('database-schema-change').status, 1);
-    assert.equal(admit('api-epoch-upgrade').status, 1);
-    const approved = admit('database-schema-change', 'api-epoch-upgrade');
+    const approved = admit('api-epoch-upgrade');
     assert.equal(approved.status, 0, approved.stderr);
   } finally {
     rmSync(directory, { recursive: true, force: true });

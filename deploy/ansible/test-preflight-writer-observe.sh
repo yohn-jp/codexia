@@ -13,8 +13,8 @@ chmod 0600 "$HOME/.local/state/codexia-deploy/host.lock"
 
 writer_digest="sha256:$(printf 'a%.0s' {1..64})"
 writer_image="ghcr.io/yohn-jp/codexia-backend@$writer_digest"
-ledger_hash='sha256:93b777aa28a0a208f492bfe8c5bba7025ee8a3ea05a03953c1378b08f0fdb296'
-export TEST_SCHEMA_FINGERPRINT="$ledger_hash" TEST_LEDGER_HASH="$ledger_hash" TEST_WRITER_IMAGE="$writer_image"
+schema_fingerprint='sha256:93b777aa28a0a208f492bfe8c5bba7025ee8a3ea05a03953c1378b08f0fdb296'
+export TEST_SCHEMA_FINGERPRINT="$schema_fingerprint" TEST_WRITER_IMAGE="$writer_image"
 export TEST_WRITER_ID="$(printf 'c%.0s' {1..64})" TEST_OWNER='test-only-owner@private.example'
 export TEST_OWNER_HASH="sha256:$(printf '%s' "$TEST_OWNER" | sha256sum | cut -d ' ' -f 1)"
 
@@ -71,7 +71,7 @@ case "$*" in
     printf '%s true %s %s healthy\n' "$TEST_WRITER_ID" "$TEST_WRITER_ID" "$TEST_WRITER_IMAGE";;
   'image inspect --format '*RepoDigests*) printf '["%s"]\n' "${TEST_IMAGE_BINDING:-$TEST_WRITER_IMAGE}";;
   'exec '*'/app/update-identity.json')
-    printf '{"format":"codexia-backend-identity/v1","version":"0.1.932","sourceSha":"dddddddddddddddddddddddddddddddddddddddd","profile":"full","platform":"linux/amd64","migrationFingerprint":"%s","apiEpoch":1,"persistenceFormat":1}\n' "$TEST_LEDGER_HASH";;
+    printf '{"format":"codexia-backend-identity/v1","version":"0.1.932","sourceSha":"dddddddddddddddddddddddddddddddddddddddd","profile":"full","platform":"linux/amd64","migrationFingerprint":"%s","apiEpoch":1,"persistenceFormat":1}\n' "$TEST_SCHEMA_FINGERPRINT";;
   'exec '*node*)
     shift 2
     CODEXIA_AUTH_MODE=better-auth CODEXIA_OAUTH_OWNER_SUBJECT="$TEST_OWNER" \
@@ -90,7 +90,7 @@ cat > "$scratch/bin/psql" <<'STUB'
    "${PGOPTIONS:-}" == *statement_timeout=10000* ]] || exit 98
 [[ "$*" == *".local/share/codexia-backup-postgres/socket"* ]] || exit 96
 case "$*" in
-  *pg_control_system*) printf '{"clusterId":"1234567890123456789","schemaFingerprint":"%s"}\n' "$TEST_SCHEMA_FINGERPRINT";;
+  *pg_control_system*) printf '{"clusterId":"1234567890123456789","databaseOid":"456"}\n';;
   *codexia_auth*) printf '%s\n' "${TEST_OWNER_MATCH:-t}";;
   *) exit 99;;
 esac
@@ -116,7 +116,7 @@ assert.equal(result.writer.ownerBindingSha256, process.env.TEST_OWNER_HASH);
 assert.match(result.writer.quadletSha256, /^sha256:[a-f0-9]{64}$/);
 assert.match(result.writer.settingsSha256, /^sha256:[a-f0-9]{64}$/);
 assert.equal(result.database.clusterId, '1234567890123456789');
-assert.equal(result.database.schemaFingerprint, process.env.TEST_LEDGER_HASH);
+assert.equal(result.database.databaseOid, '456');
 assert.deepEqual(result.managementConnector, { unitState: 'active', ready: true });
 assert.deepEqual(result.publicationGate, { state: 'open' });
 assert.ok(!process.argv[2].includes(process.env.TEST_OWNER));

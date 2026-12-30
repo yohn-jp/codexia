@@ -7,7 +7,7 @@ import { nativeAccessAddress } from '../../release/frontend/initial-publication.
 import { ownerSetupVerdict, registeredOwnerCheckpointReady } from '../engine/run.mjs';
 import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { heldChange, r4PublicationUnmet } from '../preflight/observe.mjs';
+import { heldChange, installedBackend, r4PublicationUnmet } from '../preflight/observe.mjs';
 import { deferredBackend, deferredBackendReasons } from '../preflight/plan.mjs';
 import { approvalDigest } from './approvals.mjs';
 import { closingPublicResources, retiredImportVariables, retiredProtocolResources } from './cloudflare-observer.mjs';
@@ -236,7 +236,9 @@ export function describePlan(plan, planSha256, { timeZone, interactive = false, 
               ? [
                   ...(changes.frontend ? ['Frontend を認定済みの版へ更新する'] : []),
                   ...(changes.backend ? ['Backend を認定済みの版へ更新する'] : []),
-                  ...(changes.backend && plan.observation.changeAxes.includes('sql-ledger') ? ['承認対象のDBスキーマ差分を適用する'] : []),
+                  ...(changes.backend && plan.observation.changeAxes.includes('database-schema')
+                    ? ['承認対象のDBスキーマ差分を適用する']
+                    : []),
                 ]
               : route.impact
           ).map(operation => `・${operation}`),
@@ -259,7 +261,7 @@ function changesFor(plan, shape) {
   const axes = plan.observation.changeAxes;
   return {
     frontend: axes.includes('frontend'),
-    backend: !deferredBackend(plan) && axes.some(axis => ['backend', 'sql-ledger', 'auth-settings', 'api-epoch'].includes(axis)),
+    backend: !deferredBackend(plan) && axes.some(axis => ['backend', 'database-schema', 'auth-settings', 'api-epoch'].includes(axis)),
   };
 }
 
@@ -277,7 +279,7 @@ const afterIngressDigest = plan =>
 function describeSchemaPlan(schemaPlan) {
   if (!schemaPlan) return [];
   return [
-    `DB差分: ${schemaPlan.steps}件（破壊的変更: ${schemaPlan.destructive ? 'あり・バックアップ必須' : 'なし'}）`,
+    `DB差分: ${schemaPlan.steps}件（破壊的変更: ${schemaPlan.destructive ? 'あり・明示承認が必要' : 'なし'}）`,
     ...(schemaPlan.changes ?? []).map(change => `DB変換/対象: ${change}`),
     ...(schemaPlan.operations ?? []).map(({ schema, type, operation, path }) => `DB SQL差分: ${schema} ${operation} ${type} ${path}`),
   ];
@@ -421,19 +423,12 @@ function windowFor(route, deps, { persist }) {
 function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags }) {
   const shape = stageOf(plan);
   const host = observed.host;
-  // A held writer is deliberately stopped. The reviewed plan already bound
-  // the journal's prior image to the certificate in the retained release record.
-  const installed =
-    shape.mode === 'update'
-      ? host.backend.state === 'held'
-        ? { image: host.backend.priorImage, identity: host.releaseCertificate.identity }
-        : { image: host.backend.writer.image, identity: host.backend.writer.identity }
-      : null;
+  const writer = shape.mode === 'update' ? installedBackend(host) : null;
+  const installed = writer ? { image: writer.image, identity: writer.identity } : null;
   const admission = {
     ...release.admission,
     mode: shape.mode,
     target: deps.target,
-    schemaChangeApproved: Boolean(host.database?.schemaPlan),
     ...(installed ? { installed } : {}),
     ...(shape.mode === 'bootstrap' ? {} : { deployedUiEpoch: observed.edge.frontend?.apiEpoch }),
   };
@@ -463,7 +458,7 @@ const API_EPOCH_NOTICE = Object.freeze([
 const describeApprovalRisks = plan => [
   ...(plan.requiredApprovals.includes('api-epoch-upgrade') ? API_EPOCH_NOTICE : []),
   ...(plan.requiredApprovals.includes('backup-omission')
-    ? ['更新前バックアップなし。DB変更後の障害では旧データを復元できない場合があります。']
+    ? ['更新前バックアップなし。破壊的DB変更でデータが失われる場合があり、障害時も旧データを復元できない可能性があります。']
     : []),
 ];
 
@@ -1026,6 +1021,19 @@ export async function runLocalBootstrap({ command, deps }) {
   // Set before anything that may change the VM or Cloudflare: only an unset flag proves this run changed nothing.
   let changeStarted = false;
   const unfinishedStages = [];
+  const followBackupRelease = async () => {
+    if (command !== 'run' || deps.recoverRestored) return false;
+    running(deps);
+    return runTask(ui, 'backup 実行主体のreleaseを確認', update =>
+      withProgress(deps, update, () =>
+        deps.followBackupRelease?.({
+          onStart: () => {
+            changeStarted = true;
+          },
+        }),
+      ),
+    );
+  };
   const execute = async () => {
     try {
       ui.intro?.('Codexia Bootstrap');
@@ -1268,10 +1276,16 @@ export async function runLocalBootstrap({ command, deps }) {
           const reviewed = first.plan;
           const batch =
             reviewed.candidateRoute === 'R8' &&
+            !observed.edge?.publicProtocolEnabled &&
             reviewed.observation.changeAxes.length > 0 &&
             reviewed.blockers.every(code => ['approval-required', 'unconverged-tunnel-ingress'].includes(code))
               ? {
                   digest: stablePlanDigest(reviewed),
+                  approvalId: reviewed.requiredApprovals.includes('backup-omission')
+                    ? 'r8-without-backup'
+                    : reviewed.requiredApprovals.includes('api-epoch-upgrade')
+                      ? 'r8-api-epoch'
+                      : 'cloudflare-r8',
                   details: [
                     ...ingressDetails,
                     `Backend 認定候補: ${release.summary.backendImage}`,
@@ -1298,7 +1312,7 @@ export async function runLocalBootstrap({ command, deps }) {
                 : {}),
               ...(batch
                 ? {
-                    id: 'cloudflare-r8',
+                    id: batch.approvalId,
                     title: 'Cloudflareと通常更新の差分を一括承認',
                     question: '表示したCloudflare、Frontend、Backend、DBの変更を一括で承認しますか？',
                     batch,
@@ -1462,18 +1476,7 @@ export async function runLocalBootstrap({ command, deps }) {
           if (activation !== 'ACTIVE')
             throw new UnknownState('PUBLICATION_UNVERIFIED', '公開ゲートを含む通常配備の収束を確認できません', '実観測から再実行');
           // A rollout interrupted after its commit leaves the backup executor on the prior release; no plan axis shows it.
-          const followed =
-            command === 'run' &&
-            !deps.recoverRestored &&
-            (await runTask(ui, 'backup 実行主体のreleaseを確認', update =>
-              withProgress(deps, update, () =>
-                deps.followBackupRelease?.({
-                  onStart: () => {
-                    changeStarted = true;
-                  },
-                }),
-              ),
-            ));
+          const followed = await followBackupRelease();
           outcome = 'ACTIVATED';
           if (command === 'run' && !deps.recoverRestored && deps.protocol?.enabled() === false) {
             const published = await enablePublicProtocol({
@@ -1736,6 +1739,7 @@ export async function runLocalBootstrap({ command, deps }) {
               );
               return EXIT.NEEDS_ACTION;
             }
+            await followBackupRelease();
             outcome = 'ACTIVATED';
             ui.notice('通常更新を確認しました');
           } else if (!deps.multiStage && continuation[shapeId]?.length) {

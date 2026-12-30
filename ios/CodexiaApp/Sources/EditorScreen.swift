@@ -24,6 +24,7 @@ final class ProductEditorModel: ObservableObject {
 
     let projectID: String
     let documentID: String
+    let isOfflineSnapshot: Bool
     let documentTitle: String
     let account: AccountSession
     private var baseRevisionID: String
@@ -32,14 +33,17 @@ final class ProductEditorModel: ObservableObject {
     private var rejectedSnapshot: EditorState.Snapshot?
     @Published private(set) var pendingState: DraftRecord.State?
     private let prepared: PreparedProjectSession
+    private var serverProjectVersion: Int64
     private(set) var readingGeneration = 0
     var summarySourceRevisionID: String { baseRevisionID }
 
     init(route: LoadedEditorRoute, account: AccountSession) {
         let document = route.document
         prepared = route.prepared
+        serverProjectVersion = document.projectVersion
         projectID = route.prepared.projectID
         documentID = document.id
+        isOfflineSnapshot = document.isOfflineSnapshot
         documentTitle = document.title
         self.account = account
         baseRevisionID = document.revisionID
@@ -51,7 +55,7 @@ final class ProductEditorModel: ObservableObject {
     /// It is discarded with this editor.
     func loadReadingDictionary() async {
         let generation = withdrawReadingDictionary()
-        let loaded = await account.loadReadingDictionary(prepared)
+        let loaded = await account.loadReadingDictionary(prepared, expectedProjectVersion: serverProjectVersion)
         guard generation == readingGeneration else { return }
         readingDictionary = loaded.read(generation)
     }
@@ -213,6 +217,7 @@ final class ProductEditorModel: ObservableObject {
     private func handle(_ result: SaveDisposition) async {
         switch result {
         case .saved(let receipt, let submitted):
+            if let projectVersion = receipt.projectVersion { serverProjectVersion = Int64(projectVersion) }
             guard state.isCurrent(submitted) else { return }
             guard receipt.revision.documentId == documentID,
                   receipt.revision.projectId == projectID,
@@ -399,6 +404,11 @@ struct ProductEditorScreen: View {
 #endif
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(alignment: .leading, spacing: 8) {
+                        if model.isOfflineSnapshot {
+                            Text("端末に取得済みの版を編集中。同期前の変更は端末に保存されます。")
+                                .font(.caption)
+                                .accessibilityIdentifier("save.offline-source")
+                        }
                         if !model.saveMessage.isEmpty {
                             Text(model.saveMessage)
                                 .font(.caption)

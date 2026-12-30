@@ -381,13 +381,14 @@ function parseIntent() {
       (v.backupOmitted === undefined || (v.backupOmitted === true && v.hadUnit && v.backupRunId === undefined)) &&
       (v.schemaChange === undefined ||
         (v.hadUnit &&
+          (v.schemaChange.authCatalogSha256 === undefined || /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.authCatalogSha256)) &&
           /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.planDigest ?? '') &&
           /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.from ?? '') &&
           /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.stepsDigest ?? '') &&
           /^[^\s@]+@sha256:[a-f0-9]{64}$/u.test(v.schemaChange.image ?? ''))) &&
       (v.apiEpochUpgrade === undefined ||
         (v.hadUnit &&
-          v.backupRunId !== undefined &&
+          (v.backupOmitted === true ? v.backupRunId === undefined : v.backupRunId !== undefined) &&
           Number.isSafeInteger(v.apiEpochUpgrade.from) &&
           v.apiEpochUpgrade.from >= 8 &&
           Number.isSafeInteger(v.apiEpochUpgrade.to) &&
@@ -454,12 +455,16 @@ async function stopLoadedAPI() {
   requireState(stopped === 'inactive', 'Could not stop and verify the active API');
   return true;
 }
-/** What the database says about its release now, read-only. `null` when it cannot be read. */
-async function schemaReceipt(image, [program, ...prefix] = [installedHelper(authHelper)], physical = true) {
-  const result = await command(program, [...prefix, 'schema-receipt', lock, image, ...(physical ? [] : ['identity-only'])], {
+/** Native verification runs only the authenticated candidate, not the retained previous executable. */
+async function candidateHelper([program, ...prefix], image, operation, args = []) {
+  return command(program, [...prefix, operation, lock, image, ...args], {
     inheritLock: true,
+    timeout: 600000,
     env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo },
   });
+}
+async function candidateSchema(helper, image, operation, args = []) {
+  const result = await candidateHelper(helper, image, operation, args);
   if (!result.ok) return null;
   try {
     return JSON.parse(result.stdout.split(/\r?\n/u).at(-1));
@@ -467,32 +472,15 @@ async function schemaReceipt(image, [program, ...prefix] = [installedHelper(auth
     return null;
   }
 }
-/**
- * True only when the database still carries exactly the prior release: its receipt and a zero native diff against the
- * prior image's own declarations. The receipt is written last, so the receipt alone never proves that no DDL was applied.
- */
-async function schemaUntouched(change, priorImage) {
-  // Prefer the reviewed prior helper: a defective candidate must not turn an otherwise restorable update into a hold.
-  const prior = priorHelper(authHelper);
-  const receipt = (exists(prior) ? await schemaReceipt(priorImage, [prior]) : null) ?? (await schemaReceipt(priorImage));
-  if (receipt?.state !== 'converged' || receipt.fingerprint !== change.from || receipt.physical !== true) return false;
-  if (receipt.authPhysical === true) return true;
-  // Historical helpers certify only the application catalog. Reuse the prior image's canonical read-only Auth verifier
-  // and its protected settings snapshot, not candidate code. The existing installation record is additional setup proof.
+/** Restore the old writer only when the current candidate's direct plan still matches the approved pre-change plan. */
+async function schemaUntouched(change, priorImage, candidateImage, helper) {
+  if (candidateImage !== change.image || !digestImage(candidateImage) || !helper || !change.authCatalogSha256) return false;
   try {
-    const marker = path.join(state, 'owner-setup.installation');
-    if (
-      exists(marker) &&
-      (!regular(marker) ||
-        (await readAdminSql(
-          "SELECT system_identifier FROM pg_control_system() WHERE to_regclass('codexia_auth.owner_setup') IS NOT NULL",
-        )) !== read(marker).trimEnd())
-    )
-      return false;
-    const reviewed = reviewedRelease(path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json'), 'pending');
-    if (reviewed.image !== priorImage) return false;
-    const authSettingsFile = path.join(HOME, '.config/codexia-auth', `runtime-${reviewed.digest}.env`);
-    return (await runAuth({ image: reviewed.image, authSettingsFile }, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok;
+    const prior = reviewedRelease(path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json'), 'pending');
+    if (prior.image !== priorImage) return false;
+    const plan = await candidateSchema(helper, candidateImage, 'plan-maintenance');
+    if (plan?.digest !== change.planDigest || plan.from !== change.from || plan.target !== change.target) return false;
+    return (await candidateHelper(helper, candidateImage, 'verify-clients', [prior.digest, change.authCatalogSha256])).ok;
   } catch {
     return false;
   }
@@ -530,7 +518,7 @@ async function parkPriorRelease(priorImage, releasePresent) {
   );
   if (releasePresent) install(path.join(state, 'rollback-release.json'), release);
 }
-async function recover({ backupOnly = false } = {}) {
+async function recover({ backupOnly = false, candidateImage = null } = {}) {
   assertClosed();
   if (!exists(intent)) return;
   requireState(regular(intent, false), 'Deployment journal is not a regular file');
@@ -567,7 +555,14 @@ async function recover({ backupOnly = false } = {}) {
   // otherwise publication stays closed, the API stopped and the journal retained for an explicit restore. Once an API
   // epoch step has passed its readiness proof the certified Frontend may already be switched, so the prior epoch is
   // never restarted.
-  if (v.apiEpochUpgrade?.frontendPending || (v.schemaChange && !(await schemaUntouched(v.schemaChange, v.prior)))) {
+  if (
+    v.apiEpochUpgrade?.frontendPending ||
+    (v.schemaChange &&
+      !(await schemaUntouched(v.schemaChange, v.prior, candidateImage, [
+        'bash',
+        path.join(import.meta.dirname, 'provision-auth-database.sh'),
+      ])))
+  ) {
     // Held: publication closed and the writer stopped are proven above; the journal, the prior release snapshot and the
     // pre-change backup run stay as they are. The regular update path resolves the same steps, asks for approval again
     // and resumes; an explicit restore remains the only other way out.
@@ -702,7 +697,9 @@ async function attachBackup(image) {
     return observed.ok;
   };
   await confirmAPI();
-  await checked(backupControl, ['deploy-check'], { inheritLock: true });
+  const configured = await readAdminSql('SELECT active_revision IS NOT NULL FROM codexia_backup.state WHERE singleton;');
+  requireState(['t', 'f'].includes(configured), 'Backup configuration observation is unknown');
+  if (configured === 't') await checked(backupControl, ['deploy-check'], { inheritLock: true });
   const staged = path.join(HOME, '.config/codexia-backup/api-quadlet.conf');
   requireState(regular(staged), 'Missing protected backup API settings');
   const content = read(staged);
@@ -837,7 +834,8 @@ async function entry() {
     const acquired = spawnSync('flock', ['--exclusive', '--nonblock', '-E', '75', '9'], { stdio: descriptors, encoding: 'utf8' });
     requireState(acquired.status === 0, 'Another Codexia deployment or backup holds the host lock', 'host lock admission');
     assertPackageManagerIdle();
-    if (recovery) await recover({ backupOnly: mode === 'recover-backup' });
+    if (recovery)
+      await recover({ backupOnly: mode === 'recover-backup', candidateImage: digestImage(process.argv[3]) ? process.argv[3] : null });
     else if (mode === 'attach-backup') await attachBackup(process.argv[3]);
     else await deploy(lockStartedAt);
   } finally {
@@ -1043,30 +1041,6 @@ function profileReporter(enabled, startedAt = process.hrtime.bigint()) {
   };
   return checkpoint;
 }
-async function runAuth(cfg, script, args = []) {
-  const secrets = [
-    '--secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL',
-    '--secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET',
-  ];
-  secrets.push('--secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET');
-  return command(
-    'podman',
-    [
-      'run',
-      '--rm',
-      '--network',
-      'codexia-data',
-      ...secrets,
-      '--env-file',
-      cfg.authSettingsFile,
-      '--entrypoint=node',
-      cfg.image,
-      script,
-      ...args,
-    ],
-    { timeout: 120000 },
-  );
-}
 async function priorRelease(hadUnit, currentImage, priorUnit) {
   const present = exists(release);
   requireState(!present || regular(release, false), 'Previous release record is not regular');
@@ -1224,11 +1198,9 @@ export function clearOrphanRollbackCopies(verifiedPreviousImage) {
   return present.map(file => path.basename(file));
 }
 /**
- * Resumption of a held schema change, by the interrupted release or a corrected one. The retained journal, the certified
- * prior release, the database identity (release receipt of the prior, interrupted or approved image) and the verified
- * pre-change backup run must all agree with the residual change the operator just approved; otherwise nothing is adopted
- * and only an explicit restore remains. Whether the approved release continues the committed steps is proven by
- * apply-maintenance itself.
+ * Resumption of a held schema change, by the interrupted release or a corrected one. The retained journal, the prior
+ * release, the live database plan and the verified pre-change backup run remain bound to the same deployment transaction.
+ * The new plan is generated from the catalog as it exists now, so its transient `from` digest may differ after a commit.
  */
 async function heldJournal(cfg, staged) {
   const held = cfg.heldSchemaChange;
@@ -1243,14 +1215,9 @@ async function heldJournal(cfg, staged) {
     v.phase === 'pending' &&
       v.hadUnit &&
       (v.schemaChange
-        ? cfg.schemaChange &&
-          v.schemaChange.from === held.from &&
-          v.schemaChange.target === held.target &&
-          cfg.schemaChange.from === held.from
+        ? Boolean(cfg.schemaChange && held.from === v.schemaChange.from && held.target === v.schemaChange.target)
         : // Without SQL in the journal a later migration could not be recorded before it commits, so none is admitted.
-          v.apiEpochUpgrade?.frontendPending === true &&
-          held.from === undefined &&
-          (!cfg.schemaChange || cfg.schemaChange.from === cfg.schemaChange.target)) &&
+          v.apiEpochUpgrade?.frontendPending === true && held.from === undefined && cfg.schemaChange?.steps === 0) &&
       v.backupRunId === held.backupRunId &&
       v.backupOmitted === held.backupOmitted &&
       (!v.backupOmitted || cfg.backupOmissionApproved === true) &&
@@ -1263,30 +1230,11 @@ async function heldJournal(cfg, staged) {
     (await gate('status')) === 'closed' && !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
     'A held schema change requires publication closed and the API stopped',
   );
-  // Admission reads with the staged helpers of this (possibly fixing) source and replaces none of the installed ones.
-  const auth = uninstalled(staged, authHelper);
-  // Admission only identifies the recorded receipt. The approved migration revalidates the physical catalog in its own
-  // locked plan before applying; running the same physical proof for each candidate here would not add evidence.
-  const images = [v.prior, v.schemaChange?.image ?? v.apiEpochUpgrade.image, cfg.image];
-  const receipts = new Map(await Promise.all([...new Set(images)].map(async image => [image, await schemaReceipt(image, auth, false)])));
-  const [atPrior, atInterrupted, atCandidate] = images.map(image => receipts.get(image));
-  // A held epoch step without SQL never left the prior release's schema.
-  const from = held.from ?? json(path.join(state, 'rollback-release.json')).identity?.migrationFingerprint;
-  // The steps and the receipt removal commit together, so an uncertified database carries no release binding at all; the
-  // approved digest and the certification against the candidate then bind the resumption.
-  requireState(
-    (atPrior?.state === 'converged' && atPrior.fingerprint === from) ||
-      (atInterrupted?.state === 'converged' && atInterrupted.fingerprint === held.target) ||
-      // Certified by this release before the journal recorded it.
-      (atCandidate?.state === 'converged' && atCandidate.fingerprint === cfg.schemaChange?.target) ||
-      // Only the approved image is asked about an unbound database: the installed release may not know the migrating mark.
-      atCandidate?.state === 'unconverged',
-    'Database release identity does not match the held schema change',
-  );
+  // The current candidate's direct schema plan in cfg is the live database evidence for this resumption.
   const [shell, ...control] = uninstalled(staged, 'codexia-backup-control');
   if (!v.backupOmitted) await checked(shell, [...control, 'deploy-finished', v.backupRunId], { inheritLock: true });
   const { prior, ...raw } = v;
-  return { ...held, from, raw, gateWasOpen: v.gateWasOpen, apiLinkCreated: v.apiLinkCreated, releasePresent: v.releasePresent };
+  return { ...held, raw, gateWasOpen: v.gateWasOpen, apiLinkCreated: v.apiLinkCreated, releasePresent: v.releasePresent };
 }
 async function deploy(lockStartedAt = process.hrtime.bigint()) {
   assertClosed();
@@ -1302,7 +1250,12 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       /^[a-f0-9]{40}$/u.test(cfg.sourceSha) &&
       /^[a-f0-9]{64}$/u.test(cfg.authSettingsDigest) &&
       (!cfg.schemaChange ||
-        [cfg.schemaChange.planDigest, cfg.schemaChange.stepsDigest].every(digest => /^sha256:[a-f0-9]{64}$/u.test(digest ?? ''))) &&
+        (Number.isSafeInteger(cfg.schemaChange.steps) &&
+          cfg.schemaChange.steps >= 0 &&
+          typeof cfg.schemaChange.destructive === 'boolean' &&
+          [cfg.schemaChange.planDigest, cfg.schemaChange.stepsDigest, cfg.schemaChange.from, cfg.schemaChange.target].every(digest =>
+            /^sha256:[a-f0-9]{64}$/u.test(digest ?? ''),
+          ))) &&
       cfg.candidateUnit?.startsWith(`${state}/`) &&
       cfg.authSettingsFile?.startsWith(`${HOME}/.config/codexia-auth/`),
     'Invalid signed deployment inputs',
@@ -1310,6 +1263,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   const checkpoint = profileReporter(cfg.profile === true, lockStartedAt);
   checkpoint('lock_acquire');
   const staged = cfg.admittedUnitSha256 ? certifiedHelpers(cfg.helperDigests) : null;
+  const hasSchemaChange = (cfg.schemaChange?.steps ?? 0) > 0;
   const held = cfg.heldSchemaChange ? await heldJournal(cfg, staged) : null;
   requireState(
     (held || !exists(intent)) && !exists(path.join(state, 'backup-transaction')),
@@ -1422,20 +1376,38 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       'Prior Better Auth settings snapshot is invalid',
       'Better Auth settings snapshot',
     );
-    // A migration may change the Better Auth catalog, so the installed release verifies it. A held migration may
-    // already have committed; its certification and the check after it cover that state.
+    const auth = uninstalled(staged, authHelper);
+    requireState(cfg.schemaChange !== null && cfg.schemaChange !== undefined, 'A live schema plan is required for update');
     if (!held) {
+      const expectedCatalog = hasSchemaChange ? cfg.authCatalogSha256 : 'current';
+      requireState(
+        !hasSchemaChange || /^sha256:[a-f0-9]{64}$/u.test(expectedCatalog ?? ''),
+        'An approved source Auth catalog is required for schema maintenance',
+      );
       requireState(
         (
-          await runAuth(
-            cfg.schemaChange ? { ...cfg, image: rollbackImage } : cfg,
-            '/app/node_modules/@codexia/api/dist/verify-auth-clients.js',
-          )
+          await candidateHelper(auth, cfg.image, 'verify-clients', [
+            hasSchemaChange ? priorDigest : cfg.authSettingsDigest,
+            expectedCatalog,
+          ])
         ).ok,
         'Better Auth schema or registered clients failed verification before service changes',
         'Better Auth client registration verification',
       );
     }
+    // Every update, including a no-op or held resumption, re-observes the plan under the host lock.
+    // Only non-empty plans proceed to schema maintenance.
+    const exact = await candidateSchema(auth, cfg.image, 'plan-maintenance');
+    requireState(
+      exact?.digest === cfg.schemaChange.planDigest &&
+        exact.from === cfg.schemaChange.from &&
+        exact.target === cfg.schemaChange.target &&
+        exact.steps === cfg.schemaChange.steps &&
+        exact.stepsDigest === cfg.schemaChange.stepsDigest &&
+        exact.destructive === cfg.schemaChange.destructive,
+      'The database no longer matches the approved schema plan',
+      'approved schema maintenance',
+    );
   }
   // Only now, with the current release, running identity and Auth settings verified under the host lock, can a leftover
   // rollback copy be classified against the recorded previous image. A held resumption keeps its own retained snapshots.
@@ -1465,13 +1437,13 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     }
   }
   const unchanged =
-    !cfg.schemaChange &&
+    !hasSchemaChange &&
     !held &&
     hadUnit &&
     currentImage === cfg.image &&
     fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
-  // The API epoch may move forward under explicit approval, with a verified backup. In a held resumption the current release record
-  // was verified above to be the retained prior one.
+  // The API epoch may move forward with its own approval and a pre-change backup or separately approved omission. A held resumption
+  // uses the retained prior release record verified above.
   const priorIdentity = hadUnit ? json(release).identity : undefined;
   const epochUpgrade =
     priorIdentity?.apiEpoch !== undefined && cfg.identity?.apiEpoch !== priorIdentity.apiEpoch
@@ -1484,8 +1456,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         epochUpgrade.from >= 8 &&
         Number.isSafeInteger(epochUpgrade.to) &&
         epochUpgrade.to > epochUpgrade.from &&
-        cfg.identity.persistenceFormat === priorIdentity.persistenceFormat &&
-        !backupOmitted),
+        cfg.identity.persistenceFormat === priorIdentity.persistenceFormat),
     'Stale deployment admission: the API epoch step is not approved for this release',
     STALE,
   );
@@ -1556,12 +1527,13 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   if (hadUnit && !held) snapshot(active, path.join(state, 'rollback-api.container'));
   if (releasePresent && !held) snapshot(release, path.join(state, 'rollback-release.json'));
   const activationHold = Boolean(approval);
-  const approvedChange = cfg.schemaChange && {
+  const approvedChange = hasSchemaChange && {
     planDigest: cfg.schemaChange.planDigest,
     from: cfg.schemaChange.from,
     target: cfg.schemaChange.target,
     stepsDigest: cfg.schemaChange.stepsDigest,
     image: cfg.image,
+    ...(cfg.authCatalogSha256 && { authCatalogSha256: cfg.authCatalogSha256 }),
   };
   // A held journal, its prior snapshot and backup run stay; it records the approved release only once that release's
   // migration has been applied, so until then it keeps naming the steps the database actually carries.
@@ -1617,7 +1589,8 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   const fail = async (error, stage) => {
     if (
       held?.raw.apiEpochUpgrade?.frontendPending ||
-      ((s.schemaApplying || held) && !(await schemaUntouched({ from: held ? held.from : cfg.schemaChange.from }, rollbackImage)))
+      held ||
+      (s.schemaApplying && !(await schemaUntouched(approvedChange, rollbackImage, cfg.image, uninstalled(staged, authHelper))))
     ) {
       // The database may already carry the approved migration: never restart the prior image on it. Close publication and
       // stop the writer, prove both, and keep the journal; what cannot be proven is reported as such.
@@ -1656,26 +1629,29 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     const artifact = await command(backupControl, ['deploy-backup', s.backupPendingId], {
       inheritLock: true,
       processGroup: true,
-      timeout: 600000,
+      timeout: OFF_VM_RECEIPT_TIMEOUT_MS,
     });
     if (!artifact.ok) {
       await command(backupControl, ['deploy-fail', s.backupPendingId, 'backup_failed'], { inheritLock: true });
       return fail('Encrypted backup failed; candidate was not applied', 'encrypted backup');
     }
-    const fields = artifact.stdout.split(/\r?\n/u);
-    if (
-      fields.length < 2 ||
-      !(
-        await command(backupControl, ['deploy-finish', s.backupPendingId, fields[0], fields[1]], {
-          inheritLock: true,
-          timeout: OFF_VM_RECEIPT_TIMEOUT_MS,
-        })
-      ).ok
-    )
-      return fail('Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);
+    let receipt;
+    try {
+      receipt = JSON.parse(artifact.stdout);
+    } catch {
+      receipt = null;
+    }
+    const validReceipt =
+      receipt &&
+      Number.isSafeInteger(receipt.revision) &&
+      receipt.revision > 0 &&
+      ['repositoryId', 'snapshotId', 'databaseFingerprint', 'dumpSha256'].every(
+        key => typeof receipt[key] === 'string' && /^[a-f0-9]{64}$/u.test(receipt[key]),
+      );
+    if (!validReceipt) return fail('Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);
   }
   checkpoint('backup');
-  if (cfg.schemaChange) {
+  if (hasSchemaChange) {
     // Approved migration steps, applied after the pre-change backup with the writer stopped and publication closed.
     // The steps commit together; a failure after that commit keeps everything closed.
     requireState(hadUnit, 'Invalid approved schema change');
@@ -1689,14 +1665,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     const applied = await checkpoint.measure('schema_maintenance', () =>
       command(
         path.join(HOME, '.local/bin/codexia-auth-runtime-bootstrap'),
-        [
-          'apply-maintenance',
-          lock,
-          cfg.image,
-          rollbackImage,
-          cfg.schemaChange.planDigest,
-          ...(held?.raw.schemaChange ? ['target', 'stepsDigest', 'image'].map(key => held.raw.schemaChange[key]) : []),
-        ],
+        ['apply-maintenance', lock, cfg.image, cfg.schemaChange.planDigest],
         { inheritLock: true, timeout: 600000, env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo } },
       ),
     );
@@ -1714,34 +1683,21 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     }
     checkpoint('schema_maintenance');
   }
-  if (!(await runAuth(cfg, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok)
+  if (
+    !(
+      await candidateHelper(staged ? uninstalled(staged, authHelper) : [installedHelper(authHelper)], cfg.image, 'verify-clients', [
+        cfg.authSettingsDigest,
+        'current',
+      ])
+    ).ok
+  )
     return fail('Better Auth schema or registered clients failed verification', 'Better Auth client registration verification');
-  if (!hadUnit || cfg.schemaChange) {
-    const verifyCode =
-      'import { readFileSync } from "node:fs";' +
-      'import { verifyPostgresSchema } from "@codexia/persistence-postgres";' +
-      'const pw = readFileSync(process.env.CODEXIA_DATABASE_PASSWORD_FILE, "utf8").trim();' +
-      'if (!/^[a-fA-F0-9]{64}$/u.test(pw)) throw Error("Invalid database application secret");' +
-      'await verifyPostgresSchema("postgres://codexia:" + pw + "@codexia-db:5432/codexia");';
-    const schema = await command(
-      'podman',
-      [
-        'run',
-        '--rm',
-        '--network',
-        'codexia-data',
-        '--secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password',
-        '--env',
-        'CODEXIA_DATABASE_PASSWORD_FILE=/run/secrets/app-password',
-        '--entrypoint=node',
-        cfg.image,
-        '--input-type=module',
-        '-e',
-        verifyCode,
-      ],
-      { timeout: 120000 },
-    );
-    if (!schema.ok) return fail('Fresh database schema verification failed; no API was activated', 'fresh database schema verification');
+  if (!hadUnit && !cfg.adoptionActivation && !cfg.recoveryActivation) {
+    // Confirm the completed application and Auth catalog against the current declarations before first publication.
+    const auth = [installedHelper(authHelper)];
+    const plan = await candidateSchema(auth, cfg.image, 'plan-maintenance');
+    if (plan?.steps !== 0 || plan.target !== cfg.identity.migrationFingerprint || !/^sha256:[a-f0-9]{64}$/u.test(plan.digest ?? ''))
+      return fail('Fresh application and Auth catalogs do not match current declarations', 'approved schema maintenance');
   }
   checkpoint('auth_schema');
   const approvalCurrent = async () => {
@@ -1865,7 +1821,6 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       previousImage: currentImage,
       ...target,
       identity: cfg.identity,
-      certificate: cfg.certificate,
       authMode: 'better-auth',
       authSettingsSha256: cfg.authSettingsDigest,
       ...(s.backupPendingId && { backupRunId: s.backupPendingId }),

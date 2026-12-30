@@ -20,7 +20,7 @@ const changes = Object.freeze([
   'frontend',
   'api-epoch',
   'oauth-contract',
-  'sql-ledger',
+  'database-schema',
   'persistence-format',
   'auth-schema',
   'auth-mode',
@@ -86,8 +86,8 @@ function validateObservation(observation) {
   }
   if (fields.includes('bootstrapResume')) {
     const resumeFields = Object.hasOwn(bootstrapResume ?? {}, 'checkpoint')
-      ? ['clusterId', 'databaseOid', 'image', 'migrationFingerprint', 'checkpoint']
-      : ['clusterId', 'databaseOid', 'image', 'migrationFingerprint'];
+      ? ['clusterId', 'databaseOid', 'image', 'checkpoint']
+      : ['clusterId', 'databaseOid', 'image'];
     requireCondition(
       record(bootstrapResume, resumeFields) &&
         typeof bootstrapResume.clusterId === 'string' &&
@@ -96,8 +96,6 @@ function validateObservation(observation) {
         /^[1-9][0-9]{0,9}$/u.test(bootstrapResume.databaseOid) &&
         typeof bootstrapResume.image === 'string' &&
         /^ghcr\.io\/[a-z0-9-]+\/codexia-backend@sha256:[a-f0-9]{64}$/u.test(bootstrapResume.image) &&
-        typeof bootstrapResume.migrationFingerprint === 'string' &&
-        /^sha256:[a-f0-9]{64}$/u.test(bootstrapResume.migrationFingerprint) &&
         (!Object.hasOwn(bootstrapResume, 'checkpoint') || bootstrapResume.checkpoint === 'empty-auth-schema'),
       'Invalid bootstrap continuation evidence',
     );
@@ -165,12 +163,8 @@ function validateWindow(window) {
 }
 
 // These are prerequisites of changing the DB/Backend, not of publishing a compatible Frontend.
-const backendOnlyBlockers = new Set([
-  'database-schema-plan-unverified',
-  'destructive-schema-change-without-backup',
-  'missing-backup-destination',
-]);
-// Ordinary missing backup is a separately approvable risk; it is not itself a hard deferral.
+const backendOnlyBlockers = new Set(['database-schema-plan-unverified', 'missing-backup-destination']);
+// A confirmed missing destination is an explicitly approvable risk, including a destructive schema plan.
 const mustDeferBackend = reason => backendOnlyBlockers.has(reason) && reason !== 'missing-backup-destination';
 
 /** A verified same-epoch UI may proceed while the Backend is deferred; retain the actual reasons. */
@@ -197,23 +191,10 @@ export function createDeploymentPlan({
   validateTarget(target);
   assertFreshObservationTime(observation.observedAt, { now, maxAgeMs });
   if (window !== null) validateWindow(window);
-  const restored = intent === 'restore' && observation.recoveryOperationId !== undefined;
-  const candidateRoute = selectRoute(
-    observation.state,
-    intent,
-    observation.frontendAdmission,
-    observation.bootstrapResume !== undefined,
-    restored,
-    observation.changeAxes.includes('infrastructure'),
-    observation.changeAxes.includes('frontend'),
-    observation.bootstrapEdgeRepair !== undefined && intent === 'install',
-  );
-  const { binding, state } = observation;
   const knownBlockers = [
-    'unverified-installed-backend-publication',
+    'unverified-installed-backend-identity',
     'stale-backend-candidate',
     'stale-or-conflicting-frontend-candidate',
-    'writer-ledger-identity-mismatch',
     'recovery-plan-required',
     'unverified-fresh-installation',
     'unverified-bootstrap-publication',
@@ -228,7 +209,26 @@ export function createDeploymentPlan({
       new Set(evidenceBlockers).size === evidenceBlockers.length,
     'Invalid external evidence blockers',
   );
-  // An API epoch step is never admitted without a verified pre-change backup.
+  const restored = intent === 'restore' && observation.recoveryOperationId !== undefined;
+  const frontendDeferralBlockedAxes = ['api-epoch', 'auth-settings', 'oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
+  const incompatibleOrdinaryUpdateAxes = ['oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
+  const deferBackendForFrontend =
+    intent === 'update' &&
+    evidenceBlockers.includes('database-schema-plan-unverified') &&
+    observation.changeAxes.includes('frontend') &&
+    !observation.changeAxes.some(axis => frontendDeferralBlockedAxes.includes(axis));
+  const candidateRoute = selectRoute(
+    observation.state,
+    intent,
+    observation.frontendAdmission,
+    observation.bootstrapResume !== undefined,
+    restored,
+    observation.changeAxes.includes('infrastructure'),
+    observation.changeAxes.includes('frontend'),
+    observation.bootstrapEdgeRepair !== undefined && intent === 'install',
+    deferBackendForFrontend,
+  );
+  const { binding, state } = observation;
   const epochUpgrade = candidateRoute === 'R8' && observation.changeAxes.includes('api-epoch');
   // Same-epoch Frontend publication needs a known running Backend, not an actionable DB maintenance plan.
   // Keep the DB blocker in the evidence so the final result cannot claim complete convergence.
@@ -238,9 +238,9 @@ export function createDeploymentPlan({
     state.F === 'compatible' &&
     !epochUpgrade &&
     observation.changeAxes.includes('frontend') &&
+    !observation.changeAxes.some(axis => frontendDeferralBlockedAxes.includes(axis)) &&
     evidenceBlockers.some(mustDeferBackend);
-  const backupOmission =
-    candidateRoute === 'R8' && !epochUpgrade && !frontendOnly && evidenceBlockers.includes('missing-backup-destination');
+  const backupOmission = candidateRoute === 'R8' && !frontendOnly && evidenceBlockers.includes('missing-backup-destination');
   const blockers = evidenceBlockers
     .filter(reason => !(backupOmission && reason === 'missing-backup-destination') && !(frontendOnly && backendOnlyBlockers.has(reason)))
     .sort();
@@ -261,9 +261,9 @@ export function createDeploymentPlan({
   )
     blockers.push('incomplete-state-evidence');
   const changeAxes = changes.filter(key => observation.changeAxes.includes(key));
-  const migrationAxes = ['oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
-  const schemaChange = candidateRoute === 'R8' && changeAxes.includes('sql-ledger');
-  if (candidateRoute === 'R8' && changeAxes.some(key => migrationAxes.includes(key))) blockers.push('incompatible-ordinary-update');
+  const schemaChange = changeAxes.includes('database-schema');
+  if (candidateRoute === 'R8' && changeAxes.some(key => incompatibleOrdinaryUpdateAxes.includes(key)))
+    blockers.push('incompatible-ordinary-update');
   const requiresPreservation =
     ['R3', 'R2'].includes(candidateRoute) ||
     (candidateRoute === 'R4' &&
@@ -282,8 +282,8 @@ export function createDeploymentPlan({
   const requiredApprovals =
     candidateRoute === 'R6' && intent === 'adopt' ? ['database-adoption', 'publication'] : [...mutationApprovals[candidateRoute]];
   if (candidateRoute === 'R3' && restored) requiredApprovals.push('recovery', 'publication');
-  // The pre-change backup of a schema change is made and verified (encrypted, off-VM admission) by the update transaction
-  // itself after the writer stops and before the DDL; no earlier receipt can stand in for it.
+  // Unless omission is explicitly approved, the update transaction makes and verifies the pre-change backup
+  // after the writer stops and before database changes; no earlier receipt can stand in for it.
   // A physical schema change is an explicit, separately approved change of an otherwise ordinary update.
   if (backupOmission) requiredApprovals.push('backup-omission');
   // The Preflight blocks every epoch difference other than a forward advance.

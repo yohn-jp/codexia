@@ -50,3 +50,13 @@
 
 - name: Apply the production-admitted image under the shared serialized transaction
   ansible.builtin.include_tasks: deploy-transaction.yml
+
+# R6 creates the dormant backup control plane after the normal Backend is admitted.
+# An existing destination is never replaced by this task.
+- name: Converge the initial dormant backup runtime
+  ansible.builtin.include_tasks:
+    file: backup-runtime.yml
+  vars:
+    backup_config: "{{ home }}/.config/codexia-backup"
+    backup_root: "{{ home }}/.local/share/codexia-backup"
+  when: codexia_initial_install_approved | default(false) | bool

@@ -12,11 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: b1fef2b6e9d2ce183b8b4532bb1c7014
 STATEMENT: >>>
-**採用済み初回配備との関係:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu] はState専用S3設定/独立バックアップをR4–R6のゲートに追加しない。ACTIVE後の通常バックアップ設定、既存の保護された `provision-backups` operation、ownerと復旧担当の資格・受入境界は変更しない。OpenTofu State専用DBはアプリケーションの復元対象と分離し、State消失時はCloudflare実資源同定・importに戻る。
-
-[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
-
-BKC-001からBKC-010は、Ownerが一人のインストール環境で運用者が有効にする。FastifyのrouteとexecutorはPostgreSQL上の運用schema `codexia_backup` を共有する。executorはHTTP listenerを持たない。Ansibleは、[codexia_backup.sql](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/backup/codexia_backup.sql) で宣言した運用schemaを固定版pgschemaで収束させる（加算操作のみ）。既存設定を維持し、認識できない差分または加算以外の差分があれば変更せず停止する。
+本書は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップコンソール契約] を運用する手順を所有する。保存と復元の正本は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ]。新規Bootstrap後の設定はConsoleで完結させる。
 <<<
 
 [[SECTION]]
@@ -27,49 +23,10 @@ TITLE: 構成
 [TEXT]
 MID: a5afe269fb0ce42db122925f399d1451
 STATEMENT: >>>
-インストールがACTIVEになった後、VMで`sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup`を実行する。このコマンドは承認を得てから、同梱の署名済み配備セットにあるAnsibleの`base` stageからバックアップtaskだけを実行する。非対話では`--non-interactive --approve backup-runtime@<digest>`を使う。承認は2つの入力ファイルの内容に拘束する。`run`には含めない。新規導入のR4からR6はバックアップ先と復旧用recipientを要求せず、どちらもACTIVE後に復旧担当者と保存先の準備から得るためである。mainにある既存の[保護された本番workflow](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/production-bootstrap.yml)の`provision-backups`も、rootless SSH identity `codexia-production`で同じtaskを実行する。どちらの経路も、復旧担当者の**公開**age recipientを`~/.config/codexia-backup/age-recipient.txt`から読み、承認済み保存先と保守時間帯を同じVM内の非公開ディレクトリにある`policy.json`から読み取る。recipientはバックアップを暗号化できる。復号identityを持つのは復旧担当者だけである。OwnerはConsoleで実際の保存先と書込み専用資格情報を指定する。
-
-このstageは配備済みrelease記録を読み、正常なFull imageを確認して、そのNode runtimeとexecutorを展開する。事前構成済みのPostgreSQL host Unix socketを検証し、host PostgreSQL clientから専用SCRAM loginを設定する。運用schemaまたはそのjournal更新を適用し、ローカル封印鍵を一度だけ生成して、API credential、公開鍵、policyだけを既存APIへ接続する。バックアップの有効化を理由に接続方式を変える目的でPostgreSQLを再起動しない。共有配備lockの下でuser serviceを起動し、DB heartbeatを確認する。stageを再適用したときは一致する設定を引き継ぐ。既存credential、policy、release identityに不一致があれば保護された保守操作を要求する。既存環境を採用するときは元の鍵とjournalを保持する。互換image更新後は配備transactionが確定済みexecutor版を選択する。運用者は保守中に未使用の展開済みruntime directoryを削除できる。
-
-認証付きUnix socketは、PostgreSQL Quadletの初回起動時から必要とする。バックアップruntimeはこのsocketを直接使い、別のsocket drop-inを追加せず、socket設定を変えるためにPostgreSQLを再起動せず、旧schema変更を実行しない。以後のバックアップでも通常の復旧journalとDB identity検査を維持する。これらは運用上の不変条件であり、互換経路や変換経路ではない。
-
-たとえば、次のpolicyでは保存先を1つ、手動保守時間帯を1つ許可する。
-
-```json
-{
-  "destinations": [
-    {
-      "provider": "s3-compatible",
-      "endpoint": "https://objects.example.org",
-      "region": "us-east-1",
-      "bucket": "codexia-backups",
-      "prefix": "instance-a/backup",
-      "credentialModes": ["sealed-access-key"]
-    }
-  ],
-  "maintenanceWindows": [
-    { "id": "weekly-sunday-0200", "timeZone": "Asia/Tokyo", "daysOfWeek": [0], "start": "02:00", "durationMinutes": 60 }
-  ]
-}
-```
-
-保守時間帯は、`timeZone`の`daysOfWeek`に当たる日の`start`に開き、そこから`durationMinutes`分の実経過時間で閉じる。夏時間の切替で`start`が2回現れる日は先の時刻に開く。`start`が存在しない日は、飛ばされた時間の分だけ後ろへずらして開く。手動実行の受付と実行直前の判定は同じ規則を使う。
-
-Ownerは、運用者が承認した時間帯が有効な間に手動実行を確認できる。対応するConsole契約ではスケジュール実行を無効のままとする。保守時間帯の設定だけでは、定期実行のためにwriterを停止する権限を与えない。
-
-ステージングと転送の受領記録（receipt）の既定の配置先は `~/.local/share/codexia-backup` 配下です。`enable-backup` と保護ワークフローの `provision-backups` は既定の配置先を使用します。バックアップの転送と読み戻しが成功したら、`~/.local/share/codexia-backup/receipts` に生成された該当の転送受領記録を、VM とバックアップ保存先のどちらからも独立した保護領域に保全します。復旧担当者は、元の VM がなくてもその記録を取得できることを確認します。S3 の commit marker だけでは、復旧時に必要な独立した記録の代わりにはなりません。
-
-保護された手順で Ansible を直接実行する場合は、`codexia_backup_receipt_directory` に保護されたマウント先を指定できます。指定したマウントが実際に利用でき、元の VM に依存せず記録を取得できることを運用者が確認します。復旧担当者は age の秘密鍵と復旧用の読取資格を VM の外に保管します。既存マウントを `codexia_backup_staging_directory` に指定できます。独立した二次保管先として承認されている場合は、`codexia_backup_secondary_independent_mount` に同じマウント先を指定します。この二次保管を使うときは、バックアップ生成処理が実際のファイルシステムと接続先ホストを検証します。
-
-executorは`~/.config/codexia-backup/executor.json`を使う。既定設定ではVM内の非公開封印鍵を指定する。operator roleまたは非公開endpointを使う場合、保護された`operatorCredential`と`transportByOrigin`をこのファイルで管理する。APIにはこのファイルや鍵をmountしない。executor専用のPostgreSQL接続情報は`database.env`に置く。workerとR8は、staging、age、転送、receiptの設定に同じローカル`executor.env`を使う。
-
-隔離環境の`restore-drill.yml`が成功した後、運用者は保護されたreceiptを`codexia-backup-control record-restore <runId> <receiptFile>`で取り込める。このcommandには、checksum manifestのSHA-256が検証済みsource runと一致する、非公開の通常ファイルreceiptが必要となる。新たに生成するdrill receiptには、検証済み論理PostgreSQLのSHA-256も記録する。API readinessまで検証するには、保護された候補image、schema fingerprint、設定、introspection secret、および保護されたroot auth secret（`--candidate-auth-secret-file`。復旧userが所有するmode 0400または0600の非公開通常ファイル）をdrillに渡す。復元したOAuth client secretは同じroot secretから導出した鍵で暗号化されているため、drillはその鍵を生成、ローテーション、再封印しない。異なるroot secretでは安全側に停止する。取り込み時は検証済みimage digestをsource runと照合する。receiptがPostgreSQL復旧だけを証明する場合、BKC-010は証拠が部分的であることと未実施のreadiness検査を報告する。
-
-復元したDBでは、対象executorを停止して無効のままにする。復元したBackendを公開してから、保護された復旧手順でsource executorのfenceを確認する。公開前にjournalを更新すると、公開時のfingerprint再照合が一致しない。既存の保護された運用者権限の下で、別途保全した非公開の転送receiptを使い、`codexia-backup-control reconcile-restored-journal <receiptFile> <approvedTransferReceiptSha256> <executorFenceSha256>`を実行する。launcherは共有host lockを取得する。このcommandは選択したrunをreceiptに結び付け、復元済みrequestの再実行を防ぐ。
-
-残る各`UNKNOWN` runについて、同じfenceに対応する検証済み転送receiptを取り込むか、検証済み転送がないことを独立に確認して記録する。providerと独立記録を確認した後、`codexia-backup-control reconcile-restored-absence <evidenceFile> <approvedEvidenceSha256>`を使う。保護されたJSON記録には、`format: "codexia-backup-run-disposition/v1"`、run UUIDを示す`backupId`、`executorFenceSha256`、`conclusion: "no_verified_transfer"`を含める。既存journalは保護された記録のdigestを保持する。結果が不確かなrunは`UNKNOWN`のままとする。workerを有効にする前にpolicy、active revision、鍵、providerへのアクセスを再検証する。隔離復旧は専用のrestore receiptで記録する。
-
-鍵をローテーションする場合、新しい非公開鍵を古い鍵と並行して読み込み、APIを新しい公開鍵へ切り替え、新しいdraft credentialを送信する。古いworker鍵を削除する前に、新revisionをprobeして有効化する。鍵を削除すると、その鍵で封印されたrevisionをexecutorが利用できなくなる。上流credentialはprovider既存の運用者手順で失効させる。
+1. Bootstrapは固定版Restic/rcloneと制限付き実行主体・保護設定を宣言配備する。外部保存先が未設定なら休止する。公開のhost管理入口を追加しない。
+2. 保存先のbucket/prefixまたはSFTP/Driveの独立資源・資格と削除耐性を準備する。R2/S3は専用bucket/prefixの明示資格、SFTPはhost keyを利用する。新規配備ではOwnerの再認証と明示承認を保存先境界とし、通常の所有者設定はConsole上でwrite-onlyに行い、ターミナルでのage鍵生成・交換を求めない。
+3. Consoleで候補設定を作り、接続検証・Restic repository IDの固定と有効化を行う。失敗時は既存activeを維持する。定期実行はsystemd timer、手動・更新前は同じ固定操作とhost lockに従う。
+4. Restic password、provider独立資格、repository ID、VM秘密等はVM外で保護して独立復元する。旧age保全物は元releaseの独立復旧資料として保持し、通常運用に並存させない。
 <<<
 
 [[/SECTION]]
@@ -86,7 +43,7 @@ STATEMENT: >>>
 
 各POSTに`Idempotency-Key`を付与し、応答が不明な場合も同じ値を再利用する。Probeには`revision`を指定する。Activateには`revision`、`probeId`、`confirmed: true`を指定する。Disableにはactiveな`revision`と`confirmed: true`を指定する。Probe結果は`GET /api/console/backups/config/probes/:id`で、設定操作の結果は`GET /api/console/backups/status?requestId=<Idempotency-Key>`で取得する。
 
-日数で保持期間を要求する場合、activationには、bucketで観測したObject Lockの既定保持期間が要求日数以上であることを要する。世代数の要求は、保持済みバックアップ世代の独立証拠が得られるまでdraftに留める。executorはactivation時にdraftとS3接続を再検証し、適用revisionと操作receiptを原子的に記録する。代替保護の証拠が得られない間は、既存の必須保存先を無効化したり二次保存先に置き換えたりできない。Probe結果と適用済み設定は、VM外へのバックアップ保管や独立復旧の成功を証明しない。
+保持期間と世代数はRestic標準保持機能で検証する。providerが提供する削除耐性は別に確認し、既存の必須保護を無断で弱めない。候補revisionと実repositoryを照合して有効化する。接続合格・有効化・snapshot取得・独立復元は異なる事実である。
 <<<
 
 [[/SECTION]]

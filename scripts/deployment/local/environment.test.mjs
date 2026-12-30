@@ -516,6 +516,7 @@ describe('local host identity and auth catalog query', () => {
     assert.equal(result.hostPinSha256, 'h');
     assert.equal(calls[0].targetHost, 'localhost');
     assert.equal(calls[0].pin, 'a'.repeat(64));
+    assert.equal(calls[0].deferRunningAuthVerification, true);
   });
 });
 

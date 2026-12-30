@@ -1247,6 +1247,9 @@ export class PostgresTransaction implements PersistenceTransaction {
     return {
       document: asJsonObject(row.response_document) as unknown as Document,
       revision,
+      ...(row.after_project_version === null || row.after_project_version === undefined
+        ? {}
+        : { projectVersion: asNumber(row.after_project_version) }),
       replayed: true,
     };
   }
@@ -1298,11 +1301,13 @@ export class PostgresTransaction implements PersistenceTransaction {
     requestSha256: string;
     changeDescription: unknown;
     clientId: string;
-  }): Promise<void> {
+  }): Promise<number> {
+    const project = await this.getProject(command.projectId);
+    if (!project) throw notFound('project', command.projectId);
+    const beforeVersion = project.version - (this.finalizedProjectVersions.has(command.projectId) ? 1 : 0);
+    const afterVersion = beforeVersion + 1;
     const auditProject = this.ownerActorId ? await this.getProject(command.projectId) : undefined;
     if (this.ownerActorId && !auditProject) throw notFound('project', command.projectId);
-    const currentVersion = auditProject?.version ?? null;
-    const beforeVersion = currentVersion === null ? null : currentVersion - (this.finalizedProjectVersions.has(command.projectId) ? 1 : 0);
     await this.query(DOCUMENT_RECORD_OPERATION_SQL, [
       command.projectId,
       command.idempotencyKey,
@@ -1316,8 +1321,9 @@ export class PostgresTransaction implements PersistenceTransaction {
       toJson(command.document),
       this.ownerActorId ?? null,
       beforeVersion,
-      beforeVersion === null ? null : beforeVersion + 1,
+      afterVersion,
     ]);
+    return afterVersion;
   }
 
   async appendOrderKey(previousKey: string | null): Promise<string | undefined> {
@@ -1388,7 +1394,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       authorId: command.authorId,
     });
     const document = await this.updateDocumentHead(command.projectId, documentId, null, revision.id);
-    await this.recordDocumentOperation({
+    const projectVersion = await this.recordDocumentOperation({
       projectId: command.projectId,
       documentId,
       baseRevisionId: null,
@@ -1400,7 +1406,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       changeDescription: { initialBodySha256: revision.sha256 },
       clientId: '',
     });
-    return { document, revision, replayed: false };
+    return { document, revision, projectVersion, replayed: false };
   }
 
   private async lockedHead(projectId: ProjectId, documentId: DocumentId): Promise<Document> {
@@ -1497,7 +1503,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     });
     const document = await this.updateDocumentHead(command.projectId, command.documentId, base.id, revision.id);
     await this.advanceEvidenceAnchors(command.projectId, command.documentId, base, revision.id, markdown, changes);
-    await this.recordDocumentOperation({
+    const projectVersion = await this.recordDocumentOperation({
       projectId: command.projectId,
       documentId: command.documentId,
       baseRevisionId: base.id,
@@ -1506,7 +1512,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       idempotencyKey: command.idempotencyKey,
       ...receipt,
     });
-    return { document, revision, replayed: false };
+    return { document, revision, projectVersion, replayed: false };
   }
 
   async saveDocument(command: SaveDocumentCommand): Promise<DocumentWriteResult> {
@@ -1886,12 +1892,12 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (command.provenance.source === VOCABULARY_CHANGESET_SOURCE && firstOperation?.type === 'module.record.save')
       await this.assertVocabularySource(firstOperation.command, true);
     if (firstOperation?.type === 'document.create' && firstOperation.hierarchy) {
-      await this.checkHierarchyCreate(firstOperation.command, firstOperation.hierarchy);
+      const { documents, mappingRows } = await this.checkHierarchyCreate(firstOperation.command, firstOperation.hierarchy);
       // The validator bound every following operation to this new chapter. Check child identities and paths now,
       // then repeat the ordinary parent check at application once the earlier operation has created the chapter.
       for (const child of command.operations.slice(1)) {
         if (child.type !== 'document.create' || !child.hierarchy) throw validationError('Invalid hierarchy batch');
-        await this.checkHierarchyCreate(child.command, child.hierarchy, firstOperation.command.documentId);
+        await this.checkHierarchyCreate(child.command, child.hierarchy, firstOperation.command.documentId, { documents, mappingRows });
       }
     }
     const id = command.id ?? (randomUUID() as ChangeSetId);
@@ -2279,7 +2285,12 @@ export class PostgresTransaction implements PersistenceTransaction {
     });
   }
 
-  private async checkHierarchyCreate(command: CreateDocumentCommand, hierarchy: HierarchyDocumentCreate, pendingChapterId?: DocumentId) {
+  private async checkHierarchyCreate(
+    command: CreateDocumentCommand,
+    hierarchy: HierarchyDocumentCreate,
+    pendingChapterId?: DocumentId,
+    scope?: { documents: readonly Document[]; mappingRows: readonly ModuleRecord[] },
+  ) {
     const { projectId, documentId } = command;
     const { kind, logicalId } = hierarchy;
     const volume = kind === 'volume' ? undefined : hierarchy.volume;
@@ -2309,8 +2320,10 @@ export class PostgresTransaction implements PersistenceTransaction {
     } catch {
       throw validationError('A hierarchy creation requires path-safe identities');
     }
-    const documents = await this.listDocuments(projectId, undefined, MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1);
-    const mappingRows = await this.listModuleRecords(projectId, CORE_DOCUMENT_PATHS);
+    // The proposal batch holds the project lock and makes no writes between child checks.
+    // Actual application does write between checks and therefore always reads a fresh scope.
+    const documents = scope?.documents ?? (await this.listDocuments(projectId, undefined, MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1));
+    const mappingRows = scope?.mappingRows ?? (await this.listModuleRecords(projectId, CORE_DOCUMENT_PATHS));
     const documentById = new Map(documents.map(document => [document.id, document]));
     const mappingById = new Map(mappingRows.map(record => [record.key, record.value]));
     function matchesLookup(document: Document, lookupId: string): boolean {
@@ -2335,7 +2348,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       throw new PersistenceError('conflict', 'The hierarchy identity already exists', { resource: 'hierarchy_id_exists', id: logicalId });
     }
     await this.assertHierarchyPathsAvailable(projectId, claimedHierarchyPaths(paths), mappingRows);
-    return paths;
+    return { paths, documents, mappingRows };
   }
 
   private async createHierarchyDocument(
@@ -2343,7 +2356,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     hierarchy: HierarchyDocumentCreate,
     authorId: string,
   ): Promise<DocumentWriteResult> {
-    const paths = await this.checkHierarchyCreate(command, hierarchy);
+    const { paths } = await this.checkHierarchyCreate(command, hierarchy);
     const created = await this.createDocument({ ...command, appendToEnd: true, authorId });
     await this.writeHierarchyPathMapping(
       {
@@ -2589,12 +2602,12 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (!afterProject) throw notFound('project', command.projectId);
     const afterProjectVersion = afterProject.version;
     const resultWithoutReplay = { changeSet: nextChangeSet, results, beforeProjectVersion, afterProjectVersion };
-    await this.query(CHANGE_SET_SAVE_RECEIPT_SQL, [
+    const savedReceipt = await this.query(CHANGE_SET_SAVE_RECEIPT_SQL, [
       command.projectId,
       command.changeSetId,
       toJson({ ...resultWithoutReplay, appliedBy: command.appliedBy ?? changeSet.approvedBy }),
     ]);
-    const finalRow = await this.query(CHANGE_SET_GET_SQL, [command.projectId, command.changeSetId]);
-    return { changeSet: mapChangeSet(firstRow(finalRow)), results, beforeProjectVersion, afterProjectVersion, replayed: false };
+    firstRow(savedReceipt);
+    return { ...resultWithoutReplay, replayed: false };
   }
 }

@@ -1,3 +1,4 @@
+import { codePointLength } from '@codexia/contracts';
 import { displayText } from '@codexia/contracts/manuscript';
 import { extractCompoundNouns, isEligibleTerm, splitIntoSentences, suggestTermVariants } from '@codexia/module-nlp';
 import { isDialogue } from './dialogueDetection.js';
@@ -165,7 +166,7 @@ export async function analyzeText(
   const sentimentArc = computeSentimentArc(sentences);
 
   return {
-    charCount: text.length,
+    charCount: codePointLength(text),
     // Blank segmentation spans preserve sentence indices for rhythm and sentiment; they are not prose sentences.
     sentenceCount: sentences.filter(sentence => sentence.text.trim().length > 0).length,
     frequentNouns,

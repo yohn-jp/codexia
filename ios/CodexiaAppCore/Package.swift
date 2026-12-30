@@ -8,6 +8,7 @@ let package = Package(
     dependencies: [
         .package(path: "../CodexiaEditor"),
         .package(path: "../CodexiaTransport"),
+        .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.1"),
         .package(url: "https://github.com/apple/swift-http-types", exact: "1.8.0"),
         .package(url: "https://github.com/apple/swift-openapi-runtime", exact: "1.13.4"),
     ],
@@ -16,6 +17,7 @@ let package = Package(
             .product(name: "CodexiaEditor", package: "CodexiaEditor"),
             .product(name: "CodexiaAPI", package: "CodexiaTransport"),
             .product(name: "CodexiaTransport", package: "CodexiaTransport"),
+            .product(name: "GRDB", package: "GRDB.swift"),
         ]),
         .testTarget(name: "CodexiaAppCoreTests", dependencies: [
             "CodexiaAppCore",

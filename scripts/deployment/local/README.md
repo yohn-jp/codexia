@@ -158,12 +158,9 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap run --recover-restored
 
 同じ保護記録の復元先・認定候補・承認済みwindow・閉鎖済み公開ゲート・実Worker版の認定archive tagを再観測し、既存のR3承認と配備トランザクションだけを実行します。復元、DB初期化、Owner再登録、State取込み、Cloudflare構成変更は行いません。旧版の Frontend が残っている場合は、公開ゲートを閉じたまま同梱の認定版に更新し、実Workerを再確認してから公開します。構成や API epoch が違う場合、同梱版より新しい場合、実Workerを確認できない場合は停止します。期限切れ・不一致・不明状態は停止します。すでに同じ復旧操作の公開が完了した場合は、既存release記録と現在の稼働を読み取り専用で確認して終了します。
 
-## バックアップ実行主体を配備する（R6の後）
+## バックアップ保存先を設定する（R6の後）
 
-初回配備はバックアップ先と復旧用recipientを要求しません。R6の後、保存先を準備し、次の2ファイルを `codexia` 所有で `~/.config/codexia-backup/` に置きます。
-
-- `age-recipient.txt`：復旧担当者の**公開** age recipient（`age1...` の1行）
-- `policy.json`：承認した保存先と保守時間帯（書式は[バックアップの構成](../../../docs/deployment/BACKUP-CONSOLE-OPERATIONS.sdoc)）
+初回配備はバックアップ先と復旧用recipientを要求しません。R6で休止状態の制御面を配備し、OwnerはConsoleで保存先を設定します。既存の明示的operator policyを使用する場合は、旧VMに対して以下の修復用入口から有効化できます。
 
 ```bash
 sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup

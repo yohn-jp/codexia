@@ -60,7 +60,7 @@ test('PostgreSQL document list honors the requested project version and page lim
   const pinnedUrl = `${documentsUrl}?parentId=root&limit=1&projectVersion=${project.version}`;
   const pinned = await fetch(pinnedUrl, { headers: ownerHeaders });
   assert.equal(pinned.status, 200);
-  assert.deepEqual(await pinned.json(), { documents: [] });
+  assert.deepEqual(await pinned.json(), { documents: [], projectVersion: project.version });
 
   const documentIds: string[] = [];
   for (const title of ['First scene', 'Second scene']) {
@@ -80,7 +80,9 @@ test('PostgreSQL document list honors the requested project version and page lim
 
   const current = await fetch(`${documentsUrl}?parentId=root`, { headers: ownerHeaders });
   assert.equal(current.status, 200);
-  const currentIds = ((await current.json()) as { documents: { id: string }[] }).documents.map(row => row.id);
+  const currentBody = (await current.json()) as { documents: { id: string }[]; projectVersion: number };
+  assert.equal(currentBody.projectVersion, project.version + 2);
+  const currentIds = currentBody.documents.map(row => row.id);
   assert.deepEqual(currentIds, documentIds);
 
   const limited = await fetch(`${documentsUrl}?parentId=root&limit=%31`, { headers: ownerHeaders });

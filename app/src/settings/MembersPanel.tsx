@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { api } from '../api';
 import { Button } from '../ui/Button';
+import { formatDateTime } from '../ui/date-time';
 import { CheckInput, TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
@@ -164,7 +165,7 @@ export function MembersPanel() {
           {loaded.list.invitations.map(invitation => (
             <li className={styles.listItem} key={invitation.invitationId}>
               <p className={styles.meta}>
-                {invitation.email ?? invitation.subject}（期限 {new Date(invitation.expiresAt).toLocaleString('ja-JP')}）
+                {invitation.email ?? invitation.subject}（期限 {formatDateTime(invitation.expiresAt)}）
               </p>
               <Button
                 tone="dangerOutline"

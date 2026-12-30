@@ -1,9 +1,18 @@
 ---
-- name: Read the public recovery recipient from the VM
-  ansible.builtin.command:
-    argv: [grep, -xE, 'age1[0-9a-z]+', "{{ backup_config }}/age-recipient.txt"]
-  register: backup_vm_recipient
-  changed_when: false
+- name: Create the private backup settings directory
+  ansible.builtin.file:
+    path: "{{ backup_config }}"
+    state: directory
+    mode: '0700'
+  when: codexia_initial_install_approved | default(false) | bool or codexia_backup_dormant_provision | default(false) | bool
+
+- name: Declare the dormant Owner-managed backup configuration without replacing an existing policy
+  ansible.builtin.copy:
+    dest: "{{ backup_config }}/policy.json"
+    mode: '0644'
+    force: false
+    content: "{{ {'ownerManagedDestinations': true, 'destinations': [], 'maintenanceWindows': []} | to_json }}\n"
+  when: codexia_initial_install_approved | default(false) | bool or codexia_backup_dormant_provision | default(false) | bool
 
 - name: Observe the protected VM policy without transferring its contents
   ansible.builtin.stat:
@@ -12,31 +21,20 @@
     follow: false
   register: backup_policy_file
 
-- name: Require the approved provider boundaries and public recovery recipient
+- name: Require the admitted backup policy
   ansible.builtin.assert:
     that:
-      - codexia_stage == 'base'
-      - backup_policy_file.stat.isreg | default(false) and backup_policy_file.stat.pw_name == codexia_service_user
-      - (codexia_backup_receipt_directory | default(backup_root + '/receipts')) is match('^/[a-zA-Z0-9._/-]+$')
-      - "'..' not in (codexia_backup_receipt_directory | default(backup_root + '/receipts')).split('/')"
-      - backup_vm_recipient.stdout is match('^age1[0-9a-z]+$')
+      - codexia_stage | default('') == 'base' or (codexia_stage | default('') == 'deploy' and codexia_initial_install_approved | default(false) | bool) or codexia_backup_dormant_provision | default(false) | bool
+      - backup_policy_file.stat.isreg | default(false) and not (backup_policy_file.stat.islnk | default(false)) and backup_policy_file.stat.pw_name == codexia_service_user
       - not ansible_check_mode
-    fail_msg: Supply the protected operator policy and the recovery operator's public age recipient after activation.
+    fail_msg: The declared backup policy is absent or not owned by the runtime identity.
 
 # enable-backup は承認した値を渡す。承認後に入力が変わった場合は、何も変更せずに停止する。
 - name: Require the inputs to be the ones the operator approved
   ansible.builtin.assert:
     that:
-      - codexia_backup_expected_age_recipient is not defined or backup_vm_recipient.stdout == codexia_backup_expected_age_recipient
       - codexia_backup_expected_policy_sha256 is not defined or backup_policy_file.stat.checksum == codexia_backup_expected_policy_sha256
     fail_msg: The backup inputs changed after approval. Review them and approve again.
-
-- name: Verify the public recipient before changing the host
-  ansible.builtin.shell:
-    cmd: age -r "$PUBLIC_RECIPIENT" </dev/null >/dev/null
-  environment:
-    PUBLIC_RECIPIENT: "{{ backup_vm_recipient.stdout }}"
-  changed_when: false
 
 - name: Recover an interrupted backup attachment before observing the API
   ansible.builtin.script: "{{ repo_root }}/deploy/ansible/lifecycle.mjs recover-backup"
@@ -60,6 +58,83 @@
     chdir: "{{ backup_root }}/current/app"
   changed_when: false
 
+- name: Create the private directory for fixed backup tools
+  ansible.builtin.file:
+    path: "{{ backup_root }}"
+    state: directory
+    mode: '0700'
+
+- name: Create the private executable directory for backup tools
+  ansible.builtin.file:
+    path: "{{ home }}/.local/bin"
+    state: directory
+    mode: '0700'
+
+- name: Download the pinned Restic release
+  ansible.builtin.get_url:
+    url: https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_amd64.bz2
+    dest: "{{ backup_root }}/restic_0.20.0_linux_amd64.bz2"
+    checksum: sha256:0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
+    mode: '0600'
+  register: restic_archive
+
+- name: Install the pinned Restic binary atomically
+  ansible.builtin.shell: |
+    set -euo pipefail
+    umask 077
+    destination='{{ home }}/.local/bin/restic'
+    if [[ -x "$destination" && "$("$destination" version)" == 'restic 0.20.0 compiled with go'* ]]; then exit 0; fi
+    temporary="$(mktemp '{{ home }}/.local/bin/.restic.XXXXXXXX')"
+    trap 'rm -f -- "$temporary"' EXIT
+    python3 -c 'import bz2,shutil,sys; shutil.copyfileobj(bz2.open(sys.argv[1],"rb"),open(sys.argv[2],"wb"))' \
+      '{{ backup_root }}/restic_0.20.0_linux_amd64.bz2' "$temporary"
+    chmod 0755 "$temporary"
+    [[ "$("$temporary" version)" == 'restic 0.20.0 compiled with go'* ]]
+    mv -fT -- "$temporary" "$destination"
+    echo INSTALLED
+    trap - EXIT
+  args:
+    executable: /bin/bash
+  register: installed_restic
+  changed_when: "'INSTALLED' in installed_restic.stdout_lines"
+
+- name: Download the pinned rclone release
+  ansible.builtin.get_url:
+    url: https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-amd64.zip
+    dest: "{{ backup_root }}/rclone-v1.76.1-linux-amd64.zip"
+    checksum: sha256:76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
+    mode: '0600'
+  register: rclone_archive
+
+- name: Install the pinned rclone binary atomically
+  ansible.builtin.shell: |
+    set -euo pipefail
+    umask 077
+    destination='{{ home }}/.local/bin/rclone'
+    if [[ -x "$destination" && "$("$destination" version | head -1)" == 'rclone v1.76.1' ]]; then exit 0; fi
+    temporary="$(mktemp '{{ home }}/.local/bin/.rclone.XXXXXXXX')"
+    trap 'rm -f -- "$temporary"' EXIT
+    python3 -c 'import sys,zipfile; archive,name,target=sys.argv[1:]; z=zipfile.ZipFile(archive); data=z.read(name); open(target,"wb").write(data)' \
+      '{{ backup_root }}/rclone-v1.76.1-linux-amd64.zip' rclone-v1.76.1-linux-amd64/rclone "$temporary"
+    chmod 0755 "$temporary"
+    [[ "$("$temporary" version | head -1)" == 'rclone v1.76.1' ]]
+    mv -fT -- "$temporary" "$destination"
+    echo INSTALLED
+    trap - EXIT
+  args:
+    executable: /bin/bash
+  register: installed_rclone
+  changed_when: "'INSTALLED' in installed_rclone.stdout_lines"
+
+- name: Verify the installed Restic and rclone release pins
+  ansible.builtin.shell: |
+    set -euo pipefail
+    [[ "$("{{ home }}/.local/bin/restic" version)" == 'restic 0.20.0 compiled with go'* ]]
+    [[ "$("{{ home }}/.local/bin/rclone" version | head -1)" == 'rclone v1.76.1' ]]
+  args:
+    executable: /bin/bash
+  changed_when: false
+
 - name: Create private settings, staging and transfer receipt directories
   ansible.builtin.file:
     path: "{{ item }}"
@@ -67,41 +142,6 @@
     mode: '0700'
   loop:
     - "{{ backup_config }}"
-    - "{{ backup_root }}/staging"
-    - "{{ codexia_backup_receipt_directory | default(backup_root + '/receipts') }}"
-    - "{{ backup_root }}/transfer"
-
-- name: Install reviewed S3 adapters and the dependency lock
-  ansible.builtin.copy:
-    src: "{{ repo_root }}/deploy/backup/{{ item }}"
-    dest: "{{ backup_root }}/transfer/{{ item }}"
-    mode: '0600'
-  loop: [s3_transfer.py, s3_probe.py, requirements.lock]
-
-- name: Install the hash-locked SDK using the shared Python environment installer
-  ansible.builtin.script:
-    cmd: >-
-      {{ repo_root }}/scripts/shared/python-env.sh ensure python3 {{ backup_venv }}
-      --require-hashes --reinstall -r {{ backup_root }}/transfer/requirements.lock
-    creates: "{{ backup_venv }}/.installed"
-    executable: /bin/bash
-
-- name: Confirm the installed SDK imports before marking the environment usable
-  ansible.builtin.command:
-    argv: ["{{ backup_venv }}/bin/python", -c, "import boto3, botocore; from pathlib import Path; p = Path('{{ backup_venv }}/.installed'); p.exists() or p.touch()"]
-  changed_when: false
-
-- name: Select the verified SDK behind the stable executor interpreter path
-  ansible.builtin.file:
-    path: "{{ backup_root }}/sdk"
-    src: "{{ backup_venv }}"
-    state: link
-
-- name: Check operator-provided staging before constructing service settings
-  ansible.builtin.assert:
-    that:
-      - backup_staging is match('^/[a-zA-Z0-9._/-]+$') and '..' not in backup_staging.split('/')
-      - codexia_backup_secondary_independent_mount is not defined or codexia_backup_secondary_independent_mount == backup_staging
 
 - name: Let the API read the individual policy bind mount inside the private host directory
   ansible.builtin.file:
@@ -260,16 +300,7 @@
       CODEXIA_IMAGE_REPOSITORY={{ codexia_image_repository }}
       CODEXIA_BACKUP_POLICY_FILE={{ backup_config }}/policy.json
       CODEXIA_BACKUP_EXECUTOR_CONFIG_FILE={{ backup_config }}/executor.json
-      CODEXIA_BACKUP_PYTHON={{ backup_root }}/sdk/bin/python
-      CODEXIA_BACKUP_PROBE_SCRIPT={{ backup_root }}/transfer/s3_probe.py
-      CODEXIA_BACKUP_TRANSFER_SCRIPT={{ backup_root }}/transfer/s3_transfer.py
-      CODEXIA_BACKUP_RECEIPT_DIRECTORY={{ codexia_backup_receipt_directory | default(backup_root + '/receipts') }}
       CODEXIA_BACKUP_RUNNER={{ home }}/.local/bin/codexia-backup-runner
-      CODEXIA_BACKUP_DESTINATION={{ backup_staging }}
-      CODEXIA_BACKUP_AGE_RECIPIENT={{ backup_vm_recipient.stdout }}
-      {% if codexia_backup_secondary_independent_mount is defined %}
-      CODEXIA_BACKUP_SECONDARY_INDEPENDENT_MOUNT={{ backup_staging }}
-      {% endif %}
   block:
     - ansible.builtin.copy:
         content: "{{ backup_managed_env }}"

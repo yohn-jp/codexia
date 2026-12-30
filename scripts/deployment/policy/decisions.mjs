@@ -46,6 +46,7 @@ export function selectRoute(
   infrastructurePending = false,
   frontendPending = false,
   bootstrapEdgeRepair = false,
+  deferBackendForFrontend = false,
 ) {
   requireCondition(
     validAxes(state) && intents.includes(intent) && ['allowed', 'denied', 'not-applicable', 'unknown'].includes(frontendAdmission),
@@ -70,6 +71,19 @@ export function selectRoute(
   }
   if (T !== 'none') return 'R1';
   if (D === 'lost') return intent === 'restore' ? 'R2' : 'R0';
+  // A failed DB plan defers only the Backend. A certified same-epoch Frontend can still publish while the
+  // installed Backend, current Frontend and owner are positively verified.
+  if (
+    deferBackendForFrontend &&
+    intent === 'update' &&
+    H === 'ready' &&
+    D === 'unknown' &&
+    A === 'ready' &&
+    B === 'compatible' &&
+    F === 'compatible' &&
+    frontendAdmission === 'allowed'
+  )
+    return 'R8';
   if (axes.some(key => state[key] === 'unknown')) return 'R0';
   if (B === 'held') return 'R0';
   if (intent === 'restore') {
@@ -179,7 +193,6 @@ export function assertDeploymentCompatibility({
   candidateImage,
   installedImage,
   deployedUiEpoch,
-  schemaChangeApproved = false,
   apiEpochUpgradeApproved = false,
 }) {
   // An approved step admits the deployed UI on either side of it: the prior one before the switch, the candidate's one
@@ -199,9 +212,6 @@ export function assertDeploymentCompatibility({
   }
   if (candidate.persistenceFormat !== installed.persistenceFormat) {
     throw new Error('Manual persistent-format migration required');
-  }
-  if (candidate.migrationFingerprint !== installed.migrationFingerprint && schemaChangeApproved !== true) {
-    throw new Error('An approved database schema change is required');
   }
   if (candidateImage === installedImage) {
     if (!isDeepStrictEqual(candidate, installed)) {
