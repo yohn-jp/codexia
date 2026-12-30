@@ -30,8 +30,7 @@
   ansible.builtin.command:
     argv: >-
       {{ [home + '/.local/bin/codexia-owner-setup', '--initialize', codexia_auth_bootstrap_image]
-         + (['--resume-bootstrap', resume.clusterId + ':' + resume.databaseOid,
-             resume.migrationFingerprint] if resume else []) }}
+         + (['--resume-bootstrap', resume.clusterId + ':' + resume.databaseOid] if resume else []) }}
     expand_argument_vars: false
   register: owner_setup_initialization
   changed_when: owner_setup_initialization.stdout != ''

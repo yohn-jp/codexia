@@ -324,7 +324,7 @@ for (const [steps, sameImage] of [
         fs.writeFileSync(path.join(s.state, 'deployed-release.json'), JSON.stringify({ image: candidate.image }));
       }
       const held = {
-        from: prior.identity.migrationFingerprint,
+        from: `sha256:${h('2')}`,
         target: candidate.identity.migrationFingerprint,
         image: candidate.image,
         priorImage: prior.image,
@@ -339,7 +339,6 @@ for (const [steps, sameImage] of [
           world.host.releaseCertificate = prior;
           world.host.transaction = { format: 'codexia-deploy-transaction/v2', phase: 'pending', sha256: h('5'), schemaChange: held };
           world.host.topology.systemUnits.gateState = 'closed';
-          if (steps === 0) world.host.database.schemaFingerprint = held.target;
           world.host.database.schemaPlan = {
             from: held.from,
             target: held.target,
@@ -350,7 +349,8 @@ for (const [steps, sameImage] of [
           };
           world.edge.backend = null;
         } else {
-          world.host.database.schemaFingerprint = held.target;
+          world.host.database.schemaPlan.from = `sha256:${h('3')}`;
+          world.host.database.schemaPlan.steps = 0;
         }
         world.edge.frontend = release.admission.frontend.identity;
         world.edge.frontendArtifactDigest = release.admission.frontend.certifiedArchiveSha256;
@@ -644,7 +644,7 @@ test('R4 connector completion never advances on unknown or mismatched retained h
     [
       'wrong DB schema',
       ({ host }) => {
-        host.database.schemaFingerprint = `sha256:${'f'.repeat(64)}`;
+        host.database.schemaPlan = null;
       },
     ],
     [
@@ -805,7 +805,17 @@ for (const emptyAuthSchema of [false, true]) {
         authState: 'absent',
         clusterId: '123',
         databaseOid: '456',
-        schemaFingerprint: candidate.identity.migrationFingerprint,
+        schemaPlan: {
+          from: `sha256:${h('8')}`,
+          target: candidate.identity.migrationFingerprint,
+          steps: 0,
+          digest: `sha256:${h('7')}`,
+          stepsDigest: `sha256:${h('6')}`,
+          destructive: false,
+          auth: false,
+          changes: [],
+          operations: [],
+        },
         authoringEmpty: true,
         ...(emptyAuthSchema ? { emptyAuthSchema: true } : {}),
         bootstrapIntent: { image: candidate.image, clusterId: '123', databaseOid: '456' },

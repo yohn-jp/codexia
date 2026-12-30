@@ -4,17 +4,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const applicationSchemas = ['public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state'] as const;
-/** Data-bearing relations introduced by the current canonical membership schema, after the legacy epoch-15 shape.
- * A hash-only receipt lacks the old catalog identities; it may admit these known new relations, not unknown missing data. */
-export const introducedDataRelations = {
-  'public.member': 16,
-  'public.project_member': 16,
-  'codexia_auth.member': 16,
-  'codexia_auth.member_audit': 16,
-  'codexia_auth.member_invitation': 16,
-  'codexia_auth.member_mcp_grant': 16,
-} as const;
-
 export const schemaDirectory = fileURLToPath(new URL('../schema/', import.meta.url));
 export const schemaSourceNames = applicationSchemas.map(name => `${name}.sql`);
 const authCatalogName = 'auth-catalog.json';
@@ -29,13 +18,12 @@ export function schemaSourceFingerprint(sources: readonly (readonly [string, str
   return `sha256:${createHash('sha256').update(JSON.stringify(identities), 'utf8').digest('hex')}`;
 }
 
-/** Named semantic transformations; existing historical releases also contain their structural SQL. */
+/** Named semantic transformations; ordinary structure is planned directly from the live PostgreSQL catalog. */
 export const migrationListName = 'migrations/steps.json';
 const stepName = /^[a-z0-9][a-z0-9-]{0,62}$/u;
 
 export interface MigrationStep {
   readonly name: string;
-  readonly epoch?: number;
   readonly destructive?: boolean;
   /** Application schemas; runs as the schema owner with search_path=public. */
   readonly app?: string;
@@ -52,26 +40,17 @@ export async function readMigrationSteps(
   const definitions: unknown = JSON.parse(list);
   if (!Array.isArray(definitions)) throw new Error('Invalid migration step list');
   const entries = definitions.map(value => {
-    // Older signed releases supply their historical list only as evidence of already completed transforms.
-    if (typeof value === 'string' && stepName.test(value)) return { name: value };
     if (
-      !value ||
-      typeof value !== 'object' ||
-      Object.keys(value).sort().join(',') !== 'destructive,epoch,id' ||
+      !value || typeof value !== 'object' ||
+      Object.keys(value).sort().join(',') !== 'destructive,id' ||
       typeof value.id !== 'string' ||
       !stepName.test(value.id) ||
-      !Number.isSafeInteger(value.epoch) ||
-      value.epoch < 1 ||
       typeof value.destructive !== 'boolean'
     )
       throw new Error('Invalid semantic transformation definition');
-    return { name: value.id as string, epoch: value.epoch as number, destructive: value.destructive as boolean };
+    return { name: value.id as string, destructive: value.destructive as boolean };
   });
-  if (
-    new Set(entries.map(entry => entry.name)).size !== entries.length ||
-    entries.some((entry, index) => entry.epoch !== undefined && index > 0 && (entries[index - 1]?.epoch ?? 0) > entry.epoch)
-  )
-    throw new Error('Invalid migration step list');
+  if (new Set(entries.map(entry => entry.name)).size !== entries.length) throw new Error('Invalid migration step list');
   return Promise.all(
     entries.map(async entry => {
       const { name } = entry;
@@ -84,7 +63,7 @@ export async function readMigrationSteps(
 
 /**
  * The release identity of the database: the declared sources plus the steps that lead there. Including the steps keeps
- * two releases apart when the declarations return to an earlier form, so the receipt tells whether they ran.
+ * two releases apart when the declarations return to an earlier form. It is a candidate artifact identity, not database state.
  */
 export async function releaseSchemaIdentity(read: Parameters<typeof readMigrationSteps>[0]) {
   const sources = await Promise.all(
@@ -108,9 +87,7 @@ export async function releaseSchemaIdentity(read: Parameters<typeof readMigratio
           [
             migrationListName,
             JSON.stringify(
-              steps.map(step =>
-                step.epoch === undefined ? step.name : { id: step.name, epoch: step.epoch, destructive: step.destructive },
-              ),
+              steps.map(step => ({ id: step.name, destructive: step.destructive ?? false })),
             ),
           ] as const,
         ]),

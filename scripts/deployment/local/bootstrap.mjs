@@ -813,17 +813,14 @@ export async function buildDeps(
         onProgress,
       })
       .observe({ onProgress });
-    // A compatible update whose installed release has another schema fingerprint may carry migration steps: they are
-    // resolved and their digest joins the observed database evidence, hence the reviewed plan and its approval.
-    // A held schema change (writer stopped by an interrupted approved apply) is resolved the same way from the retained
-    // prior release and the journal's record to the candidate, which may be a corrected one; the operator reviews and
-    // approves what remains.
+    // Plan directly from the live catalog to the candidate's current declarations. The held journal contributes only
+    // the candidate and operation digest needed to resume the existing approved transaction.
     const backend = observed.host?.backend;
     const held = backend?.state === 'held' ? (observed.host.transaction?.schemaChange ?? null) : null;
     const writer = installedBackend(observed.host);
     const candidate = state.release?.admission?.certificate;
     const database = observed.host.database;
-    if (!skipSchemaPlan && writer && candidate && database?.state === 'initialized') {
+    if (!skipSchemaPlan && candidate && database?.state === 'initialized') {
       let schemaPlan;
       let observedDatabase = database;
       try {
@@ -846,24 +843,16 @@ export async function buildDeps(
           scratchRoot: scratch,
           environment: process.env,
           candidateImage: candidate.image,
-          installed: writer && { fingerprint: writer.identity.migrationFingerprint, apiEpoch: writer.identity.apiEpoch },
-          held: held && {
-            fingerprint: held.target,
-            stepsDigest: held.stepsDigest,
-            apiEpoch: observed.host.transaction.apiEpochUpgrade?.to ?? writer.identity.apiEpoch,
-          },
           sourceAuth,
           lockHolderPid: hostLockHeldHere() ? process.pid : null,
           onProgress,
         });
         if (sourceAuth) {
           assert.deepEqual(proof, sourceAuth);
-          assert.equal(nativePlan.from, database.schemaFingerprint);
           assert.equal(nativePlan.target, candidate.identity.migrationFingerprint);
           observedDatabase = { ...database, authState: 'ready' };
         }
-        if (held || nativePlan.steps !== 0 || nativePlan.from !== candidate.identity.migrationFingerprint || nativePlan.receiptRequired)
-          schemaPlan = nativePlan;
+        schemaPlan = nativePlan;
       } catch (error) {
         if (lifecycle.signal.aborted || error?.code === 'INTERRUPTED') throw error;
         // A failed DB Plan is not absence, nor a reason to discard the independent Cloudflare observation.
@@ -928,7 +917,7 @@ export async function buildDeps(
     if (backend?.state !== 'setup' || !['closed', 'open'].includes(gate)) return null;
     const candidate = state.release?.admission.certificate;
     const certificate =
-      candidate?.image === database?.setupImage && candidate?.identity.migrationFingerprint === database?.schemaFingerprint
+      candidate?.image === database?.setupImage && database?.schemaPlan?.steps === 0
         ? candidate
         : null;
     const checkpoint = database?.ownerSetupCheckpoint;
@@ -1649,7 +1638,7 @@ export async function buildDeps(
           host.database?.state === 'initialized' &&
           host.database.authState === 'pending' &&
           host.database.setupImage === state.release.admission.certificate.image &&
-          host.database.schemaFingerprint === state.release.admission.certificate.identity.migrationFingerprint &&
+          host.database.schemaPlan?.steps === 0 &&
           host.database.ownerSetupCheckpoint?.grantBindingSha256 === null;
         // Every refusal is decided before the record or the VM changes.
         const needsHost = !hostReady(fresh.host);
@@ -1662,7 +1651,7 @@ export async function buildDeps(
           '初期化済みデータベースの導入記録が一致しません。変更せず停止します',
         );
         const authPending = needsHost && database?.state === 'initialized' && database.authState === 'absent';
-        const resume = authPending ? authResumeCheckpoint(database, image, identity.migrationFingerprint) : null;
+        const resume = authPending ? authResumeCheckpoint(database, image) : null;
         // Without that evidence an initialized application is never treated as one still to be initialized.
         assert.ok(!authPending || resume, '初期化済みデータベースの導入記録が一致しません。変更せず停止します');
         const recordFile = prepared ? adoptionReceipt : preparingReceipt;
@@ -1715,7 +1704,6 @@ export async function buildDeps(
         // release is then replaced by those stages.
         assert.ok(['absent', 'running'].includes(verified.edge?.frontendState), 'Frontend identity を実測できません');
         const unmet = r4PublicationUnmet(verified.host, verified.edge, {
-          migrationFingerprint: state.release.admission.certificate.identity.migrationFingerprint,
           setupImage: state.release.admission.certificate.image,
           authSchemas: certifiedAuthSchemas(),
           authState: 'pending',

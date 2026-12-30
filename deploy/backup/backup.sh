@@ -186,7 +186,6 @@ db_fingerprint(){
   "${query[@]}" <<SQL | sha256sum | cut -d' ' -f1
 SET TIME ZONE 'UTC';
 SET DateStyle TO ISO, YMD;
-SELECT obj_description('public'::regnamespace, 'pg_namespace');
 SELECT format('SELECT %1\$L; SELECT %5\$s::text FROM %2\$I.%3\$I t %4\$s ORDER BY %5\$s::text COLLATE "C";',
   n.nspname || '.' || c.relname, n.nspname, c.relname, $row_filter, $row_json)
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -248,39 +247,20 @@ assert_restore_resource_absent(){
   [[ "$status" == 1 ]] || die 'Isolated restore resource name is already in use or cannot be inspected'
 }
 verify_drill_candidate(){
-  local candidate="$1" database="$2" ledger="$3"
+  local candidate="$1" database="$2"
   local -a run=(podman run --rm --pull=never --read-only --cap-drop all --security-opt no-new-privileges --entrypoint node)
   [[ "$(podman inspect --format '{{.HostConfig.NetworkMode}}' "$database")" == none ]] || die 'Restored database must be isolated from all networks'
   "${run[@]}" --network none "$candidate" --input-type=module -e '
     import { readFileSync } from "node:fs";
-    const expectedLedger = process.argv[1];
     const identity = JSON.parse(readFileSync("/app/update-identity.json", "utf8"));
-    if (identity.format !== "codexia-backend-identity/v1" || identity.profile !== "full" ||
-        (expectedLedger && identity.migrationFingerprint !== expectedLedger)) process.exit(1);
-  ' "$ledger" || die 'Isolated verification requires the reviewed Full backend image loaded locally'
-  [[ -n "$ledger" ]] || return 0
-
-  podman exec -i "$database" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d codexia <<'SQL'
-CREATE ROLE codexia_ledger_verifier LOGIN NOINHERIT;
-ALTER ROLE codexia_ledger_verifier SET default_transaction_read_only = on;
-GRANT USAGE ON SCHEMA public TO codexia_ledger_verifier;
-SQL
-  local actual
-  actual="$("${run[@]}" --network "container:$database" \
-    --env 'CODEXIA_DATABASE_URL=postgres://codexia_ledger_verifier@127.0.0.1:5432/codexia?options=-c%20default_transaction_read_only%3Don' \
-    "$candidate" --input-type=module -e '
-      import { verifyPostgresSchema } from "@codexia/persistence-postgres";
-      console.log(await verifyPostgresSchema(process.env.CODEXIA_DATABASE_URL));
-    ')" || die 'Restored PostgreSQL schema release binding did not verify against the candidate'
-  [[ "$actual" == "$ledger" ]] || die 'Restored PostgreSQL schema release binding differs from the reviewed candidate'
-  # The binding is only an identity. The isolated administrator proves the restored catalog has zero pgschema drift.
-  actual="$("${run[@]}" --network "container:$database" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m \
+    if (identity.format !== "codexia-backend-identity/v1" || identity.profile !== "full") process.exit(1);
+  ' || die 'Isolated verification requires the reviewed Full backend image loaded locally'
+  "${run[@]}" --network "container:$database" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m \
     --env 'CODEXIA_DATABASE_URL=postgres://postgres@127.0.0.1:5432/codexia' \
     "$candidate" --input-type=module -e '
       import { assertPostgresSchemaConverged } from "@codexia/persistence-postgres";
-      console.log(await assertPostgresSchemaConverged(process.env.CODEXIA_DATABASE_URL));
-    ')" || die 'Restored PostgreSQL catalog differs from the reviewed declarative schema'
-  [[ "$actual" == "$ledger" ]] || die 'Restored PostgreSQL physical schema identity differs from the reviewed candidate'
+      await assertPostgresSchemaConverged(process.env.CODEXIA_DATABASE_URL);
+    ' || die 'Restored PostgreSQL catalog differs from the reviewed declarative schema'
 }
 verify_drill_candidate_api(){
   local candidate="$1" database="$2" api_name="$3"
@@ -411,10 +391,10 @@ write_journal(){
   local temporary="$journal.tmp"
   jq -cn --arg operationId "$operation_id" --arg artifactSha256 "$artifact_hash" --arg clusterId "$cluster_id" \
     --arg sourceOid "$source_oid" --arg targetOid "$target_oid" --arg releaseImage "$release_image" \
-    --arg releaseLedger "$release_ledger" --arg writerStoppedEvidenceSha256 "$writer_evidence" \
+    --arg writerStoppedEvidenceSha256 "$writer_evidence" \
     --argjson revocation "${revocation:-null}" \
     '{format: "codexia-restore-transaction/v1", $operationId, $artifactSha256, $clusterId, $sourceOid, $targetOid,
-      $releaseImage, $releaseLedger, $writerStoppedEvidenceSha256}
+      $releaseImage, $writerStoppedEvidenceSha256}
       + (if $revocation == null then {} else {$revocation} end)' > "$temporary"
   sync -f "$temporary"
   mv -T -- "$temporary" "$journal"
@@ -445,9 +425,8 @@ converge_restored_database(){
       const url = process.env.CODEXIA_DATABASE_URL;
       await persistence.reconcilePostgresPrivileges(url, { ownerRole: "codexia_owner", applicationRole: "codexia" });
       if (process.argv[1] === "t") await persistence.convergeBackupSchema(url);
-      console.log(await persistence.verifyPostgresSchema(url));
-    ' "$has_backup")" || die 'The acquiring release could not converge the restored database'
-  [[ "$actual" == "$release_ledger" ]] || die 'Restored schema binding differs from the acquiring release'
+      await persistence.assertPostgresSchemaConverged(url);
+    ' "$has_backup")" || die 'The pinned recovery image could not verify the restored database schema'
 }
 # A restore point predates later sign-outs, revocations, permission removals and member suspensions. None of those
 # credentials, invitations, MCP permissions or active members may be published again, so they are withdrawn in one
@@ -549,17 +528,17 @@ restore_database(){
     --entrypoint node "$release_image" --input-type=module -e '
       import { readFileSync } from "node:fs";
       const identity = JSON.parse(readFileSync("/app/update-identity.json", "utf8"));
-      if (identity.migrationFingerprint !== process.argv[1]) process.exit(1);
-    ' "$release_ledger" || die 'Load the reviewed image of the release that acquired the backup'
+      if (identity.format !== "codexia-backend-identity/v1" || identity.profile !== "full") process.exit(1);
+    ' || die 'Load the reviewed digest-pinned Full recovery image'
 
   if [[ -e "$journal" || -L "$journal" ]]; then
     # Resume only this operation with the inputs it was approved with; anything else stays untouched.
     [[ -f "$journal" && ! -L "$journal" ]] && jq -e --arg id "$operation_id" --arg artifact "$artifact_hash" \
       --arg cluster "$cluster_id" --arg source "$source_oid" --arg target "$target_oid" --arg image "$release_image" \
-      --arg ledger "$release_ledger" --arg writer "$writer_evidence" \
+      --arg writer "$writer_evidence" \
       '.format == "codexia-restore-transaction/v1" and .operationId == $id and .artifactSha256 == $artifact and
        .clusterId == $cluster and .sourceOid == $source and ($source != "" or .targetOid == $target) and
-       .releaseImage == $image and .releaseLedger == $ledger and .writerStoppedEvidenceSha256 == $writer' "$journal" >/dev/null ||
+       .releaseImage == $image and .writerStoppedEvidenceSha256 == $writer' "$journal" >/dev/null ||
       die 'Another deployment or restore transaction is pending; it is left unchanged'
     target_oid="$(jq -r .targetOid "$journal")"
     revocation="$(jq -c '.revocation // empty' "$journal")"
@@ -640,10 +619,10 @@ SQL
   jq -cn --arg operationId "$operation_id" --arg backupId "$(basename -- "$dir")" --arg artifactSha256 "$artifact_hash" \
     --arg clusterId "$cluster_id" --arg databaseOid "$target_oid" --arg quarantinedOid "$source_oid" \
     --arg databaseFingerprint "$expected" --arg writerStoppedEvidenceSha256 "$writer_evidence" \
-    --arg releaseImage "$release_image" --arg releaseLedger "$release_ledger" \
+    --arg releaseImage "$release_image" \
     --argjson revocation "$revocation" \
     '{format: "codexia-restore-evidence/v1", $operationId, $backupId, $artifactSha256, $clusterId, $databaseOid,
-      $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256, $releaseImage, $releaseLedger} + $revocation' > "$evidence_temp"
+      $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256, $releaseImage} + $revocation' > "$evidence_temp"
   [[ "$(stat -c '%u:%a:%h' -- "$evidence_temp")" == "$EUID:600:1" ]] || die 'Restore evidence metadata is not protected'
   sync -f "$evidence_temp"
   mv -T -- "$evidence_temp" "$evidence"
@@ -667,24 +646,22 @@ case "${1:-}" in
     backup_artifact "$2" "$3" "${10:-}"
     ;;
   drill)
-    [[ ( $# == 4 || $# == 8 || $# == 15 ) && "$4" == --approved && "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" ]] ||
-      die 'Usage: drill /absolute/backup/directory /absolute/private/age-identity --approved [--candidate-full-image IMAGE@sha256:DIGEST --candidate-ledger sha256:DIGEST [--candidate-api-ready --candidate-runtime-settings /absolute/private/runtime.env --candidate-introspection-secret-file /absolute/private/secret --candidate-auth-secret-file /absolute/private/auth-secret]]'
-    candidate=; ledger=; candidate_api_ready=false; candidate_runtime_settings=
-    if [[ $# -ge 8 ]]; then
+    [[ ( $# == 4 || $# == 6 || $# == 13 ) && "$4" == --approved && "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" ]] ||
+      die 'Usage: drill /absolute/backup/directory /absolute/private/age-identity --approved [--candidate-full-image IMAGE@sha256:DIGEST [--candidate-api-ready --candidate-runtime-settings /absolute/private/runtime.env --candidate-introspection-secret-file /absolute/private/secret --candidate-auth-secret-file /absolute/private/auth-secret]]'
+    candidate=; candidate_api_ready=false; candidate_runtime_settings=
+    if [[ $# -ge 6 ]]; then
       [[ "$5" == --candidate-full-image && "${CODEXIA_IMAGE_REPOSITORY:-}" =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/codexia-backend$ &&
          "${6%@*}" == "$CODEXIA_IMAGE_REPOSITORY" && "${6##*@}" =~ ^sha256:[a-f0-9]{64}$ ]] ||
         die 'Use a digest-pinned reviewed Full backend image from the independently verified recovery repository'
       candidate="$6"
-      [[ "$7" == --candidate-ledger && "$8" =~ ^sha256:[a-f0-9]{64}$ ]] || die 'Use a digest-pinned candidate schema release binding'
-      ledger="$8"
     fi
-    if [[ $# == 15 ]]; then
-      [[ "$9" == --candidate-api-ready && "${10}" == --candidate-runtime-settings &&
-         "${11}" == /* && "${12}" == --candidate-introspection-secret-file && "${13}" == /* &&
-         "${14}" == --candidate-auth-secret-file && "${15}" == /* ]] ||
+    if [[ $# == 13 ]]; then
+      [[ "$7" == --candidate-api-ready && "$8" == --candidate-runtime-settings &&
+         "$9" == /* && "${10}" == --candidate-introspection-secret-file && "${11}" == /* &&
+         "${12}" == --candidate-auth-secret-file && "${13}" == /* ]] ||
         die 'Candidate API readiness requires private immutable runtime settings, introspection secret and protected root auth secret files'
       candidate_api_ready=true
-      candidate_runtime_settings="${11}"
+      candidate_runtime_settings="$9"
       [[ -f "$candidate_runtime_settings" && ! -L "$candidate_runtime_settings" && -r "$candidate_runtime_settings" ]] ||
         die 'Candidate runtime settings must be a readable private regular file'
       settings_mode="$(stat -Lc '%a' -- "$candidate_runtime_settings")"
@@ -708,7 +685,7 @@ case "${1:-}" in
          "${runtime_settings[CODEXIA_OAUTH_OWNER_SUBJECT]:-}" =~ ^[a-zA-Z0-9._@:/|+-]+$ &&
          "${runtime_settings[CODEXIA_OAUTH_OWNER_CLIENT_IDS]:-}" =~ ^[a-zA-Z0-9._:/|+-]+(,[a-zA-Z0-9._:/|+-]+)*$ ]] ||
         die 'Candidate runtime settings are missing required Better Auth identifiers'
-      candidate_introspection_secret_file="${13}"
+      candidate_introspection_secret_file="${11}"
       [[ -f "$candidate_introspection_secret_file" && ! -L "$candidate_introspection_secret_file" && -r "$candidate_introspection_secret_file" ]] ||
         die 'Candidate introspection secret must be a readable private regular file'
       secret_mode="$(stat -Lc '%a' -- "$candidate_introspection_secret_file")"
@@ -720,7 +697,7 @@ case "${1:-}" in
         die 'Candidate introspection secret has an invalid format'
       # The restored client secrets are encrypted under a key derived from the protected root
       # auth secret. The drill must use that same value; it never rotates or re-seals it.
-      candidate_auth_secret_file="${15}"
+      candidate_auth_secret_file="${13}"
       [[ -f "$candidate_auth_secret_file" && ! -L "$candidate_auth_secret_file" && -r "$candidate_auth_secret_file" ]] ||
         die 'Candidate root auth secret must be a readable private regular file'
       auth_secret_mode="$(stat -Lc '%a' -- "$candidate_auth_secret_file")"
@@ -848,7 +825,7 @@ case "${1:-}" in
     restored_database_hash="$(manifest_format="${fields[0]}" db_fingerprint "$db" postgres)" || die 'Could not retrieve restored database fingerprint'
     [[ "$restored_database_hash" == "${fields[1]}" ]] || die 'Restored database logical fingerprint mismatch'
     if [[ -n "$candidate" ]]; then
-      verify_drill_candidate "$candidate" "$db" "$ledger"
+      verify_drill_candidate "$candidate" "$db"
       verify_drill_candidate_api "$candidate" "$db" "$api_name"
     fi
     cleanup_restore_resources
@@ -857,24 +834,23 @@ case "${1:-}" in
     printf 'Isolated restore verified: database fingerprint matches\n'
     printf 'Verified checksum manifest sha256: %s\n' "$artifact_hash"
     printf 'Verified database logical sha256: %s\n' "${fields[1]}"
-    if [[ -n "$ledger" ]]; then printf 'Isolated candidate ledger verified: %s\n' "$ledger"; fi
     if [[ "$candidate_api_ready" == true ]]; then printf 'Isolated candidate API readiness verified\n'; fi
     ;;
   restore)
-    [[ $# == 19 && "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" &&
+    [[ $# == 17 && "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" &&
        "$4" == --approved && "$5" == --operation-id && "$6" =~ ^[a-z0-9][a-z0-9-]{0,39}$ &&
        "$7" == --artifact-sha256 && "$8" =~ ^[a-f0-9]{64}$ && "$9" == --cluster-id && "${10}" =~ ^[1-9][0-9]{0,19}$ &&
        ( "${11}" == --quarantine-database-oid || "${11}" == --empty-database-oid ) && "${12}" =~ ^[1-9][0-9]{0,9}$ &&
        "${13}" == --writer-stopped-evidence-sha256 && "${14}" =~ ^[a-f0-9]{64}$ &&
-       "${15}" == --discard-later-writes && "${16}" == --release-image && "${18}" == --release-ledger ]] ||
-      die 'Usage: restore /absolute/backup /absolute/identity --approved --operation-id ID --artifact-sha256 HEX --cluster-id ID (--quarantine-database-oid|--empty-database-oid) OID --writer-stopped-evidence-sha256 HEX --discard-later-writes --release-image IMAGE@sha256:DIGEST --release-ledger sha256:DIGEST'
+       "${15}" == --discard-later-writes && "${16}" == --release-image ]] ||
+      die 'Usage: restore /absolute/backup /absolute/identity --approved --operation-id ID --artifact-sha256 HEX --cluster-id ID (--quarantine-database-oid|--empty-database-oid) OID --writer-stopped-evidence-sha256 HEX --discard-later-writes --release-image IMAGE@sha256:DIGEST'
     operation_id="$6"; approved_hash="$8"; cluster_id="${10}"; writer_evidence="${14}"
     source_oid=''; target_oid=''
     if [[ "${11}" == --quarantine-database-oid ]]; then source_oid="${12}"; else target_oid="${12}"; fi
-    release_image="${17}"; release_ledger="${19}"
+    release_image="${17}"
     [[ "${CODEXIA_IMAGE_REPOSITORY:-}" =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/codexia-backend$ &&
-       "${release_image%@*}" == "$CODEXIA_IMAGE_REPOSITORY" && "${release_image##*@}" =~ ^sha256:[a-f0-9]{64}$ &&
-       "$release_ledger" =~ ^sha256:[a-f0-9]{64}$ ]] || die 'Use the digest-pinned acquiring release and its schema binding'
+       "${release_image%@*}" == "$CODEXIA_IMAGE_REPOSITORY" && "${release_image##*@}" =~ ^sha256:[a-f0-9]{64}$ ]] ||
+      die 'Use the digest-pinned reviewed Full recovery image'
     identity_mode="$(stat -Lc '%a' -- "$3")"
     [[ ( "$identity_mode" == 400 || "$identity_mode" == 600 ) && "$(stat -Lc '%u' -- "$3")" == "$(id -u)" ]] ||
       die 'Recovery identity must be private and owned by the recovery user'

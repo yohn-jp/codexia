@@ -107,7 +107,7 @@ function build({ mode = 'update', sources, git, main, mutateCertificate, candida
   const database = {
     state: 'initialized',
     clusterId: '123',
-    schemaFingerprint,
+    schemaPlan: { from: digest('4'), target: schemaFingerprint, steps: 0 },
     authState: 'ready',
     authSchemaSha256: schema,
     ownerBindingSha256: digest('d'),
@@ -358,7 +358,7 @@ function ports(s, calls, hooks = {}) {
               ...s.world.host.database,
               state: 'initialized',
               clusterId: '123',
-              schemaFingerprint,
+              schemaPlan: { from: digest('4'), target: schemaFingerprint, steps: 0 },
               authSchemaSha256: schema,
               ownerBindingSha256: digest('d'),
               authState: 'pending',
@@ -658,22 +658,21 @@ test('an approved Auth snapshot reaches the same-image Backend transaction and v
   }
 });
 
-for (const receiptOnly of [false, true])
-  test(`an observed ${receiptOnly ? 'receipt-only' : 'physical'} schema change reaches the same-image Backend transaction`, async () => {
+for (const zeroDiff of [false, true])
+  test(`an observed ${zeroDiff ? 'zero-diff' : 'physical'} schema plan reaches the same-image Backend transaction`, async () => {
     const { s, state, cleanup } = setup();
     try {
       const { image, identity } = s.certificate;
       Object.assign(s.world.host.backend.writer, { image, identity });
       s.world.edge.backend.version = identity.version;
-      if (!receiptOnly) {
+      if (!zeroDiff) {
         s.world.edge.frontend = s.frontendIdentity;
         s.world.edge.frontendArtifactDigest = s.archiveSha256;
       }
       s.world.host.database.schemaPlan = {
         from: schemaFingerprint,
         target: schemaFingerprint,
-        steps: receiptOnly ? 0 : 1,
-        receiptRequired: true,
+        steps: zeroDiff ? 0 : 1,
         auth: false,
         destructive: false,
         digest: digest('8'),
@@ -689,10 +688,10 @@ for (const receiptOnly of [false, true])
         now: s.clock(),
         context: target,
       });
-      assert.deepEqual(plan.requiredApprovals, receiptOnly ? [] : ['database-schema-change']);
+      assert.deepEqual(plan.requiredApprovals, zeroDiff ? [] : ['database-schema-change']);
       const candidate = request(s, state);
       candidate.admission.installed = { image, identity };
-      candidate.admission.schemaChangeApproved = !receiptOnly;
+      candidate.admission.schemaChangeApproved = !zeroDiff;
       candidate.previousRelease = image;
       candidate.preflight = {
         ...s.preflightBase,
@@ -710,7 +709,7 @@ for (const receiptOnly of [false, true])
         clock: s.clock,
       });
       assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-      assert.deepEqual(effects(calls), receiptOnly ? ['frontend:locked', 'ansible:deploy:unlocked'] : ['ansible:deploy:unlocked']);
+      assert.deepEqual(effects(calls), zeroDiff ? ['frontend:locked', 'ansible:deploy:unlocked'] : ['ansible:deploy:unlocked']);
     } finally {
       cleanup();
     }
@@ -1326,7 +1325,7 @@ test('host configuration rejects a newly observed, unapproved bootstrap checkpoi
       state: 'initialized',
       authState: 'pending',
       authSchemaSha256: schema,
-      schemaFingerprint,
+      schemaPlan: { from: digest('4'), target: schemaFingerprint, steps: 0 },
       clusterId: '123',
       databaseOid: '456',
       setupImage: s.certificate.image,

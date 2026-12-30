@@ -28,40 +28,34 @@ if [[ -n "$image" ]]; then
     die 'Reviewed deployment repository identity is required'
 fi
 case "$operation" in
-  inspect|verify|verify-permissions) [[ $# == 2 ]] || die 'Unexpected auth bootstrap argument' ;;
+  inspect)
+    reviewed_image "$image" && [[ $# == 3 ]] || die 'Database inspection requires the reviewed candidate Full image' ;;
+  verify|verify-permissions) [[ $# == 2 ]] || die 'Unexpected auth bootstrap argument' ;;
   initialize-application)
     reviewed_image "$image" && [[
        ( $# == 3 || ( $# == 4 && "$4" == OWNER_SETUP ) ) ]] ||
       die 'Application initialization requires a reviewed immutable Full image' ;;
   plan-maintenance|apply-maintenance)
-    reviewed_image "$image" &&
-      [[ "$4" =~ ^sha256:[a-f0-9]{64}$ && "$5" =~ ^[1-9][0-9]*$ ]] ||
-      die 'Maintenance requires the reviewed candidate Full image and observed database identity'
+    reviewed_image "$image" || die 'Maintenance requires the reviewed candidate Full image'
     if [[ "$operation" == apply-maintenance ]]; then
-      [[ "$6" =~ ^sha256:[a-f0-9]{64}$ ]] || die 'Maintenance requires an approved migration digest'
-      shift_count=6
+      [[ "$4" =~ ^sha256:[a-f0-9]{64}$ ]] || die 'Maintenance requires an approved migration digest'
+      [[ $# == 4 ]] || die 'Invalid maintenance arguments'
     else
-      shift_count=5
-    fi
-    [[ $# == "$shift_count" || ( $# == $((shift_count + 3)) && "${@: -3:1}" =~ ^sha256:[a-f0-9]{64}$ && "${@: -2:1}" =~ ^sha256:[a-f0-9]{64}$ && "${@: -1}" =~ ^[1-9][0-9]*$ ) ]] ||
-      die 'Invalid retained migration evidence' ;;
+      [[ $# == 3 ]] || die 'Invalid maintenance arguments'
+    fi ;;
   verify-clients)
     reviewed_image "$image" && [[ $# == 5 && "$4" =~ ^[a-f0-9]{64}$ && ( "$5" == current || "$5" =~ ^sha256:[a-f0-9]{64}$ ) ]] ||
       die 'Client verification requires the reviewed candidate image, protected Auth settings and observed catalog' ;;
-  schema-receipt)
-    reviewed_image "$image" && [[ $# == 3 || ( $# == 4 && "$4" == identity-only ) ]] ||
-      die 'Reading the schema receipt requires a reviewed immutable Full image' ;;
   verify-bootstrap-resume|converge)
     [[ "$operation" == converge && $# == 2 ]] ||
       { reviewed_image "$image" &&
-        [[ ( $# == 5 || ( $# == 6 && "$6" == empty-auth-schema ) ) &&
-           "$4" =~ ^[1-9][0-9]{0,19}:[1-9][0-9]{0,9}$ && "$5" =~ ^sha256:[a-f0-9]{64}$ ]]; } ||
-      die 'Bootstrap resumption requires the approved database, Full image and migration fingerprint' ;;
+        [[ ( $# == 4 || ( $# == 5 && "$5" == empty-auth-schema ) ) &&
+           "$4" =~ ^[1-9][0-9]{0,19}:[1-9][0-9]{0,9}$ ]]; } ||
+      die 'Bootstrap resumption requires the approved database and Full image' ;;
   verify-empty-auth-resume-held)
-    reviewed_image "$image" && [[ $# == 5 &&
-       "$4" =~ ^[1-9][0-9]{0,19}:[1-9][0-9]{0,9}$ &&
-       ( "$5" == candidate || "$5" =~ ^sha256:[a-f0-9]{64}$ ) ]] ||
-      die 'Empty-auth resumption requires the approved database, Full image and migration fingerprint' ;;
+    reviewed_image "$image" && [[ $# == 4 &&
+       "$4" =~ ^[1-9][0-9]{0,19}:[1-9][0-9]{0,9}$ ]] ||
+      die 'Empty-auth resumption requires the approved database and Full image' ;;
   *) die 'Invalid auth bootstrap operation' ;;
 esac
 
@@ -129,7 +123,7 @@ admin_psql(){
 # catalogs remain supported only where no such evidence exists (e.g. restored/adopted deployments).
 owner_setup_required=false
 case "$operation" in
-  plan-maintenance|apply-maintenance|schema-receipt)
+  plan-maintenance|apply-maintenance)
     marker="$HOME/.local/state/codexia-deploy/owner-setup.installation"
     if [[ -e "$marker" || -L "$marker" ]]; then
       [[ -f "$marker" && ! -L "$marker" && -O "$marker" && "$(stat -c %a -- "$marker")" == 600 ]] ||
@@ -181,7 +175,7 @@ application_schema(){
       const password = readFileSync("/run/secrets/app-password", "utf8").trim();
       if (!/^[a-fA-F0-9]{64}$/.test(password)) throw new Error("Database application secret is invalid");
       const connection = `postgres://codexia:${password}@codexia-db:5432/codexia`;
-      const [operation, fingerprint, ...rest] = process.argv.slice(1);
+      const [operation, digest] = process.argv.slice(1);
       const adminConnection = () => {
         const adminPassword = readFileSync("/run/secrets/admin-password", "utf8").trim();
         if (!/^[a-fA-F0-9]{64}$/.test(adminPassword)) throw new Error("Database administrator secret is invalid");
@@ -203,54 +197,47 @@ application_schema(){
         try { await verifyAuthSchema(pool, process.env.CODEXIA_REQUIRE_OWNER_SETUP === "true"); } finally { await pool.end(); }
       };
       if (operation === "plan" || operation === "maintain") {
-        const [installedFingerprint, epoch, heldFingerprint, heldStepsDigest, heldEpoch] = operation === "plan" ? [fingerprint, ...rest] : rest;
         const options = {
-          installed: { fingerprint: installedFingerprint, apiEpoch: Number(epoch) },
-          ...(heldFingerprint ? { held: { fingerprint: heldFingerprint, stepsDigest: heldStepsDigest, apiEpoch: Number(heldEpoch) } } : {}),
           ownerRole: "codexia_owner", authRole: "codexia_auth_runtime", materializeAuth,
         };
         if (operation === "plan") {
           const migration = await schema.planPostgresMigration(adminConnection(), options);
           if (migration.target !== identity.migrationFingerprint) throw new Error("Packaged image and planned release differ");
           console.log(JSON.stringify({ digest: migration.digest, from: migration.from, target: migration.target,
-            steps: migration.steps.length, changes: migration.steps, operations: migration.operations, auth: migration.auth, destructive: migration.destructive, stepsDigest: migration.stepsDigest, receiptRequired: migration.receiptRequired,
+            steps: migration.steps.length, changes: migration.steps, operations: migration.operations, auth: migration.auth, destructive: migration.destructive, stepsDigest: migration.stepsDigest,
             ...(process.env.CODEXIA_VERIFIED_AUTH_SETTINGS ? { verifiedSourceAuth: { settingsSha256: process.env.CODEXIA_VERIFIED_AUTH_SETTINGS, catalogSha256: process.env.CODEXIA_VERIFIED_AUTH_CATALOG } } : {}) }));
         } else {
           const { applied } = await schema.applyPostgresMigration(adminConnection(), {
-            ...options, digest: fingerprint, applicationRole: "codexia", verify: verifyCurrentAuth,
+            ...options, digest, applicationRole: "codexia", verify: verifyCurrentAuth,
           });
           console.log(applied.length ? "MAINTAINED_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
         }
-      } else if (operation === "receipt") {
-        const observed = await schema.observePostgresSchemaReceipt(adminConnection());
-        console.log(JSON.stringify(observed));
       } else if (operation === "apply") {
         // Schema initialization is a protected administrator action: the administrator creates every
         // object as the NOLOGIN owner, and the application login only receives DML afterwards.
         const applied = await schema.initializeFreshPostgresSchema(adminConnection(), { ownerRole: "codexia_owner", applicationRole: "codexia" });
         console.log(applied.length ? "INITIALIZED_FRESH_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
+      } else if (operation === "inspect") {
+        const observed = await schema.inspectPostgresSchema(adminConnection());
+        console.log(observed.state === "converged" ? "true" : "false");
       } else {
-        const observed = await schema.inspectPostgresSchema(connection);
-        const expected = fingerprint === "candidate" ? identity.migrationFingerprint : fingerprint;
+        const observed = await schema.inspectPostgresSchema(adminConnection());
         if (operation === "require-pristine" && observed.state !== "pristine") {
           throw new Error("Fresh owner setup refuses an existing application schema");
         }
-        if (operation === "require-schema" && (observed.state !== "converged" || observed.fingerprint !== expected ||
-            identity.migrationFingerprint !== expected)) {
-          throw new Error("Bootstrap resumption requires the exact approved application schema release binding");
+        if (operation === "require-schema" && observed.state !== "converged") {
+          throw new Error("Bootstrap resumption requires the database to match the current application schema");
         }
-        // An interrupted first initialization stays unbound; applying the same packaged release resumes it,
-        // and the schema library itself refuses a different release, application data or unknown objects.
-        if (operation === "require-resumable" && (observed.state === "pristine" || observed.fingerprint !== expected ||
-            identity.migrationFingerprint !== expected)) {
-          throw new Error("Bootstrap resumption requires an interrupted or converged application schema of the approved release");
+        // Resumption is classified from the live database shape; no prior release marker is required.
+        if (operation === "require-resumable" && observed.state === "pristine") {
+          throw new Error("Bootstrap resumption requires an existing or interrupted application schema");
         }
       }
     ' "$@"
 }
 
 verify_bootstrap_resume(){
-  local expected_database="$1" fingerprint="$2" database intent
+  local expected_database="$1" database intent
   local state_dir="$HOME/.local/state/codexia-deploy"
   require_clean_auth_database_target
   intent="$state_dir/owner-setup.intent"
@@ -269,11 +256,11 @@ SQL
 )"
   [[ "$database" == "$expected_database" ]] ||
     die 'Bootstrap resumption no longer matches the current database or Auth schema state'
-  application_schema require-resumable "$fingerprint"
+  application_schema require-resumable
 }
 
 verify_empty_auth_resume(){
-  local expected_database="$1" fingerprint="$2"
+  local expected_database="$1"
   local state_dir="$HOME/.local/state/codexia-deploy" intent database
   require_clean_auth_database_target
   intent="$state_dir/owner-setup.intent"
@@ -300,7 +287,7 @@ WHERE d.datname=current_database() AND r.rolcanlogin AND NOT r.rolsuper AND NOT 
 SQL
 )"
   [[ "$database" == "$expected_database" ]] || die 'Empty-auth resumption no longer matches the approved database or namespace'
-  application_schema require-schema "$fingerprint"
+  application_schema require-schema
   assert_role_state
 }
 
@@ -409,9 +396,11 @@ SQL
 
 case "$operation" in
   inspect)
-    admin_psql <<'SQL'
+    application_converged="$(application_schema inspect)" || die 'Could not inspect the live application schema'
+    PGAPP_CONVERGED="$application_converged" admin_psql <<'SQL'
+\getenv application_converged PGAPP_CONVERGED
 SELECT json_build_object(
-  'applicationConverged', COALESCE(obj_description('public'::regnamespace, 'pg_namespace') ~ '^codexia-schema:sha256:[a-f0-9]{64}(?:;(?:app|full):sha256:[a-f0-9]{64};[a-z0-9,-]*)?$', false),
+  'applicationConverged', :'application_converged'::boolean,
   'roleExists', EXISTS (SELECT 1 FROM pg_roles WHERE rolname='codexia_auth_runtime'),
   'schemaExists', EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='codexia_auth'),
   'schemaOwner', COALESCE((SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname='codexia_auth'),''),
@@ -465,23 +454,20 @@ SQL
     if [[ "$(podman container inspect --format '{{.State.Running}}' codexia-api 2>/dev/null || true)" == true ]]; then
       die 'Schema maintenance requires the API writer to be stopped'
     fi
-    application_schema maintain "$6" "$4" "$5" "${@:7}"
+    application_schema maintain "$4"
     ;;
   verify-clients)
     verify_candidate_clients "$4" "$5"
     ;;
-  schema-receipt)
-    application_schema receipt "${4:-}"
-    ;;
   verify-bootstrap-resume)
-    if [[ $# == 6 ]]; then
-      verify_empty_auth_resume "$4" "$5"
+    if [[ $# == 5 ]]; then
+      verify_empty_auth_resume "$4"
     else
-      verify_bootstrap_resume "$4" "$5"
+      verify_bootstrap_resume "$4"
     fi
     ;;
   verify-empty-auth-resume-held)
-    verify_empty_auth_resume "$4" "$5"
+    verify_empty_auth_resume "$4"
     ;;
   verify)
     read_auth_password
@@ -496,8 +482,8 @@ SQL
     printf '%s\n' 'AUTH_RUNTIME_ROLE_PERMISSIONS_VERIFIED'
     ;;
   converge)
-    if [[ $# == 5 ]]; then verify_bootstrap_resume "$4" "$5"; fi
-    if [[ $# == 6 ]]; then verify_empty_auth_resume "$4" "$5"; fi
+    if [[ $# == 4 ]]; then verify_bootstrap_resume "$4"; fi
+    if [[ $# == 5 ]]; then verify_empty_auth_resume "$4"; fi
     read_auth_password
     {
       printf "\\set auth_password_b64 '%s'\n" "$auth_password_b64"

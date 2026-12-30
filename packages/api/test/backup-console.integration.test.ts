@@ -590,7 +590,7 @@ raise SystemExit(75)
     checksumManifestSha256: 'c'.repeat(64),
     databaseLogicalSha256: 'f'.repeat(64),
     readyImageDigest: `sha256:${'e'.repeat(64)}`,
-    verifiedLedger: `sha256:${'d'.repeat(64)}`,
+    directSchemaDiffVerified: true,
   };
   await writeFile(restoreReceipt, JSON.stringify(readinessReceipt));
   await assert.rejects(control.recordRestore(runReceipt.runId, restoreReceipt));

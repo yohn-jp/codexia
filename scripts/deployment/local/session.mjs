@@ -236,7 +236,7 @@ export function describePlan(plan, planSha256, { timeZone, interactive = false, 
               ? [
                   ...(changes.frontend ? ['Frontend を認定済みの版へ更新する'] : []),
                   ...(changes.backend ? ['Backend を認定済みの版へ更新する'] : []),
-                  ...(changes.backend && plan.observation.changeAxes.includes('sql-ledger') ? ['承認対象のDBスキーマ差分を適用する'] : []),
+                  ...(changes.backend && plan.observation.changeAxes.includes('database-schema') ? ['承認対象のDBスキーマ差分を適用する'] : []),
                 ]
               : route.impact
           ).map(operation => `・${operation}`),
@@ -259,7 +259,7 @@ function changesFor(plan, shape) {
   const axes = plan.observation.changeAxes;
   return {
     frontend: axes.includes('frontend'),
-    backend: !deferredBackend(plan) && axes.some(axis => ['backend', 'sql-ledger', 'auth-settings', 'api-epoch'].includes(axis)),
+    backend: !deferredBackend(plan) && axes.some(axis => ['backend', 'database-schema', 'auth-settings', 'api-epoch'].includes(axis)),
   };
 }
 
@@ -427,7 +427,6 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
     ...release.admission,
     mode: shape.mode,
     target: deps.target,
-    schemaChangeApproved: Boolean(host.database?.schemaPlan),
     ...(installed ? { installed } : {}),
     ...(shape.mode === 'bootstrap' ? {} : { deployedUiEpoch: observed.edge.frontend?.apiEpoch }),
   };

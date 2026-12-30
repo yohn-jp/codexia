@@ -179,7 +179,6 @@ export function assertDeploymentCompatibility({
   candidateImage,
   installedImage,
   deployedUiEpoch,
-  schemaChangeApproved = false,
   apiEpochUpgradeApproved = false,
 }) {
   // An approved step admits the deployed UI on either side of it: the prior one before the switch, the candidate's one
@@ -199,9 +198,6 @@ export function assertDeploymentCompatibility({
   }
   if (candidate.persistenceFormat !== installed.persistenceFormat) {
     throw new Error('Manual persistent-format migration required');
-  }
-  if (candidate.migrationFingerprint !== installed.migrationFingerprint && schemaChangeApproved !== true) {
-    throw new Error('An approved database schema change is required');
   }
   if (candidateImage === installedImage) {
     if (!isDeepStrictEqual(candidate, installed)) {

@@ -484,7 +484,7 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
               ...observed.host.database,
               databaseOid: '456',
               setupImage: priorCertificate.image,
-              schemaFingerprint: priorCertificate.identity.migrationFingerprint,
+              schemaPlan: { from: `sha256:${'1'.repeat(64)}`, target: priorCertificate.identity.migrationFingerprint, steps: 0 },
               authSchemaSha256: catalog,
               authoringEmpty: true,
               ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null },
@@ -497,7 +497,7 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
               ...observed.host.database,
               authState: 'pending',
               setupImage: edgeCase === 'setup-unknown-image' ? 'unknown' : cert.image,
-              schemaFingerprint: cert.identity.migrationFingerprint,
+              schemaPlan: { from: `sha256:${'1'.repeat(64)}`, target: cert.identity.migrationFingerprint, steps: 0 },
               authSchemaSha256: catalog,
               ownerBindingSha256: null,
               ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: '7'.repeat(64) },
@@ -805,7 +805,7 @@ async function checkAdoption(t, deployed) {
         observed.host.database = {
           state: 'initialized',
           authState: 'pending',
-          schemaFingerprint: `sha256:${'b'.repeat(64)}`,
+          schemaPlan: { from: `sha256:${'1'.repeat(64)}`, target: `sha256:${'b'.repeat(64)}`, steps: 0 },
           authSchemaSha256,
           setupImage: interruptedImage,
           clusterId: '7',
@@ -1718,7 +1718,6 @@ test('preliminary host observation skips native schema planning without weakenin
   let missingAuthProof = false;
   let observedFingerprint = priorFingerprint;
   let planSteps = 1;
-  let receiptRequired = false;
   let held = false;
   const holders = [];
   const sourceAuth = { settingsSha256: 'a'.repeat(64), catalogSha256: `sha256:${'b'.repeat(64)}` };
@@ -1758,7 +1757,7 @@ test('preliminary host observation skips native schema planning without weakenin
         database: {
           state: 'initialized',
           authState: held ? 'ready' : 'unknown',
-          schemaFingerprint: observedFingerprint,
+          schemaPlan: { from: observedFingerprint, target: candidateFingerprint, steps: planSteps },
           settingsSha256: sourceAuth.settingsSha256,
           ownerBindingSha256,
           authSchemaSha256: sourceAuth.catalogSha256,
@@ -1790,8 +1789,11 @@ test('preliminary host observation skips native schema planning without weakenin
       target: candidateFingerprint,
       steps: planSteps,
       digest: `sha256:${'c'.repeat(64)}`,
+      stepsDigest: `sha256:${'d'.repeat(64)}`,
+      auth: false,
       destructive: false,
-      receiptRequired,
+      changes: [],
+      operations: [],
       ...(seenAuth && !missingAuthProof && { verifiedSourceAuth: seenAuth }),
     };
   };
@@ -1822,16 +1824,11 @@ test('preliminary host observation skips native schema planning without weakenin
       planSteps = 0;
       const same = await deps.ports.observe();
       assert.equal(planCount, 3, 'same release still observes the physical catalog');
-      assert.equal(same.host.database.schemaPlan, undefined, 'zero diff means no schema operation');
+      assert.equal(same.host.database.schemaPlan.steps, 0, 'zero diff is still an observed direct plan');
       assert.equal(same.host.database.authState, 'ready');
-      receiptRequired = true;
-      const pendingReceipt = await deps.ports.observe();
-      assert.equal(pendingReceipt.host.database.schemaPlan.receiptRequired, true);
-      assert.equal(pendingReceipt.host.database.authState, 'ready');
-      receiptRequired = false;
       held = true;
       const remaining = await deps.ports.observe();
-      assert.equal(remaining.host.database.schemaPlan.steps, 0, 'held residual certification must remain actionable');
+      assert.equal(remaining.host.database.schemaPlan.steps, 0, 'held transaction remains actionable after a zero residual diff');
       held = false;
       missingAuthProof = true;
       const unverified = await deps.ports.observe();
@@ -1842,7 +1839,7 @@ test('preliminary host observation skips native schema planning without weakenin
       const blocked = await deps.ports.observe();
       assert.equal(blocked.host.database.schemaPlan, null);
       assert.equal(blocked.host.database.authState, 'unknown');
-      assert.equal(blocked.host.database.schemaFingerprint, candidateFingerprint);
+      assert.equal(blocked.host.database.schemaPlan, null);
       assert.ok(blocked.edge, 'independent edge observation remains available');
     } finally {
       await deps.dispose();

@@ -22,9 +22,8 @@
       - codexia_expected_bootstrap_resume.image == codexia_auth_bootstrap_image
       - codexia_expected_bootstrap_resume.clusterId is match('^[1-9][0-9]{0,19}$')
       - codexia_expected_bootstrap_resume.databaseOid is match('^[1-9][0-9]{0,9}$')
-      - codexia_expected_bootstrap_resume.migrationFingerprint is match('^sha256:[a-f0-9]{64}$')
       - codexia_expected_bootstrap_resume.checkpoint is not defined or codexia_expected_bootstrap_resume.checkpoint == 'empty-auth-schema'
-    fail_msg: Resuming an approved installation requires its exact database, image and application ledger.
+    fail_msg: Resuming an approved installation requires its exact database and image.
 
 - name: Require migration to the owner-managed OIDC provider before using this source
   ansible.builtin.assert:
@@ -230,7 +229,7 @@
 
 - name: Inspect existing auth role and schema under the shared deployment lock
   ansible.builtin.command:
-    argv: ["{{ home }}/.local/bin/codexia-auth-runtime-bootstrap", inspect, "{{ home }}/.local/state/codexia-deploy/host.lock"]
+    argv: ["{{ home }}/.local/bin/codexia-auth-runtime-bootstrap", inspect, "{{ home }}/.local/state/codexia-deploy/host.lock", "{{ codexia_auth_bootstrap_image }}"]
   register: codexia_auth_database_state
   changed_when: false
   no_log: true
@@ -260,13 +259,13 @@
     that: owner_setup_existing_installation.results | selectattr('stat.isreg', 'defined') | selectattr('stat.isreg') | list | length > 0
     fail_msg: An initialized database without approved installation evidence is outside first-owner setup.
 
-- name: Restrict resume to the approved initialized application with no Auth schema
+- name: Restrict resume to the approved application database with no Auth schema
   when: owner_setup_requested and codexia_auth_database_state_value.applicationConverged and not codexia_auth_database_state_value.schemaExists
   ansible.builtin.assert:
     that: codexia_expected_bootstrap_resume is defined
-    fail_msg: An interrupted initial bootstrap requires fresh Preflight admission for the application ledger.
+    fail_msg: An interrupted initial bootstrap requires fresh Preflight admission for the current application schema state.
 
-- name: Bind the observed installation and exact ledger before Auth secret or schema changes
+- name: Verify the recorded database and image before Auth secret or schema changes
   environment:
     CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: "{{ '1' if private_auth_precedes_connector else '0' }}"
   when: codexia_expected_bootstrap_resume is defined
@@ -276,7 +275,7 @@
     argv: >-
       {{ [home + '/.local/bin/codexia-auth-runtime-bootstrap', 'verify-bootstrap-resume',
           home + '/.local/state/codexia-deploy/host.lock', resume.image,
-          resume.clusterId + ':' + resume.databaseOid, resume.migrationFingerprint]
+          resume.clusterId + ':' + resume.databaseOid]
          + ([resume.checkpoint] if (resume.checkpoint | default('')) == 'empty-auth-schema' else []) }}
     expand_argument_vars: false
   changed_when: false
@@ -299,7 +298,6 @@
       - codexia_expected_bootstrap_resume is mapping
       - codexia_expected_bootstrap_resume.checkpoint | default('') == 'empty-auth-schema'
       - codexia_expected_bootstrap_resume.image == codexia_auth_bootstrap_image
-      - codexia_expected_bootstrap_resume.migrationFingerprint is match('^sha256:[a-f0-9]{64}$')
     fail_msg: An existing auth namespace can resume new owner setup only with the reviewed empty-auth R4 checkpoint.
 
 - name: Observe existing auth secret identities
@@ -403,7 +401,7 @@
     argv: >-
       {{ [home + '/.local/bin/codexia-auth-runtime-bootstrap', 'converge',
           home + '/.local/state/codexia-deploy/host.lock']
-          + ([resume.image, resume.clusterId + ':' + resume.databaseOid, resume.migrationFingerprint]
+          + ([resume.image, resume.clusterId + ':' + resume.databaseOid]
              + (['empty-auth-schema'] if (resume.checkpoint | default('')) == 'empty-auth-schema' else [])
              if resume else []) }}
     stdin: "{{ codexia_auth_database_password_b64 | default(omit) }}"

@@ -396,7 +396,6 @@ test('[DLV-OBS-12] 未認定候補の各拒否理由がmutation admissionを阻�
     'unverified-installed-backend-identity',
     'stale-backend-candidate',
     'stale-or-conflicting-frontend-candidate',
-    'writer-ledger-identity-mismatch',
   ]) {
     const { plan, planSha256 } = createDeploymentPlan({
       ...update,

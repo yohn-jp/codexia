@@ -24,11 +24,11 @@ STATEMENT: >>>
 
 独立 `restore-drill` は隔離復旧ホストでPostgreSQL単独の暗号化artifactを復号し、論理DB・role・schema・fingerprint・Authを検証する。旧history形式のreaderは要求しない。本番への書込みと資格のGit登録は禁止する。
 
-候補の認定済みFull imageとschema release binding、保護されたruntime設定・内省secretを使って隔離DBでAPI readinessを検証する。
+候補のFull image、保護されたruntime設定・内省secretを使って隔離DBでAPI readinessを検証する。候補に含まれる最新宣言と復元DBの実catalogを直接比較する。
 
 復旧ホストでは、承認済みの保護された運用者手順と、独立して提供されたrecipient/recovery identityを使う。外部バックアップ暗号化の秘密鍵を持つ人だけがrestore drillを実行できる。本番復旧鍵、バックアップ資格情報、復旧資材はGitHub Actionsに渡さない。
 
-配備前バックアップは、アプリケーションDBの更新前復旧点となる。PostgreSQL roleとPodman secretは別途復旧する。schema fingerprintの変更は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。API epochと永続化形式の変更は通常更新で拒否し、独立した審査と承認を備えた別操作を必要とする。
+配備前バックアップは、アプリケーションDBの更新前復旧点となる。PostgreSQL roleとPodman secretは別途復旧する。実DBから最新宣言への差分と意味変換は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。API epochと永続化形式の変更は通常更新で拒否し、独立した審査と承認を備えた別操作を必要とする。
 <<<
 
 [[SECTION]]
@@ -54,15 +54,15 @@ TITLE: 復元したバックアップで候補schemaを検証する
 [TEXT]
 MID: b3c62c577b49ba3b9c3ab863bc035cfb
 STATEMENT: >>>
-審査と公開認定を受けたFull backend imageを、隔離復旧ホスト上で不変digestにより読み込む。保護された復旧審査で検証したrepository identityを用い、`CODEXIA_IMAGE_REPOSITORY`を`ghcr.io/<lowercase-owner>/codexia-backend`に設定する。同じ認定imageのschema fingerprintを使う。
+審査と公開認定を受けたFull backend imageを、隔離復旧ホスト上で不変digestにより読み込む。保護された復旧審査で検証したrepository identityを用い、`CODEXIA_IMAGE_REPOSITORY`を`ghcr.io/<lowercase-owner>/codexia-backend`に設定する。candidate schema identityはimageに含まれる値を使い、DB状態の証明は実DBから最新宣言への直接planで行う。
 
 ```sh
 CODEXIA_IMAGE_REPOSITORY="$reviewed_image_repository" \
   bash deploy/backup/backup.sh drill "$backup_directory" "$recovery_identity_file" --approved \
-  --candidate-full-image "$certified_full_image" --candidate-ledger "$schema_fingerprint"
+  --candidate-full-image "$certified_full_image"
 ```
 
-復元したDB fingerprintを検証した後、drillはscratch DBのread-only roleを使って候補のPostgreSQL schema release bindingを検査し、pgschema planに差分がないことで物理構造の一致を証明する。checksum manifestのSHA-256と検証済みschema fingerprintを復旧証拠として保持する。
+復元したDB fingerprintを検証した後、drillは候補の管理用schema検査を使って実DBから最新宣言へのpgschema planが空であることを確認する。checksum manifestのSHA-256と検証済みcandidate identityを復旧証拠として保持する。
 <<<
 
 [[/SECTION]]
@@ -172,7 +172,7 @@ STATEMENT: >>>
 | 保持・削除 | versioning、Object Lock/WORM、retention、lifecycleはproviderが対応する範囲で明示設定。未対応の場合は「保護済み」と誤表示せず、削除権限分離・独立コピー等の補完策を受入条件にする |
 | リトライ | timeout、指数バックオフ、multipart cleanup、同一backup IDの冪等再実行。部分成功は `BLOCKED` として記録し、commit markerを公開しない |
 | ネットワーク | VMから対象S3 endpointへの最小の送信経路。S3への書込のためにAPI/Tunnel/SSH/MCPの新たな公開入口を作らない |
-| 観測 | backup ID、source SHA、schema fingerprint、ciphertext SHA-256、object key、endpoint識別子（秘密を含まない）、size、timestamp、upload/download/restore結果を監査可能にする |
+| 観測 | backup ID、source SHA、candidate schema identity、ciphertext SHA-256、object key、endpoint識別子（秘密を含まない）、size、timestamp、upload/download/restore結果を監査可能にする |
 <<<
 
 [[/SECTION]]
@@ -250,7 +250,7 @@ STATEMENT: >>>
 | BACKUP-S3-002 | multipart中断、timeout、再試行、同一backup IDでの冪等性。未完成バックアップは列挙/復旧候補に現れない |
 | BACKUP-S3-003 | 間違ったendpoint/bucket/prefix、期限切れcredential、権限不足、TLS失敗を安全に拒否 |
 | BACKUP-S3-004 | Object Lock/retentionの有効性と未対応providerでの代替保護の区別 |
-| BACKUP-S3-005 | 隔離restore hostでS3取得→独立receiptで送信元/digest照合→共通drill→DB/schema fingerprint→API起動 |
+| BACKUP-S3-005 | 隔離restore hostでS3取得→独立receiptで送信元/digest照合→共通drill→実DBからcandidate宣言へのplan→API起動 |
 | BACKUP-S3-006 | 必須S3保管先の障害時はデプロイ停止。任意保管先の場合も監査可能な失敗を記録 |
 | BACKUP-S3-007 | bucket credential、age秘密鍵、原稿平文がログ・CI artifact・公開Pagesへ出ない |
 
@@ -273,7 +273,7 @@ STATEMENT: >>>
 
 1. ACTIVE後、インフラ管理者は実バケット・prefix・IAM/retentionを準備する。復旧担当は独立秘密管理に復号鍵、復旧reader資格情報、復旧に不可欠なVM秘密（Podman secrets、DB role資格、Better Auth/内省、backup executorの封印解除鍵等の現行利用対象）を保全する。外部Tunnel/OIDC等は元の管理面から再取得または再発行できることを確認する。保全・取得は既存の保護されたoperator手順で行い、手製復旧bundle、独自の資格情報エスクロー、新規Workflowを要求しない。鍵/秘密を紛失したらDR未受入とする。
 2. 所有者は `/console/backups` で保存先・資格・保護方針を設定し、probe・有効化・通常backupを実行する。共通producerのPostgreSQL単独artifactを転送・readbackする。GitHubへの保管先・age鍵・S3資格の転記は不要。手動・定期・通常Backend更新前で同じ実行経路を使用する。
-3. 復旧担当は独立ホストでreceipt・backupを取得、照合、復号し、隔離DBに復元してowner/Auth/role/schema bindingとAPI readinessを確認する。VM・Console・GitHub喪失時の独立復旧を確認して運用受入する。
+3. 復旧担当は独立ホストでreceipt・backupを取得、照合、復号し、隔離DBに復元してowner/Auth/roleとcandidate宣言への実DB plan、API readinessを確認する。VM・Console・GitHub喪失時の独立復旧を確認して運用受入する。
 4. 本番復元はR2として明示承認する。元writerの停止、公開gate閉鎖、復元先隔離、必要なVM基盤収束を確認する。選択したDB・role・runtime秘密を復元し、同一owner/Passkey/client/DBと認定候補を照合する。新規ownerを作らない。復元点以後の書込みを明示判断し、readiness・公開経路・backup運用を再確認する。不明・失敗は停止。DBの復元は [LINK: DOC-DEPLOYMENT-BACKUP-本番dbへの復元手順, 本番DBへの復元手順] に従い、承認、証拠の引き渡し、公開は [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復元済み環境の保護された引き渡し] に従う。
 
 初回専用の credential escrow、initial-preservation/credential-recovery workflow と対応する gate、設定、receipt 形式は持たない。

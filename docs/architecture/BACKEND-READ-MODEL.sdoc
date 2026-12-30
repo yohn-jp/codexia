@@ -26,7 +26,7 @@ STATEMENT: >>>
 - PostgreSQLを唯一の永続的な正本とする。APIの読み取りはCoreに入る前に認可する。query、cache key、joinにはproject IDを含める。cacheまたはserviceを再利用する場合も、MCPの読み取りはclientに割り当てられたprojectと許可されたscopeの範囲内に保つ。
 - 現在の状態を読むときは、依存レコードと同じ一貫したread transaction内でPostgreSQLからproject versionを取得する。固定された状態を読むときは、指定されたprojectとversionを厳密に解決し、できなければ既存の利用不可またはscopeエラーを返す。最新状態へフォールバックしない。同じ保持済みsnapshotでは、revisionの内容と投影されたpathのbyte列を同一に保つ。
 - 正規レコード、再起動後も過去の読み取りに使える永続的な固定projection、破棄可能なメモリ内indexを区別する。メモリ内cacheで、過去データの永続的な可用性、承認、receipt、read-set検証を代替しない。TTLで現在性を定義しない。
-- 既存の公開HTTP/MCP DTO、error、ID、順序、Unicodeの意味、認可契約を維持する。内部最適化によってAPI epoch、schema fingerprint、永続化形式が変わることを含意しない。
+- 既存の公開HTTP/MCP DTO、error、ID、順序、Unicodeの意味、認可契約を維持する。内部最適化によってAPI epoch、candidate schema source identity、永続化形式が変わることを含意しない。
 <<<
 
 [[/SECTION]]

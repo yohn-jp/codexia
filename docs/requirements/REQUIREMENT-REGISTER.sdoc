@@ -2239,9 +2239,9 @@ RELATIONS:
 [TEST]
 MID: 48f3286bb2251c83e9d8cda25588c56b
 UID: TEST-DATA-004-001
-TITLE: スキーマ公開版の紐付けで不正値を拒否
+TITLE: 実DBから最新スキーマへの差分を計画
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: 存在しないschema release binding、改変されたbinding、新しいbindingが拒否されることを確認する。
+STATEMENT: candidateの最新宣言と実DBのcatalogから差分が直接生成され、planのdigestが変わった場合は旧承認の適用を拒否することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-004
@@ -2549,9 +2549,9 @@ RELATIONS:
 [TEST]
 MID: 39af32e2e1ba0c9596ca11da0ccb83a7
 UID: TEST-OPS-003-001
-TITLE: 復元時のスキーマ紐付けをテスト用データで検証
+TITLE: 復元時に候補schemaとの差分を検証
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: fixtureを用いて復元証明と候補schema bindingの検証を確認する。実S3転送と独立復元の実行は別の検証で確認する。
+STATEMENT: fixtureを用いて復元証明と、復元DBから候補の最新宣言へのschema plan検証を確認する。実S3転送と独立復元の実行は別の検証で確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-003
@@ -2920,7 +2920,7 @@ MID: fa0a71c9e548ee0273faf5300039d5ff
 UID: TEST-DATA-002-003
 TITLE: runtimeログインの構造・所有権・不変行の拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: runtimeログインがDDL、所有者へのSET ROLE、grant、TRUNCATE、不変行とrelease bindingの変更を拒否されることを確認する。
+STATEMENT: runtimeログインがDDL、所有者へのSET ROLE、grant、TRUNCATE、不変行の変更を拒否されることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-002
@@ -2940,7 +2940,7 @@ MID: 7202dab864b2823849ff71b4591fb16a
 UID: TEST-DATA-004-002
 TITLE: runtimeログインの所有権とrole昇格の拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: runtimeログインがDDL、所有者へのSET ROLE、grant、release bindingの改変を拒否されることを確認する。
+STATEMENT: runtimeログインがDDL、所有者へのSET ROLE、grant、schema objectの改変を拒否されることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-004
@@ -3076,7 +3076,7 @@ TITLE: スキーマ所有権と実行時権限の分離
 DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: deploy/postgres/010-create-app-role.sh
 TEST_IDS: TEST-DATA-004-002
-STATEMENT: runtimeログインはDB・schema・tableの所有権、DDL、所有者へのSET ROLE、grant、release binding改変を持たない。正規初期化とbinding照合は別権限で成立する。
+STATEMENT: runtimeログインはDB・schema・tableの所有権、DDL、所有者へのSET ROLE、grantを持たない。正規初期化と保守は別権限で成立する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-004

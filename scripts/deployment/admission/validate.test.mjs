@@ -199,20 +199,15 @@ test('fails closed on API epoch, persistence format, migration, profile, or plat
   );
 });
 
-test('a database schema change is admitted only with its explicit approval, and only that axis is relaxed', () => {
+test('a candidate schema identity is admitted for direct database-plan review while other compatibility limits remain', () => {
   const changed = certificate({ identity: identity(sha('d'), { migrationFingerprint: digest('9') }) });
-  assert.throws(
-    () => assertPushDeploymentAdmission(changed, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1 }),
-    /approved database schema change/,
-  );
   assert.equal(
-    assertPushDeploymentAdmission(changed, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1, schemaChangeApproved: true })
-      .unchanged,
+    assertPushDeploymentAdmission(changed, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1 }).unchanged,
     false,
   );
   const both = certificate({ identity: identity(sha('d'), { migrationFingerprint: digest('9'), persistenceFormat: 2 }) });
   assert.throws(
-    () => assertPushDeploymentAdmission(both, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1, schemaChangeApproved: true }),
+    () => assertPushDeploymentAdmission(both, installed(), { expectedMainSha: sha('b'), deployedUiEpoch: 1 }),
     /persistent-format/,
   );
 });

@@ -302,7 +302,7 @@ test('auth configuration is staged before launch, with secret checks and canonic
   const authRuntime = parse(readFileSync(new URL('../../../deploy/ansible/auth-runtime.yml', import.meta.url), 'utf8'));
   const initialize = authRuntime.findIndex(task => task['ansible.builtin.command']?.argv?.includes('initialize-application'));
   const converge = authRuntime.findIndex(task => task['ansible.builtin.command']?.argv?.includes('converge'));
-  assert.ok(initialize >= 0 && converge > initialize, 'application ledger initialization must precede Better Auth convergence');
+  assert.ok(initialize >= 0 && converge > initialize, 'application schema initialization must precede Better Auth convergence');
   const quadlet = readFileSync(new URL('../../../deploy/quadlet/codexia-api.container', import.meta.url), 'utf8');
   assert.match(quadlet, /^Environment=CODEXIA_AUTH_MODE=better-auth$/mu);
   assert.doesNotMatch(quadlet, /CODEXIA_AUTH_TOKEN|codexia-auth-token/u);

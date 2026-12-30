@@ -20,7 +20,7 @@ const changes = Object.freeze([
   'frontend',
   'api-epoch',
   'oauth-contract',
-  'sql-ledger',
+  'database-schema',
   'persistence-format',
   'auth-schema',
   'auth-mode',
@@ -86,8 +86,8 @@ function validateObservation(observation) {
   }
   if (fields.includes('bootstrapResume')) {
     const resumeFields = Object.hasOwn(bootstrapResume ?? {}, 'checkpoint')
-      ? ['clusterId', 'databaseOid', 'image', 'migrationFingerprint', 'checkpoint']
-      : ['clusterId', 'databaseOid', 'image', 'migrationFingerprint'];
+      ? ['clusterId', 'databaseOid', 'image', 'checkpoint']
+      : ['clusterId', 'databaseOid', 'image'];
     requireCondition(
       record(bootstrapResume, resumeFields) &&
         typeof bootstrapResume.clusterId === 'string' &&
@@ -96,8 +96,6 @@ function validateObservation(observation) {
         /^[1-9][0-9]{0,9}$/u.test(bootstrapResume.databaseOid) &&
         typeof bootstrapResume.image === 'string' &&
         /^ghcr\.io\/[a-z0-9-]+\/codexia-backend@sha256:[a-f0-9]{64}$/u.test(bootstrapResume.image) &&
-        typeof bootstrapResume.migrationFingerprint === 'string' &&
-        /^sha256:[a-f0-9]{64}$/u.test(bootstrapResume.migrationFingerprint) &&
         (!Object.hasOwn(bootstrapResume, 'checkpoint') || bootstrapResume.checkpoint === 'empty-auth-schema'),
       'Invalid bootstrap continuation evidence',
     );
@@ -213,7 +211,6 @@ export function createDeploymentPlan({
     'unverified-installed-backend-identity',
     'stale-backend-candidate',
     'stale-or-conflicting-frontend-candidate',
-    'writer-ledger-identity-mismatch',
     'recovery-plan-required',
     'unverified-fresh-installation',
     'unverified-bootstrap-publication',
@@ -262,7 +259,7 @@ export function createDeploymentPlan({
     blockers.push('incomplete-state-evidence');
   const changeAxes = changes.filter(key => observation.changeAxes.includes(key));
   const migrationAxes = ['oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
-  const schemaChange = candidateRoute === 'R8' && changeAxes.includes('sql-ledger');
+  const schemaChange = changeAxes.includes('database-schema');
   if (candidateRoute === 'R8' && changeAxes.some(key => migrationAxes.includes(key))) blockers.push('incompatible-ordinary-update');
   const requiresPreservation =
     ['R3', 'R2'].includes(candidateRoute) ||

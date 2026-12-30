@@ -255,8 +255,6 @@ SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catal
     AND has_table_privilege('codexia', c.oid, privilege.p) <> (privilege.p IN ('SELECT', 'INSERT')
       OR c.oid NOT IN ('public.document_revision'::regclass, 'public.edit_operation'::regclass, 'public.project_operation_audit'::regclass))$$,
   'DBV-006 the application login holds exactly its DML on every managed table');
-SELECT ok(obj_description('public'::regnamespace, 'pg_namespace') ~ '^codexia-schema:sha256:[a-f0-9]{64}(?:;(?:app|full):sha256:[a-f0-9]{64};[a-z0-9,-]*)?$',
-  'DBV-006 the schema has a certified release binding');
 SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catalog.pg_class c
   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
   CROSS JOIN (VALUES ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) AS privilege(p)

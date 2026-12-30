@@ -116,13 +116,13 @@ function replaceableFrontend(edge, candidate) {
   }
 }
 
-function stateDatabase(database, target, intent, installedFingerprints = []) {
+function stateDatabase(database, intent) {
   if (!database) return 'unknown';
   if (database.state === 'absent') return intent === 'restore' ? 'lost' : 'absent';
   if (database.state === 'missing') return intent === 'restore' ? 'lost' : intent === 'install' ? 'absent' : 'unknown';
   if (database.state === 'pristine') return 'pristine';
   // An interrupted first initialization is resumable only through the recorded installation intent of this
-  // exact database and image; without it the database is an unexplained, unconverged state and nothing runs.
+  // exact database and image; without it the database is an unexplained state and nothing runs.
   if (database.state === 'unconverged') {
     const { bootstrapIntent: recorded } = database;
     return recorded &&
@@ -133,39 +133,16 @@ function stateDatabase(database, target, intent, installedFingerprints = []) {
       : 'incompatible';
   }
   if (database.state !== 'initialized') return 'unknown';
-  assert(taggedHash.test(database.schemaFingerprint ?? ''), 'Invalid schema release binding');
-  // The database is compatible with the target, or is exactly the observed release the installed writer runs (for a
-  // held change also the interrupted release), so that the difference is a schema change to approve rather than an
-  // unknown database.
-  return database.schemaFingerprint === target.backend.migrationFingerprint || installedFingerprints.includes(database.schemaFingerprint)
-    ? 'compatible'
-    : 'incompatible';
+  return Number.isSafeInteger(database.schemaPlan?.steps) && database.schemaPlan.steps >= 0 ? 'compatible' : 'unknown';
 }
 
-/**
- * A different source fingerprint changes the database only when the candidate adds migration steps. A release whose
- * declarations differ in formatting or comments alone has none: it needs no approval, only the receipt update after
- * the physical and ACL verification. Without a plan observation the difference is assumed physical.
- */
-const physicalSchemaChange = host => !(Number.isSafeInteger(host.database?.schemaPlan?.steps) && host.database.schemaPlan.steps === 0);
-
-function deriveHost(host, intent, target, ctx) {
+function deriveHost(host, intent, ctx) {
   const { state, blockers } = ctx;
   state.M = host.M;
   state.H = host.H;
   if (host.topology?.legacyOperatorOidc === true) blockers.push('legacy-operator-oidc');
   const held = host.backend?.state === 'held' && host.transaction?.phase === 'pending' && heldChange(host.transaction);
-  state.D = stateDatabase(
-    host.database,
-    target,
-    intent,
-    host.backend?.state === 'running'
-      ? [host.backend.writer?.identity?.migrationFingerprint]
-      : held
-        ? // A held epoch step without SQL never left the retained prior release's schema.
-          [held.from ?? host.backend.identity?.migrationFingerprint, held.target].filter(Boolean)
-        : [],
-  );
+  state.D = stateDatabase(host.database, intent);
   state.A = host.database?.authState ?? 'unknown';
   // Only a trusted host observation of a missing database can establish this
   // fresh install; old DB-bound owner state cannot be used as an identity.
@@ -195,8 +172,7 @@ export function installedBackend(host) {
   const held = heldChange(host.transaction);
   if (
     held?.priorImage !== backend.priorImage ||
-    !backend.identity ||
-    (held.from !== undefined && held.from !== backend.identity.migrationFingerprint)
+    !backend.identity
   )
     return null;
   return { image: backend.priorImage, identity: backend.identity, authMode: 'better-auth' };
@@ -245,8 +221,8 @@ function deriveBackend(host, edge, target, context, ctx) {
       changeAxes.push('persistence-format');
       if (host.database?.state === 'initialized') state.D = 'incompatible';
     }
-    if (identity.migrationFingerprint !== target.backend.migrationFingerprint && (heldRelease || physicalSchemaChange(host)))
-      changeAxes.push('sql-ledger');
+    if (heldRelease || (Number.isSafeInteger(host.database?.schemaPlan?.steps) && host.database.schemaPlan.steps > 0))
+      changeAxes.push('database-schema');
     if (writer.authMode !== 'better-auth') changeAxes.push('auth-mode');
     if (heldRelease) {
       changeAxes.push('backend');
@@ -282,13 +258,8 @@ function deriveDatabaseAndAuth(host, target, ctx) {
   const { state, changeAxes } = ctx;
   const database = host.database;
   if (database?.schemaPlan === null) ctx.blockers.push('database-schema-plan-unverified');
-  if (database?.schemaPlan?.receiptRequired === true && database.schemaPlan.steps === 0) changeAxes.push('backend');
-  if (
-    database?.state === 'initialized' &&
-    (database.schemaFingerprint !== target.backend.migrationFingerprint || database.schemaPlan?.steps > 0) &&
-    physicalSchemaChange(host)
-  )
-    changeAxes.push('sql-ledger');
+  if (database?.state === 'initialized' && Number.isSafeInteger(database.schemaPlan?.steps) && database.schemaPlan.steps > 0)
+    changeAxes.push('database-schema');
   // Every observed owner state, including recovery, must still match a certified auth catalog.
   const activeSettings = host.backend?.writer?.settingsSha256;
   if (
@@ -356,7 +327,7 @@ export const r4PublicationUnmet = (host, edge, expected = null) =>
     ['未完了操作の不存在を確認できない', host?.transaction === null],
     ...(expected
       ? [
-          ['認定済みDBスキーマが一致しない', host?.database?.schemaFingerprint === expected.migrationFingerprint],
+          ['実DBの最新スキーマ差分が残っている', host?.database?.schemaPlan?.steps === 0],
           ['認定済みAuthスキーマが一致しない', expected.authSchemas.includes(host?.database?.authSchemaSha256)],
           ['認定済みOwner登録イメージが一致しない', host?.database?.setupImage === expected.setupImage],
           ['Owner登録の期待状態が一致しない', host?.database?.authState === expected.authState],
@@ -437,13 +408,6 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
       } else if (!blockers.includes('unverified-bootstrap-publication')) blockers.push('unverified-bootstrap-publication');
     }
   }
-  if (
-    host?.database?.state === 'initialized' &&
-    host.backend?.state === 'running' &&
-    host.backend.writer.identity.migrationFingerprint !== host.database.schemaFingerprint
-  ) {
-    blockers.push('writer-ledger-identity-mismatch');
-  }
   // A connector may be healthy locally while its protected route is still unconverged.
   // Only the certified, pre-grant installation may return to the remaining R4 work.
   if (
@@ -474,7 +438,7 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
   const hostReady = state.H === 'ready' || (state.H === 'partial' && host.topology?.hostReadyExceptConnector === true);
   const bootstrapResume =
     intent === 'install' && hostReady && state.D === 'compatible' && state.A === 'absent' && state.B === 'absent' && state.T === 'none'
-      ? authResumeCheckpoint(database, target.image, target.backend.migrationFingerprint)
+      ? authResumeCheckpoint(database, target.image)
       : null;
   return {
     restored,
@@ -500,14 +464,13 @@ function freshInstallation(database, image) {
 }
 
 /** The exact evidence that lets an interrupted first installation continue at the Auth stage, or null. */
-export function authResumeCheckpoint(database, image, migrationFingerprint) {
+export function authResumeCheckpoint(database, image) {
   const installation = freshInstallation(database, image);
   if (!installation || database.emptyAuthSchema === false) return null;
   return {
     ...(database.emptyAuthSchema === true ? { checkpoint: 'empty-auth-schema' } : {}),
     ...installation,
     image,
-    migrationFingerprint,
   };
 }
 
@@ -608,7 +571,7 @@ export function planFromObservations({
   const ctx = { state: { ...unknown }, changeAxes: [], blockers: [] };
   const { state, changeAxes, blockers } = ctx;
   if (host?.format === 'codexia-lifecycle-host/v1' && rawHash.test(host.hostId ?? '')) {
-    deriveHost(host, intent, targetIdentity, ctx);
+    deriveHost(host, intent, ctx);
     deriveBackend(host, edge, targetIdentity, context, ctx);
     deriveDatabaseAndAuth(host, targetIdentity, ctx);
   }
@@ -628,7 +591,7 @@ export function planFromObservations({
   // Explicit absence or a held update that deliberately omitted backup requires an exact-plan approval.
   if (
     (host?.backupDestination === false || host?.transaction?.schemaChange?.backupOmitted === true) &&
-    changeAxes.some(axis => ['backend', 'sql-ledger', 'auth-settings'].includes(axis))
+    changeAxes.some(axis => ['backend', 'database-schema', 'auth-settings'].includes(axis))
   ) {
     blockers.push(
       host?.database?.schemaPlan?.destructive === true ? 'destructive-schema-change-without-backup' : 'missing-backup-destination',

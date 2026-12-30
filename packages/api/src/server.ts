@@ -11,7 +11,6 @@ import {
   createHostDatabasePool,
   createPostgresPersistence,
   type PostgresPersistence,
-  verifyPostgresSchema,
 } from '@codexia/persistence-postgres';
 import Fastify, { type FastifyError, type FastifyInstance, type HTTPMethods } from 'fastify';
 import type { Pool } from 'pg';
@@ -56,7 +55,6 @@ import { createPostgresSpeakerState } from './speaker-state-store.js';
 export {
   inspectPostgresSchema,
   packagedSchemaFingerprint,
-  verifyPostgresSchema,
 } from '@codexia/persistence-postgres';
 
 const BETTER_AUTH_HTTP_ROUTES = [
@@ -895,9 +893,6 @@ async function postgresPersistenceOptions() {
   if (!connectionString) {
     throw new Error('CODEXIA_DATABASE_URL is required for Codexia authoring');
   }
-  // A healthy connection alone cannot prove that this image supports the deployed schema.
-  await verifyPostgresSchema(connectionString);
-  startupMark('db_schema_verified');
   const persistence = createPostgresPersistence(connectionString);
   try {
     await persistence.checkHealth();

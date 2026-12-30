@@ -102,9 +102,9 @@ live_grant_binding() {
 }
 
 assert_empty_auth_resume() {
-  local expected_database="$1" fingerprint="$2"
+  local expected_database="$1"
   "$HOME/.local/bin/codexia-auth-runtime-bootstrap" verify-empty-auth-resume-held \
-    "$state_dir/host.lock" "$image" "$expected_database" "$fingerprint" 9>&9 >/dev/null ||
+    "$state_dir/host.lock" "$image" "$expected_database" 9>&9 >/dev/null ||
     die 'The locked empty-auth checkpoint changed before owner setup'
 }
 
@@ -228,9 +228,9 @@ store_grant() {
 
 case "$operation" in
   --initialize)
-    [[ ( $# == 2 || ( $# == 5 && "$3" == --resume-bootstrap ) ) ]] && ! present "$promoted" ||
+    [[ ( $# == 2 || ( $# == 4 && "$3" == --resume-bootstrap ) ) ]] && ! present "$promoted" ||
       die 'Owner setup initialization requires an unprepared installation'
-    if [[ $# == 5 ]] && present "$marker"; then
+    if [[ $# == 4 ]] && present "$marker"; then
       die 'An empty-auth resume cannot reuse a completed owner setup marker'
     fi
     if present "$marker"; then
@@ -238,10 +238,10 @@ case "$operation" in
     else
       assert_intent
       # Both admitted R4 checkpoints must have reached the same empty schema.
-      if [[ $# == 5 ]]; then
-        assert_empty_auth_resume "$4" "$5"
+      if [[ $# == 4 ]]; then
+        assert_empty_auth_resume "$4"
       else
-        assert_empty_auth_resume "$database" candidate
+        assert_empty_auth_resume "$database"
       fi
       run_image /app/node_modules/@codexia/api/dist/migrate-auth.js --apply
       run_image "$operator_script" --describe >/dev/null

@@ -269,7 +269,7 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact, label =
   const drill = join(ctx.fixtureHome, `.local/state/codexia-restore-fixture-${label}`);
   const {
     image,
-    identity: { sourceSha, migrationFingerprint: ledger },
+    identity: { sourceSha },
   } = await candidate(ctx, candidateKey);
   const runtimeSettings = await output(
     ctx.rootless('sed', ['-n', 's/^EnvironmentFile=//p', join(ctx.fixtureHome, '.config/containers/systemd/codexia-api.container')]),
@@ -342,7 +342,6 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact, label =
       codexia_backup_directory: join(drill, 'backup'),
       codexia_recovery_identity_file: join(drill, 'identity'),
       codexia_restore_candidate_image: image,
-      codexia_restore_candidate_ledger: ledger,
       codexia_restore_candidate_settings: runtimeSettings,
       codexia_restore_candidate_introspection_secret_file: join(drill, 'introspection-secret'),
       codexia_restore_candidate_auth_secret_file: join(drill, 'auth-secret'),
@@ -373,7 +372,7 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact, label =
   assert.equal(proof.format, 'codexia-restore-receipt/v1');
   assert.equal(proof.checksumManifestSha256, digest);
   assert.equal(proof.readyImageDigest, image.split('@').at(-1));
-  assert.equal(proof.verifiedLedger, ledger);
+  assert.equal(proof.directSchemaDiffVerified, true);
   assert.match(proof.databaseLogicalSha256, /^[a-f0-9]{64}$/);
   const restoreDigest = (await output(ctx.rootless('sha256sum', [restoreReceipt]))).split(' ')[0];
   console.log('S3 lifecycle candidate restore and API readiness verified');
@@ -381,7 +380,7 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact, label =
   const evidence = {
     sourceSha,
     image,
-    ledger,
+    schemaDiff: 'direct-live-catalog-to-candidate',
     manifestSha256: digest,
     provider: 'Silo',
     backupFormat: 'codexia-backup/v4',
@@ -409,7 +408,7 @@ export async function verifyProductionRestore(ctx, key) {
   const services = ['codexia-backup-executor.service', 'codexia-api.service'];
   const {
     image,
-    identity: { sourceSha, migrationFingerprint: ledger },
+    identity: { sourceSha },
   } = await candidate(ctx, key);
   const sql = query => output(db(ctx, ['-c', query]));
   const oid = () => sql("SELECT oid FROM pg_database WHERE datname = 'codexia'");
@@ -469,7 +468,7 @@ export async function verifyProductionRestore(ctx, key) {
       ...['--cluster-id', clusterId],
       ...['--quarantine-database-oid', replaced, '--writer-stopped-evidence-sha256', writerStoppedEvidenceSha256],
       '--discard-later-writes',
-      ...['--release-image', image, '--release-ledger', ledger],
+      ...['--release-image', image],
     ],
     { allowFailure: true },
   );
@@ -549,7 +548,7 @@ import json, runpy, sys
 from pathlib import Path
 o = runpy.run_path(sys.argv[1])
 print(json.dumps(dict(
-    hostId=o["machine_identity"](), ledgerSha256=o["digest"](o["read_schema_fingerprint"]()),
+    hostId=o["machine_identity"](),
     authSchemaSha256=o["read_auth_schema_fingerprint"](sys.argv[2]),
     secretSetSha256=o["digest"](o["secret_identities"]()),
     **o["json_sql"]("codexia", "SELECT json_build_object('clusterId', system_identifier::text, 'databaseOid', (SELECT oid::text FROM pg_database WHERE datname=current_database())) FROM pg_control_system();"),

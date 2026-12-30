@@ -306,7 +306,6 @@
          {'image': codexia_current_api_unit_images[0],
           'identity': (codexia_current_identity_result.stdout | from_json)} | to_json | b64encode,
          codexia_verified_main_sha, codexia_deployed_ui_epoch | string]
-        + (['database-schema-change'] if codexia_expected_schema_change is defined else [])
         + (['api-epoch-upgrade'] if (codexia_api_epoch_upgrade_approved | default(false) | bool) else [])
       }}
   delegate_to: localhost
@@ -324,21 +323,20 @@
     - codexia_api_present | bool
     - not (codexia_lifecycle_fixture | default(false) | bool)
 
-- name: Require the approved schema plan to describe exactly this installed and candidate release
+- name: Require the approved schema plan to match the live catalog and candidate schema
   ansible.builtin.assert:
     that:
       - codexia_expected_schema_change is mapping
       - codexia_expected_schema_change.steps is integer
       - codexia_expected_schema_change.destructive is boolean
       - not (codexia_expected_schema_change.destructive and (codexia_backup_omission_approved | default(false) | bool))
-      # DDL is applied only under the explicit approval; a plan without steps is a receipt update after verification.
+      # DDL is applied only under the explicit approval.
       - (codexia_expected_schema_change.steps > 0) == (codexia_database_schema_change_approved | default(false) | bool)
       - codexia_expected_schema_change.planDigest is match('^sha256:[a-f0-9]{64}$')
       - codexia_expected_schema_change.stepsDigest is match('^sha256:[a-f0-9]{64}$')
-      - codexia_expected_schema_change.from == codexia_current_identity.migrationFingerprint
+      - codexia_expected_schema_change.from is match('^sha256:[a-f0-9]{64}$')
       - codexia_expected_schema_change.target == codexia_candidate_identity.migrationFingerprint
-      - codexia_current_identity.migrationFingerprint != codexia_candidate_identity.migrationFingerprint or codexia_expected_schema_change.steps > 0 or (codexia_expected_schema_change.receiptRequired | default(false) | bool) or (codexia_held | bool)
-    fail_msg: The approved schema plan does not match the installed and candidate release.
+    fail_msg: The approved schema plan does not match the live database and candidate schema.
   vars:
     codexia_candidate_identity: "{{ codexia_candidate_identity_file.content | b64decode | from_json }}"
     codexia_current_identity: "{{ codexia_current_identity_result.stdout | from_json }}"
@@ -349,7 +347,6 @@
 - name: Refuse database or API compatibility changes during an image-only rollout
   ansible.builtin.assert:
     that:
-      - codexia_expected_schema_change is defined or codexia_candidate_identity.migrationFingerprint == codexia_current_identity.migrationFingerprint
       - >-
         codexia_candidate_identity.apiEpoch == codexia_current_identity.apiEpoch or
         ((codexia_api_epoch_upgrade_approved | default(false) | bool) and

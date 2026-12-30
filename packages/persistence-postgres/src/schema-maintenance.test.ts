@@ -11,7 +11,6 @@ import {
   convergeBackupSchema,
   initializeFreshPostgresSchema,
   inspectPostgresSchema,
-  verifyPostgresSchema,
 } from './schema.js';
 import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
 
@@ -101,7 +100,7 @@ test('an empty database converges to the declared schemas owned by the NOLOGIN o
     [applicationSchemas],
   );
   assert.deepEqual(owners.rows, [{ owner }]);
-  assert.equal((await binding(pool))?.split(';')[0], `codexia-schema:${await packagedSchemaFingerprint()}`);
+  assert.equal(await binding(pool), 'standard public schema');
   assert.equal(await assertPostgresSchemaConverged(url), await packagedSchemaFingerprint());
   assert.deepEqual(await initializeFreshPostgresSchema(url, { ownerRole: owner }), []);
   assert.equal((await inspectPostgresSchema(url)).state, 'converged');
@@ -113,7 +112,7 @@ test('an empty database converges to the declared schemas owned by the NOLOGIN o
   assert.deepEqual((await admin.query('SELECT datname FROM pg_database WHERE datname LIKE $1', [mine])).rows, []);
 });
 
-test('physical drift is detected and refused, never adopted or repaired, even when the release binding still matches', async t => {
+test('physical drift is detected and refused, never adopted or repaired automatically', async t => {
   const { url, pool, owner } = await fixture(t, true);
   assert.equal((await inspectPostgresSchema(url)).state, 'converged');
   await assertPostgresSchemaConverged(url);
@@ -153,16 +152,14 @@ test('an unmanaged database is neither initialized nor adopted', async t => {
   assert.equal((await initializeFreshPostgresSchema(url, { ownerRole: owner })).length, applicationSchemas.length);
 });
 
-test('an interrupted initialization resumes only as the same release, only without application data, and binds after convergence', async t => {
+test('an interrupted empty initialization resumes from the live catalog; data blocks bootstrap repair', async t => {
   const { url, pool, owner } = await fixture(t, true);
   // Interrupted after two schemas: unbound, the last schema missing.
   await pool.query('DROP SCHEMA codexia_speaker_state CASCADE');
   await pool.query('COMMENT ON SCHEMA public IS NULL');
-  await assert.rejects(verifyPostgresSchema(url));
   assert.equal((await inspectPostgresSchema(url)).state, 'unconverged');
   await assert.rejects(assertPostgresSchemaConverged(url));
   assert.deepEqual(await initializeFreshPostgresSchema(url, { ownerRole: owner }), ['codexia_speaker_state']);
-  assert.equal(await verifyPostgresSchema(url), await packagedSchemaFingerprint());
   assert.equal(await assertPostgresSchemaConverged(url), await packagedSchemaFingerprint());
 
   // Application data means it already served: an unconverged database is then left untouched.
@@ -254,12 +251,13 @@ test('a backup initialization interrupted right after the DDL and before the sin
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM codexia_backup.state')).rows[0].n, 1);
 });
 
-test('the convergence receipt is not issued while privileges are unsettled', async t => {
+test('schema convergence does not write a database marker when privilege reconciliation fails', async t => {
   const { url, pool, owner } = await fixture(t);
   await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner, applicationRole: 'codexia_missing_role' }));
   assert.equal(await binding(pool), 'standard public schema');
-  assert.equal((await inspectPostgresSchema(url)).state, 'unconverged');
-  await assert.rejects(verifyPostgresSchema(url));
+  assert.equal((await inspectPostgresSchema(url)).state, 'converged');
+  assert.equal(await assertPostgresSchemaConverged(url), await packagedSchemaFingerprint());
+  assert.equal(await binding(pool), 'standard public schema');
 });
 
 test('an unknown object in an existing managed schema refuses initialization before any missing namespace is created', async t => {

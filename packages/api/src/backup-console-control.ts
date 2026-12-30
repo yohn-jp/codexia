@@ -378,9 +378,9 @@ export class BackupConsoleControl {
         checksumManifestSha256: manifestSchema,
         databaseLogicalSha256: manifestSchema.optional(),
         readyImageDigest: imageDigestSchema.optional(),
-        verifiedLedger: imageDigestSchema.optional(),
+        directSchemaDiffVerified: z.literal(true).optional(),
       })
-      .refine(value => Boolean(value.readyImageDigest) === Boolean(value.verifiedLedger))
+      .refine(value => Boolean(value.readyImageDigest) === Boolean(value.directSchemaDiffVerified))
       .parse(JSON.parse(receiptBytes));
     const {
       rows: [run],

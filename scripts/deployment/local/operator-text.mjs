@@ -67,7 +67,6 @@ const BLOCKER = {
   'unverified-installed-backend-identity': '保持された Backend の実体と更新記録が一致しません',
   'stale-backend-candidate': '認定 Backend が古くなっています',
   'stale-or-conflicting-frontend-candidate': '認定 Frontend が古い、または競合しています',
-  'writer-ledger-identity-mismatch': '稼働中 Backend の台帳 identity が一致しません',
   'recovery-plan-required': '復旧計画が必要です',
   'unverified-fresh-installation': '新規インストールを確認できません',
   'unverified-bootstrap-publication': '初回公開の安全性を確認できません。公開ゲート・保護経路・Owner引渡し状態を確認してください',

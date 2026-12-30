@@ -502,16 +502,16 @@ test "$(fixture_admin_psql -qAt -U codexia_admin -d codexia -c 'SHOW server_vers
 assert_fixture_management_continues
 test "$(podman inspect --format '{{json .HostConfig.PortBindings}}' codexia-db | jq -c 'if . == null then {} else . end')" = '{}'
 
-# A database containing only a user-defined type and no migration ledger is
-# not pristine. Role recovery must reject it and preserve the type and volume.
+# A database containing only an untracked user-defined type is not pristine.
+# Role recovery must reject it and preserve the type and volume.
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c \
   'ALTER SCHEMA public OWNER TO codexia_admin; CREATE TYPE public.phase_b_enum_probe AS ENUM ('"'"'kept'"'"');' >/dev/null
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c 'ALTER DATABASE codexia OWNER TO codexia_admin; REVOKE CONNECT ON DATABASE codexia FROM codexia; DROP ROLE codexia' >/dev/null
-if apply_base > "$tmp/type-only-no-ledger.log" 2>&1; then
-  echo 'Base convergence treated a user-defined type without a migration ledger as pristine' >&2
+if apply_base > "$tmp/type-only-untracked.log" 2>&1; then
+  echo 'Base convergence treated a database with an untracked user-defined type as pristine' >&2
   exit 1
 fi
-grep -q 'Missing application role is recoverable only for an explicitly approved empty PostgreSQL database' "$tmp/type-only-no-ledger.log"
+grep -q 'Missing application role is recoverable only for an explicitly approved empty PostgreSQL database' "$tmp/type-only-untracked.log"
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname='codexia'")" = 0
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='public' AND t.typname='phase_b_enum_probe'")" = 1
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'DROP TYPE public.phase_b_enum_probe' >/dev/null
@@ -530,7 +530,6 @@ test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_ge
 # Seed the disposable adoption fixture directly from the sole declarative source.
 # The production planner and atomic application are exercised by the DB contract tests.
 schema_directory="$repo_root/packages/persistence-postgres/schema"
-schema_fingerprint="$(node "$repo_root/scripts/deployment/engine/schema-fingerprint.mjs")"
 {
   printf 'BEGIN;\nSET LOCAL ROLE codexia_owner;\n'
   for schema in public codexia_job_history codexia_activity codexia_speaker_state; do
@@ -539,7 +538,7 @@ schema_fingerprint="$(node "$repo_root/scripts/deployment/engine/schema-fingerpr
     cat "$schema_directory/$schema.sql"
     printf '\n'
   done
-  printf "COMMENT ON SCHEMA public IS 'codexia-schema:%s';\nCOMMIT;\n" "$schema_fingerprint"
+  printf 'COMMIT;\n'
 } | fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia >/dev/null
 apply_base > "$tmp/schema-adoption.log" || { cat "$tmp/schema-adoption.log"; exit 1; }
 grep -q 'changed=0' "$tmp/schema-adoption.log"
@@ -560,18 +559,6 @@ fi
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT rolsuper FROM pg_roles WHERE rolname='codexia'")" = t
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER ROLE codexia WITH NOSUPERUSER' >/dev/null
 apply_base > "$tmp/role-restored.log" || { cat "$tmp/role-restored.log"; exit 1; }
-
-# A schema checksum mismatch is detected and left untouched for operator repair.
-wrong_fingerprint="sha256:$(printf '%064d' 0)"
-fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "COMMENT ON SCHEMA public IS 'codexia-schema:$wrong_fingerprint'" >/dev/null
-if apply_base > "$tmp/schema-mismatch.log" 2>&1; then
-  echo 'Base verification accepted schema release identity drift' >&2
-  exit 1
-fi
-grep -q 'PostgreSQL schema release binding differs from the packaged release' "$tmp/schema-mismatch.log"
-test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT obj_description('public'::regnamespace, 'pg_namespace')")" = "codexia-schema:$wrong_fingerprint"
-fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "COMMENT ON SCHEMA public IS 'codexia-schema:$schema_fingerprint'" >/dev/null
-apply_base > "$tmp/schema-restored.log" || { cat "$tmp/schema-restored.log"; exit 1; }
 
 # A retained pre-PostgreSQL history volume is unproven old data. Convergence stops read-only:
 # the volume survives, the database owner and container are untouched.
