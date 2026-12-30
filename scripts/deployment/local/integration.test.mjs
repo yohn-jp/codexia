@@ -138,9 +138,11 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       const approvals = [];
       s.deps.ui.approve = async request => {
         approvals.push(request.id);
-        if (request.id !== 'cloudflare-r8') return false;
-        assert.ok(request.binding.deploymentPlanDigest);
-        return blocker !== 'backup';
+        if (request.id === 'cloudflare-r8') {
+          assert.ok(request.binding.deploymentPlanDigest);
+          return blocker !== 'backup' && blocker !== 'destructive';
+        }
+        return request.id === 'r8-without-backup' && blocker === 'destructive';
       };
       s.deps.infrastructure = {
         prepare: async () => {},
@@ -165,7 +167,16 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
         ['normal', 'destructive'].includes(blocker) ? EXIT.OK : EXIT.NEEDS_ACTION,
         s.notices.join('\n'),
       );
-      assert.deepEqual(approvals, blocker === 'changed' ? ['cloudflare-r8', 'r8-without-backup'] : ['cloudflare-r8']);
+      assert.deepEqual(
+        approvals,
+        blocker === 'changed'
+          ? ['cloudflare-r8', 'r8-without-backup']
+          : blocker === 'backup'
+            ? ['r8-without-backup']
+            : blocker === 'destructive'
+              ? ['r8-without-backup']
+              : ['cloudflare-r8'],
+      );
       if (blocker === 'schema') assert.match(s.notices.join('\n'), /DBスキーマの変更計画を確認できません/u);
       if (blocker === 'destructive') {
         assert.equal(s.calls()[0].vars.codexia_backup_omission_approved, true);

@@ -1266,6 +1266,11 @@ export async function runLocalBootstrap({ command, deps }) {
             reviewed.blockers.every(code => ['approval-required', 'unconverged-tunnel-ingress'].includes(code))
               ? {
                   digest: stablePlanDigest(reviewed),
+                  approvalId: reviewed.requiredApprovals.includes('backup-omission')
+                    ? 'r8-without-backup'
+                    : reviewed.requiredApprovals.includes('api-epoch-upgrade')
+                      ? 'r8-api-epoch'
+                      : 'cloudflare-r8',
                   details: [
                     ...ingressDetails,
                     `Backend 認定候補: ${release.summary.backendImage}`,
@@ -1292,7 +1297,7 @@ export async function runLocalBootstrap({ command, deps }) {
                 : {}),
               ...(batch
                 ? {
-                    id: 'cloudflare-r8',
+                    id: batch.approvalId,
                     title: 'Cloudflareと通常更新の差分を一括承認',
                     question: '表示したCloudflare、Frontend、Backend、DBの変更を一括で承認しますか？',
                     batch,

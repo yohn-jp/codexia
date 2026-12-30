@@ -224,7 +224,6 @@ export function createDeploymentPlan({
       new Set(evidenceBlockers).size === evidenceBlockers.length,
     'Invalid external evidence blockers',
   );
-  // An API epoch step is never admitted without a verified pre-change backup.
   const epochUpgrade = candidateRoute === 'R8' && observation.changeAxes.includes('api-epoch');
   // Same-epoch Frontend publication needs a known running Backend, not an actionable DB maintenance plan.
   // Keep the DB blocker in the evidence so the final result cannot claim complete convergence.
@@ -236,7 +235,7 @@ export function createDeploymentPlan({
     observation.changeAxes.includes('frontend') &&
     evidenceBlockers.some(mustDeferBackend);
   const backupOmission =
-    candidateRoute === 'R8' && !epochUpgrade && !frontendOnly && evidenceBlockers.includes('missing-backup-destination');
+    candidateRoute === 'R8' && !frontendOnly && evidenceBlockers.includes('missing-backup-destination');
   const blockers = evidenceBlockers
     .filter(reason => !(backupOmission && reason === 'missing-backup-destination') && !(frontendOnly && backendOnlyBlockers.has(reason)))
     .sort();
@@ -279,7 +278,7 @@ export function createDeploymentPlan({
     candidateRoute === 'R6' && intent === 'adopt' ? ['database-adoption', 'publication'] : [...mutationApprovals[candidateRoute]];
   if (candidateRoute === 'R3' && restored) requiredApprovals.push('recovery', 'publication');
   // Unless omission is explicitly approved, the update transaction makes and verifies the pre-change backup
-  // after the writer stops and before the DDL; no earlier receipt can stand in for it.
+  // after the writer stops and before database changes; no earlier receipt can stand in for it.
   // A physical schema change is an explicit, separately approved change of an otherwise ordinary update.
   if (backupOmission) requiredApprovals.push('backup-omission');
   // The Preflight blocks every epoch difference other than a forward advance.
