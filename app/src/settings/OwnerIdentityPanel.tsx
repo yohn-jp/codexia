@@ -32,7 +32,14 @@ function errorMessage(error: unknown): string {
   return 'OAuth grantを取り消せませんでした。一覧を確認してから再試行してください。';
 }
 
-export function OwnerIdentityPanel({ headingLevel = 3 }: { headingLevel?: 2 | 3 }) {
+export function OwnerIdentityPanel({
+  headingLevel = 3,
+  onBusyChange,
+}: {
+  headingLevel?: 2 | 3;
+  /** Reports a write or re-authentication in flight, so that an enclosing modal stays open. */
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const id = useId();
   const [state, setState] = useState<IdentityState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -72,6 +79,11 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { headingLevel?: 2 | 3 
   const revocation = useSelector(revocationActor, snapshot => snapshot);
   const activeGrantId = revocation.context.grant?.id ?? null;
   const revocationBusy = (['reauthenticating', 'revoking', 'reloading'] as const).some(stateName => revocation.matches(stateName));
+
+  const [providerBusy, setProviderBusy] = useState(false);
+  useEffect(() => {
+    onBusyChange?.(revocationBusy || providerBusy);
+  }, [revocationBusy, providerBusy, onBusyChange]);
 
   useEffect(() => {
     if (revocation.matches('confirmed')) {
@@ -125,7 +137,7 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { headingLevel?: 2 | 3 
             設定状態を確認できませんでした。
           </p>
         )}
-        <OwnerOidcPanel />
+        <OwnerOidcPanel onBusyChange={setProviderBusy} />
       </section>
       <section className={styles.section} aria-labelledby={`${id}-consents`}>
         <Heading className={headingClass} id={`${id}-consents`}>

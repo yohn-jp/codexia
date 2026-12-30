@@ -68,6 +68,7 @@ async function isPasskeyAuthRuntimeAvailable(): Promise<boolean> {
 export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 'console' }) {
   const [access, setAccess] = useState<OwnerAccess>({ status: 'checking' });
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [identityBusy, setIdentityBusy] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [passkeys, setPasskeys] = useState<PasskeyRecord[]>([]);
   const [sessions, setSessions] = useState<BetterAuthSession[]>([]);
@@ -352,6 +353,9 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
     );
   }
 
+  // Closing is refused while anything inside the modal is writing or re-authenticating.
+  const busy =
+    reauthenticating || addingPasskey || busyPasskeyId !== null || busySessionId !== null || revokingOtherSessions || identityBusy;
   const headingLevel = placement === 'console' ? 'h2' : 'h3';
   const SectionHeading = headingLevel;
   const currentSessionListed = sessions.some(session => session.token === access.currentSessionToken);
@@ -535,7 +539,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
         )}
       </section>
 
-      {placement !== 'console' && panelVisible && <OwnerIdentityPanel />}
+      {placement !== 'console' && panelVisible && <OwnerIdentityPanel onBusyChange={setIdentityBusy} />}
     </div>
   );
 
@@ -551,9 +555,10 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
         className={styles.dialog}
         size="settings"
         title="認証とセキュリティ"
+        dismiss={busy ? 'none' : 'request'}
         onClose={() => setDialogOpen(false)}
         headerActions={
-          <Button tone="quiet" type="button" autoFocus onClick={() => dialogRef.current?.close()}>
+          <Button tone="quiet" type="button" autoFocus disabled={busy} onClick={() => dialogRef.current?.close()}>
             閉じる
           </Button>
         }

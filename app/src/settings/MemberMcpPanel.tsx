@@ -1,5 +1,5 @@
 import type { ProjectDelegations } from '@codexia/contracts';
-import { type FormEvent, useId, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
 import { useSessionPrincipal } from '../session-access';
 import { Button } from '../ui/Button';
@@ -36,6 +36,15 @@ export function MemberMcpButton() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Set by the actions that move between the list, the confirmation and the guide, or remove the focused row.
+  const moveFocus = useRef(false);
+  useEffect(() => {
+    if (!moveFocus.current || busy) return;
+    moveFocus.current = false;
+    heading.current?.focus();
+  });
+
   async function load() {
     try {
       const [clients, page] = await Promise.all([fetchMemberMcpClients(), api.persistenceProjectPage(200)]);
@@ -47,30 +56,42 @@ export function MemberMcpButton() {
     }
   }
 
-  async function run(action: () => Promise<MemberMcpList>, done: string): Promise<boolean> {
-    if (busy) return false;
+  async function run(action: () => Promise<MemberMcpList>, done: string, onDone?: () => void) {
+    if (busy) return;
+    // The focused control is disabled or removed by this; the heading takes over once it settles.
+    moveFocus.current = true;
     setBusy(true);
     setMessage('');
-    let succeeded = true;
     try {
       setList(await action());
       setDraft(EMPTY);
       setMessage(done);
+      onDone?.();
     } catch {
-      succeeded = false;
       setDraft(EMPTY);
       setMessage('操作できませんでした。権限と一覧を確認してください。');
       await load();
     }
     setBusy(false);
-    return succeeded;
   }
 
-  async function save() {
+  const save = () => {
     const { clientId, delegations } = draft;
-    if (await run(() => saveMemberMcpClient({ clientId, delegations: delegationWire(delegations) }), '許可を保存しました。'))
-      setGuide({ clientId, saved: true });
-  }
+    return run(
+      () => saveMemberMcpClient({ clientId, delegations: delegationWire(delegations) }),
+      '許可を保存しました。',
+      () => setGuide({ clientId, saved: true }),
+    );
+  };
+  const remove = (clientId: string) => run(() => removeMemberMcpClient(clientId), '許可を削除し、接続を失効しました。');
+  const showGuide = (next: { clientId: string; saved: boolean } | null) => {
+    moveFocus.current = true;
+    setGuide(next);
+  };
+  const showConfirmation = (confirming: boolean) => {
+    moveFocus.current = true;
+    setDraft({ ...draft, confirming });
+  };
 
   const works = member?.projects ?? [];
   const titleOf = (projectId: string) => titles.get(projectId) ?? '作品';
@@ -89,7 +110,7 @@ export function MemberMcpButton() {
     if (!draft.clientId || Object.keys(draft.delegations).length === 0) setMessage('クライアントと作品を選んでください。');
     else {
       setMessage('');
-      setDraft({ ...draft, confirming: true });
+      showConfirmation(true);
     }
   };
   const editing = guide === null && Boolean(list?.availableClientIds.length) && !draft.confirming;
@@ -124,13 +145,13 @@ export function MemberMcpButton() {
               閉じる
             </Button>
             {guide !== null && (
-              <Button key="back" tone="outline" type="button" onClick={() => setGuide(null)}>
+              <Button key="back" tone="outline" type="button" onClick={() => showGuide(null)}>
                 一覧に戻る
               </Button>
             )}
             {guide === null && draft.confirming && (
               <>
-                <Button tone="outline" type="button" disabled={busy} onClick={() => setDraft({ ...draft, confirming: false })}>
+                <Button tone="outline" type="button" disabled={busy} onClick={() => showConfirmation(false)}>
                   戻る
                 </Button>
                 <Button key="save" type="button" disabled={busy} onClick={() => void save()}>
@@ -149,7 +170,7 @@ export function MemberMcpButton() {
         {Boolean(message) && <StatusMessage role="status">{message}</StatusMessage>}
         {guide !== null ? (
           <>
-            <h3 className={styles.stepHeading}>
+            <h3 ref={heading} tabIndex={-1} className={styles.stepHeading}>
               {guide.saved ? 'Codexiaでの許可が保存されました' : `${mcpClientName(guide.clientId)} の接続方法`}
             </h3>
             <McpConnectionGuide
@@ -160,6 +181,9 @@ export function MemberMcpButton() {
           </>
         ) : (
           <>
+            <h3 ref={heading} tabIndex={-1} className={styles.stepHeading}>
+              {draft.confirming ? '許可の内容を確認してください' : '許可の一覧と設定'}
+            </h3>
             {list?.clients.map(client => (
               <div className={styles.listItem} key={client.clientId}>
                 <div className={styles.itemMain}>
@@ -175,15 +199,10 @@ export function MemberMcpButton() {
                   <Button tone="quiet" type="button" disabled={busy} onClick={() => edit(client.clientId)}>
                     作品・権限を変更
                   </Button>
-                  <Button tone="quiet" type="button" disabled={busy} onClick={() => setGuide({ clientId: client.clientId, saved: false })}>
+                  <Button tone="quiet" type="button" disabled={busy} onClick={() => showGuide({ clientId: client.clientId, saved: false })}>
                     接続方法を表示
                   </Button>
-                  <Button
-                    tone="dangerOutline"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void run(() => removeMemberMcpClient(client.clientId), '許可を削除し、接続を失効しました。')}
-                  >
+                  <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => void remove(client.clientId)}>
                     許可を削除
                   </Button>
                 </div>

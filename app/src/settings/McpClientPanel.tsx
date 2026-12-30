@@ -182,6 +182,10 @@ function McpClientRemoveDialog({
   const dialog = useShownModal();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const errorMessage = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!busy && error) errorMessage.current?.focus();
+  }, [busy, error]);
 
   async function remove() {
     if (busy) return;
@@ -220,7 +224,7 @@ function McpClientRemoveDialog({
       <p>パスキーで再認証した後、この外部AIの許可を削除します。接続と同意は失効します。</p>
       <p className={styles.meta}>{view.clientId}</p>
       {Boolean(error) && (
-        <StatusMessage tone="error" role="alert">
+        <StatusMessage ref={errorMessage} tabIndex={-1} tone="error" role="alert">
           {error}
         </StatusMessage>
       )}

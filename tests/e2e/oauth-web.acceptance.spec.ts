@@ -27,6 +27,15 @@ async function disposableDatabase(): Promise<string> {
   return fixtureDatabaseUrl;
 }
 
+/** Holds a routed request until the test has looked at the screen while it is in flight. */
+function gate() {
+  let open = () => {};
+  const opened = new Promise<void>(resolve => {
+    open = resolve;
+  });
+  return { open: () => open(), opened };
+}
+
 test.describe.configure({ timeout: 32_000 });
 
 async function closeBrowserAndServer(context: BrowserContext, server: BetterAuthFixture): Promise<void> {
@@ -268,6 +277,26 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
       return created;
     });
     const [first = '', second = ''] = titles;
+
+    // A modal stays open while it is writing: the security modal of the writing screen.
+    const security = page.getByRole('dialog', { name: '認証とセキュリティ' });
+    const held = gate();
+    await page.goto(`${origin}/desktop/`);
+    await page.getByRole('button', { name: '認証・セキュリティ', exact: true }).click();
+    await page.route('**/api/auth/passkey/update-passkey', async route => {
+      await held.opened;
+      await route.continue();
+    });
+    await security.getByRole('button', { name: 'MCP keyの名前を変更', exact: true }).click();
+    await security.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(security.getByRole('button', { name: '閉じる', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(security).toBeVisible();
+    held.open();
+    await expect(security.getByRole('button', { name: '閉じる', exact: true })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(security).toHaveCount(0);
     const clientId = `https://${crypto.randomUUID()}.example.com/oauth/client.json`;
     const host = new URL(clientId).hostname;
     const permitted = page.getByRole('list', { name: '許可した外部AI' }).getByRole('listitem').filter({ hasText: host });
@@ -303,8 +332,19 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
     await expect(dialog.getByRole('heading', { name: `${host} に次の作品を許可します`, exact: true })).toBeFocused();
     await expect(page.getByText(`${first}（提案 /`, { exact: false })).toBeVisible();
+    const saving = gate();
+    await page.route('**/api/auth/codexia/owner-security/mcp-clients/set', async route => {
+      await saving.opened;
+      await route.continue();
+    });
     await save.click();
+    await expect(dialog.getByRole('button', { name: 'キャンセル', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    saving.open();
     await expect(dialog.getByRole('heading', { name: 'Codexiaでの許可が保存されました', exact: true })).toBeVisible();
+    await page.unroute('**/api/auth/codexia/owner-security/mcp-clients/set');
     await expect(dialog.getByLabel('接続先URL', { exact: true })).toHaveValue(`${origin}/mcp`);
     // The chosen preset's URL was rewritten, so the saved client is not that product.
     await expect(dialog.getByRole('link', { name: 'OpenAIの開発者モードの案内' })).toHaveCount(0);
@@ -414,6 +454,42 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     await page.reload();
     await expect(page.getByRole('heading', { name: '外部AI（MCP）', exact: true })).toBeVisible();
     await expect(permitted).toHaveCount(0);
+
+    // An additional user's modal carries focus to each step. Only the screen is exercised; the server rules have API tests.
+    const projectId = await page.evaluate(async title => {
+      const listed = (await (await fetch('/api/v1/persistence/projects?limit=200')).json()) as {
+        projects: { id: string; title: string }[];
+      };
+      return listed.projects.find(project => project.title === title)?.id ?? '';
+    }, first);
+    let delegations: Record<string, unknown> | null = null;
+    await page.route('**/api/session', async route => {
+      const response = await route.fetch();
+      const session = (await response.json()) as object;
+      const principal = { role: 'member', createProjects: false, projects: [{ projectId, permissions: ['read', 'propose'] }] };
+      await route.fulfill({ response, json: { ...session, principal } });
+    });
+    await page.route('**/api/auth/codexia/member/mcp-clients**', async route => {
+      if (route.request().method() === 'POST')
+        delegations = (route.request().postDataJSON() as { delegations: Record<string, unknown> }).delegations;
+      await route.fulfill({ json: { availableClientIds: [clientId], clients: delegations ? [{ clientId, delegations }] : [] } });
+    });
+    await page.goto(`${origin}/desktop/`);
+    await page.getByRole('button', { name: '外部AI', exact: true }).click();
+    await dialog.getByLabel('クライアント', { exact: true }).selectOption(clientId);
+    await dialog.getByLabel(first, { exact: true }).selectOption('propose');
+    await dialog.getByRole('button', { name: '内容を確認', exact: true }).click();
+    await expect(dialog.getByRole('heading', { name: '許可の内容を確認してください' })).toBeFocused();
+    await dialog.getByRole('button', { name: '戻る', exact: true }).click();
+    await expect(dialog.getByRole('heading', { name: '許可の一覧と設定' })).toBeFocused();
+    await dialog.getByRole('button', { name: '内容を確認', exact: true }).click();
+    await dialog.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(dialog.getByRole('heading', { name: 'Codexiaでの許可が保存されました' })).toBeFocused();
+    await dialog.getByRole('button', { name: '一覧に戻る', exact: true }).click();
+    await expect(dialog.getByRole('heading', { name: '許可の一覧と設定' })).toBeFocused();
+    await dialog.getByRole('button', { name: '接続方法を表示', exact: true }).click();
+    await expect(dialog.getByRole('heading', { name: `${host} の接続方法` })).toBeFocused();
+    await page.unrouteAll({ behavior: 'wait' });
   } finally {
     await authenticator.send('WebAuthn.disable');
   }

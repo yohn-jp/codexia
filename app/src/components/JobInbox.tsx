@@ -382,6 +382,7 @@ export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite
         ref={dialogRef}
         size="settings"
         title="受信箱とジョブ履歴"
+        dismiss={busyInboxAction !== null ? 'none' : 'request'}
         onClose={() => setOpen(false)}
         headerActions={
           <Button type="button" data-ux-control="JOB-01.A" tone="quiet" size="compact" onClick={() => void refresh()} disabled={loading}>
@@ -399,7 +400,7 @@ export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite
             >
               すべて既読
             </Button>
-            <Button type="button" size="compact" onClick={() => dialogRef.current?.close()}>
+            <Button type="button" size="compact" onClick={() => dialogRef.current?.close()} disabled={busyInboxAction !== null}>
               閉じる
             </Button>
           </>

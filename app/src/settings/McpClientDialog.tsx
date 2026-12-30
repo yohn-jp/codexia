@@ -98,6 +98,12 @@ export function McpClientDialog({
     heading.current?.focus();
   }, [step]);
 
+  const errorMessage = useRef<HTMLParagraphElement>(null);
+  // Buttons are disabled while in flight, so a failure takes the focus back to what happened.
+  useEffect(() => {
+    if (!busy && error) errorMessage.current?.focus();
+  }, [busy, error]);
+
   const preset = MCP_CLIENT_PRESETS.find(item => item.id === draft.preset);
   const clientId = draft.clientId.trim();
   const registered = !draft.existing && snapshot.list.clients.some(client => client.clientId === clientId);
@@ -208,7 +214,7 @@ export function McpClientDialog({
         {step === 'guide' && (saved ? 'Codexiaでの許可が保存されました' : '外部AIでの接続方法')}
       </h3>
       {Boolean(error) && (
-        <StatusMessage tone="error" role="alert">
+        <StatusMessage ref={errorMessage} tabIndex={-1} tone="error" role="alert">
           {error}
         </StatusMessage>
       )}
