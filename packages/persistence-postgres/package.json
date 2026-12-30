@@ -26,10 +26,10 @@
   "dependencies": {
     "@codexia/contracts": "workspace:*",
     "@codexia/persistence-contracts": "workspace:*",
-    "pg": "^8.23.1"
+    "pg": "catalog:production"
   },
   "devDependencies": {
-    "@types/pg": "^8.23.1"
+    "@types/pg": "catalog:development"
   },
   "files": [
     "dist",

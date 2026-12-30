@@ -4,8 +4,8 @@
   "dependencies": {
     "@clack/prompts": "1.9.1",
     "@octokit/rest": "22.0.1",
-    "@zip.js/zip.js": "2.31.0",
+    "@zip.js/zip.js": "catalog:production",
     "dependency-graph": "1.0.0",
-    "yaml": "2.9.1"
+    "yaml": "catalog:production"
   }
 }
