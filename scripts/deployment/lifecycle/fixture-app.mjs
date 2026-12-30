@@ -511,6 +511,14 @@ export async function runApplicationLifecycle(ctx) {
     await ctx.run('git', ['archive', '--format=tar', '--output', archive, source]);
     await ctx.run('tar', ['-xf', archive, '-C', sourceDirectory]);
     await ctx.run('chmod', ['-R', 'a+rX,go-w', sourceDirectory]);
+    // Auth setup ran before the application scenario. Establish the prior release's helper along with its clean API slot.
+    await install(
+      ctx,
+      'prior-auth-helper',
+      await readFile(join(sourceDirectory, 'deploy/ansible/provision-auth-database.sh')),
+      join(home, '.local/bin/codexia-auth-runtime-bootstrap'),
+      '0700',
+    );
   }
   await ctx.setState('first_activation', 'IN_PROGRESS');
   await ctx.runDeploy(from, { approved: true, sourceDirectory });
