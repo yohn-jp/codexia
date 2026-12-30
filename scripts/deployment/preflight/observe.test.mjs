@@ -491,6 +491,8 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
   assert.equal(planFromObservations(uncertified).plan.route, 'R0');
   const mismatched = structuredClone(f);
   mismatched.host.transaction.schemaChange.from = `sha256:${h('4')}`;
+  assert.equal(planFromObservations(mismatched).plan.candidateRoute, 'R8');
+  mismatched.host.backend.priorImage = image('4');
   assert.ok(planFromObservations(mismatched).plan.blockers.includes('unverified-installed-backend-identity'));
   // The same journal without the held backend, or a held backend for other intents, is protected recovery, not an update.
   const running = structuredClone(f);

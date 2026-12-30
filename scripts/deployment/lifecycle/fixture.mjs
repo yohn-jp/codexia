@@ -188,7 +188,8 @@ async function runDeploy(
     codexia_database_initialization_approved: approved,
     ...(faultPath ? { codexia_lifecycle_fault_path: faultPath } : {}),
   };
-  if (!omitSchemaPlan) {
+  // Historical source is used solely to establish its own pre-existing fixture; never run its OCI through the current planner.
+  if (!omitSchemaPlan && !sourceDirectory) {
     const api = await podman(['container', 'exists', 'codexia-api'], { allowFailure: true });
     const journal = await rootless('test', ['-e', join(fixtureHome, '.local/state/codexia-deploy/deploy-transaction.json')], {
       allowFailure: true,

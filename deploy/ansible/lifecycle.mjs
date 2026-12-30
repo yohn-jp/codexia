@@ -1215,7 +1215,7 @@ async function heldJournal(cfg, staged) {
       (v.schemaChange
         ? Boolean(cfg.schemaChange && held.from === v.schemaChange.from && held.target === v.schemaChange.target)
         : // Without SQL in the journal a later migration could not be recorded before it commits, so none is admitted.
-          v.apiEpochUpgrade?.frontendPending === true && held.from === undefined && !cfg.schemaChange) &&
+          v.apiEpochUpgrade?.frontendPending === true && held.from === undefined && cfg.schemaChange?.steps === 0) &&
       v.backupRunId === held.backupRunId &&
       v.backupOmitted === held.backupOmitted &&
       (!v.backupOmitted || cfg.backupOmissionApproved === true) &&
@@ -1248,7 +1248,11 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       /^[a-f0-9]{40}$/u.test(cfg.sourceSha) &&
       /^[a-f0-9]{64}$/u.test(cfg.authSettingsDigest) &&
       (!cfg.schemaChange ||
-        [cfg.schemaChange.planDigest, cfg.schemaChange.stepsDigest].every(digest => /^sha256:[a-f0-9]{64}$/u.test(digest ?? ''))) &&
+        (Number.isSafeInteger(cfg.schemaChange.steps) && cfg.schemaChange.steps >= 0 &&
+          typeof cfg.schemaChange.destructive === 'boolean' &&
+          [cfg.schemaChange.planDigest, cfg.schemaChange.stepsDigest, cfg.schemaChange.from, cfg.schemaChange.target].every(
+            digest => /^sha256:[a-f0-9]{64}$/u.test(digest ?? ''),
+          ))) &&
       cfg.candidateUnit?.startsWith(`${state}/`) &&
       cfg.authSettingsFile?.startsWith(`${HOME}/.config/codexia-auth/`),
     'Invalid signed deployment inputs',
@@ -1256,6 +1260,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   const checkpoint = profileReporter(cfg.profile === true, lockStartedAt);
   checkpoint('lock_acquire');
   const staged = cfg.admittedUnitSha256 ? certifiedHelpers(cfg.helperDigests) : null;
+  const hasSchemaChange = (cfg.schemaChange?.steps ?? 0) > 0;
   const held = cfg.heldSchemaChange ? await heldJournal(cfg, staged) : null;
   requireState(
     (held || !exists(intent)) && !exists(path.join(state, 'backup-transaction')),
@@ -1368,33 +1373,35 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       'Prior Better Auth settings snapshot is invalid',
       'Better Auth settings snapshot',
     );
+    const auth = uninstalled(staged, authHelper);
+    requireState(cfg.schemaChange !== null && cfg.schemaChange !== undefined, 'A live schema plan is required for update');
     if (!held) {
-      const auth = uninstalled(staged, authHelper);
-      const expectedCatalog = cfg.schemaChange ? cfg.authCatalogSha256 : 'current';
+      const expectedCatalog = hasSchemaChange ? cfg.authCatalogSha256 : 'current';
       requireState(
-        !cfg.schemaChange || /^sha256:[a-f0-9]{64}$/u.test(expectedCatalog ?? ''),
+        !hasSchemaChange || /^sha256:[a-f0-9]{64}$/u.test(expectedCatalog ?? ''),
         'An approved source Auth catalog is required for schema maintenance',
       );
       requireState(
         (
           await candidateHelper(auth, cfg.image, 'verify-clients', [
-            cfg.schemaChange ? priorDigest : cfg.authSettingsDigest,
+            hasSchemaChange ? priorDigest : cfg.authSettingsDigest,
             expectedCatalog,
           ])
         ).ok,
         'Better Auth schema or registered clients failed verification before service changes',
         'Better Auth client registration verification',
       );
-      if (cfg.schemaChange) {
-        // Reject a stale plan before stopping the healthy writer. The apply still re-plans after quiescence and backup.
-        const exact = await candidateSchema(auth, cfg.image, 'plan-maintenance');
-        requireState(
-          exact?.digest === cfg.schemaChange.planDigest && exact.from === cfg.schemaChange.from && exact.target === cfg.schemaChange.target,
-          'The database no longer matches the approved schema plan',
-          'approved schema maintenance',
-        );
-      }
     }
+    // Every update, including a no-op or held resumption, re-observes the plan under the host lock.
+    // Only non-empty plans proceed to schema maintenance.
+    const exact = await candidateSchema(auth, cfg.image, 'plan-maintenance');
+    requireState(
+      exact?.digest === cfg.schemaChange.planDigest && exact.from === cfg.schemaChange.from &&
+        exact.target === cfg.schemaChange.target && exact.steps === cfg.schemaChange.steps &&
+        exact.stepsDigest === cfg.schemaChange.stepsDigest && exact.destructive === cfg.schemaChange.destructive,
+      'The database no longer matches the approved schema plan',
+      'approved schema maintenance',
+    );
   }
   // Only now, with the current release, running identity and Auth settings verified under the host lock, can a leftover
   // rollback copy be classified against the recorded previous image. A held resumption keeps its own retained snapshots.
@@ -1424,7 +1431,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     }
   }
   const unchanged =
-    !cfg.schemaChange &&
+    !hasSchemaChange &&
     !held &&
     hadUnit &&
     currentImage === cfg.image &&
@@ -1515,7 +1522,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   if (hadUnit && !held) snapshot(active, path.join(state, 'rollback-api.container'));
   if (releasePresent && !held) snapshot(release, path.join(state, 'rollback-release.json'));
   const activationHold = Boolean(approval);
-  const approvedChange = cfg.schemaChange && {
+  const approvedChange = hasSchemaChange && {
     planDigest: cfg.schemaChange.planDigest,
     from: cfg.schemaChange.from,
     target: cfg.schemaChange.target,
@@ -1636,7 +1643,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       return fail('Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);
   }
   checkpoint('backup');
-  if (cfg.schemaChange) {
+  if (hasSchemaChange) {
     // Approved migration steps, applied after the pre-change backup with the writer stopped and publication closed.
     // The steps commit together; a failure after that commit keeps everything closed.
     requireState(hadUnit, 'Invalid approved schema change');

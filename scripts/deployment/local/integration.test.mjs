@@ -136,8 +136,9 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       const approvals = [];
       s.deps.ui.approve = async request => {
         approvals.push(request.id);
-        if (request.id !== 'public-protocol') return false;
-        assert.ok(request.binding.planDigest);
+        if (!['public-protocol', 'r8'].includes(request.id)) return false;
+        if (request.id === 'public-protocol') assert.ok(request.binding.planDigest);
+        else assert.match(request.binding, /^[a-f0-9]{64}$/u);
         return blocker !== 'backup';
       };
       s.deps.infrastructure = {
@@ -163,10 +164,7 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
         blocker === 'normal' ? EXIT.OK : EXIT.NEEDS_ACTION,
         s.notices.join('\n'),
       );
-      assert.deepEqual(
-        approvals,
-        blocker === 'changed' ? ['public-protocol', 'r8-without-backup'] : ['public-protocol'],
-      );
+      assert.deepEqual(approvals, blocker === 'backup' ? ['public-protocol'] : ['public-protocol', blocker === 'changed' ? 'r8-without-backup' : 'r8']);
       if (blocker === 'schema') assert.match(s.notices.join('\n'), /DBスキーマの変更計画を確認できません/u);
       if (blocker === 'destructive') assert.match(s.notices.join('\n'), /破壊的DB変更には検証済みバックアップが必要/u);
       assert.equal(s.readWorld().edge.ingressConverged, blocker !== 'backup');
@@ -327,7 +325,7 @@ for (const [steps, sameImage] of [
         fs.writeFileSync(path.join(s.state, 'deployed-release.json'), JSON.stringify({ image: candidate.image }));
       }
       const held = {
-        from: prior.identity.migrationFingerprint,
+        from: `sha256:${h('4')}`,
         target: candidate.identity.migrationFingerprint,
         image: candidate.image,
         priorImage: prior.image,
