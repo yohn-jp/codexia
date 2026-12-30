@@ -47,7 +47,7 @@ import {
   readOwnerOidc,
 } from './owner-oidc.js';
 import { createOwnerOidcHandler } from './owner-oidc-handler.js';
-import { ownerSecurity } from './owner-security.js';
+import { ownerSecurity, recordOwnerPasskeySession } from './owner-security.js';
 
 import { readQueryAsset } from './query-assets.js';
 
@@ -129,6 +129,10 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
                     (await isActiveMember(await getCurrentAdapter(hookContext.context.adapter), config.memberAccess, session.userId)))
                     ? { data: session }
                     : false,
+                after: async (session, hookContext) => {
+                  if (session.userId === normalOwnerId && hookContext?.path === '/passkey/verify-authentication')
+                    await recordOwnerPasskeySession(hookContext.context.internalAdapter, session);
+                },
               },
               delete: {
                 before: async (session, hookContext) => {

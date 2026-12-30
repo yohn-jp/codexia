@@ -31,6 +31,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Pool } from 'pg';
 import { createBetterAuthRuntime } from '../../src/better-auth.js';
 import type { EventStreamClock } from '../../src/event-streams.js';
+import { recordOwnerPasskeySession } from '../../src/owner-security.js';
 import type { ApiServerOptions } from '../../src/server.js';
 import { createServer } from '../../src/server.js';
 import { provisionSetupOAuthClients } from '../../src/setup-oauth-clients.js';
@@ -664,6 +665,8 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       const context = await required(runtime, 'runtime').auth.$context;
       const session = await context.internalAdapter.createSession(ownerSubject);
       if (!session) throw new Error('Fixture owner session was refused');
+      // Seed the verified Passkey fact for the fixture's synthetic Owner session.
+      await recordOwnerPasskeySession(context.internalAdapter, session);
       const signature = await makeSignature(session.token, context.secret);
       const cookie = cookieJar();
       cookie.set(context.authCookies.sessionToken.name, encodeURIComponent(`${session.token}.${signature}`));

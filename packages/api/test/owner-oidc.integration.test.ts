@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { delegationPreset } from '@codexia/contracts';
 import { Pool } from 'pg';
 import { createBetterAuthRuntime } from '../src/better-auth.js';
 import { assertDisposableAuthFixtureDatabaseUrl } from './fixtures/better-auth-server.js';
@@ -194,6 +195,30 @@ test('[TEST-AUTH-005-002] owner-managed OIDC is verified by the owner before act
   assert.equal(signIn.status, 200, await signIn.clone().text());
   const signedIn = await callback(((await signIn.json()) as { url: string }).url);
   assert.equal(signedIn.headers.get('location'), `${ORIGIN}/console`);
+
+  // An ordinary fresh OIDC session is an Owner session, but not a Passkey reauthentication.
+  const oidcSession = await runtime.auth.api.getSession({
+    headers: new Headers({ cookie: [...browser.jar].map(([name, value]) => `${name}=${value}`).join('; ') }),
+    query: { disableCookieCache: true, disableRefresh: true },
+  });
+  assert.equal(oidcSession?.user.id, ownerId);
+  assert.notEqual(oidcSession?.session.token, browser.token);
+  const mcpClients = `${ORIGIN}/api/auth/codexia/owner-security/mcp-clients`;
+  const mcpList = await browser.send(mcpClients);
+  assert.equal(mcpList.status, 200);
+  const { revision: mcpRevision } = (await mcpList.json()) as { revision: number };
+  const mcpClient = 'https://mcp.example.test/client.json';
+  for (const [operation, body] of [
+    ['set', { clientId: mcpClient, delegations: { [randomUUID()]: delegationPreset('read') }, revision: mcpRevision }],
+    ['remove', { clientId: mcpClient, revision: mcpRevision }],
+  ] as const) {
+    const response = await browser.send(`${mcpClients}/${operation}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    assert.deepEqual([response.status, ((await response.json()) as { code: string }).code], [403, 'OWNER_SECURITY_REAUTH_REQUIRED']);
+  }
 
   idp.subject = 'someone-else';
   const denied = await callback(((await (await publicSignIn()).json()) as { url: string }).url);

@@ -16,6 +16,7 @@ import { oauthGrantId } from '../src/auth-credentials.js';
 import { withMemberMutationLock } from '../src/better-auth/mutation-lock.js';
 import { createBetterAuthRuntime } from '../src/better-auth.js';
 import { type MemberAccessStore, PostgresMemberAccessStore } from '../src/member-access.js';
+import { recordOwnerPasskeySession } from '../src/owner-security.js';
 import { createServer } from '../src/server.js';
 import { assertDisposableAuthFixtureDatabaseUrl } from './fixtures/better-auth-server.js';
 import { startOidcProvider } from './fixtures/oidc-provider.js';
@@ -157,6 +158,7 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
     data: { id: OWNER_ID, name: 'Owner', email: 'owner@example.test', emailVerified: true, createdAt: new Date(), updatedAt: new Date() },
   });
   const session = await registry.internalAdapter.createSession(OWNER_ID);
+  await recordOwnerPasskeySession(registry.internalAdapter, session);
   const signature = createHmac('sha256', AUTH_SECRET).update(session.token).digest('base64');
   const ownerCookie = encodeURIComponent(`${session.token}.${signature}`);
   const introspector = await registrar.auth.api.adminCreateOAuthClient({
