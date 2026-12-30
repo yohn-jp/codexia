@@ -13,9 +13,9 @@ reviewed_image() {
         "$1" == "$image_repository@"* && "${1#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
     return 0
   fi
-  # The disposable Ansible integration builds the exact checkout as a Full OCI image and pins it by local image ID.
-  # This path is unavailable unless the guarded CI fixture marker is passed through site.yml.
-  [[ "${CODEXIA_DISPOSABLE_HOST:-}" == base-integration && "$1" =~ ^sha256:[a-f0-9]{64}$ ]] &&
+  # Disposable integration fixtures build the exact checkout as a Full OCI image and pin it by local image ID.
+  # This path is unavailable unless a guarded CI fixture marker is passed through site.yml.
+  [[ "${CODEXIA_DISPOSABLE_HOST:-}" =~ ^(base-integration|push-app-lifecycle)$ && "$1" =~ ^sha256:[a-f0-9]{64}$ ]] &&
     podman image exists "$1"
 }
 [[ "$lock_file" == /* && ! "$lock_file" =~ [[:cntrl:]] ]] || die 'Invalid auth bootstrap lock path'

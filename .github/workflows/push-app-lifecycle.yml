@@ -270,6 +270,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_LIFECYCLE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           CODEXIA_LIFECYCLE_SCENARIO: ${{ matrix.scenario }}
+          CODEXIA_DISPOSABLE_HOST: push-app-lifecycle
           CODEXIA_LIFECYCLE_FIXTURE_DIR: ${{ runner.temp }}/lifecycle-sshfs
           CODEXIA_LIFECYCLE_REPORT_FILE: ${{ runner.temp }}/codexia-push-app-lifecycle/outcome.json
           CODEXIA_LIFECYCLE_EVIDENCE_FILE: ${{ runner.temp }}/codexia-push-app-lifecycle/evidence.json
