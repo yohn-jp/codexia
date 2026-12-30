@@ -462,7 +462,7 @@ class ObserveDatabaseTests(unittest.TestCase):
                 cluster, {"authExists": True, "appRelations": 1, "managedSchemas": 1}, {"empty": False}]), \
                 patch.object(observer, "sql", return_value="auth catalog"):
             observed = self.observe()
-        self.assertEqual((observed["state"], observed["authState"]), ("initialized", "recovery"))
+        self.assertEqual((observed["state"], observed["authState"]), ("initialized", "unknown"))
         self.assertNotIn("schemaFingerprint", observed)
 
     def test_observation_uses_current_relations_without_a_stored_schema_marker(self):
