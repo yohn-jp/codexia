@@ -33,6 +33,8 @@ export function MountedContribution({
   onProposalStored,
   onNativeChangeSetProposed,
   readCurrentEditor,
+  readManuscript,
+  revealManuscript,
   readDocumentTitle,
   navigateDocument,
   listDocuments,
@@ -53,6 +55,8 @@ export function MountedContribution({
   onProposalStored: () => void;
   onNativeChangeSetProposed: (projectId: string, changeSetId: string) => void;
   readCurrentEditor: () => BrowserEditorDocument | null;
+  readManuscript?: BrowserModuleContext['readManuscript'];
+  revealManuscript?: BrowserModuleContext['revealManuscript'];
   readDocumentTitle?: BrowserModuleContext['readDocumentTitle'];
   navigateDocument?: (path: string) => Promise<void>;
   listDocuments?: BrowserModuleContext['listDocuments'];
@@ -144,6 +148,8 @@ export function MountedContribution({
   // The module panel calls them after the effect that mounted it, so they follow the committed props, not the render.
   const hostCallbacksRef = useRef({
     readCurrentEditor,
+    readManuscript,
+    revealManuscript,
     readDocumentTitle,
     navigateDocument,
     listDocuments,
@@ -156,6 +162,8 @@ export function MountedContribution({
   useLayoutEffect(() => {
     hostCallbacksRef.current = {
       readCurrentEditor,
+      readManuscript,
+      revealManuscript,
       readDocumentTitle,
       navigateDocument,
       listDocuments,
@@ -167,6 +175,8 @@ export function MountedContribution({
     };
   }, [
     readCurrentEditor,
+    readManuscript,
+    revealManuscript,
     readDocumentTitle,
     navigateDocument,
     listDocuments,
@@ -225,6 +235,8 @@ export function MountedContribution({
           snapshotSignal: snapshotController?.signal,
           formClass: part => styles.browserPanelForm[part],
           readCurrentEditor: () => hostCallbacksRef.current.readCurrentEditor(),
+          readManuscript: () => hostCallbacksRef.current.readManuscript?.() ?? null,
+          revealManuscript: range => !controller.signal.aborted && (hostCallbacksRef.current.revealManuscript?.(range) ?? false),
           subscribeCurrentEditor: listener => {
             const listeners = editorListeners.current;
             listeners.add(listener);

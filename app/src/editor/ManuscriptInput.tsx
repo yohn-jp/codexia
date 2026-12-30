@@ -42,6 +42,8 @@ export interface ManuscriptInputHandle {
   /** Withdraws candidates when the coordinator opens a new document session. */
   closeWorkCompletion(): void;
   revealOffset(offset: number, focus?: boolean): boolean;
+  /** Selects a range given in positions of `source`; false when the manuscript is no longer that text. */
+  revealRange(source: string, start: number, end: number): boolean;
   revealReadingOffset(source: string, sourceOffset: number): boolean;
   revealCaret(): boolean;
   /** Returns false when the position was read from another text, which leaves the editor where it is. */
@@ -320,6 +322,17 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
             suppressPositionRef.current = false;
           }),
         );
+        return true;
+      },
+      revealRange(source, start, end) {
+        const view = viewRef.current;
+        if (!view || isViewComposing(view) || readSourceText(view, sourceTextRef.current) !== source) return false;
+        const offset = editorOffsetReader(source);
+        const anchor = offset(start);
+        const head = offset(end);
+        if (anchor === null || head === null) return false;
+        view.dispatch({ selection: { anchor, head }, scrollIntoView: true, annotations: Transaction.addToHistory.of(false) });
+        view.focus();
         return true;
       },
       revealReadingOffset(source, sourceOffset) {

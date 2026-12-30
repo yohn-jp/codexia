@@ -1,4 +1,4 @@
-import type { BrowserEditorDocument, SubjectReference } from '@codexia/contracts';
+import type { BrowserEditorDocument, BrowserModuleContext, SubjectReference } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
 import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
 import type { ChangeSet, DocumentRevisionSummary, Document as ProjectDocument } from '@codexia/persistence-contracts';
@@ -1184,6 +1184,38 @@ export function PersistenceWorkspace({
       baseSceneRevision: current.revision.id,
     };
   };
+  const readManuscript: NonNullable<BrowserModuleContext['readManuscript']> = () => {
+    const current = coordinator.readSession();
+    const editor = editorRef.current;
+    if (!current || !editor || editor.isComposing() || coordinator.isSessionBlocked()) return null;
+    if (current.document.projectId !== projectIdRef.current) return null;
+    const selection = editor.getSelection();
+    return {
+      sceneId: current.document.id,
+      documentPath: `documents/${current.document.id}.md`,
+      text: editor.readForNavigation(),
+      selection: selection && { start: selection.from, end: selection.to },
+    };
+  };
+  const revealManuscript: NonNullable<BrowserModuleContext['revealManuscript']> = range => {
+    const matching = () => {
+      const current = readManuscript();
+      return current?.documentPath === range.documentPath && current.text === range.text;
+    };
+    if (!matching()) return false;
+    setReading(false);
+    // The editor can take the selection only once the layout shows it, so the manuscript is checked again then.
+    requestPanel({
+      id: 'editor',
+      getFocusTarget: () => ({
+        focus: () => {
+          if (!matching() || !editorRef.current?.revealRange(range.text, range.start, range.end))
+            setNotice('本文が変わったか入力中のため、該当箇所へ移動できませんでした。');
+        },
+      }),
+    });
+    return true;
+  };
   const modulePanels = availableModulePanels({
     items: workspaceContributions(contributions, modules),
     contributions,
@@ -1198,6 +1230,8 @@ export function PersistenceWorkspace({
       void refreshModules();
     },
     readCurrentEditor,
+    readManuscript,
+    revealManuscript,
     onNativeChangeSetProposed: (proposedProjectId, changeSetId) => {
       if (projectIdRef.current === proposedProjectId && !coordinator.isSessionBlocked()) {
         setNativeReviewRequest({ projectId: proposedProjectId, changeSetId });

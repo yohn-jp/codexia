@@ -24,6 +24,7 @@ export function ellipsisNormalizeExtension(): Extension {
       return transaction;
     const replacements: { from: number; to: number; insert: string }[] = [];
     transaction.changes.iterChanges((fromA, _toA, fromB, toB, inserted) => {
+      if (inserted.length === 0) return;
       const previousIsEllipsis = fromA > 0 && transaction.startState.doc.sliceString(fromA - 1, fromA) === '…';
       if (!previousIsEllipsis && !inserted.toString().includes('…')) return;
       const doc = transaction.newDoc;
