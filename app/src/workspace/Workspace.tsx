@@ -36,8 +36,10 @@ import {
 } from './layout';
 import { beginPanelDrag, floatingPosition, homeBounds, type PlacementInput, placementZones } from './panel-drag';
 import {
+  loadRecentPanelIds,
   loadWorkspaceSnapshot,
   presetTitle,
+  recordRecentPanel,
   saveWorkspaceSnapshot,
   type WorkspaceLoad,
   type WorkspaceSnapshot,
@@ -638,28 +640,7 @@ function FloatingFrame({
   );
 }
 
-const RECENT_PANELS_KEY = 'codexia-recent-panels';
 const RECENT_GROUP = '最近使った';
-
-function readRecentPanelIds(): string[] {
-  try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(RECENT_PANELS_KEY) ?? '[]');
-    return Array.isArray(stored) ? stored.filter(id => typeof id === 'string').slice(0, 4) : [];
-  } catch {
-    // Without readable storage the list simply has no recent group.
-    return [];
-  }
-}
-
-function rememberPanel(current: string[], panelId: string): string[] {
-  const next = [panelId, ...current.filter(id => id !== panelId)].slice(0, 4);
-  try {
-    window.localStorage.setItem(RECENT_PANELS_KEY, JSON.stringify(next));
-  } catch {
-    // The order is a convenience; keep it for this page only.
-  }
-  return next;
-}
 
 /** Matching panels under their headings, in the heading order of the labels. A recent panel moves up, never repeats. */
 function groupPanels(panels: readonly WorkspacePanel[], search: string, recent: readonly string[]): [string, WorkspacePanel[]][] {
@@ -743,7 +724,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       ),
     [panels, retainedContainers],
   );
-  const [recentPanelIds, setRecentPanelIds] = useState(readRecentPanelIds);
+  const [recentPanelIds, setRecentPanelIds] = useState(() => loadRecentPanelIds(browserStorage(), scope, mode));
   const panelGroups = useMemo(() => groupPanels(panels, panelQuery, recentPanelIds), [panels, panelQuery, recentPanelIds]);
 
   const previous = useRef({ scope, mode, layout, floating });
@@ -760,6 +741,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     setLayoutEditing(false);
     setPanelQuery('');
     setMessage('');
+    setRecentPanelIds(loadRecentPanelIds(browserStorage(), scope, mode));
     onActivePanelChange?.(firstActivePanel(loaded.layout.root));
   }, [scope, mode, onActivePanelChange]);
 
@@ -835,7 +817,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           return floatingTarget ? [...others, target] : others;
         });
         setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
-        if (fromMenu) setRecentPanelIds(current => rememberPanel(current, panelId));
+        if (fromMenu) setRecentPanelIds(recordRecentPanel(browserStorage(), scope, mode, panelId));
         if (fromMenu || inPlace) {
           if (panelMenuRef.current) panelMenuRef.current.open = false;
           setPanelQuery('');
