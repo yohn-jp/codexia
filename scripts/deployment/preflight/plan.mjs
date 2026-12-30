@@ -165,10 +165,7 @@ function validateWindow(window) {
 }
 
 // These are prerequisites of changing the DB/Backend, not of publishing a compatible Frontend.
-const backendOnlyBlockers = new Set([
-  'database-schema-plan-unverified',
-  'missing-backup-destination',
-]);
+const backendOnlyBlockers = new Set(['database-schema-plan-unverified', 'missing-backup-destination']);
 // A confirmed missing destination is an explicitly approvable risk, including a destructive schema plan.
 const mustDeferBackend = reason => backendOnlyBlockers.has(reason) && reason !== 'missing-backup-destination';
 

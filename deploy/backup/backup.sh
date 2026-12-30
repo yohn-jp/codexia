@@ -116,12 +116,23 @@ esac
 
 readonly STATE_DIR="${CODEXIA_PUSH_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/codexia-deploy}"
 lock_file="$STATE_DIR/host.lock"
-require_commands podman age flock sync stat
+require_commands podman flock sync stat
+case "$operation" in
+  restic-*) require_commands restic jq;;
+  *) require_commands age;;
+esac
 case "$operation" in
   fingerprint-restored-target)
     [[ $# == 5 && "$2" == --lock-file && "$3" == "$lock_file" && "$4" == --lock-fd ]] ||
       die 'Restored target fingerprint requires the inherited canonical host lock'
     verify_lock_descriptor "$3" "$5"
+    ;;
+  restic-backup-locked)
+    [[ $# == 8 && "$2" =~ ^[1-9][0-9]*$ &&
+       "$3" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ &&
+       "$4" == --approved && "$5" == --lock-file && "$6" == "$lock_file" && "$7" == --lock-fd ]] ||
+      die 'Restic backup requires the approved revision, run ID and canonical host lock'
+    verify_lock_descriptor "$6" "$8"
     ;;
   backup-locked)
     [[ ( $# == 8 || ( $# == 10 && "${9}" == --artifact-id &&
@@ -242,6 +253,98 @@ backup_artifact(){
   trap - EXIT
   printf 'Encrypted backup committed: %s\nPublished checksum manifest sha256: %s\n' "$final" "$artifact_hash"
 }
+# The executor selects an approved revision, never a repository URI or shell command
+# supplied by a web request. Native credential files stay with the host execution
+# identity; the API does not mount these files. All calls run under the host lock.
+restic_revision(){
+  local revision="$1" directory file repository
+  local root="$HOME/.config/codexia-backup/restic"
+  [[ "$revision" =~ ^[1-9][0-9]*$ ]] || die 'Invalid backup revision'
+  directory="$root/$revision"
+  for file in "$root" "$directory"; do
+    [[ -d "$file" && ! -L "$file" && -O "$file" && "$(stat -c %a -- "$file")" == 700 ]] ||
+      die 'Restic configuration requires a private revision directory'
+  done
+  for file in repository password repository-id; do
+    [[ -f "$directory/$file" && ! -L "$directory/$file" && -O "$directory/$file" &&
+       "$(stat -c %a -- "$directory/$file")" == 600 && -s "$directory/$file" ]] ||
+      die 'Restic configuration is missing or unsafe'
+  done
+  repository="$(< "$directory/repository")"
+  # The executor owns provider endpoint admission. Reject local, implicit and
+  # arbitrary backends, including rclone on-the-fly connection strings.
+  case "$repository" in
+    s3:https://*)
+      [[ "$repository" =~ ^s3:https://[a-zA-Z0-9][a-zA-Z0-9.-]*(/[A-Za-z0-9._-]+)+$ ]] ||
+        die 'Invalid protected S3 repository'
+      for file in aws-credentials aws-config; do
+        [[ -f "$directory/$file" && ! -L "$directory/$file" && -O "$directory/$file" &&
+           "$(stat -c %a -- "$directory/$file")" == 600 ]] || die 'S3 credential configuration is missing or unsafe'
+      done
+      restic_env=(AWS_SHARED_CREDENTIALS_FILE="$directory/aws-credentials" AWS_CONFIG_FILE="$directory/aws-config")
+      ;;
+    rclone:codexia:*)
+      [[ "$repository" =~ ^rclone:codexia:([A-Za-z0-9_-]+(/[A-Za-z0-9._-]+)*)?$ ]] ||
+        die 'Invalid protected rclone repository'
+      [[ -f "$directory/rclone.conf" && ! -L "$directory/rclone.conf" && -O "$directory/rclone.conf" &&
+         "$(stat -c %a -- "$directory/rclone.conf")" == 600 ]] || die 'rclone configuration is missing or unsafe'
+      require_commands rclone
+      restic_env=(RCLONE_CONFIG="$directory/rclone.conf")
+      ;;
+    *) die 'Unsupported protected Restic backend';;
+  esac
+  restic_env+=(RESTIC_REPOSITORY_FILE="$directory/repository" RESTIC_PASSWORD_FILE="$directory/password")
+  restic_repository_id="$(< "$directory/repository-id")"
+  [[ "$restic_repository_id" =~ ^[a-f0-9]{64}$ ]] || die 'Invalid protected Restic repository identity'
+}
+restic_command(){
+  # Never inherit user-controlled Restic, AWS, rclone, proxy or SSH overrides.
+  # Error output can contain provider configuration or OAuth response bodies.
+  env -i HOME="$HOME" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
+    XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
+    DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}" \
+    "${restic_env[@]}" restic --no-cache "$@" 2>/dev/null
+}
+restic_snapshot_for_run(){
+  restic_command snapshots --json --tag "$1"
+}
+backup_restic(){
+  local revision="$1" run_id="$2" db_hash after_hash actual_id snapshots snapshot_id readback
+  local tag="codexia-run-$run_id"
+  local -a restic_env
+  local restic_repository_id
+  require_quiesced
+  restic_revision "$revision"
+  actual_id="$(restic_command cat config | jq -er '.id')" || die 'Cannot open the approved Restic repository'
+  [[ "$actual_id" == "$restic_repository_id" ]] || die 'Restic repository identity changed'
+  snapshots="$(restic_snapshot_for_run "$tag")" || die 'Cannot observe Restic snapshots'
+  jq -e 'type == "array" and length == 0' <<< "$snapshots" >/dev/null ||
+    die 'Backup run already has a snapshot or cannot be observed'
+  db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint'
+  # Restic detects a failed producer instead of publishing an apparently successful
+  # snapshot of a truncated pipe. PostgreSQL compression is disabled for deduplication.
+  restic_command backup --host codexia --tag codexia --tag "$tag" --tag "database-fingerprint-$db_hash" \
+    --stdin-from-command --stdin-filename database.dump -- \
+    podman exec codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; exec pg_dump -U codexia_admin -d codexia -Fc -Z0' \
+    >/dev/null || die 'Restic database backup failed'
+  require_quiesced
+  after_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint during backup verification'
+  [[ "$db_hash" == "$after_hash" ]] || die 'Database changed during backup'
+  snapshots="$(restic_snapshot_for_run "$tag")" || die 'Cannot observe the completed Restic snapshot'
+  snapshot_id="$(jq -er 'if type == "array" and length == 1 then .[0].id | select(test("^[a-f0-9]{64}$")) else empty end' <<< "$snapshots")" ||
+    die 'Backup did not produce exactly one identified snapshot'
+  # Force a complete authenticated read from the repository. The separate restore
+  # drill verifies PostgreSQL restoration and the database fingerprint.
+  readback="$(restic_command dump "$snapshot_id" /database.dump | sha256sum | cut -d' ' -f1)" ||
+    die 'Restic snapshot readback failed'
+  actual_id="$(restic_command cat config | jq -er '.id')" || die 'Cannot reobserve the approved Restic repository'
+  [[ "$actual_id" == "$restic_repository_id" && "$readback" =~ ^[a-f0-9]{64}$ ]] ||
+    die 'Restic repository changed during backup'
+  jq -cn --arg repositoryId "$actual_id" --arg snapshotId "$snapshot_id" \
+    --arg databaseFingerprint "$db_hash" --arg dumpSha256 "$readback" \
+    '{repositoryId:$repositoryId,snapshotId:$snapshotId,databaseFingerprint:$databaseFingerprint,dumpSha256:$dumpSha256}'
+}
+
 assert_restore_resource_absent(){
   local kind="$1" resource="$2" status=0
   podman "$kind" exists "$resource" || status=$?
@@ -660,6 +763,9 @@ case "${1:-}" in
     database_hash="$(db_fingerprint)" || die 'Could not fingerprint restored database'
     require_quiesced
     printf '{"databaseFingerprint":"%s"}\n' "$database_hash"
+    ;;
+  restic-backup-locked)
+    backup_restic "$2" "$3"
     ;;
   backup-locked)
     backup_directory "$2"
