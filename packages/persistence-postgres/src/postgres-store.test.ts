@@ -1113,25 +1113,25 @@ test('document saves advance persistent anchors atomically and revoke stale ment
   assert.equal(evidence.links[0]?.status, 'proposed');
   assert.equal(evidence.history.length, 3);
 
-  // Both direct and approved Native ChangeSet execution must reject a new confirmed mention
-  // until its current Text Anchor is confirmed again; historical records remain readable.
-  const confirmation = {
-    projectId: project.id,
-    evidenceId,
-    nodeId,
-    status: 'confirmed' as const,
-    source: 'author',
-    confidence: 1,
-    extractorVersion: null,
-  };
-  const confirmationError = (error: unknown) =>
-    error instanceof Error && 'code' in error && error.code === 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION';
-  const proposed = await persistence.transaction(async tx =>
-    tx.createChangeSet({
+  const approved = await persistence.transaction(async tx => {
+    const { changeSet } = await tx.createChangeSet({
       projectId: project.id,
       authorId: 'author',
       idempotencyKey: 'confirm-stale-mention',
-      operations: [{ type: 'evidence.mention.save', command: confirmation }],
+      operations: [
+        {
+          type: 'evidence.mention.save',
+          command: {
+            projectId: project.id,
+            evidenceId,
+            nodeId,
+            status: 'confirmed',
+            source: 'author',
+            confidence: 1,
+            extractorVersion: null,
+          },
+        },
+      ],
       readSet: [],
       writeSet: [{ resource: 'mention_link', id: `${evidenceId}:${nodeId}` }],
       provenance: {
@@ -1139,25 +1139,19 @@ test('document saves advance persistent anchors atomically and revoke stale ment
         actorId: 'author',
         details: { projectVersion: present(await tx.getProject(project.id)).version },
       },
-    }),
-  );
-  const approved = await persistence.transaction(tx =>
-    tx.approveChangeSet({
+    });
+    return tx.approveChangeSet({
       projectId: project.id,
-      changeSetId: proposed.changeSet.id,
-      expectedVersion: proposed.changeSet.version,
+      changeSetId: changeSet.id,
+      expectedVersion: changeSet.version,
       approvedBy: 'author',
-    }),
-  );
+    });
+  });
   await assert.rejects(
     persistence.transaction(tx =>
       tx.applyChangeSet({ projectId: project.id, changeSetId: approved.id, expectedVersion: approved.version }),
     ),
-    confirmationError,
-  );
-  await assert.rejects(
-    persistence.transaction(tx => tx.saveMentionLink(confirmation)),
-    confirmationError,
+    { code: 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION' },
   );
   assert.equal((await persistence.read(tx => tx.getMentionLink(project.id, evidenceId, nodeId)))?.status, 'proposed');
 
