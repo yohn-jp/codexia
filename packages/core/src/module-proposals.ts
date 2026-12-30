@@ -254,10 +254,13 @@ export class ModuleProposals {
       if (!project) fail(404, 'project_not_found', 'Project not found');
       const rows = await reader.listReviewReferences(pid(projectId), AUTHORITY, limit + 1, privateVisible, after);
       const page = rows.slice(0, limit);
+      const proposalKeys = page.flatMap(reference => (reference.kind === 'core-proposal' ? [`proposal:${reference.id}`] : []));
+      const proposalRecords = await reader.getModuleRecords(pid(projectId), AUTHORITY, proposalKeys);
+      const proposalsByKey = new Map(proposalRecords.map(record => [record.key, record]));
       const items = await Promise.all(
         page.map(async reference => {
           if (reference.kind === 'core-proposal') {
-            const record = await reader.getModuleRecord(pid(projectId), AUTHORITY, `proposal:${reference.id}`);
+            const record = proposalsByKey.get(`proposal:${reference.id}`);
             if (!record) fail(409, 'review_reference_unavailable', 'Review record unavailable');
             return coreReviewItem(projectId, reference.createdAt, record.value as unknown as ProposalStatus, project.version);
           }

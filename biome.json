@@ -980,6 +980,7 @@
       "includes": [
         "packages/persistence-postgres/src/postgres-transaction.ts",
         "packages/persistence-postgres/src/postgres-store.ts",
+        "packages/persistence-postgres/src/project-audit.ts",
         "packages/api/src/**/*.ts",
         "!packages/api/src/**/*.test.ts"
       ],

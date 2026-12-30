@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
 import type { Persistence, PersistenceReader, PersistenceTransaction, ProjectId } from '@codexia/persistence-contracts';
 import { Pool, type PoolClient, type PoolConfig } from 'pg';
 import { databaseError, databaseUnavailable, validationError } from './persistence-errors.js';
 import { PostgresTransaction } from './postgres-transaction.js';
+import { readQuery } from './query-assets.js';
 
-const readQuery = (path: string) => readFileSync(new URL(`../queries/${path}.sql`, import.meta.url), 'utf8');
 const HEALTH_CHECK_SQL = readQuery('store/health-check');
 const FIND_UNPROVEN_SNAPSHOT_PROJECTS_SQL = readQuery('store/find-unproven-snapshot-projects');
 const STARTUP_MODE_SQL = readQuery('store/startup-mode');

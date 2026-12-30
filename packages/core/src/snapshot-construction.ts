@@ -53,8 +53,10 @@ async function readSnapshotConstructionInput(
   const pathRecords = await reader.listModuleRecords(pid(projectId), PATHS);
   const artifacts = await reader.listModuleRecords(pid(projectId), ARTIFACTS);
   const publishingRecords: NonNullable<Manifest['publishingRecords']> = {};
+  const records = await reader.getModuleRecords(pid(projectId), 'publishing', PUBLISHING_RECORD_KEYS);
+  const recordsByKey = new Map(records.map(record => [record.key, record]));
   for (const key of PUBLISHING_RECORD_KEYS) {
-    const record = await reader.getModuleRecord(pid(projectId), 'publishing', key);
+    const record = recordsByKey.get(key);
     if (record) publishingRecords[key] = { value: record.value, version: record.version };
   }
   return { project, documents, revisionsByHead, pathRecords, artifacts, publishingRecords };
