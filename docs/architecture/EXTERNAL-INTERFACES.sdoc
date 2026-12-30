@@ -36,7 +36,7 @@ STATEMENT: >>>
 | EXT-OPS-001 | GitHub Actions → Access Service Auth → 共用Cloudflare Tunnelの管理専用hostname → pinned SSH → Ansible → VM | 保護されたmanagement SSH / 宣言的deployment | 保護されたenvironment、用途別token、host keyの固定、release certificateを使う。製品用hostname・policy・公開gateとは分離 | [デプロイ概要](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)、deploy/ansible/、.github/workflows/backend-deployment-handoff.yml |
 | EXT-OPS-002 | GitHub Actions ↔ GHCR / frontend Workers release | registry / CI artifacts / Cloudflare API | exact-source certification、不変digest、component別releaseと権限 | [LINK: DOC-VERIFICATION-CI-CD, CI/CD]、.github/workflows/backend-release.yml、frontend-release.yml |
 | EXT-OPS-004 | owner向けbrowser console → Fastify /api/console/backups/* → restricted backup executor | owner sessionで保護するHTTPS。運用schemaの設定、job、receiptを扱い、operatorがAPIとexecutorを有効化 | ownerはS3保管先だけを指定する。APIはVM/SSH/IAM/operator credentialを渡さない。任意RPC・SSRF・MCP bearerを許可しない | [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理画面]、[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理UI]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約] |
-| EXT-OPS-003 | VM/backup job → local/remote backup保護先・**S3互換オブジェクトストレージ**と隔離restore | age暗号化backup/restoreとS3 HTTPS APIを使う。実S3と独立復旧hostで運用受入を行う | 原稿・認証・host履歴の扱い、鍵・宛先・保管/復旧権限を分離する。S3 writerに削除権限を与えない | [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧]、deploy/backup/、.github/workflows/push-backup.yml |
+| EXT-OPS-003 | VM/backup job → Restic repositoryと隔離restore | Restic native S3互換・rcloneの固定backendを使う。実providerと独立復旧hostで運用受入を行う | 原稿・認証・host履歴の扱い、鍵・宛先・保管/復旧権限を分離する。必要なrepo権限に限定し、削除耐性を別に確認する | [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧]、deploy/backup/、.github/workflows/push-backup.yml |
 | EXT-SHARE-001 | 公開reader → 公開コンテンツAPI | HTTPS GET /api/public/projects/:p/modules/:module/* | 共有リンクの対象範囲だけを読み取る。範囲外の本文・非公開Evidenceは対象外 | [LINK: DOC-DESIGN-PUBLISHING, 公開設計]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約] |
 | EXT-IOS-001 | iOS SwiftUI native app → Codexia API/OAuth | 共有OpenAPIから生成したSwift型付きclient、OSのOAuth public client/PKCE callback、URLSessionによるHTTPS | bundleにclient secretを埋め込まず、Keychainでrefresh tokenを管理する。保護された端末内永続化を使い、Core/API権限を共通にする | [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOSのSwiftUI設計]、[LINK: DOC-DEPLOYMENT-IOS-CLIENT, 配布・実機受入] |
 
@@ -122,7 +122,7 @@ STATEMENT: >>>
 | --- | --- | --- |
 | EXT-OPS-001 | 認定済みcommitと署名済みhost identity、許可されたenvironment、Ansibleの収束、VMの正常なAPI・DB | SSH/Access/Tunnel失敗時は変更しない。host key不一致を拒否し、失敗したdeployの状態と再試行可否を判定 |
 | EXT-OPS-002 | exact-source artifactとGHCR image digest、Frontend/Backendのepochとpersistence互換性 | 古い・不明・誤ったdigestやschemaを拒否し、未認定mainを昇格しない |
-| EXT-OPS-003 | 鍵の権限、backup内容と保存先の保護、**S3互換bucketへのage暗号文転送・checksum検証・再取得**、restore後のfingerprintと原稿・認証の一致 | 破損、鍵欠落、復旧先違い、古いbackup、S3転送中断、資格情報失効時は安全に停止する。S3は追加のVM外保管先でありDB正本ではない。containerの差し戻しとDB restoreを混同しない |
+| EXT-OPS-003 | 鍵の権限、backup内容と保存先の保護、**Restic repository/snapshotの取得・検証・読み戻し**、restore後のfingerprintと原稿・認証の一致 | 破損、鍵欠落、復旧先違い、古いbackup、S3転送中断、資格情報失効時は安全に停止する。S3は追加のVM外保管先でありDB正本ではない。containerの差し戻しとDB restoreを混同しない |
 | EXT-SHARE-001 | 有効な共有linkから閲覧時点の保存済み本文を取得する | 期限切れ、撤回、別project、非公開Evidence、method違反を拒否する |
 | EXT-IOS-001 | OAuth callbackとtoken scopeを確認し、UIから同じAPI/Revisionへ到達できる | OS認証の中止・復帰、token失効、local下書きの保持を実機で再検証する |
 

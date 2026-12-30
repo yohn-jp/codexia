@@ -230,7 +230,7 @@ require_quiesced(){
 # supplied by a web request. Native credential files stay with the host execution
 # identity; the API does not mount these files. All calls run under the host lock.
 restic_revision(){
-  local revision="$1" initialize="${2:-false}" directory file repository part region
+  local revision="$1" initialize="${2:-false}" directory file repository part region endpoint
   local root="$HOME/.config/codexia-backup/restic"
   [[ "$revision" =~ ^[1-9][0-9]*$ ]] || die 'Invalid backup revision'
   directory="$root/$revision"
@@ -259,6 +259,8 @@ restic_revision(){
     s3:https://*)
       [[ "$repository" =~ ^s3:https://[a-z0-9][a-z0-9.-]*\.[a-z0-9]+(:[0-9]{1,5})?/[a-z0-9][a-z0-9.-]*(/[A-Za-z0-9._-]+)+$ ]] ||
         die 'Invalid protected native S3 repository'
+      endpoint="${repository#s3:https://}"
+      [[ "${endpoint%%/*}" != *amazonaws* ]] || die 'AWS-specific native endpoint rewriting is not admitted'
       for file in aws-credentials aws-region; do
         [[ -f "$directory/$file" && ! -L "$directory/$file" && -O "$directory/$file" &&
            "$(stat -c %a -- "$directory/$file")" == 600 && -s "$directory/$file" ]] || die 'Protected S3 settings are missing or unsafe'
@@ -279,8 +281,8 @@ restic_revision(){
              "$(stat -c %a -- "$directory/$file")" == 600 && -s "$directory/$file" ]] ||
             die 'Pinned SFTP key material is missing or unsafe'
         done
-      elif ! grep -Fxq 'type = drive' "$directory/rclone.conf"; then
-        die 'Only SFTP and Google Drive may use the protected rclone backend'
+      else
+        die 'Only SFTP may use the protected rclone backend'
       fi
       require_commands rclone
       restic_env=(RCLONE_CONFIG="$directory/rclone.conf")

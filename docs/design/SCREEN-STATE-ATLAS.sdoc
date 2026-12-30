@@ -382,7 +382,7 @@ STATEMENT: >>>
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/screen-24.mmd) · [設計図ポータル](https://yohn-jp.github.io/codexia/architecture/?diagram=screen-24)
 
-draft保存・probe成功・202受理のどれも遠隔暗号文の保全済み証拠にはならない。資格情報はAPIへwrite-only送信され、再取得した応答に含まれない。起動時のlocal staging、age受取公開鍵、VM/IAM管理権限はUIから変更不可。検証用S3 probeと実backup objectは一意のprefix/IDで区別する。
+draft保存・probe成功・202受理のどれも遠隔暗号文の保全済み証拠にはならない。資格情報はAPIへwrite-only送信され、再取得した応答に含まれない。保護された実行設定、独立復元情報、VM/IAM管理権限を通常UIで読戻し・任意変更しない。接続試験と実snapshot取得を区別する。
 <<<
 
 [[/SECTION]]

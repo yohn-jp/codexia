@@ -34,7 +34,7 @@ STATEMENT: >>>
 | `codexia-session-scope-confusion` | REQ-AUTH-002, REQ-AUTH-003, REQ-AUTH-005 | EXT-AUTH-001, EXT-SHARE-001, AUTH-04/05/06 | owner、ブラウザーsession、外部MCP client、読者への開示範囲の混同 |
 | `codexia-false-db-receipt` | REQ-DATA-002, REQ-API-002 | REQ-DATA-002:O01, REQ-API-002:O01, MCPV-005; [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 既存E2E候補] | PostgreSQLの永続的revision receiptなしに更新成功を報告する |
 | `codexia-edge-operations-plane` | REQ-EXT-001, REQ-OPS-001, REQ-OPS-002 | EXT-EDGE-001/002, EXT-OPS-001, AUTH-07, G5 | Cloudflare公開経路をプロジェクト認可やホスト管理と混同する |
-| `codexia-backup-key-restore` | REQ-OPS-003, REQ-OPS-004, REQ-OPS-005 | EXT-OPS-003, BACKUP-S3-001–007, BKC-T04–08 and BKC-T10 | age鍵分離、暗号文identity、独立receiptまたは隔離復元の失敗 |
+| `codexia-backup-key-restore` | REQ-OPS-003, REQ-OPS-004, REQ-OPS-005 | EXT-OPS-003, BACKUP-S3-001–007, BKC-T04–08 and BKC-T10 | Restic passwordの保護、repository/snapshot identity、削除耐性、独立復元の失敗 |
 | `codexia-iac-state-credentials` | REQ-EXT-001, REQ-OPS-001, REQ-OPS-002 | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu] | State/Plan・一時資格の漏えい、製品/State roleの混同、不安全なimport・rotation、成果物・配備先identityの混同 |
 | `codexia-public-pages-disclosure` | REQ-EXT-002, REQ-QUAL-002 | AUTH-08, G5; `scripts/audit/portal.test.mjs` | 公開静的設計成果物への資格情報・非公開sourceの混入 |
 
@@ -57,7 +57,7 @@ STATEMENT: >>>
 - **Cloudflare edge:** Workers Static AssetsとTunnel/API ingressが通信を振り分ける。AccessはUIを保護するが、Fastifyのprincipal・project・object・effect認可に代わるものではない。
 - **アプリとデータ:** Fastify admission、Better Auth、MCP、共有domain action、信頼済み任意module runtime、PostgreSQL永続化adapterから構成し、PostgreSQLを確定済みアプリ状態の単一正本とする。
 - **ホスト運用:** 配備とInfrastructure as Codeは、製品runtimeとは分離された専用の運用経路で行う。ローカルと承認済みCIの各入口は既存の配備契約に従い、共通TunnelやSSHの利用主体を認証・制限する。製品公開gateは独立してfail closedとし、Cloudflareの障害は共通の可用性リスクとして扱う。有限期限のService Tokenと連携認証で使う一時identityを区別する。Web UI、API、MCPからSSH、Ansible、OpenTofu、State DBへアクセスさせない。
-- **バックアップと独立保存:** host lock下の `backup.sh` はPostgreSQL単独の確定データをage暗号化し、S3互換保存先へ転送する。取得したbytesと独立保護receiptを検証する。実保存先への転送・readbackと独立hostでの隔離復元を本番受入に要求する。旧history形式は復旧入力としない。[LINK: DOC-DEPLOYMENT-BACKUP, バックアップ]
+- **バックアップと独立保存:** host lock下の `backup.sh` はPostgreSQL製品DBの確定データをResticにより暗号化し、承認済み保存先へ保全する。実snapshotとrepository identity、独立host復旧を検証する。通常VMが侵害されるとRestic passwordやprovider資格を通じ過去snapshotの機密性と保存が損なわれ得る。独立復元資料・削除耐性は別の境界で保護する。旧history形式は復旧入力としない。[LINK: DOC-DEPLOYMENT-BACKUP, バックアップ]
 - **公開Pages:** Repository Audit Pagesはallowlistで許可した静的成果物のみを公開する。本番運用・保護Actionsとは別境界とし、G5はモデル入力・公開元の秘密らしき値を検知する。
 
 これは設計上の信頼関係である。Cloudflare、公開ゲート、SSH、PostgreSQL、secret store、S3、独立復旧hostの実設定は別途実証する。

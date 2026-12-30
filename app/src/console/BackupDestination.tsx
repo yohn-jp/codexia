@@ -47,7 +47,7 @@ function readText(data: FormData, key: string) {
   return typeof value === 'string' ? value : '';
 }
 
-function readDraft(form: HTMLFormElement, googleFlowId?: string): BackupDraftInput | null {
+function readDraft(form: HTMLFormElement): BackupDraftInput | null {
   const data = new FormData(form);
   const days = readText(data, 'days');
   const generations = readText(data, 'generations');
@@ -69,10 +69,6 @@ function readDraft(form: HTMLFormElement, googleFlowId?: string): BackupDraftInp
       ? { retentionRequest: { ...(days ? { days: Number(days) } : {}), ...(generations ? { generations: Number(generations) } : {}) } }
       : {}),
   } as const;
-  if (provider === 'google-drive') {
-    if (!googleFlowId) return null;
-    return { ...common, provider, credentialMode: 'google-device', googleFlowId };
-  }
   if (provider === 'sftp') {
     const port = Number(readText(data, 'port'));
     const sftpKeyPassphrase = readText(data, 'sftpKeyPassphrase');
@@ -88,7 +84,7 @@ function readDraft(form: HTMLFormElement, googleFlowId?: string): BackupDraftInp
       ...(sftpKeyPassphrase ? { sftpKeyPassphrase } : {}),
     };
   }
-  if ((provider !== 'aws-s3' && provider !== 's3-compatible') || (credentialMode !== 'operator-role' && credentialMode !== 'sealed-access-key')) {
+  if (provider !== 's3-compatible' || (credentialMode !== 'operator-role' && credentialMode !== 'sealed-access-key')) {
     return null;
   }
   const accessKeyId = readText(data, 'accessKeyId');
@@ -103,13 +99,11 @@ function readDraft(form: HTMLFormElement, googleFlowId?: string): BackupDraftInp
       ? { accessKeyId, secretAccessKey, ...(sessionToken ? { sessionToken } : {}) }
       : {}),
   } as const;
-  return provider === 'aws-s3'
-    ? { ...fields, provider, addressing: 'virtual-hosted-style' }
-    : { ...fields, provider, endpoint: readText(data, 'endpoint').trim(), addressing: 'path-style' };
+  return { ...fields, provider, endpoint: readText(data, 'endpoint').trim(), addressing: 'path-style' };
 }
 
 function clearCredentialInputs(form: HTMLFormElement) {
-  for (const name of ['accessKeyId', 'secretAccessKey', 'sessionToken', 'sftpPrivateKey', 'sftpKeyPassphrase', 'googleFlowId', 'resticPassword']) {
+  for (const name of ['accessKeyId', 'secretAccessKey', 'sessionToken', 'sftpPrivateKey', 'sftpKeyPassphrase', 'resticPassword']) {
     const input = form.elements.namedItem(name);
     if (input instanceof HTMLInputElement) input.value = '';
     if (input instanceof HTMLTextAreaElement) input.value = '';
@@ -118,13 +112,7 @@ function clearCredentialInputs(form: HTMLFormElement) {
 
 function DestinationForm({ config, href, onReauthenticate }: Props & { config: BackupConfiguration }) {
   const current = config.draft ?? config.active;
-  const [provider, setProvider] = useState<'aws-s3' | 's3-compatible' | 'sftp' | 'google-drive'>(
-    current?.provider === 'sftp' || current?.provider === 'google-drive'
-      ? current.provider
-      : current?.provider === 's3-compatible'
-        ? 's3-compatible'
-        : 'aws-s3',
-  );
+  const [provider, setProvider] = useState<'s3-compatible' | 'sftp'>(current?.provider === 'sftp' ? 'sftp' : 's3-compatible');
   const [credentialMode, setCredentialMode] = useState<'operator-role' | 'sealed-access-key'>(
     current?.credentialMode === 'sealed-access-key' ? 'sealed-access-key' : 'operator-role',
   );
@@ -133,17 +121,13 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
   const mutation = useBackupWorkflow();
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewError, setReviewError] = useState<unknown>(null);
-  const [googleFlow, setGoogleFlow] = useState<Awaited<ReturnType<typeof backupConsoleClient.startGoogleDevice>> | null>(null);
-  const [googleState, setGoogleState] = useState<'idle' | 'pending' | 'authorized' | 'denied' | 'failed' | 'expired'>('idle');
-  const [googleBusy, setGoogleBusy] = useState(false);
-  const [googleError, setGoogleError] = useState(false);
   const reviewRequired = ['conflict', 'unknown', 'disconnected'].includes(mutation.state);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!mutation.canStart('draft') || reviewRequired) return;
     const form = event.currentTarget;
-    const body = readDraft(form, googleState === 'authorized' ? googleFlow?.flowId : undefined);
+    const body = readDraft(form);
     clearCredentialInputs(form);
     if (!body) return;
     setLatest(null);
@@ -153,49 +137,6 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
       await backupConsoleClient.saveDraft(body, revision);
       window.location.assign(href('/console/backups/verification'));
     });
-  }
-
-  async function startGoogleAuthorization() {
-    if (!config.googleDriveAvailable || googleBusy) return;
-    setGoogleBusy(true);
-    setGoogleError(false);
-    try {
-      await requireFreshBackupOwner();
-      setGoogleFlow(await backupConsoleClient.startGoogleDevice(revision));
-      setGoogleState('pending');
-    } catch {
-      setGoogleError(true);
-    } finally {
-      setGoogleBusy(false);
-    }
-  }
-
-  async function pollGoogleAuthorization() {
-    if (!googleFlow || googleBusy || googleState !== 'pending') return;
-    setGoogleBusy(true);
-    setGoogleError(false);
-    try {
-      const result = await backupConsoleClient.pollGoogleDevice(googleFlow.flowId, revision);
-      setGoogleState(result.state);
-    } catch {
-      setGoogleError(true);
-    } finally {
-      setGoogleBusy(false);
-    }
-  }
-
-  async function cancelGoogleAuthorization() {
-    if (!googleFlow || googleBusy) return;
-    setGoogleBusy(true);
-    try {
-      await backupConsoleClient.cancelGoogleDevice(googleFlow.flowId, revision);
-    } catch {
-      setGoogleError(true);
-    } finally {
-      setGoogleFlow(null);
-      setGoogleState('idle');
-      setGoogleBusy(false);
-    }
   }
 
   async function reviewLatest() {
@@ -213,9 +154,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
   const retention = current?.retentionRequest;
   return (
     <>
-      <p className={styles.hint}>
-        運用担当者が許可した保存先を指定します。接続先の秘密は現在の設定を表示するときに伏せられます。
-      </p>
+      <p className={styles.hint}>運用担当者が許可した保存先を指定します。接続先の秘密は現在の設定を表示するときに伏せられます。</p>
       {reviewRequired && latest != null && (
         <div className={styles.section}>
           <p role="status">最新の設定案はリビジョン {latest.revision} です。入力内容を保持しています。</p>
@@ -231,8 +170,6 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
             type="button"
             onClick={() => {
               setRevision(latest.revision);
-              setGoogleFlow(null);
-              setGoogleState('idle');
               mutation.reviewCurrent();
               setReviewError(null);
             }}
@@ -258,61 +195,14 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               value={provider}
               onChange={event => {
                 const value = event.currentTarget.value;
-                  setProvider(value === 's3-compatible' || value === 'sftp' || value === 'google-drive' ? value : 'aws-s3');
+                setProvider(value === 'sftp' ? 'sftp' : 's3-compatible');
               }}
             >
-              <option value="aws-s3">Amazon S3</option>
               <option value="s3-compatible">S3 互換サービス</option>
               <option value="sftp">SFTP</option>
-              <option value="google-drive">Google Drive</option>
             </Select>
           </label>
-          {provider === 'google-drive' ? (
-            <div className={styles.section}>
-              <p className={styles.hint}>Google の公式デバイス認可画面で接続します。OAuth クライアントが運用設定されている場合に利用できます。</p>
-              {current?.provider === 'google-drive' && (
-                <BackupDetails
-                  items={[
-                    ['専用フォルダー', current.folderName],
-                    ['フォルダー ID', current.folderId ?? '未設定'],
-                  ]}
-                />
-              )}
-              {!config.googleDriveAvailable && <p role="status">Google OAuth クライアントが未設定のため接続できません。</p>}
-              {googleFlow ? (
-                <>
-                  <p>Google の画面で次のコードを入力してください。</p>
-                  <p className={styles.hint} aria-label="Google 認証コード">{googleFlow.userCode}</p>
-                  <p>
-                    <a href={googleFlow.verificationUrl} target="_blank" rel="noreferrer noopener">
-                      Google の認証画面を開く
-                    </a>
-                  </p>
-                  <p>有効期限: {new Date(googleFlow.expiresAt).toLocaleString('ja-JP')}</p>
-                  <p role="status">
-                    {googleState === 'pending' && 'Google 認証を待っています。認可後に状態を確認してください。'}
-                    {googleState === 'authorized' && 'Google Drive に接続しました。設定案を保存できます。'}
-                    {googleState === 'denied' && 'Google の認可が拒否されました。もう一度接続してください。'}
-                    {googleState === 'failed' && 'Google Drive のフォルダーを確認できませんでした。接続状態を確認して再試行してください。'}
-                    {googleState === 'expired' && '認証コードの有効期限が切れました。もう一度接続してください。'}
-                  </p>
-                  {googleState === 'pending' && (
-                    <Button tone="quiet" type="button" disabled={googleBusy} onClick={() => void pollGoogleAuthorization()}>
-                      認証状態を確認
-                    </Button>
-                  )}
-                  <Button tone="quiet" type="button" disabled={googleBusy} onClick={() => void cancelGoogleAuthorization()}>
-                    認証を取り消す
-                  </Button>
-                </>
-              ) : (
-                <Button tone="quiet" type="button" disabled={!config.googleDriveAvailable || googleBusy} onClick={() => void startGoogleAuthorization()}>
-                  パスキーで再認証して Google Drive に接続
-                </Button>
-              )}
-              {googleError && <p role="alert">Google Drive の認証を完了できませんでした。接続状態を確認して再試行してください。</p>}
-            </div>
-          ) : provider === 'sftp' ? (
+          {provider === 'sftp' ? (
             <>
               <label className={styles.field}>
                 許可されたホスト名
@@ -357,10 +247,17 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
                   <TextInput type="url" name="endpoint" required maxLength={300} spellCheck={false} autoCapitalize="none" />
                 </label>
               )}
-              <p className={styles.hint}>接続方式は {provider === 'aws-s3' ? 'virtual-hosted-style' : 'path-style'} です。</p>
+              <p className={styles.hint}>接続方式は path-style です。</p>
               <label className={styles.field}>
                 リージョン（必須）
-                <TextInput name="region" required spellCheck={false} autoCapitalize="none" defaultValue={current?.region ?? ''} maxLength={64} />
+                <TextInput
+                  name="region"
+                  required
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  defaultValue={current?.region ?? ''}
+                  maxLength={64}
+                />
               </label>
               <label className={styles.field}>
                 バケット（必須）
@@ -375,7 +272,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
         </fieldset>
         <fieldset className={styles.fieldGroup} disabled={mutation.busy}>
           <legend>資格情報と保護方針</legend>
-          {provider !== 'sftp' && provider !== 'google-drive' && (
+          {provider !== 'sftp' && (
             <label className={styles.field}>
               認証方法
               <Select
@@ -393,7 +290,8 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
           {provider === 'sftp' ? (
             <>
               <p className={styles.hint}>
-                SSH サーバーのホスト鍵は運用ポリシーで固定します。秘密鍵は送信時に消去し、保存後は読み戻せません。VM 全損からの独立復元にはこの鍵も必要なため、VM 外へ保管してください。
+                SSH サーバーのホスト鍵は運用ポリシーで固定します。秘密鍵は送信時に消去し、保存後は読み戻せません。VM
+                全損からの独立復元にはこの鍵も必要なため、VM 外へ保管してください。
               </p>
               <label className={styles.field}>
                 SSH 秘密鍵
@@ -422,23 +320,11 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               </p>
               <label className={styles.field}>
                 アクセスキー ID
-                <TextInput
-                  name="accessKeyId"
-                  type="password"
-                  autoComplete="new-password"
-                  maxLength={128}
-                  required
-                />
+                <TextInput name="accessKeyId" type="password" autoComplete="new-password" maxLength={128} required />
               </label>
               <label className={styles.field}>
                 シークレットアクセスキー
-                <TextInput
-                  name="secretAccessKey"
-                  type="password"
-                  autoComplete="new-password"
-                  maxLength={256}
-                  required
-                />
+                <TextInput name="secretAccessKey" type="password" autoComplete="new-password" maxLength={256} required />
               </label>
               <label className={styles.field}>
                 セッショントークン（任意）
@@ -481,7 +367,10 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
               if (!(input instanceof HTMLInputElement)) return;
               const random = new Uint8Array(32);
               window.crypto.getRandomValues(random);
-              input.value = btoa(String.fromCharCode(...random)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '');
+              input.value = btoa(String.fromCharCode(...random))
+                .replaceAll('+', '-')
+                .replaceAll('/', '_')
+                .replace(/=+$/u, '');
             }}
           >
             復旧パスワードを生成
@@ -518,10 +407,7 @@ function DestinationForm({ config, href, onReauthenticate }: Props & { config: B
           {!config.scheduleWindowAvailable && <p className={styles.hint}>定期実行は運用者が保守時間帯を設定した後に選択できます。</p>}
         </fieldset>
         <div className={consoleStyles.actions}>
-          <Button
-            type="submit"
-            disabled={!mutation.canStart('draft') || reviewRequired || reviewLoading || googleBusy || (provider === 'google-drive' && googleState !== 'authorized')}
-          >
+          <Button type="submit" disabled={!mutation.canStart('draft') || reviewRequired || reviewLoading}>
             パスキーで再認証して設定案を保存
           </Button>
           {reviewRequired && (

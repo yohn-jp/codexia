@@ -1779,7 +1779,7 @@ model DocumentRevisionPageResponse {
 }
 
 model BackupDestinationView {
-  provider: "aws-s3" | "s3-compatible" | "sftp" | "google-drive";
+  provider: "aws-s3" | "s3-compatible" | "sftp";
   endpoint: string | null;
   region: string | null;
   bucket: string | null;
@@ -1788,9 +1788,7 @@ model BackupDestinationView {
   host?: string;
   port?: int32;
   username?: string;
-  folderName?: string;
-  folderId?: string;
-  credentialMode: "operator-role" | "sealed-access-key" | "sealed-sftp-key" | "google-device";
+  credentialMode: "operator-role" | "sealed-access-key" | "sealed-sftp-key";
   credentialConfigured: boolean;
   offVmPolicy: "required" | "secondary";
   retentionRequest?: JsonObject;
@@ -1800,14 +1798,13 @@ model BackupDestinationView {
 }
 
 model BackupConfigView {
-  provider: "aws-s3" | "s3-compatible" | "sftp" | "google-drive" | null;
+  provider: "aws-s3" | "s3-compatible" | "sftp" | null;
   endpoint: string | null;
   region: string | null;
   bucket: string | null;
   prefix: string | null;
   credentialConfigured: boolean;
   scheduleWindowAvailable: boolean;
-  googleDriveAvailable: boolean;
   revision: int32;
   draft?: BackupDestinationView | null;
   active?: BackupDestinationView | null;
@@ -1937,55 +1934,11 @@ model SftpBackupConfigDraft {
   ...Record<never>;
 }
 
-model GoogleDriveBackupConfigDraft {
-  provider: "google-drive";
-  prefix: BackupPrefix;
-  credentialMode: "google-device";
-  schedule?: "disabled" | "maintenance-window";
-  @extension("writeOnly", true)
-  @extension("x-codexia-sensitive", "one-time Owner-bound authorization handle; never store or log")
-  @minLength(36) @maxLength(36)
-  @pattern("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
-  googleFlowId: string;
-  @extension("writeOnly", true)
-  @extension("x-codexia-sensitive", "write-only; store outside this VM for independent restore; never return, persist in browser storage, or include in logs")
-  @minLength(32) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
-  resticPassword: string;
-  offVmPolicy: "required" | "secondary";
-  retentionRequest?: BackupRetentionRequest;
-  ...Record<never>;
-}
-
 @oneOf
 union BackupConfigDraftRequest {
   AwsS3: AwsS3BackupConfigDraft,
   CompatibleS3: CompatibleS3BackupConfigDraft,
   Sftp: SftpBackupConfigDraft,
-  GoogleDrive: GoogleDriveBackupConfigDraft,
-}
-
-model BackupGoogleDeviceRequest {
-  @minValue(0) @maxValue(2147483646)
-  revision: int32;
-  ...Record<never>;
-}
-
-model BackupGoogleDeviceResponse {
-  flowId: BackupResourceId;
-  verificationUrl: "https://www.google.com/device";
-  @pattern("^[A-Za-z0-9-]{4,32}$")
-  userCode: string;
-  expiresAt: utcDateTime;
-  @minValue(1) @maxValue(60)
-  intervalSeconds: int32;
-  ...Record<never>;
-}
-
-model BackupGoogleDevicePollResponse {
-  state: "pending" | "authorized" | "denied" | "failed" | "expired";
-  @minValue(1) @maxValue(60)
-  retryAfterSeconds?: int32;
-  ...Record<never>;
 }
 
 model BackupOperationReceipt {

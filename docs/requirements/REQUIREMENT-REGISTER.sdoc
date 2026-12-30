@@ -1407,16 +1407,16 @@ UID: REQ-OPS-003
 TITLE: バックアップと隔離復元
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [バックアップ](../deployment/BACKUP.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `deploy/backup/s3_transfer.py`, `deploy/ansible/restore-drill.yml
+IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `deploy/ansible/restore-drill.yml
 STATEMENT: >>>
 バックアップと隔離復元でPostgreSQL正本と運用状態の復旧を検証する。
-S3互換ストレージへのage暗号化済みバックアップの転送、検証、取得、および隔離復元をサポートする。
+Resticによる暗号化済みsnapshotの取得、検証、独立隔離復元をサポートする。
 <<<
 RELATIONS:
 - TYPE: File
   PATH: docs/deployment/BACKUP.sdoc
 - TYPE: File
-  PATH: deploy/backup/s3_transfer.py
+  PATH: deploy/backup/backup.sh
 - TYPE: File
   PATH: deploy/ansible/restore-drill.yml
 
@@ -1440,13 +1440,13 @@ MID: 3b0d4955a5e6732c8786dc25527f603a
 UID: OBL-REQ-OPS-003-O02
 TITLE: REQ-OPS-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [バックアップ](../deployment/BACKUP.sdoc)、[バックアップコンソール契約](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: S3BackupTransfer.upload_artifact`, `S3BackupTransfer.download_artifact`, `restore-drill.yml
-STATEMENT: S3互換ストレージへのage暗号化済みバックアップの転送、検証、取得、および隔離復元をサポートする。
+IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `restore-drill.yml
+STATEMENT: Resticによる暗号化済みsnapshotの取得、検証、独立隔離復元をサポートする。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-003
 - TYPE: File
-  PATH: deploy/backup/s3_transfer.py
+  PATH: deploy/backup/backup.sh
 - TYPE: File
   PATH: deploy/ansible/restore-drill.yml
 
@@ -1458,7 +1458,7 @@ DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [バックアップコンソール](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)、[管理フロー](../design/ADMIN-SCREEN-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: registerBackupConsole; BackupConsoleStore; BackupConsoleExecutor (BKC-001〜007)
 VERIFICATION_IDENTIFIERS: packages/api/test/backup-console.integration.test.ts
-STATEMENT: ownerは管理コンソールからS3互換バックアップ先のdraft/検証/有効化/停止を操作できる。資格情報write-only、revisionとfresh再認証、operator保護のlocal staging/age鍵の非変更を保証する
+STATEMENT: ownerは管理コンソールからS3互換バックアップ先のdraft/検証/有効化/停止を操作できる。資格情報write-only、revisionとfresh再認証、保護された実行設定と復元情報の分離を保証する
 RELATIONS:
 - TYPE: File
   PATH: docs/architecture/BACKUP-CONSOLE-CONTRACT.sdoc

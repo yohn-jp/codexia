@@ -49,14 +49,7 @@ export interface SftpBackupDestination extends BackupDestinationBase {
   credentialMode: 'sealed-sftp-key';
 }
 
-export interface GoogleDriveBackupDestination extends BackupDestinationBase {
-  provider: 'google-drive';
-  folderId: string;
-  folderName: string;
-  credentialMode: 'google-device';
-}
-
-export type BackupDestination = S3BackupDestination | SftpBackupDestination | GoogleDriveBackupDestination;
+export type BackupDestination = S3BackupDestination | SftpBackupDestination;
 
 type Kind = 'probe' | 'activate' | 'disable';
 type Phase = 'QUEUED' | 'RUNNING' | 'PASSED' | 'FAILED' | 'BLOCKED' | 'APPLIED';
@@ -202,17 +195,6 @@ function viewRevision(row: BackupRevision | null, state: State) {
       credentialConfigured: Boolean(row.key_id && state.executor_key_ids.includes(row.key_id)),
     };
   }
-  if (row.destination.provider === 'google-drive') {
-    return {
-      ...row.destination,
-      endpoint: null,
-      region: null,
-      bucket: null,
-      addressing: null,
-      revision: row.revision,
-      credentialConfigured: Boolean(row.key_id && state.executor_key_ids.includes(row.key_id)),
-    };
-  }
   const { endpoint, bucket, ...destination } = row.destination;
   return {
     ...destination,
@@ -238,7 +220,7 @@ export class BackupConsoleStore {
     const draft = viewRevision(await readBackupRevision(client, state.draft_revision), state);
     const active = viewRevision(await readBackupRevision(client, state.active_revision), state);
     const current = draft ?? active;
-    const s3 = current && current.provider !== 'sftp' && current.provider !== 'google-drive' ? current : null;
+    const s3 = current && current.provider !== 'sftp' ? current : null;
     return {
       provider: current?.provider ?? null,
       endpoint: s3?.endpoint ?? null,
@@ -300,7 +282,8 @@ export class BackupConsoleStore {
         if (!previous || (previous.destination.provider !== 'aws-s3' && previous.destination.provider !== 's3-compatible')) {
           operatorCredentialChanged = true;
         } else {
-          operatorCredentialChanged = previous.destination.provider !== destination.provider || previous.destination.endpoint !== destination.endpoint;
+          operatorCredentialChanged =
+            previous.destination.provider !== destination.provider || previous.destination.endpoint !== destination.endpoint;
         }
       }
       if (envelope || previous?.destination.credentialMode !== destination.credentialMode || operatorCredentialChanged) {
@@ -496,9 +479,14 @@ export class BackupConsoleStore {
 
 function backupCredentialTarget(destination: BackupDestination) {
   return destination.provider === 'sftp'
-    ? JSON.stringify([destination.provider, destination.host, destination.port, destination.username, destination.hostKey, destination.prefix])
-    : destination.provider === 'google-drive'
-      ? JSON.stringify([destination.provider, destination.folderId, destination.folderName, destination.prefix])
+    ? JSON.stringify([
+        destination.provider,
+        destination.host,
+        destination.port,
+        destination.username,
+        destination.hostKey,
+        destination.prefix,
+      ])
     : JSON.stringify([
         destination.provider,
         destination.endpoint,

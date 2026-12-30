@@ -35,28 +35,6 @@ op putBackupConsoleConfigDraft(
   | JsonBodyRejected
   | BackupConsoleInvalidInput;
 
-@tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-admission", #{ kind: "backup", reauth: "fresh" })
-@route("/api/console/backups/google/device") @post @operationId("backup_console_google_device_post")
-op startBackupGoogleDeviceAuthorization(@body body: BackupGoogleDeviceRequest, @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue):
-  | { @statusCode _: 202; @body body: BackupGoogleDeviceResponse; }
-  | BackupConsoleAdmissionFailure
-  | BackupConsoleInvalidInput;
-
-@tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-admission", #{ kind: "backup", reauth: "session" })
-@route("/api/console/backups/google/device/{flowId}/poll") @post @operationId("backup_console_google_device_poll_post")
-op pollBackupGoogleDeviceAuthorization(@path flowId: BackupResourceId, @body body: BackupGoogleDeviceRequest, @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue):
-  | BackupGoogleDevicePollResponse
-  | BackupConsoleAdmissionFailure
-  | BackupConsoleInvalidInput;
-
-@tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-admission", #{ kind: "backup", reauth: "session" })
-@route("/api/console/backups/google/device/{flowId}/cancel") @post @operationId("backup_console_google_device_cancel_post")
-op cancelBackupGoogleDeviceAuthorization(@path flowId: BackupResourceId, @body body: BackupGoogleDeviceRequest, @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue):
-  | { @statusCode _: 204; }
-  | BackupConsoleAdmissionFailure
-  | { @statusCode _: 404; @body body: ApiError; }
-  | BackupConsoleInvalidInput;
-
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-admission", #{ kind: "backup", reauth: "session" })
 @route("/api/console/backups/config/probes") @post @operationId("backup_console_config_probes_post")
 op createBackupConsoleConfigProbe(@body body: BackupProbeRequest, @header("Idempotency-Key") idempotencyKey: BackupRequestId, @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue):

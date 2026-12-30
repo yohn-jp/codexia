@@ -155,39 +155,6 @@
     'codexia_backup_api_login' not in backup_database_state.stdout_lines or
     'codexia_backup_executor_login' not in backup_database_state.stdout_lines
 
-- name: Require the Google OAuth client ID and secret together
-  ansible.builtin.assert:
-    that:
-      - (codexia_backup_google_client_id is defined) == (codexia_backup_google_client_secret is defined)
-      - codexia_backup_google_client_id is not defined or codexia_backup_google_client_id is match('^[!-~]{8,512}$')
-      - codexia_backup_google_client_secret is not defined or codexia_backup_google_client_secret is match('^[!-~]{8,512}$')
-    fail_msg: Configure a registered Google TV and limited-input OAuth client ID and secret together.
-
-- name: Install or verify the protected Google OAuth client secret
-  ansible.builtin.shell:
-    cmd: |
-      set -Eeuo pipefail
-      name=codexia-backup-google-client-secret
-      status=0
-      podman secret exists "$name" || status=$?
-      if [[ "$status" == 0 ]]; then
-        current="$(podman secret inspect --showsecret --format '{{ '{{' }}.SecretData{{ '}}' }}' "$name")"
-        [[ "$current" == "$GOOGLE_CLIENT_SECRET" ]] || { echo 'The installed Google OAuth client secret differs; rotate it under protected maintenance.' >&2; exit 1; }
-      elif [[ "$status" == 1 ]]; then
-        printf '%s' "$GOOGLE_CLIENT_SECRET" | podman secret create "$name" - >/dev/null
-        echo CREATED
-      else
-        exit "$status"
-      fi
-  args:
-    executable: /bin/bash
-  environment:
-    GOOGLE_CLIENT_SECRET: "{{ codexia_backup_google_client_secret }}"
-  no_log: true
-  register: backup_google_oauth_secret
-  changed_when: "'CREATED' in backup_google_oauth_secret.stdout_lines"
-  when: codexia_backup_google_client_secret is defined
-
 - name: Stage the API-only Quadlet settings for the locked activation
   ansible.builtin.copy:
     dest: "{{ home }}/.config/codexia-backup/api-quadlet.conf"
@@ -200,8 +167,4 @@
       Volume=%h/.config/codexia-backup/sealing-public.pem:/run/codexia-backup/sealing-public.pem:ro,z
       Environment=CODEXIA_BACKUP_POLICY_FILE=/run/codexia-backup/policy.json
       Environment=CODEXIA_BACKUP_PUBLIC_KEY_FILE=/run/codexia-backup/sealing-public.pem
-      {% if codexia_backup_google_client_id is defined %}
-      Environment=CODEXIA_BACKUP_GOOGLE_CLIENT_ID={{ codexia_backup_google_client_id }}
-      Secret=codexia-backup-google-client-secret,type=env,target=CODEXIA_BACKUP_GOOGLE_CLIENT_SECRET
-      {% endif %}
   register: codexia_backup_api_dropin
