@@ -27,7 +27,8 @@
     if [[ -x "$destination" && "$("$destination" version)" == 'restic 0.20.0 compiled with go'* ]]; then exit 0; fi
     temporary="$(mktemp '{{ home }}/.local/bin/.restic.XXXXXXXX')"
     trap 'rm -f -- "$temporary"' EXIT
-    bzip2 -dc -- '{{ backup_root }}/restic_0.20.0_linux_amd64.bz2' > "$temporary"
+    python3 -c 'import bz2,shutil,sys; shutil.copyfileobj(bz2.open(sys.argv[1],"rb"),open(sys.argv[2],"wb"))' \
+      '{{ backup_root }}/restic_0.20.0_linux_amd64.bz2' "$temporary"
     chmod 0755 "$temporary"
     [[ "$("$temporary" version)" == 'restic 0.20.0 compiled with go'* ]]
     mv -fT -- "$temporary" "$destination"
