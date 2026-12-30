@@ -511,6 +511,8 @@ export const HIERARCHY_CREATE_SOURCE = 'native-hierarchy-create';
 export const NOTE_CHANGESET_SOURCE = 'native-note-change';
 export const CORE_DOCUMENT_PATHS = 'core.document-paths';
 export const PUBLISHING_CHANGESET_SOURCE = 'publishing.native';
+export const STORY_CHANGESET_SOURCE = 'native-story-change';
+export const STORY_ARTIFACTS = 'core.artifacts';
 /** One versioned vocabulary record saved or removed for the author. */
 export const VOCABULARY_CHANGESET_SOURCE = 'native-vocabulary-change';
 
@@ -545,6 +547,19 @@ export interface SaveHierarchyPathMappingCommand extends HierarchyPathMapping {
   projectId: ProjectId;
   documentId: DocumentId;
   metadata: JsonObject;
+}
+
+/** One Story-owned source file. `content: null` removes it; hierarchy metadata is not stored here. */
+export interface SaveStoryArtifactCommand {
+  projectId: ProjectId;
+  path: string;
+  content: string | null;
+  expectedVersion: number | null;
+}
+
+/** Story attributes of one hierarchy document. Its title, parent, order and revision stay on the document. */
+export interface SaveStoryHierarchyMetadataCommand extends SaveHierarchyPathMappingCommand {
+  expectedVersion: number | null;
 }
 
 /** Existing unchanged paths remain readable/editable; only newly claimed paths require reservation checks. */
@@ -598,6 +613,8 @@ export type ChangeSetOperation =
   | { type: 'document.update'; command: UpdateDocumentCommand }
   | { type: 'document.delete'; command: DeleteDocumentCommand }
   | { type: 'module.record.save'; command: SaveModuleRecordCommand }
+  | { type: 'story.artifact.save'; command: SaveStoryArtifactCommand }
+  | { type: 'story.hierarchy.save'; command: SaveStoryHierarchyMetadataCommand }
   | { type: 'document.create'; command: CreateDocumentCommand; hierarchy?: HierarchyDocumentCreate }
   | { type: 'document.save'; command: SaveDocumentCommand }
   | { type: 'document.restore'; command: RestoreDocumentRevisionCommand }

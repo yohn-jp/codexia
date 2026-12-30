@@ -115,6 +115,8 @@ Precondition検証・書込処理・Receipt処理を内部単位へ分けても�
 
 Native ChangeSetの計画は既存PersistenceのChangeSet登録・承認・適用を再利用する。階層の作成・削除・並べ替え・構成更新は、同一契約のProject Fence、Idempotency照合、階層読取と論理ID解決を共有する。操作固有の親子・所属・順序・Read/Write Set・Provenance・エラー判定は各操作の所有者に残す。構成更新（改名・親移動・配置）は、作者が観測したProject Versionと対象の正規所属を前提とする。配置の位置は同じ親に属する同種の階層ノード（巻・章・場面）の中で指定する。ノート等の別種類の文書には書き込まない。配置による兄弟の順序変更は型付き操作とRead/Write Setに明示し、承認・適用時もそのProject Versionを検証する。本文Revisionを作り直さない。Replay判定より先に新規要求向けのVersion検証を行うなど、既存の再実行意味を変えてはならない。原稿復元、Publishing設定は固有の入力契約とSnapshot・Idempotency条件を維持し、共通化のための汎用Mutation Engineを作らない。
 
+Storyの人物・設定などの正本は、Story資料のパスをキーとする既存の内部記録と、目次文書ごとの属性記録とする。Story ChangeSet（provenance source native-story-change）だけが型付き操作story.artifact.saveとstory.hierarchy.saveでこれらを書き込む。前者は目次以外のStory資料、後者は目次文書の属性を対象とし、各操作は観測した記録版をRead Setに宣言する。登録・承認・適用はProject Versionを検証し、表題・親・順序・本文Revisionは文書側が所有する。
+
 原稿・ノートの生Markdown編集はCore Actionのcore.operation.saveでNative ChangeSetへ登録できる。変更範囲は固定Revisionに対するUTF-16位置であり、既存のPersistenceのdocument.saveと同じ再生・Hash・証拠位置更新を使用する。変更の承認・適用は既存の経路に従う。
 
 Coreのcore.documentsは固定Snapshotの正規文書一覧を返す。巻・章・場面の論理ツリーとは別に、ノートを含む全ての文書の物理IDと親・Revision・Versionを観測できる。ノートの作成・改名・移動・配置・削除はcore.note.changeから既存Native ChangeSetへ接続する。配置はDesktopと同じく全兄弟を対象とし、変更する文書は一つずつ宣言する。子が残るノートの削除や循環は拒否する。

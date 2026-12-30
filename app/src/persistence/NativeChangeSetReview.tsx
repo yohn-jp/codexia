@@ -240,6 +240,16 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
       ];
     },
   },
+  'story.artifact.save': {
+    label: '人物・設定の記録',
+    target: operation => operation.command.path,
+    fields: operation => [{ label: '変更後', value: operation.command.content ?? '削除' }],
+  },
+  'story.hierarchy.save': {
+    label: '目次の設定',
+    target: operation => operation.command.documentId,
+    fields: operation => [{ label: '変更後', value: JSON.stringify(operation.command.metadata, null, 2) }],
+  },
   'evidence.assertion.link': {
     label: '命題と根拠を結ぶ',
     target: operation => operation.command.assertionId,

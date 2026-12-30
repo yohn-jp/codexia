@@ -88,6 +88,8 @@ import {
   type SaveKnowledgeRelationCommand,
   type SaveMentionLinkCommand,
   type SaveModuleRecordCommand,
+  STORY_ARTIFACTS,
+  STORY_CHANGESET_SOURCE,
   storyDocumentId,
   storyMetadata,
   type TextChange,
@@ -1876,6 +1878,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       command.provenance.source === HIERARCHY_CREATE_SOURCE ||
       command.provenance.source === HIERARCHY_UPDATE_SOURCE ||
       command.provenance.source === NOTE_CHANGESET_SOURCE ||
+      command.provenance.source === STORY_CHANGESET_SOURCE ||
       scopedModuleRecord
     ) {
       const sourceVersion = command.provenance.details.projectVersion;
@@ -1887,7 +1890,8 @@ export class PostgresTransaction implements PersistenceTransaction {
       readSet = await this.prepareNativeChangeSetReadSet(command.projectId, command.operations, command.readSet);
       await this.assertChangeSetReadSet(command.projectId, readSet);
     }
-    if (scopedModuleRecord) await this.assertChangeSetReadSet(command.projectId, readSet);
+    if (scopedModuleRecord || command.provenance.source === STORY_CHANGESET_SOURCE)
+      await this.assertChangeSetReadSet(command.projectId, readSet);
     const firstOperation = command.operations[0];
     if (command.provenance.source === VOCABULARY_CHANGESET_SOURCE && firstOperation?.type === 'module.record.save')
       await this.assertVocabularySource(firstOperation.command, true);
@@ -2000,7 +2004,8 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (
       changeSet.provenance.source === 'native-knowledge-service' ||
       changeSet.provenance.source === HIERARCHY_UPDATE_SOURCE ||
-      changeSet.provenance.source === NOTE_CHANGESET_SOURCE
+      changeSet.provenance.source === NOTE_CHANGESET_SOURCE ||
+      changeSet.provenance.source === STORY_CHANGESET_SOURCE
     ) {
       const sourceVersion = changeSet.provenance.details.projectVersion;
       if (typeof sourceVersion !== 'number' || !Number.isInteger(sourceVersion))
@@ -2106,6 +2111,20 @@ export class PostgresTransaction implements PersistenceTransaction {
         return this.deleteDocument(operation.command);
       case 'module.record.save':
         return this.saveModuleRecord(operation.command);
+      case 'story.artifact.save': {
+        const { projectId, path, content, expectedVersion } = operation.command;
+        return this.saveModuleRecord({
+          projectId,
+          moduleId: STORY_ARTIFACTS,
+          key: path,
+          value: content === null ? { deleted: true } : { content, encoding: 'utf8' },
+          expectedVersion,
+        });
+      }
+      case 'story.hierarchy.save': {
+        const { expectedVersion: _observed, ...mapping } = operation.command;
+        return this.saveHierarchyPathMapping(mapping);
+      }
       case 'document.create': {
         if (!operation.hierarchy) return this.createDocument(operation.command);
         if (!approvedBy) throw validationError('Approved hierarchy creation lacks its author approval identity');

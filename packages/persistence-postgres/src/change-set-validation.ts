@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  assertProjectPath,
   isPublishingRecordKey,
   NATIVE_CHANGE_SET_LIMITS,
   PUBLISHING_EPISODES_KEY,
@@ -7,6 +8,7 @@ import {
   parsePublishingShareGrantIndex,
 } from '@codexia/contracts';
 import { factReviewBatchInput } from '@codexia/contracts/fact-review';
+import { isStoryMetadataPath } from '@codexia/contracts/story-notes';
 import { VOCABULARY_MODULE, vocabularyRecord } from '@codexia/contracts/vocabulary';
 import {
   type ChangeSetOperation,
@@ -21,6 +23,8 @@ import {
   type KnowledgeMergeChangeCommand,
   type ProjectId,
   PUBLISHING_CHANGESET_SOURCE,
+  STORY_ARTIFACTS,
+  STORY_CHANGESET_SOURCE,
   VOCABULARY_CHANGESET_SOURCE,
 } from '@codexia/persistence-contracts';
 import { isLiveKnowledgeAlias, isLiveKnowledgeRelation } from './knowledge-merge/conflicts.js';
@@ -70,6 +74,10 @@ export function operationWriteTargets(operation: ChangeSetOperation): readonly C
       return [{ resource: 'document', id: operation.command.documentId }];
     case 'module.record.save':
       return [{ resource: 'module_record', id: JSON.stringify([operation.command.moduleId, operation.command.key]) }];
+    case 'story.artifact.save':
+      return [{ resource: 'module_record', id: JSON.stringify([STORY_ARTIFACTS, operation.command.path]) }];
+    case 'story.hierarchy.save':
+      return [{ resource: 'module_record', id: JSON.stringify([CORE_DOCUMENT_PATHS, operation.command.documentId]) }];
     case 'knowledge.node.save':
       return [{ resource: 'knowledge_node', id: operation.command.id }];
     case 'knowledge.alias.save':
@@ -102,6 +110,17 @@ export function operationWriteTargets(operation: ChangeSetOperation): readonly C
       const exhaustive: never = operation;
       throw validationError(`Unsupported ChangeSet operation: ${String(exhaustive)}`);
     }
+  }
+}
+
+/** Story metadata outside the hierarchy, whose documents own their own title, parent and order. */
+function isStoryArtifactPath(path: string): boolean {
+  if (!isStoryMetadataPath(path) || path.startsWith('plot/volumes/')) return false;
+  try {
+    assertProjectPath(path);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -263,6 +282,20 @@ export function validateChangeSetOperations(
     }
   }
   for (const operation of operations) {
+    if (operation.type === 'story.artifact.save' || operation.type === 'story.hierarchy.save') {
+      if (provenance.source !== STORY_CHANGESET_SOURCE || !provenance.actorId?.trim())
+        throw validationError('Story source operations require a Story ChangeSet');
+      const [target] = operationWriteTargets(operation);
+      if (
+        !readSet.some(
+          entry =>
+            entry.resource === 'module_record' && entry.id === target?.id && entry.expectedVersion === operation.command.expectedVersion,
+        )
+      )
+        throw validationError('Story source operations must declare their observed record version');
+      if (operation.type === 'story.artifact.save' && !isStoryArtifactPath(operation.command.path))
+        throw validationError('A Story source file must be Story metadata');
+    }
     if (operation.type === 'document.create' && operation.hierarchy !== undefined && provenance.source !== HIERARCHY_CREATE_SOURCE) {
       throw validationError('Hierarchy documents require a native hierarchy ChangeSet');
     }

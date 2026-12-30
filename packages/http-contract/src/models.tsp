@@ -575,6 +575,19 @@ model PersistenceChangeSetDesktopModuleRecordSave {
   command: { projectId: string; moduleId: string; key: string; value: JsonObject; expectedVersion: int32 | null; };
 }
 
+model PersistenceChangeSetDesktopStoryArtifactSave {
+  type: "story.artifact.save";
+  command: { projectId: string; path: string; content: string | null; expectedVersion: int32 | null; };
+}
+
+model PersistenceChangeSetDesktopStoryHierarchySave {
+  type: "story.hierarchy.save";
+  command: {
+    projectId: string; documentId: string; metadataPath: string; manuscriptPath?: string;
+    metadata: JsonObject; expectedVersion: int32 | null;
+  };
+}
+
 model PersistenceChangeSetDesktopKnowledgeNodeSave {
   type: "knowledge.node.save";
   command: {
@@ -658,6 +671,8 @@ union PersistenceChangeSetDesktopOperation {
   documentSave: PersistenceChangeSetDesktopDocumentSave,
   documentRestore: PersistenceChangeSetDesktopDocumentRestore,
   moduleRecordSave: PersistenceChangeSetDesktopModuleRecordSave,
+  storyArtifactSave: PersistenceChangeSetDesktopStoryArtifactSave,
+  storyHierarchySave: PersistenceChangeSetDesktopStoryHierarchySave,
   knowledgeNodeSave: PersistenceChangeSetDesktopKnowledgeNodeSave,
   knowledgeAliasSave: PersistenceChangeSetDesktopKnowledgeAliasSave,
   knowledgeRelationSave: PersistenceChangeSetDesktopKnowledgeRelationSave,

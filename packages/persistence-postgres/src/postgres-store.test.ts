@@ -2615,3 +2615,64 @@ test('Knowledge merge preview and apply share one related set and reject a relat
   const moved = await directPool.query(movedSql, [project.id, targetId]);
   assert.equal(moved.rows[0].n, 2);
 });
+
+test('a Story ChangeSet applies source files and hierarchy attributes together or not at all', async () => {
+  const project = await createProject(`story-changeset-${randomUUID()}`);
+  const { document } = await createDocument(project.id, 'body');
+  const path = 'bible/characters/hero/profile.yaml';
+  const propose = (idempotencyKey: string, source: string) =>
+    persistence.transaction(async transaction => {
+      const current = await transaction.getProject(project.id);
+      assert.ok(current);
+      return transaction.createChangeSet({
+        projectId: project.id,
+        authorId: 'author',
+        idempotencyKey,
+        readSet: [
+          { resource: 'module_record', id: JSON.stringify(['core.artifacts', path]), expectedVersion: null },
+          { resource: 'module_record', id: JSON.stringify(['core.document-paths', document.id]), expectedVersion: null },
+        ],
+        writeSet: [
+          { resource: 'module_record', id: JSON.stringify(['core.artifacts', path]) },
+          { resource: 'module_record', id: JSON.stringify(['core.document-paths', document.id]) },
+        ],
+        provenance: { source, actorId: 'author', details: { projectVersion: current.version } },
+        operations: [
+          {
+            type: 'story.artifact.save',
+            command: { projectId: project.id, path, content: 'id: hero\n', expectedVersion: null },
+          },
+          {
+            type: 'story.hierarchy.save',
+            command: {
+              projectId: project.id,
+              documentId: document.id,
+              metadataPath: 'plot/volumes/v/chapters/c/scenes/s.yaml',
+              metadata: { pov: 'hero' },
+              expectedVersion: null,
+            },
+          },
+        ],
+      });
+    });
+  const stored = (moduleId: string, key: string) => persistence.read(reader => reader.getModuleRecord(project.id, moduleId, key));
+
+  await assert.rejects(
+    propose('wrong-source', 'author'),
+    (error: unknown) => error instanceof PersistenceError && error.code === 'validation',
+  );
+  const { changeSet } = await propose('story', 'native-story-change');
+  assert.equal(await stored('core.artifacts', path), undefined);
+  const applied = await persistence.transaction(async transaction => {
+    const approved = await transaction.approveChangeSet({
+      projectId: project.id,
+      changeSetId: changeSet.id,
+      expectedVersion: changeSet.version,
+      approvedBy: 'author',
+    });
+    return transaction.applyChangeSet({ projectId: project.id, changeSetId: approved.id, expectedVersion: approved.version });
+  });
+  assert.equal(applied.changeSet.status, 'applied');
+  assert.equal((await stored('core.artifacts', path))?.value.content, 'id: hero\n');
+  assert.deepEqual((await stored('core.document-paths', document.id))?.value.metadata, { pov: 'hero' });
+});
