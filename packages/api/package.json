@@ -44,15 +44,15 @@
     "@fastify/ajv-compiler": "4.0.9",
     "@fastify/rate-limit": "11.3.1",
     "@simplewebauthn/server": "13.3.3",
-    "@zip.js/zip.js": "2.31.0",
+    "@zip.js/zip.js": "catalog:production",
     "ajv": "8.21.0",
     "ajv-formats": "3.0.1",
     "better-auth": "catalog:production",
     "fast-json-stringify": "7.4.3",
-    "fastify": "^5.12.8",
+    "fastify": "catalog:production",
     "jose": "6.3.1",
     "oauth4webapi": "3.8.9",
-    "pg": "8.23.1",
+    "pg": "catalog:production",
     "ws": "8.23.4",
     "zod": "catalog:production"
   },
@@ -65,7 +65,7 @@
     "@codexia/module-mcp": "workspace:*",
     "@codexia/module-story": "workspace:*",
     "@fastify/fast-json-stringify-compiler": "5.2.0",
-    "@types/pg": "8.23.1",
+    "@types/pg": "catalog:development",
     "@types/ws": "8.18.2"
   }
 }

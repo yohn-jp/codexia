@@ -22,6 +22,7 @@
         "@better-auth/**"
       ],
       "groupName": "better-auth",
+      "dependencyDashboardApproval": true,
       "automerge": false
     },
     {
@@ -194,7 +195,8 @@
       "matchUpdateTypes": [
         "patch"
       ],
-      "automerge": true
+      "automerge": true,
+      "rebaseWhen": "behind-base-branch"
     },
     {
       "description": "供給網制約: cfの独立npm lockfileは署名・provenance・SRIとの連動受入が必要",
@@ -215,7 +217,7 @@
     "dependencyDashboardApproval": true
   },
   "automergeStrategy": "merge-commit",
-  "rebaseWhen": "behind-base-branch",
+  "rebaseWhen": "conflicted",
   "prHourlyLimit": 0,
   "prCreation": "immediate",
   "respectLatest": true,

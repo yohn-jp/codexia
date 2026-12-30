@@ -173,6 +173,9 @@ settings:
 
 catalogs:
   development:
+    '@types/pg':
+      specifier: 8.23.1
+      version: 8.23.1
     '@types/react':
       specifier: ^19.3.3
       version: 19.3.4
@@ -192,9 +195,18 @@ catalogs:
     '@better-auth/sso':
       specifier: 1.7.31
       version: 1.7.31
+    '@zip.js/zip.js':
+      specifier: 2.31.0
+      version: 2.31.0
     better-auth:
       specifier: 1.7.31
       version: 1.7.31
+    fastify:
+      specifier: 5.12.10
+      version: 5.12.10
+    pg:
+      specifier: 8.23.1
+      version: 8.23.1
     react:
       specifier: ^19.3.1
       version: 19.3.1
@@ -202,7 +214,7 @@ catalogs:
       specifier: ^19.3.1
       version: 19.3.1
     yaml:
-      specifier: ^2.9.1
+      specifier: 2.9.1
       version: 2.9.1
     zod:
       specifier: 4.6.7
@@ -325,7 +337,7 @@ importers:
         specifier: 6.1.0
         version: 6.1.0(@types/react@19.3.4)(react@19.3.1)(xstate@5.33.5)
       '@zip.js/zip.js':
-        specifier: 2.31.0
+        specifier: catalog:production
         version: 2.31.0
       better-auth:
         specifier: catalog:production
@@ -625,7 +637,7 @@ importers:
         specifier: 13.3.3
         version: 13.3.3
       '@zip.js/zip.js':
-        specifier: 2.31.0
+        specifier: catalog:production
         version: 2.31.0
       ajv:
         specifier: 8.21.0
@@ -640,7 +652,7 @@ importers:
         specifier: 7.4.3
         version: 7.4.3
       fastify:
-        specifier: ^5.12.8
+        specifier: catalog:production
         version: 5.12.10
       jose:
         specifier: 6.3.1
@@ -649,7 +661,7 @@ importers:
         specifier: 3.8.9
         version: 3.8.9
       pg:
-        specifier: 8.23.1
+        specifier: catalog:production
         version: 8.23.1
       ws:
         specifier: 8.23.4
@@ -671,7 +683,7 @@ importers:
         specifier: 5.2.0
         version: 5.2.0
       '@types/pg':
-        specifier: 8.23.1
+        specifier: catalog:development
         version: 8.23.1
       '@types/ws':
         specifier: 8.18.2
@@ -720,10 +732,10 @@ importers:
         specifier: 1.19.0
         version: 1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))(@typespec/openapi@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))))
       fastify:
-        specifier: 5.12.10
+        specifier: catalog:production
         version: 5.12.10
       yaml:
-        specifier: 2.9.1
+        specifier: catalog:production
         version: 2.9.1
 
   packages/module-runtime:
@@ -746,11 +758,11 @@ importers:
         specifier: workspace:*
         version: link:../persistence-contracts
       pg:
-        specifier: ^8.23.1
+        specifier: catalog:production
         version: 8.23.1
     devDependencies:
       '@types/pg':
-        specifier: ^8.23.1
+        specifier: catalog:development
         version: 8.23.1
 
   profiles/core:
@@ -807,13 +819,13 @@ importers:
         specifier: 22.0.1
         version: 22.0.1
       '@zip.js/zip.js':
-        specifier: 2.31.0
+        specifier: catalog:production
         version: 2.31.0
       dependency-graph:
         specifier: 1.0.0
         version: 1.0.0
       yaml:
-        specifier: 2.9.1
+        specifier: catalog:production
         version: 2.9.1
 
   scripts/deployment/package:

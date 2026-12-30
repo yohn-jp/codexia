@@ -46,11 +46,11 @@ STATEMENT: >>>
 直接依存の宣言と区分はマニフェスト、解決版とintegrityは対応するlockfileで管理する。Renovateの実行設定はリポジトリルートの`renovate.json`が所有する。新規採用時は本書の判断基準に従い、標準方針を外れる制約・連動条件と理由を本書に記録する。実際の宣言値、解決版、更新間隔、例外対象は各設定ファイルを正本とし、本書で重複管理しない。
 
 - 通常の公開npm依存取得は Takumi Guard のレジストリを経由し、リポジトリルートの `.npmrc` を設定の正本とする。認証情報をこのファイルに記録しない。既存のlockfile・integrity検査・インストールスクリプト制約・Renovateの承認と脆弱性対応は維持する。Cloudflare CLI `cf` の独立した供給経路は公式レジストリと署名・provenance検証を維持する。利用可能な検証済みcacheは再利用し、取得時のブロックをcache内パッケージの再検査とみなさない。
-- **新規導入・更新はnpm等の`latest` dist-tagが指す最新の安定版を原則とする。** `next`、`beta`、canary、nightlyは標準採用しない。古いメジャーを習慣的に保持しない。パッケージ選定時と実装PR作成時に再確認する。
+- **新規導入・更新はnpm等の`latest` dist-tagが指す最新の安定版を原則とする。** `next`、`beta`、canary、nightlyは標準採用しない。古いメジャーを習慣的に保持しない。同じ依存を同一の互換性・実行環境で使用する場合は最新の互換安定版に集約する。異なる版が必要な場合は対象・理由・解除条件をOwnerが承認する。独立した実行環境やpeer互換範囲を版の一致だけのために変更しない。パッケージ選定時と実装PR作成時に再確認する。
 - **Linux用Swift検証ツールチェーンの限定例外。** Swift 6.5の公式の日付付きsnapshotを、実行する四つのパッケージの独立した解決・試験境界を維持したまま標準コンパイルキャッシュを用いた構成で検証時間が短縮されることを実CIで確認した場合に限り使用する。採用版とSHA-256およびコンパイラ識別情報は`scripts/ios/swift-linux-toolchain.json`を正本とし、公式署名で真正性を確認したアーカイブのみを固定する。比較の実測結果は実装PRで記録し、製品SDK、macOSのXcode・Swift、パッケージの要求版や依存固定、安全性の検証経路は変更しない。Swift 6.5の安定版が公開された時点で同じ検証条件を用いて置換を評価する。
 - **マニフェストの指定範囲とlockfileの解決結果を区別する。** `pnpm-lock.yaml`（rootおよび独立ツール用）で解決版とintegrityを固定する。新しい直接依存は原則**exact**で採用し、範囲指定を使う場合は理由と更新責務を明示する。`latest`や`*`を実行時に動的解決せず、更新時はマニフェストとlockfileを同じPRで改訂する。採用理由・連動条件・例外が変わる場合は設計判断を同時に更新する。
 - 最新安定版が現在のNode.js、ブラウザー、TypeScript、peer依存または既存の設計契約に対応しない場合、**古い版を黙って採用しない**。まず保守された代替製品・標準APIを選ぶ。古い版しか使えない例外は、阻害条件、保持する版・範囲、リスク、解消条件と更新時の検証を設計変更として承認する。
-- 検証済みであることだけを理由に、バージョン範囲の上限や固定メジャーを永続的な互換性例外にしない。破壊的更新は動作変更を評価して別PRで対応する。通常の依存更新はRenovateを正規経路とし、CI省略や未検証mergeを認めない。**自動PRの作成は最新版、互換性、採用承認を意味しない。** registryの最新情報、変更履歴、PR baseからの差分、最新mainへの追従、最終CIを確認する。
+- 検証済みであることだけを理由に、バージョン範囲の上限や固定メジャーを永続的な互換性例外にしない。破壊的更新は動作変更を評価して別PRで対応する。通常の依存更新はRenovateを正規経路とし、CI省略や未検証mergeを認めない。**自動PRの作成は最新版、互換性、採用承認を意味しない。** registryの最新情報、変更履歴、PR baseからの差分、最新mainとの統合内容、最終CIを確認する。Merge Queueで統合SHAの必須検証を行う通常のRenovate PRは競合時だけrebaseし、承認済み自動マージ対象は最新base追従を維持する。
 - 公開元、ライセンス、メンテナンス・セキュリティポリシー、依存関係、インストール時実行、アーカイブ・通信・秘密情報の取扱いを確認する。`pnpm audit`等とCodeQLは相補的であり、依存パッケージのスキャンで実装上の安全性を保証したとみなさない。
 - 本書は採用するライブラリと互換性方針を決める。版・digestなど実際の選定値は宣言元のマニフェストとlockfileが所有し、ここには複製しない。
 - 依存する実行環境・peer API・型・生成物を切り離して更新しない。古い版が必要な場合は、再現できる阻害、保持範囲、解除条件を当該PRに記録し、継続的な採用条件だけを本書に残す。`--report`は正本とマニフェストから導出する出力であり、編集先ではない。
@@ -79,11 +79,11 @@ TITLE: pnpm Catalogと依存関係の実行区分
 [TEXT]
 MID: 48539755c1831469887b6942f2c49f48
 STATEMENT: >>>
-- pnpmワークスペースで複数利用される外部ライブラリの**共通バージョン指定**は `pnpm-workspace.yaml` の `catalogs.production`・`catalogs.development` に集約する。ワークスペース内の `package.json` は `catalog:production`／`catalog:development` を参照する。Catalogは版を管理するための仕組みであり、インストール／配布への採否を決める機構ではない。
-- **実行時・本番依存は各ワークスペースの `dependencies`、型・ビルド・テスト専用依存は `devDependencies` が正本**とする。Catalog名とフィールドを必ず対応させる。実行時利用のあるライブラリをキャッシュやバンドルサイズだけを理由にdevへ移動しない。型定義は原則devに保ち、Core/Full OCIの実配布閉包を別途検査する。
+- pnpmワークスペースで複数利用される外部ライブラリの**共通バージョン指定**は `pnpm-workspace.yaml` の `catalogs.production`・`catalogs.development` に集約する。ワークスペース内の `package.json` は `catalog:production`／`catalog:development` を参照する。同じライブラリの版は一箇所だけに置き、本番用途が一つでもある場合はproduction、開発専用ならdevelopmentとする。Catalogは版を管理するための仕組みであり、インストール／配布への採否を決める機構ではない。
+- **実行時・本番依存は各ワークスペースの `dependencies`、型・ビルド・テスト専用依存は `devDependencies` が正本**とする。開発用途でも同一ライブラリのproduction Catalogを参照し、版を重複定義しない。実行時利用のあるライブラリをキャッシュやバンドルサイズだけを理由にdevへ移動しない。型定義は原則devに保ち、Core/Full OCIの実配布閉包を別途検査する。
 - **実行時にマニフェストの依存宣言文字列をバージョン識別として利用する実装は、正規のパッケージメタデータ参照へ移行するまでCatalog化しない。** Catalog参照文字列が製品のAPI出力やモデルIDに混入してはならない。
 - 互換範囲が異なるpeer依存は、Catalogへの一律統合で契約を広げたり狭めたりしない。共通の候補がなく単一ワークスペースでしか利用されない依存や、`workspace:`・`file:`等のローカル参照は、必要性が認められる限り宣言元に保持する。
-- Catalog・manifest・lockfileは同時に更新し、`pnpm install --frozen-lockfile`、workspace型検査、Core／Full実build、API認証とDesktop E2E、OCIの本番依存閉包で整合性を検証する。Catalog更新の検出はRenovateが担当する。Catalog導入によって検証義務やrelease証拠を省略しない。独立したpnpm workspace（Edge／MCP conformance／公開文書生成）はroot Catalogの対象外とし、各workspaceのpnpm lockfileで依存を固定する。Cloudflare CLI `cf`のdependency managerを変更する場合は、署名、Sigstore provenance、発行者identity、透明性logの検証を維持する。検証義務を省略しない。
+- Catalog・manifest・lockfileは同時に更新し、`pnpm install --frozen-lockfile`、workspace型検査、Core／Full実build、API認証とDesktop E2E、OCIの本番依存閉包で整合性を検証する。Catalog更新の検出はRenovateが担当する。推移依存の重複はpnpm標準のdedupeを活用し、追加の独自検査・恒久CIジョブは設けない。Catalog導入によって検証義務やrelease証拠を省略しない。独立したpnpm workspace（Edge／MCP conformance／公開文書生成）はroot Catalogの対象外とし、各workspaceのpnpm lockfileで依存を固定する。Cloudflare CLI `cf`のdependency managerを変更する場合は、署名、Sigstore provenance、発行者identity、透明性logの検証を維持する。検証義務を省略しない。
 <<<
 
 [[/SECTION]]
