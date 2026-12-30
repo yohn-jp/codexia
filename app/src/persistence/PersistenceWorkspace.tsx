@@ -1382,6 +1382,7 @@ export function PersistenceWorkspace({
                         ? '作品情報を準備しています'
                         : '開いている原稿についてAIへの依頼を組み立てる'
                   }
+                  onClick={() => requestPanel({ id: assistantPanel.id, getFocusTarget: panel => panel })}
                 >
                   AIに依頼
                 </Button>

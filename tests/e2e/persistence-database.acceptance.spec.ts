@@ -4334,15 +4334,15 @@ preparedAuthorTest(
     for (const [action, input] of seeds) {
       const created = await fixture.author.fetch(`/api/projects/${projectId}/actions/${action}`, { method: 'POST', data: { input } });
       expect(created.ok(), await created.text()).toBe(true);
-      const { proposals } = (await created.json()) as { proposals: Array<{ id: string; operations: Array<{ id: string }> }> };
-      const proposal = present(proposals[0]);
-      const operation = present(proposal.operations[0]);
-      const approval = await fixture.author.fetch(`/api/projects/${projectId}/approvals`, {
-        method: 'POST',
-        data: { proposalId: proposal.id, operationIds: [operation.id] },
-      });
-      expect(approval.status(), await approval.text()).toBe(204);
-      const applied = await fixture.author.fetch(`/api/projects/${projectId}/apply`, { method: 'POST', data: operation });
+      const { changeSets } = (await created.json()) as { changeSets: Array<{ id: string }> };
+      const path = `/api/v1/persistence/projects/${projectId}/changesets/${present(changeSets[0]).id}`;
+      const proposed = await fixture.author.fetch(path);
+      expect(proposed.ok(), await proposed.text()).toBe(true);
+      const { changeSet } = (await proposed.json()) as { changeSet: { version: number } };
+      const approval = await fixture.author.fetch(`${path}/approve`, { method: 'POST', data: { expectedVersion: changeSet.version } });
+      expect(approval.ok(), await approval.text()).toBe(true);
+      const { changeSet: approved } = (await approval.json()) as { changeSet: { version: number } };
+      const applied = await fixture.author.fetch(`${path}/apply`, { method: 'POST', data: { expectedVersion: approved.version } });
       expect(applied.ok(), await applied.text()).toBe(true);
     }
 
