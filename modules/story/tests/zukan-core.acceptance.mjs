@@ -6,35 +6,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { ModuleRuntime } from '../../../packages/module-runtime/dist/index.js';
+import { approveAndApply, changeSetPorts, readChangeSet } from '../../../tests/helpers/native-changesets.mjs';
 import { postgresFixture } from '../../../tests/helpers/postgres-fixture.mjs';
 
 const storyPackage = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const manifest = storyPackage.codexiaModule;
 const storyEntry = new URL('../dist/index.js', import.meta.url).href;
-
-function proposalReaderAction(store, projectId) {
-  const passthrough = {
-    parse(value) {
-      return value;
-    },
-  };
-  return {
-    module: 'core',
-    action: {
-      id: 'core.proposals.get',
-      effect: 'read',
-      inputSchema: passthrough,
-      outputSchema: passthrough,
-      async invoke(input, context) {
-        const proposalId = input?.proposalId;
-        if (typeof proposalId !== 'string') throw new TypeError('proposalId is required');
-        const proposal = await store.getProposal(projectId, proposalId);
-        if (!proposal) throw Object.assign(new Error('Proposal not found'), { code: 'PROPOSAL_NOT_FOUND' });
-        return { ok: true, snapshot: context.reader.snapshot, data: { proposal } };
-      },
-    },
-  };
-}
 
 function actionHost(store, projectId, reader, linkedReader) {
   return {
@@ -42,27 +19,12 @@ function actionHost(store, projectId, reader, linkedReader) {
     reader,
     signal: new AbortController().signal,
     access: 'owner',
-    actions: [proposalReaderAction(store, projectId)],
+    actions: [],
     async linkedReader(id) {
       return linkedReader(id);
     },
-    async propose(operations, evidence, proposalId, signal) {
-      if (signal?.aborted) throw Object.assign(new Error('Acceptance proposal was cancelled'), { code: 'action_cancelled' });
-      return store.propose(projectId, {
-        id: proposalId ?? `story-acceptance-${randomUUID()}`,
-        snapshot: reader.snapshot,
-        operations,
-        source: 'module',
-        ...(evidence ? { evidence } : {}),
-      });
-    },
+    ...changeSetPorts(store, projectId, reader),
   };
-}
-
-async function applyProposal(store, projectId, proposal) {
-  const operationIds = proposal.operations.map(operation => operation.id);
-  await store.approve(projectId, { proposalId: proposal.id, operationIds, authorScope: 'story-acceptance-owner' });
-  for (const operation of proposal.operations) await store.apply(projectId, operation);
 }
 
 test('Story Zukan actions read and apply durable PostgreSQL proposals', async t => {
@@ -140,19 +102,15 @@ test('Story Zukan actions read and apply durable PostgreSQL proposals', async t 
     assert.equal(created.ok, true, JSON.stringify(created.error));
     assert.equal(created.data.created, true);
     assert.equal(created.data.suggestion.status, 'pending');
-    assert.equal(created.proposals.length, 1, 'Zukan creation remains a reviewable Core proposal');
+    assert.equal(created.changeSets.length, 1, 'Zukan creation remains a reviewable ChangeSet');
     const retried = await invoke('story.zukan-suggestions.create', input);
     assert.equal(retried.ok, true, JSON.stringify(retried.error));
-    assert.equal(retried.proposals.length, 1, 'an exact retry returns the same pending Core proposal');
-    assert.equal(retried.proposals[0].id, created.proposals[0].id);
-    const pendingBeforeApproval = (await store.listProposals(project.id)).filter(({ proposal }) => proposal.id === created.proposals[0].id);
-    assert.equal(pendingBeforeApproval.length, 1);
-    assert.equal(pendingBeforeApproval[0]?.state, 'proposed');
+    assert.deepEqual(retried.changeSets, created.changeSets, 'an exact retry returns the same pending ChangeSet');
+    const [reference] = created.changeSets;
+    assert.equal((await readChangeSet(fixture.persistence, reference)).status, 'proposed');
 
-    const proposal = created.proposals[0];
-    await applyProposal(store, project.id, proposal);
-    const status = await store.getProposal(project.id, proposal.id);
-    assert.equal(status?.state, 'applied');
+    await approveAndApply(fixture.persistence, reference);
+    assert.equal((await readChangeSet(fixture.persistence, reference)).status, 'applied');
     const persisted = await invoke('story.zukan-suggestions.list', { entityId: 'char-uma', status: 'pending' });
     assert.equal(persisted.ok, true, JSON.stringify(persisted.error));
     assert.ok(persisted.data.suggestions.some(suggestion => suggestion.id === created.data.suggestion.id));

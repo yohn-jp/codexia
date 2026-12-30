@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { buildSceneLocationInfos, createStoryActions, readStorySnapshot } from '../../modules/story/dist/index.js';
 import { CoreStore } from '../../packages/core/dist/index.js';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '../../packages/persistence-postgres/dist/index.js';
+import { actionContextPorts, approveAndApply, approveChangeSet, readChangeSet } from '../helpers/native-changesets.mjs';
 import { postgresFixture } from '../helpers/postgres-fixture.mjs';
 
 const databaseUrl = process.env.CODEXIA_TEST_DATABASE_URL;
@@ -161,38 +162,27 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
         throw new Error('Unexpected Story job');
       },
     };
-    const generateProposal = async (selectedReader, input) => {
+    const propose = async (selectedReader, input) => {
       const selectedContext = {
         ...context,
         reader: selectedReader,
-        async propose(operations, evidence, proposalId) {
-          return { id: proposalId, snapshot: selectedReader.snapshot, operations, source: 'module', evidence };
-        },
+        ...actionContextPorts(core, project.id, selectedReader, 'story', 'story-range-author'),
       };
       const action = createStoryActions(selectedContext).find(candidate => candidate.id === 'story.changes.propose');
       assert.ok(action);
       const result = await action.invoke(input, selectedContext);
       assert.equal(result.ok, true, result.ok ? undefined : result.error.message);
-      const proposal = result.proposals?.[0];
-      assert.ok(proposal);
-      return proposal;
+      const [reference] = result.changeSets ?? [];
+      assert.ok(reference);
+      return reference;
     };
-    const proposal = await generateProposal(reader, rawChangeSet);
-    const operation = proposal.operations[0];
-    assert.deepEqual(operation.writes[0].textChanges, [
-      {
-        fromUtf16: baseText.indexOf(overlapQuote),
-        toUtf16: baseText.indexOf(overlapQuote) + overlapQuote.length,
-        insert: replacement,
-      },
-    ]);
-    await core.propose(project.id, proposal);
-    await core.approve(project.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'story-range-owner' });
-
-    const forged = structuredClone(operation);
-    forged.writes[0].textChanges[0].fromUtf16 += 1;
-    await assert.rejects(core.apply(project.id, forged), { code: 'operation_not_approved' });
-    await core.apply(project.id, operation);
+    const reference = await propose(reader, rawChangeSet);
+    const registered = await readChangeSet(persistence, reference);
+    assert.deepEqual(
+      registered.operations.map(operation => operation.type),
+      ['document.save'],
+    );
+    await approveAndApply(persistence, reference, 'story-range-owner');
 
     const currentReader = await core.reader(project.id);
     const current = await currentReader.read(manuscriptPath);
@@ -223,59 +213,27 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
     assert.equal(overlap?.anchor?.quoteSha256, sha256(replacement));
     assert.equal(overlap?.mention?.status, 'proposed');
 
-    const unchangedRevisionId = currentScene.headRevisionId;
-    const makeNextProposal = async (range, replacementText, id, mutateOperation) => {
+    // A later save of the same scene leaves an approved proposal stale, so it cannot apply over it.
+    const proposeRange = async (replacementText, id) => {
       const nextReader = await core.reader(project.id);
       const nextContent = (await nextReader.read(manuscriptPath)).content;
       const nextInput = structuredClone(rawChangeSet);
       nextInput.id = `range-${id}`;
       nextInput.operations[0].id = `replace-${id}`;
       nextInput.operations[0].precondition.value = storyHash(nextContent);
-      nextInput.operations[0].range = range;
+      nextInput.operations[0].range = { start: nextContent.indexOf('AFTER'), end: nextContent.indexOf('AFTER') + 5 };
       nextInput.operations[0].replacement = replacementText;
       nextInput.evidence[0].revision = (await nextReader.read(manuscriptPath)).revision;
-      const nextProposal = await generateProposal(nextReader, nextInput);
-      mutateOperation?.(nextProposal.operations[0], nextContent);
-      await core.propose(project.id, nextProposal);
-      await core.approve(project.id, {
-        proposalId: nextProposal.id,
-        operationIds: [nextProposal.operations[0].id],
-        authorScope: 'story-range-owner',
-      });
-      return nextProposal.operations[0];
+      return propose(nextReader, nextInput);
     };
-
-    const latestText = current.content;
-    // Against the current base, registration already refuses what the save would refuse.
+    const stale = await approveChangeSet(persistence, await proposeRange('LATER', 'stale'), 'story-range-owner');
+    await approveAndApply(persistence, await proposeRange('FIRST', 'first'), 'story-range-owner');
+    const headRevisionId = (await persistence.read(db => db.getDocument(project.id, scene.id)))?.headRevisionId;
     await assert.rejects(
-      makeNextProposal(
-        { start: latestText.indexOf('AFTER'), end: latestText.indexOf('AFTER') + 5 },
-        'LATER',
-        'invalid-result',
-        operation => {
-          operation.writes[0].content += '!';
-        },
-      ),
-      { code: 'validation' },
+      persistence.transaction(tx => tx.applyChangeSet({ projectId: project.id, changeSetId: stale.id, expectedVersion: stale.version })),
+      { code: 'conflict' },
     );
-    assert.equal((await persistence.read(db => db.getDocument(project.id, scene.id)))?.headRevisionId, unchangedRevisionId);
-
-    await assert.rejects(
-      makeNextProposal(
-        { start: latestText.indexOf('AFTER'), end: latestText.indexOf('AFTER') + 5 },
-        'LATER',
-        'invalid-offset',
-        (operation, nextContent) => {
-          operation.writes[0].textChanges[0] = {
-            fromUtf16: nextContent.length + 2,
-            toUtf16: nextContent.length + 2,
-            insert: 'LATER',
-          };
-        },
-      ),
-      { code: 'validation' },
-    );
-    assert.equal((await persistence.read(db => db.getDocument(project.id, scene.id)))?.headRevisionId, unchangedRevisionId);
+    assert.equal((await persistence.read(db => db.getDocument(project.id, scene.id)))?.headRevisionId, headRevisionId);
 
     const legacyReader = await core.reader(project.id);
     const legacyBase = await legacyReader.read(manuscriptPath);
@@ -669,7 +627,6 @@ test('a positioned scene insert keeps its place in the canonical order after app
 
   const invoke = async (actionId, input) => {
     const reader = await store.reader(project.id);
-    const proposals = [];
     const context = {
       projectId: project.id,
       reader,
@@ -683,11 +640,7 @@ test('a positioned scene insert keeps its place in the canonical order after app
       async linkedReader() {
         throw new Error('Unexpected linked project read');
       },
-      async propose(operations, evidence, proposalId) {
-        const proposal = { id: proposalId ?? randomUUID(), snapshot: reader.snapshot, operations, source: 'module', evidence };
-        proposals.push(proposal);
-        return proposal;
-      },
+      ...actionContextPorts(store, project.id, reader, 'story', 'story-order-author'),
       async runJob() {
         throw new Error('Unexpected Story job');
       },
@@ -695,7 +648,7 @@ test('a positioned scene insert keeps its place in the canonical order after app
     const action = createStoryActions(context).find(candidate => candidate.id === actionId);
     const result = await action.invoke(input, context);
     assert.equal(result.ok, true, result.ok ? undefined : `${actionId}: ${result.error.message}`);
-    return { data: result.data, proposals };
+    return { data: result.data, changeSets: result.changeSets };
   };
   const storedOrder = async () => {
     const documents = await persistence.read(reader => reader.listDocuments(project.id));
@@ -723,11 +676,8 @@ test('a positioned scene insert keeps its place in the canonical order after app
       baseRevision: tree.data.revision,
       operationId: `insert-${slug}`,
     });
-    const [proposal] = created.proposals;
-    await store.propose(project.id, proposal);
-    const operationIds = proposal.operations.map(operation => operation.id);
-    await store.approve(project.id, { proposalId: proposal.id, operationIds, authorScope: 'story-order-owner' });
-    for (const operation of proposal.operations) await store.apply(project.id, operation);
+    const [reference] = created.changeSets;
+    await approveAndApply(persistence, reference, 'story-order-owner');
     expected.splice(position - 1, 0, id);
     assert.deepEqual(await storedOrder(), expected, `${slug} insert`);
   }
