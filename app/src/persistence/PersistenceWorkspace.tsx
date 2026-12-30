@@ -1156,14 +1156,22 @@ export function PersistenceWorkspace({
     };
   };
   const revealManuscript: NonNullable<BrowserModuleContext['revealManuscript']> = range => {
-    const current = readManuscript();
-    if (current?.documentPath !== range.documentPath || current.text !== range.text) return false;
-    const reveal = () => editorRef.current?.revealRange(range.text, range.start, range.end) ?? false;
-    requestPanel({ id: 'editor' });
-    if (!reading) return reveal();
-    // The editor is hidden while reading; it can only scroll to the range once it is shown again.
+    const matching = () => {
+      const current = readManuscript();
+      return current?.documentPath === range.documentPath && current.text === range.text;
+    };
+    if (!matching()) return false;
     setReading(false);
-    requestAnimationFrame(reveal);
+    // The editor can take the selection only once the layout shows it, so the manuscript is checked again then.
+    requestPanel({
+      id: 'editor',
+      getFocusTarget: () => ({
+        focus: () => {
+          if (!matching() || !editorRef.current?.revealRange(range.text, range.start, range.end))
+            setNotice('本文が変わったか入力中のため、該当箇所へ移動できませんでした。');
+        },
+      }),
+    });
     return true;
   };
   const modulePanels = availableModulePanels({
