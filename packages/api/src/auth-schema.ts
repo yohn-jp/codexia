@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Pool } from 'pg';
 
-import { readQueryAsset } from './query-assets.js';
-
-const SQL_AUTH_SCHEMA_FINGERPRINT_WITH_PG_CLASS = readQueryAsset('auth-schema/auth-schema-fingerprint-with-pg-class');
+const SQL_AUTH_SCHEMA_FINGERPRINT_WITH_PG_CLASS = readFileSync(
+  new URL('../queries/auth-schema/auth-schema-fingerprint-with-pg-class.sql', import.meta.url),
+  'utf8',
+);
 
 export const CODEXIA_AUTH_SCHEMA = 'codexia_auth';
 
