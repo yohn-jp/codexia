@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readAuthSchemaQuery } from '../local/environment.mjs';
 
@@ -505,11 +505,12 @@ export async function runApplicationLifecycle(ctx) {
     // not with the new candidate's initialization and receipt contract. No historic helper is used for the update.
     const source = evidence.candidates.prior.identity.sourceSha;
     assert.match(source, /^[a-f0-9]{40}$/u);
-    sourceDirectory = join(ctx.tmp, 'prior-source');
-    await ctx.run('mkdir', ['-p', sourceDirectory]);
+    // Mitogen runs as the disposable service user; source is public, fixture secrets are not.
+    sourceDirectory = ctx.state.priorSourceDirectory = await mkdtemp(join(ctx.repoRoot, '.codexia-prior-source.'));
     const archive = join(ctx.tmp, 'prior-source.tar');
     await ctx.run('git', ['archive', '--format=tar', '--output', archive, source]);
     await ctx.run('tar', ['-xf', archive, '-C', sourceDirectory]);
+    await ctx.run('chmod', ['-R', 'a+rX,go-w', sourceDirectory]);
   }
   await ctx.setState('first_activation', 'IN_PROGRESS');
   await ctx.runDeploy(from, { approved: true, sourceDirectory });

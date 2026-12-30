@@ -304,6 +304,7 @@ try {
     console.error('Lifecycle fixture cleanup did not complete');
   }
   try {
+    if (state.priorSourceDirectory) await rm(state.priorSourceDirectory, { recursive: true, force: true });
     await rm(tmp, { recursive: true, force: true });
   } catch {
     cleanupExitCode = 1;
