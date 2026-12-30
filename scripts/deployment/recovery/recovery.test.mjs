@@ -411,7 +411,7 @@ test('recovery restores the prior helpers without depending on the defective can
       const journal = path.join(target.stateDir, 'deploy-transaction.json');
       const pending = JSON.parse(readFileSync(journal, 'utf8'));
       if (change.schemaChange) change.schemaChange.image = target.env.CODEXIA_TEST_CANDIDATE_IMAGE;
-      writeFileSync(journal, JSON.stringify({ ...pending, ...change, schemaChange: change.schemaChange ?? null }), { mode: 0o600 });
+      writeFileSync(journal, JSON.stringify({ ...pending, ...change, schemaChange: change.schemaChange }), { mode: 0o600 });
       const result = runRecovery(target);
       assert.equal(result.status, 0, result.stderr);
       if (change.schemaChange) {
