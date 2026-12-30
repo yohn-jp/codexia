@@ -14,6 +14,7 @@ import { type ReactNode, useEffect, useMemo } from 'react';
 import { visuallyHidden } from '../ui/visually-hidden.css';
 import * as outline from './DocumentOutlineTree.css';
 import { outlineDropPlacement } from './outline-projection';
+import { ProposalMarker } from './proposals/SubjectProposals';
 
 const ROOT_ID = 'codexia:outline-root';
 
@@ -332,6 +333,9 @@ export function DocumentOutlineTree({
               </button>
             )}
           </div>
+          {!isHeading && !renaming && (
+            <ProposalMarker subject={{ kind: 'document', id }} label={node.title} tabIndex={id === effectiveFocusedId ? 0 : -1} />
+          )}
           {Boolean(hasChildren && expanded) && (
             // biome-ignore lint/a11y/useSemanticElements: The WAI-ARIA tree pattern nests treeitems in a role="group" list; a fieldset would be a form grouping.
             <ul role="group" className={`pg-document-children ${outline.children}`}>

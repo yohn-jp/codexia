@@ -5,6 +5,7 @@ import { useWorkAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
 import { Select, TextArea, TextInput } from '../../ui/Field';
 import * as style from '../PersistenceKnowledge.css';
+import { ProposalMarker } from '../proposals/SubjectProposals';
 import type { Vocabulary, VocabularyDraft } from '../useVocabulary';
 
 const ratingLabels = { like: '好き', avoid: '避けたい' } as const;
@@ -168,6 +169,7 @@ export function VocabularyPanel({
             <li key={entry.id} className={style.listItem}>
               <p className={style.meta}>
                 <strong>{entry.expression}</strong>
+                <ProposalMarker subject={{ kind: 'vocabulary', id: entry.id }} label={entry.expression} />
                 {entry.rating !== undefined && <span>{ratingLabels[entry.rating]}</span>}
               </p>
               {entry.memo !== undefined && <p className={style.quote}>{entry.memo}</p>}

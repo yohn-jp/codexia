@@ -19,6 +19,7 @@ export function availableModulePanels({
   navigateDocument,
   listDocuments,
   resolveDocumentPath,
+  mountProposalMarker,
 }: {
   items: UiContribution[];
   contributions: UiContribution[];
@@ -36,6 +37,7 @@ export function availableModulePanels({
   navigateDocument: (path: string) => Promise<void>;
   listDocuments?: BrowserModuleContext['listDocuments'];
   resolveDocumentPath?: BrowserModuleContext['resolveDocumentPath'];
+  mountProposalMarker?: BrowserModuleContext['mountProposalMarker'];
 }): WorkspacePanel[] {
   return items.map(item => {
     // Local inference belongs to the placed project panel, not to the active manuscript revision.
@@ -77,6 +79,7 @@ export function availableModulePanels({
             navigateDocument={navigateDocument}
             listDocuments={listDocuments}
             resolveDocumentPath={resolveDocumentPath}
+            mountProposalMarker={mountProposalMarker}
           />
         ) : (
           <p>作品を選択してください。</p>
