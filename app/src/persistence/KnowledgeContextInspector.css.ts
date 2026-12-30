@@ -104,6 +104,8 @@ export const body = style({ display: 'grid', gap: kciSpace4, minWidth: '0' });
 
 export const section = style({
   display: 'grid',
+  // A face of the subject that is not shown: the class's display would otherwise override `hidden`.
+  selectors: { '&[hidden]': { display: 'none' } },
   gap: kciSpace3,
   minWidth: '0',
   paddingTop: kciSpace4,
@@ -506,6 +508,8 @@ export const inlineCode = style({ overflowWrap: 'anywhere' });
 
 export const technicalAssociation = style({
   display: 'grid',
+  // A face of the subject that is not shown: the class's display would otherwise override `hidden`.
+  selectors: { '&[hidden]': { display: 'none' } },
   gap: kciSpace2,
   minWidth: '0',
   paddingTop: kciSpace4,

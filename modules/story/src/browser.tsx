@@ -7,7 +7,13 @@ import {
   SCENARIO_LABEL_MAX_LENGTH,
   type SnapshotId,
 } from '@codexia/contracts';
-import { readAllStoryEntities } from '@codexia/contracts/story-entities';
+import {
+  readAllStoryEntities,
+  STORY_ENTITY_FIELDS,
+  STORY_RELATION_LABELS,
+  STORY_TYPE_LABELS,
+  type StoryEntityField,
+} from '@codexia/contracts/story-entities';
 import type { NotesBlock, NotesSection, StructuredNotes } from '@codexia/contracts/story-notes';
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -143,31 +149,8 @@ type ZukanSuggestion = {
   createdAt: string;
 };
 
-type EditableField = { key: string; label: string; kind?: 'text' | 'textarea' | 'list' | 'number' | 'ref' | 'refs'; refType?: string };
 type RelationChoice = { kind: string; targetType?: string };
 
-const TYPE_LABELS: Record<string, string> = {
-  character: '人物',
-  location: '場所',
-  item: '持ち物・道具',
-  faction: '勢力',
-  event: '出来事',
-  thread: '伏線',
-  scene: '場面',
-  chapter: '章',
-  volume: '巻',
-  arc: '物語の流れ',
-  lore: '設定',
-  dialogue_sketch: '会話スケッチ',
-};
-const RELATION_LABELS: Record<string, string> = {
-  plants: '仕込む',
-  advances: '進める',
-  payoff: '回収する',
-  planted: '仕込んだ場面',
-  related: '関連',
-  affiliated: '所属',
-};
 const THREAD_STATE_LABELS: Record<string, string> = {
   unset: '未設定',
   planted: '仕込み済み',
@@ -207,7 +190,7 @@ const PURPOSE_LABELS: Record<string, string> = {
 const CONFIDENCE_LABELS: Record<string, string> = { exact: '確実', estimated: '推定', unknown: '不明' };
 
 const label = (labels: Record<string, string>, key: string): string => labels[key] ?? key;
-const typeLabel = (type: string): string => label(TYPE_LABELS, type);
+const typeLabel = (type: string): string => label(STORY_TYPE_LABELS, type);
 const entityLabel = (entity: Entity): string => entity.name ?? String(entity.raw.title ?? '名称未設定');
 const splitList = (value: string): string[] =>
   value
@@ -228,79 +211,6 @@ function relationChoicesFor(entityType: string): RelationChoice[] {
   if (entityType === 'character' || entityType === 'faction') return [{ kind: 'related' }, { kind: 'affiliated' }];
   return [{ kind: 'related' }];
 }
-const EDITABLE_FIELDS: Record<string, EditableField[]> = {
-  character: [
-    { key: 'aliases', label: '別名', kind: 'list' },
-    { key: 'status', label: '状態' },
-    { key: 'folder', label: '分類フォルダー' },
-  ],
-  location: [
-    { key: 'region', label: '地域' },
-    { key: 'description', label: '説明', kind: 'textarea' },
-    { key: 'tags', label: 'タグ', kind: 'list' },
-  ],
-  item: [
-    { key: 'category', label: '種類' },
-    { key: 'owner', label: '持ち主', kind: 'ref', refType: 'character' },
-    { key: 'status', label: '状態' },
-    { key: 'tags', label: 'タグ', kind: 'list' },
-  ],
-  faction: [
-    { key: 'leader', label: '指導者', kind: 'ref', refType: 'character' },
-    { key: 'members', label: '構成員', kind: 'refs', refType: 'character' },
-    { key: 'status', label: '状態' },
-    { key: 'tags', label: 'タグ', kind: 'list' },
-  ],
-  event: [
-    { key: 'date', label: '物語内の日付' },
-    { key: 'location', label: '場所', kind: 'ref', refType: 'location' },
-    { key: 'summary', label: '要約', kind: 'textarea' },
-    { key: 'tags', label: 'タグ', kind: 'list' },
-  ],
-  thread: [
-    { key: 'status', label: '状態' },
-    { key: 'resolution', label: '回収する場面', kind: 'ref', refType: 'scene' },
-    { key: 'keywords', label: 'キーワード', kind: 'list' },
-    { key: 'tags', label: 'タグ', kind: 'list' },
-  ],
-  scene: [
-    { key: 'title', label: '題名' },
-    { key: 'goal', label: '場面の目的', kind: 'textarea' },
-    { key: 'conflict', label: '葛藤', kind: 'textarea' },
-    { key: 'date', label: '物語内の日付' },
-    { key: 'pov', label: '視点人物', kind: 'ref', refType: 'character' },
-    { key: 'location', label: '場所', kind: 'ref', refType: 'location' },
-    { key: 'appears', label: '登場する項目', kind: 'refs' },
-    { key: 'mentions', label: '言及される項目', kind: 'refs' },
-    { key: 'tags', label: 'タグ', kind: 'list' },
-  ],
-  chapter: [
-    { key: 'title', label: '題名' },
-    { key: 'summary', label: '要約', kind: 'textarea' },
-    { key: 'order', label: '順序', kind: 'number' },
-  ],
-  volume: [
-    { key: 'title', label: '題名' },
-    { key: 'summary', label: '要約', kind: 'textarea' },
-    { key: 'order', label: '順序', kind: 'number' },
-  ],
-  arc: [
-    { key: 'status', label: '状態' },
-    { key: 'resolution', label: '結末' },
-    { key: 'threads', label: '関わる伏線', kind: 'refs', refType: 'thread' },
-    { key: 'tags', label: 'タグ', kind: 'list' },
-  ],
-  lore: [
-    { key: 'aliases', label: '別名', kind: 'list' },
-    { key: 'summary', label: '要約', kind: 'textarea' },
-    { key: 'tags', label: 'タグ', kind: 'list' },
-  ],
-  dialogue_sketch: [
-    { key: 'title', label: '題名' },
-    { key: 'tags', label: 'タグ', kind: 'list' },
-  ],
-};
-
 /** The presentations of a thread that this entity's relations register. */
 function plantRegistrations(entity: Pick<Entity, 'id' | 'type'>, relations: Array<Record<string, unknown>>): PlantRegistration[] {
   return relations.flatMap(({ target, kind }) => {
@@ -389,7 +299,7 @@ function FieldInput({
   onChange,
   entities,
 }: {
-  field: EditableField;
+  field: StoryEntityField;
   value: string;
   onChange: (next: string) => void;
   entities: Entity[];
@@ -684,6 +594,21 @@ function useAction(context: BrowserModuleContext) {
   return { invoke, listEntities, busy, setMessage, setBusy, status };
 }
 
+/** Shows these entities in the host's subject reference, where their settings, relations and evidence are read together. */
+function OpenSubjectButtons({ context, entities }: { context: BrowserModuleContext; entities: Entity[] }) {
+  if (!context.openSubject) return null;
+  const unique = [...new Map(entities.map(entity => [entity.id, entity])).values()];
+  return unique.length ? (
+    <Actions>
+      {unique.map(entity => (
+        <Button key={entity.id} onClick={() => context.openSubject?.({ kind: 'story', id: entity.id })}>
+          「{entityLabel(entity)}」を知識と根拠で開く
+        </Button>
+      ))}
+    </Actions>
+  ) : null;
+}
+
 function StoryNavigator({ context }: { context: BrowserModuleContext }) {
   const { invoke, listEntities, busy, status, setMessage } = useAction(context);
   const [tree, setTree] = useState<VolumeTree>([]);
@@ -785,7 +710,7 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
     }
   };
   const names = (items: Entity[]) => items.map(entityLabel).join('、') || 'なし';
-  const metadataFields = (EDITABLE_FIELDS.scene ?? []).filter(field => field.key !== 'tags');
+  const metadataFields = (STORY_ENTITY_FIELDS.scene ?? []).filter(field => field.key !== 'tags');
   return (
     <Stack label="物語の構成">
       <Actions>
@@ -874,6 +799,10 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
           <Help>持ち物・道具: {names(scene.items)}</Help>
           <Help>仕込んだ伏線: {names(scene.threadsPlanted)}</Help>
           <Help>進めた伏線: {names(scene.threadsAdvanced)}</Help>
+          <OpenSubjectButtons
+            context={context}
+            entities={[...scene.appears, ...scene.mentions, ...scene.items, ...scene.threadsPlanted, ...scene.threadsAdvanced]}
+          />
           {scene.manuscript?.body ? (
             <details>
               <summary>場面の本文を読む</summary>
@@ -994,7 +923,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
       setTags((found?.tags ?? []).join(', '));
       setFields(
         Object.fromEntries(
-          (EDITABLE_FIELDS[found.type] ?? []).map(({ key }) => {
+          (STORY_ENTITY_FIELDS[found.type] ?? []).map(({ key }) => {
             const value = found.raw[key];
             return [
               key,
@@ -1038,6 +967,8 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
       /* The current request's error is displayed by useAction. */
     }
   };
+  // The host asks for one entity, for example from the subject reference; a pending request is replayed on subscribe.
+  useEffect(() => context.subscribeEntityRequest?.(entityId => void openEntity(entityId)), []);
   const locationAndCast = { location: fields.location?.trim() ? fields.location : null, appears: splitList(fields.appears ?? '') };
   const impact = useSceneImpact(
     context,
@@ -1054,7 +985,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
     if (entity.name !== undefined || entity.raw.title === undefined) patch.name = name;
     else patch.title = name;
     patch.tags = splitList(tags);
-    for (const field of EDITABLE_FIELDS[entity.type] ?? []) {
+    for (const field of STORY_ENTITY_FIELDS[entity.type] ?? []) {
       if (field.key === 'tags' || (entity.type === 'scene' && (field.key === 'location' || field.key === 'appears'))) continue;
       const value = fields[field.key] ?? '';
       if (field.kind === 'list' || field.kind === 'refs') patch[field.key] = splitList(value);
@@ -1092,7 +1023,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
       tags: splitList(createTags),
       operationId: operationId(),
     };
-    for (const field of EDITABLE_FIELDS[createType] ?? []) {
+    for (const field of STORY_ENTITY_FIELDS[createType] ?? []) {
       if (['tags', 'title'].includes(field.key)) continue;
       const value = createFields[field.key] ?? '';
       if (field.kind === 'list' || field.kind === 'refs') payload[field.key] = splitList(value);
@@ -1226,7 +1157,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                 ))}
               </ChoiceField>
             )}
-            {(EDITABLE_FIELDS[createType] ?? [])
+            {(STORY_ENTITY_FIELDS[createType] ?? [])
               .filter(field => field.key !== 'tags' && field.key !== 'title')
               .map(field => (
                 <FieldInput
@@ -1359,6 +1290,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
           <Group title={`${typeLabel(entity.type)}「${entityLabel(entity)}」`} label="選択した項目">
             {entity.filePath !== undefined && <ProposalSlot context={context} path={entity.filePath} label={entityLabel(entity)} />}
             <Help>状態: {entity.status ?? '未設定'}</Help>
+            <OpenSubjectButtons context={context} entities={[entity]} />
             <form onSubmit={event => void save(event)}>
               <Stack label="項目の編集">
                 <TextField label="名前または題名" value={name} onChange={event => setName(event.target.value)} />
@@ -1368,7 +1300,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                   onChange={event => setTags(event.target.value)}
                   placeholder="読点またはカンマで区切る"
                 />
-                {(EDITABLE_FIELDS[entity.type] ?? [])
+                {(STORY_ENTITY_FIELDS[entity.type] ?? [])
                   .filter(field => field.key !== 'tags')
                   .map(field => (
                     <FieldInput
@@ -1403,7 +1335,8 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                         <Item key={`${String(relation.target ?? relation.to)}-${String(relation.kind)}-${index}`}>
                           <Actions>
                             <span>
-                              {label(RELATION_LABELS, String(relation.kind ?? 'related'))} → {targetName(relation.target ?? relation.to)}
+                              {label(STORY_RELATION_LABELS, String(relation.kind ?? 'related'))} →{' '}
+                              {targetName(relation.target ?? relation.to)}
                             </span>
                             <Button
                               aria-label={`${targetName(relation.target ?? relation.to)}との関連を外す`}
@@ -1431,7 +1364,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                   >
                     {relationChoices.map(({ kind }) => (
                       <option key={kind} value={kind}>
-                        {label(RELATION_LABELS, kind)}
+                        {label(STORY_RELATION_LABELS, kind)}
                       </option>
                     ))}
                   </ChoiceField>
@@ -1479,7 +1412,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
               <List>
                 {backlinks.map(({ entity: from, link }, index) => (
                   <Item key={`${from.id}-${link.kind}-${index}`}>
-                    {entityLabel(from)}（{label(RELATION_LABELS, link.kind)}）
+                    {entityLabel(from)}（{label(STORY_RELATION_LABELS, link.kind)}）
                   </Item>
                 ))}
               </List>
@@ -1610,6 +1543,7 @@ function ContinuityPanel({ context }: { context: BrowserModuleContext }) {
           <>
             {lifecycle.snapshots.map(item => (
               <Group key={item.threadId} title={`${entityName(item.threadId)}（${label(THREAD_STATE_LABELS, item.state)}）`}>
+                <OpenSubjectButtons context={context} entities={entities.filter(entity => entity.id === item.threadId)} />
                 <Help>
                   仕込み: {sceneName(item.plantedSceneId)} ／ 思い出された場面: {item.recalledSceneIds.length}件 ／ 回収:{' '}
                   {sceneName(item.resolvedSceneId)} ／ 最後の言及から {item.scenesSinceLastMention} 場面
@@ -2140,7 +2074,7 @@ function SharedContextExecution({
   };
   return (
     <Group title="AIに渡す内容の確認" label="AIに渡す内容の確認">
-      <Help>推論は実行せず、渡す内容だけを確認します。ローカル推論を使うときはAI連携のパネルを開いてください。</Help>
+      <Help>推論は実行せず、渡す内容だけを確認します。ローカル推論を使うときはAIに依頼のパネルを開いてください。</Help>
       <ChoiceField label="視点" value={scope} onChange={e => setScope(e.target.value as typeof scope)}>
         {(Object.keys(SCOPE_LABELS) as Array<keyof typeof SCOPE_LABELS>).map(key => (
           <option key={key} value={key}>

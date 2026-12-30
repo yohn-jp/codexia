@@ -1,4 +1,11 @@
-import type { BrowserEditorDocument, BrowserModuleContext, ModuleStatus, SnapshotId, UiContribution } from '@codexia/contracts';
+import type {
+  BrowserEditorDocument,
+  BrowserModuleContext,
+  ModuleStatus,
+  SnapshotId,
+  SubjectReference,
+  UiContribution,
+} from '@codexia/contracts';
 import { WorkspaceContribution } from '../contributions/ContributionHost';
 import type { WorkspacePanel } from '../workspace/contracts';
 import { panelGroupLabels } from '../workspace/labels';
@@ -20,6 +27,8 @@ export function availableModulePanels({
   listDocuments,
   resolveDocumentPath,
   mountProposalMarker,
+  openSubject,
+  entityRequest,
 }: {
   items: UiContribution[];
   contributions: UiContribution[];
@@ -38,6 +47,8 @@ export function availableModulePanels({
   listDocuments?: BrowserModuleContext['listDocuments'];
   resolveDocumentPath?: BrowserModuleContext['resolveDocumentPath'];
   mountProposalMarker?: BrowserModuleContext['mountProposalMarker'];
+  openSubject?: (subject: SubjectReference) => void;
+  entityRequest?: { readonly entityId: string };
 }): WorkspacePanel[] {
   return items.map(item => {
     // Local inference belongs to the placed project panel, not to the active manuscript revision.
@@ -80,6 +91,8 @@ export function availableModulePanels({
             listDocuments={listDocuments}
             resolveDocumentPath={resolveDocumentPath}
             mountProposalMarker={mountProposalMarker}
+            openSubject={openSubject}
+            entityRequest={item.id === 'story.inspector' ? entityRequest : undefined}
           />
         ) : (
           <p>作品を選択してください。</p>

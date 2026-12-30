@@ -7,9 +7,11 @@ import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
 import {
   createOAuthWritingFixture,
+  createWorkFromLibrary,
   expectDeviceDraft,
   expectServerSaved,
   manuscriptEditor,
+  openLibrary,
   readManuscriptMarkdown,
   replaceManuscript,
   useLayoutControl,
@@ -135,13 +137,6 @@ async function openReview(page: Page) {
 
 async function returnToEditor(page: Page) {
   await useLayoutControl(page, '執筆');
-}
-
-async function openProjectCreator(page: Page) {
-  const outline = page.locator('[data-workspace-panel="outline"]');
-  const disclosure = outline.locator('.pg-library-create');
-  if (!(await disclosure.evaluate(element => (element as HTMLDetailsElement).open))) await disclosure.locator('summary').click();
-  return outline.getByLabel('作品名');
 }
 
 test('[TEST-CORE-002-001] desktop native author review keeps approval separate from apply and preserves the manuscript', async ({
@@ -671,12 +666,8 @@ test('project switch fences a late unified-feed response and withdrawn author sc
     await expect(page.locator('[data-workspace-panel="outline"]')).toBeVisible();
     await expect(manuscriptEditor(page)).toBeVisible();
     const targetTitle = `切替先 ${crypto.randomUUID()}`;
-    await (await openProjectCreator(page)).fill(targetTitle);
-    await page
-      .locator('[data-workspace-panel="outline"]')
-      .locator('.pg-library-create')
-      .getByRole('button', { name: persistenceLabels.create, exact: true })
-      .click();
+    await openLibrary(page);
+    await createWorkFromLibrary(page, targetTitle);
     await expect(page.locator('body')).toContainText(targetTitle);
   } finally {
     release();

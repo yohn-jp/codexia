@@ -1,4 +1,4 @@
-import type { BrowserEditorDocument, BrowserModuleContext } from '@codexia/contracts';
+import type { BrowserEditorDocument, BrowserModuleContext, SubjectReference } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
 import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
 import type { ChangeSet, DocumentRevisionSummary, Document as ProjectDocument } from '@codexia/persistence-contracts';
@@ -18,19 +18,18 @@ import {
 import { createPortal, flushSync } from 'react-dom';
 import { api } from '../api';
 import type { AuthoringEvent } from '../application/authoring-coordinator';
-import { parseApplicationLocation } from '../application/navigation';
+import { helpPath, LIBRARY_PATH, parseApplicationLocation } from '../application/navigation';
 import { selectPersistenceSaveProjection } from '../application/persistence-save-machine';
 import type { ActiveDocument as PersistenceActiveDocument } from '../application/persistence-save-state';
 import { shouldProtectBeforeUnload } from '../application/unload-protection';
 import { JobInbox } from '../components/JobInbox';
-import { ThemeControl } from '../components/ThemeControl';
+import { ThemeControl, useThemeSetting } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
 import type { EvidenceRangeRequest, ManuscriptInputHandle } from '../editor/ManuscriptInput';
 import { loadTypographySettings } from '../editor/typography';
 import { useWorkAccess } from '../session-access';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
 import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../styles.css';
-import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
 import { themeVars } from '../theme.css';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -61,7 +60,7 @@ import { ConflictPanel } from './panels/ConflictPanel';
 import { EditorActions } from './panels/EditorActions';
 import { EditorColumn, ManuscriptSection } from './panels/EditorColumn';
 import { EditorNotices } from './panels/EditorNotices';
-import { EvidenceSection, KnowledgePanel, KnowledgeSection, type NodeEvidenceTarget } from './panels/KnowledgePanel';
+import { EvidenceSection, KnowledgePanel, KnowledgeSection, type NodeEvidenceTarget, type StorySurface } from './panels/KnowledgePanel';
 import { LibraryPanel, type LibraryPanelHandle } from './panels/LibraryPanel';
 import { type EvidenceJump, ManuscriptView } from './panels/ManuscriptView';
 import { type OutlinePanelHandle, OutlinePanelSection } from './panels/OutlinePanelSection';
@@ -74,6 +73,7 @@ import { ProposalMarker, ProposalReadStatus, type SubjectMarkerMount, SubjectPro
 import { usePendingProposals } from './proposals/usePendingProposals';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage } from './saveMessages';
+import { useSubjectHub } from './subject/useSubjectHub';
 import { useWorkspaceJournal } from './use-workspace-journal';
 import { useWorkspaceSelection } from './use-workspace-selection';
 import {
@@ -97,7 +97,6 @@ import { useReadingDictionary } from './useReadingDictionary';
 import { useRevisionHistory } from './useRevisionHistory';
 import { useVocabulary, vocabularyDraft } from './useVocabulary';
 import { useWorkCreation } from './useWorkCreation';
-import { useWorkTransfer } from './useWorkTransfer';
 
 type ActiveDocument = PersistenceActiveDocument<WorkspaceEvidence>;
 
@@ -113,11 +112,14 @@ function inlineVarName(variable: `var(--${string})`): `--${string}` {
 export function PersistenceWorkspace({
   coordinator,
   onSignOut,
+  onLeaveWork,
   sessionBlocked = false,
 }: {
   /** The Authoring Coordinator of this author scope. Created and disposed by the Composition Root. */
   coordinator: WorkspaceAuthoringCoordinator;
   onSignOut: () => void;
+  /** The screen may show another address; the manuscript is already protected and closed. */
+  onLeaveWork: (workPath: string) => void;
   sessionBlocked?: boolean;
 }) {
   const uniqueElementId = useId();
@@ -127,8 +129,7 @@ export function PersistenceWorkspace({
   const pageWasHiddenRef = useRef(false);
   const [typography, setTypography] = useState(loadTypographySettings);
 
-  const [theme, setTheme] = useState(loadThemeMode);
-  const [themeError, setThemeError] = useState('');
+  const { theme, themeError, changeTheme } = useThemeSetting();
   const [explicitRouteDocumentId, setExplicitRouteDocumentId] = useState(() => {
     const route = parseApplicationLocation(window.location.href);
     return route?.mode === mode ? (route.resource?.sceneId ?? '') : '';
@@ -257,7 +258,7 @@ export function PersistenceWorkspace({
     setEvidenceJump,
     requestPanel,
   });
-  const { reflectSelection, commitSelection, selectProject } = useWorkspaceSelection({
+  const { reflectSelection, commitSelection, selectProject, navigateAway } = useWorkspaceSelection({
     mode,
     authorScope,
     coordinator,
@@ -273,7 +274,9 @@ export function PersistenceWorkspace({
     setReading,
     refreshOutline: outline.refresh,
     resetOutline: () => outline.view.reset(),
+    onLeaveWork,
   });
+  const goHome = useCallback(() => void navigateAway(LIBRARY_PATH), [navigateAway]);
   const project = projects.find(candidate => candidate.id === projectId) ?? null;
   const documentEvidence = useDocumentEvidence(
     coordinator,
@@ -317,6 +320,11 @@ export function PersistenceWorkspace({
     knowledgeBrowse,
   );
   const { selectedNode } = knowledge;
+  const hub = useSubjectHub(projectId, knowledge);
+  // The Story entity the author asked to edit; a new object is a new request.
+  const [entityRequest, setEntityRequest] = useState<{ projectId: string; entityId: string }>();
+  // The reference document of the manuscript term that opened the subject, kept for that subject only.
+  const [termTarget, setTermTarget] = useState<{ projectId: string; nodeId: string; path: string }>();
   const selectedNodeEvidence =
     selectedNode && knowledge.linkedEvidence ? visibleNodeEvidence(knowledge.linkedEvidence, selectedNode.id) : null;
   const selectedDocument = documents.find(candidate => candidate.id === documentId) ?? null;
@@ -365,15 +373,9 @@ export function PersistenceWorkspace({
   }, [activeDocument, documentOutline, outlineReadyProject, project]);
   const libraryHandle = useRef<LibraryPanelHandle>(null);
   const outlineHandle = useRef<OutlinePanelHandle>(null);
-  const openCreation = useCallback(
-    (kind: 'project' | 'document') => {
-      requestPanel({
-        id: 'outline',
-        getFocusTarget: () => (kind === 'project' ? libraryHandle : outlineHandle).current?.openCreation(),
-      });
-    },
-    [requestPanel],
-  );
+  const openCreation = useCallback(() => {
+    requestPanel({ id: 'outline', getFocusTarget: () => outlineHandle.current?.openCreation() });
+  }, [requestPanel]);
   // Display-only wording of the last failed save. Whether a save failed is the machine's fact.
   const [saveFailureDetail, setSaveFailureDetail] = useState<{
     identity: { projectId: string; documentId: string };
@@ -572,11 +574,6 @@ export function PersistenceWorkspace({
     [coordinator],
   );
 
-  const transfer = useWorkTransfer(
-    coordinator,
-    { projectId, documentId, project },
-    { protectTransition, setPageError, upsertProject: library.upsert, closeActiveDocument, commitSelection, setDocumentId, setProjectId },
-  );
   const creation = useWorkCreation(
     coordinator,
     { project, canCreateDocument, documents, projectIdRef },
@@ -820,6 +817,21 @@ export function PersistenceWorkspace({
     },
     [navigateReference],
   );
+  const openSubject = (subject: SubjectReference): void => {
+    if (coordinator.isSessionBlocked() || !subject.id || (subject.kind !== 'knowledge' && subject.kind !== 'story')) return;
+    hub.open(subject);
+    requestPanel({ id: 'inspector' });
+  };
+  // A manuscript term of a Knowledge node shows that subject beside the manuscript; its document stays one step away.
+  const openManuscriptTerm = (path: string, termId?: string): void => {
+    const knowledgeId = termId?.startsWith('knowledge-') ? termId.slice('knowledge-'.length) : '';
+    if (!knowledgeId) {
+      handleTermNavigate(path);
+      return;
+    }
+    setTermTarget({ projectId, nodeId: knowledgeId, path });
+    openSubject({ kind: 'knowledge', id: knowledgeId });
+  };
   const openTermCandidate = (text: string): void => {
     const current = coordinator.readSession();
     if (!project || current?.document.projectId !== project.id || coordinator.isSessionBlocked()) return;
@@ -885,12 +897,9 @@ export function PersistenceWorkspace({
     <LibraryPanel
       idPrefix={uniqueElementId}
       projectId={projectId}
-      project={project}
       library={library}
-      loading={loading}
-      creation={creation}
-      transfer={transfer}
       selectProject={selectProject}
+      openLibrary={goHome}
       handle={libraryHandle}
     >
       {project !== null && (
@@ -953,10 +962,6 @@ export function PersistenceWorkspace({
         journalError={journalError}
         onRetryJournal={journalRecoverable ? retryJournal : undefined}
         project={project}
-        projectId={projectId}
-        projectCount={projects.length}
-        libraryPageReady={library.pageReady}
-        libraryPageLoading={library.pageLoading}
         openDocumentMissingFromOutline={openDocumentMissingFromOutline}
         missingExplicitRouteDocument={missingExplicitRouteDocument}
         outlineReadyProject={outlineReadyProject}
@@ -1008,7 +1013,7 @@ export function PersistenceWorkspace({
             readingRef={readingRef}
             resolveTerms={moduleFeature.resolveTerms}
             moduleSnapshot={moduleSnapshot}
-            onTermNavigate={handleTermNavigate}
+            onTermNavigate={openManuscriptTerm}
             onRegisterTerm={openTermCandidate}
             onSaveExpression={openVocabulary}
             onCursorPositionChange={reportCursorPosition}
@@ -1073,6 +1078,21 @@ export function PersistenceWorkspace({
           focusTarget: () => (reading ? readingRef.current : editorRef.current) ?? undefined,
         }
       : undefined;
+  const storyAvailable = workspaceContributions(contributions, modules).some(item => item.id === 'story.inspector');
+  const storySurface: StorySurface | null = storyAvailable
+    ? {
+        snapshot: moduleSnapshot,
+        sceneOpener: scene => {
+          const manuscript = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
+          const path = manuscript ?? (documentsById.has(scene.id) ? `documents/${scene.id}.md` : undefined);
+          return path ? () => handleTermNavigate(path) : null;
+        },
+        onEdit: entityId => {
+          setEntityRequest({ projectId, entityId });
+          requestPanel({ id: 'module:story.inspector' });
+        },
+      }
+    : null;
   const knowledgePanel = (
     <KnowledgePanel>
       <KnowledgeSection
@@ -1091,6 +1111,11 @@ export function PersistenceWorkspace({
         documentEvidence={documentEvidence}
         onReturnToManuscript={manuscriptDestination ? () => workspaceCommands.current?.focusDestination('editor') : undefined}
         openNodeEvidence={openNodeEvidence}
+        hub={hub}
+        story={storySurface}
+        termReference={
+          termTarget?.projectId === projectId && termTarget.nodeId === knowledge.nodeId ? () => handleTermNavigate(termTarget.path) : null
+        }
       />
       <EvidenceSection
         coordinator={coordinator}
@@ -1157,7 +1182,10 @@ export function PersistenceWorkspace({
       return null;
     const documentPath = `documents/${current.document.id}.md`;
     if (read.document?.path !== documentPath || read.document.revision !== current.revision.sha256) return null;
+    const selectedText = editorRef.current?.getSelection()?.text;
     return {
+      unsaved: current.markdown !== current.revision.markdown,
+      ...(selectedText ? { selectedText } : {}),
       sceneId: current.document.id,
       documentPath,
       documentRevision: current.revision.id,
@@ -1223,6 +1251,8 @@ export function PersistenceWorkspace({
       return target ? target.title : target;
     },
     navigateDocument: navigateReference,
+    openSubject,
+    entityRequest: entityRequest?.projectId === projectId ? entityRequest : undefined,
     listDocuments: () => documentScopeOptions([...documentsById.values()]),
     resolveDocumentPath: async documentId => {
       if (!documentsById.has(documentId) || !moduleSnapshot) throw new Error('この作品の文書が見つかりません。');
@@ -1333,6 +1363,8 @@ export function PersistenceWorkspace({
             document.body,
           )}
         <DesktopShell
+          onHome={goHome}
+          onHelp={() => void navigateAway(helpPath())}
           header={
             <>
               <h1 className={visuallyHidden}>作品ワークスペース</h1>
@@ -1345,33 +1377,18 @@ export function PersistenceWorkspace({
                   disabled={!projectId || !moduleSnapshot}
                   title={
                     !projectId
-                      ? '作品を選択するとAI連携を開けます'
+                      ? '作品を選択するとAIに依頼できます'
                       : !moduleSnapshot
                         ? '作品情報を準備しています'
-                        : 'ローカルLLMと外部MCPの接続設定を開く'
+                        : '開いている原稿についてAIへの依頼を組み立てる'
                   }
-                  onClick={() => requestPanel({ id: assistantPanel.id, getFocusTarget: panel => panel })}
                 >
-                  AI連携
+                  AIに依頼
                 </Button>
               )}
               <JobInbox sessionBlocked={sessionBlocked} />
               <ProposalReadStatus onOpenList={() => requestPanel({ id: 'review', getFocusTarget: panel => panel })} />
-              <ThemeControl
-                mode={theme}
-                placement="header"
-                error={themeError}
-                onChange={next => {
-                  setTheme(next);
-                  applyThemeMode(next);
-                  try {
-                    persistThemeMode(next);
-                    setThemeError('');
-                  } catch {
-                    setThemeError('外観設定をこのブラウザーへ保存できませんでした。');
-                  }
-                }}
-              />
+              <ThemeControl mode={theme} placement="header" error={themeError} onChange={changeTheme} />
               <Button
                 type="button"
                 tone="chrome"

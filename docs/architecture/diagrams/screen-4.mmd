@@ -1,5 +1,5 @@
 flowchart TD
-    OPEN["作品ライブラリ"] --> LIST["ownerの作品を照会"]
+    OPEN["マイライブラリ /desktop/"] --> LIST["ownerの作品を照会"]
     LIST --> STATE{"正常に取得できた?"}
     STATE -->|いいえ| RETRY["DB/権限/通信を区別して再試行"]
     STATE -->|はい・空| EMPTY["最初の作品を作成"]

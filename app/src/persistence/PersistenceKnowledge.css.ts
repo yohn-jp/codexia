@@ -30,6 +30,7 @@ export const nested = style({
   borderRadius: '0',
   background: themeVars.paper,
   boxShadow: 'none',
+  selectors: { '&[hidden]': { display: 'none' } },
 });
 
 export const heading = style({ margin: '0 0 10px', font: `500 15px/1.5 ${themeVars.manuscriptSerif}` });

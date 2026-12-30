@@ -50,7 +50,7 @@ STATEMENT: >>>
 | URL | 利用主体と入口契約 | APIで必須の認可 |
 | --- | --- | --- |
 | `/` | ANONのWeb入口。現行のstart画面はDesktopのみを選択し、`/desktop/`を開く。旧保存値のMobile選択はDesktopへ移行 | 画面入口は認証不要。APIの作者権限は別に検証 |
-| `/desktop/*` | Ownerの作品・原稿・Knowledge/レビューを表示。Access保護 | OWNER-SESSIONによるOWNER-API / project-object authorization |
+| `/desktop/*` | マイライブラリ（`/desktop/`）、利用ガイド（`/desktop/help/`）、作品・原稿・Knowledge/レビューを表示。Access保護 | OWNER-SESSIONによるOWNER-API / project-object authorization |
 | `/mobile/*` | 旧Ionic React Mobile authoringのURL。製品の入口とせず、互換を維持しない | 有効な作者APIは引き続きOWNER-APIで認可。Native iOSは別アプリ入口・同じAPI認可 |
 | `/oauth/login` | 有効なsigned OAuth requestを持つ利用者の認証入口 | OWNER-SESSION、Passkeyかリンク済みOIDC |
 | `/oauth/consent` | 登録済みclient/scopeの許可または拒否 | OWNER-SESSION、same-origin、認可要求の検証 |

@@ -180,6 +180,12 @@ const passThrough: ValueSchema = {
   },
 };
 const entityIdInput = declaredInput(z.looseObject({ id: requiredText.describe('Story entity ID from list_entities') }));
+const backlinkInput = declaredInput(
+  z.looseObject({
+    id: requiredText.describe('Story entity ID from list_entities'),
+    includeManuscripts: z.boolean().default(true).describe('false omits references made by manuscripts and never reads manuscript text'),
+  }),
+);
 const sceneFilterInput = declaredInput(z.looseObject({ sceneId: z.string().optional().describe('Limit the result to this scene ID') }));
 const metadataPatch = z.record(z.string(), z.unknown()).describe('Entity fields to set; null removes a field');
 const baseRevision = z.string().optional();
@@ -1088,7 +1094,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       return { entities: snapshot.entities.size, links: snapshot.links.length };
     }),
     defineStoryAction('story.entities.list', read, declaredInput(z.strictObject(storyEntityListShape)), async (input, context) => {
-      const story = await readStorySnapshot(context.reader, { includeManuscripts: input.type !== 'character' });
+      const story = await readStorySnapshot(context.reader, { includeManuscripts: input.includeManuscripts && input.type !== 'character' });
       const entities = [...story.entities.values()]
         .filter(entity => (!input.type || entity.type === input.type) && (!input.tag || entity.tags?.includes(input.tag)))
         .sort(compareEntityListOrder);
@@ -1152,14 +1158,20 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.entities.backlinks',
       read,
-      entityIdInput,
-      async (input, context) => getBacklinks({ ...(await readStorySnapshot(context.reader)), toId: input.id }).data,
+      backlinkInput,
+      async (input, context) =>
+        getBacklinks({
+          ...(await readStorySnapshot(context.reader, { includeManuscripts: input.includeManuscripts })),
+          toId: input.id,
+        }).data,
     ),
     defineStoryAction(
       'story.entities.appearances',
       read,
       entityIdInput,
-      async (input, context) => getEntityAppearances({ ...(await readStorySnapshot(context.reader)), entityId: input.id }).data,
+      // Appearances come from scene metadata alone.
+      async (input, context) =>
+        getEntityAppearances({ ...(await readStorySnapshot(context.reader, { includeManuscripts: false })), entityId: input.id }).data,
     ),
     defineStoryAction('story.entities.voice-patterns', read, entityIdInput, async (input, context) => {
       const story = await readStorySnapshot(context.reader);

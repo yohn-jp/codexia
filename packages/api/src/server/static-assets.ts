@@ -92,7 +92,7 @@ export async function serveStatic(
   const uiPath = uiMatch?.[2] ?? '';
   const uiEntry =
     ui &&
-    /^(?:(?:|library|writing|reading|inspection|review|tools|settings)\/?|projects\/(?!\.{1,2}(?:\/|$))[^/\\]+(?:\/scenes\/(?!\.{1,2}(?:\/|$))[^/\\]+)?\/?)$/u.test(
+    /^(?:(?:|library|writing|reading|inspection|review|tools|settings)\/?|help(?:\/(?!\.{1,2}(?:\/|$))[^/\\]+)?\/?|projects\/(?!\.{1,2}(?:\/|$))[^/\\]+(?:\/scenes\/(?!\.{1,2}(?:\/|$))[^/\\]+)?\/?)$/u.test(
       uiPath,
     );
   let file = files[path] ?? (publicReaderPath ? files['/'] : undefined);

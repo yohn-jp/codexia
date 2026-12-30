@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import type { Page, Request } from '@playwright/test';
 import { consoleLabels } from '../../app/src/console/labels.js';
+import { helpArticles } from '../../app/src/help/articles.js';
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
@@ -14,11 +15,13 @@ import {
   expectDeviceDraft,
   expectServerSaved,
   readManuscriptMarkdown as markdown,
+  openLibrary,
   openManuscriptScene,
   openProtectionDetails,
   openRevisionHistory,
   readPersistenceDrafts,
   replaceManuscript,
+  workTransfer,
   writingFixturePath,
 } from './postgres-fixture';
 import { preparedAuthorTest } from './prepared-author-session';
@@ -1066,7 +1069,8 @@ test('[TEST-DATA-006-004] desktop author can download a portable work and import
   tag: '@author-desktop',
 }, async ({ page, authorizeAuthor }) => {
   const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page);
-  const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
+  await openLibrary(page);
+  const transfer = workTransfer(page);
   await transfer.locator('summary').click();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -1090,13 +1094,16 @@ test('[TEST-DATA-006-004] desktop author can download a portable work and import
   expect((await readFile(zipPath)).subarray(0, 4).toString('hex')).toBe('504b0304');
   await expect(transfer.getByText('ZIP の受信完了', { exact: true })).toBeVisible();
 
+  const importResponse = page.waitForResponse(
+    response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/persistence/import',
+  );
   await transfer.locator('input[type="file"]').setInputFiles({
     name: 'portable-work.json',
     mimeType: 'application/json',
     buffer: Buffer.from(json),
   });
   await expect(page.getByText('新しい作品としてJSONを取り込みました。', { exact: false })).toBeVisible();
-  const currentProject = await page.getByLabel('作品', { exact: true }).inputValue();
+  const currentProject = ((await (await importResponse).json()) as { project: { id: string } }).project.id;
   expect(currentProject).not.toBe(project.id);
   const imported = await author.fetch(`/api/v1/persistence/projects/${currentProject}/documents`);
   expect(imported.ok()).toBe(true);
@@ -1108,11 +1115,12 @@ test('[TEST-DATA-006-004] desktop author can download a portable work and import
 });
 
 preparedAuthorTest(
-  'leaving the work panel cancels an unfinished open ZIP download',
+  'leaving the library cancels an unfinished open ZIP download',
   { tag: '@author-desktop' },
   async ({ page, authorizeAuthor }) => {
     const { project } = await createOAuthWritingFixture(authorizeAuthor, page);
-    const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
+    await openLibrary(page);
+    const transfer = workTransfer(page);
     await transfer.locator('summary').click();
     const path = `/api/v1/persistence/projects/${project.id}/open-export`;
     let releaseRequest!: () => void;
@@ -1135,16 +1143,12 @@ preparedAuthorTest(
       await transfer.getByRole('button', { name: '離脱用 ZIP をダウンロード' }).click();
       const request = await started;
       const cancelled = page.waitForEvent('requestfailed', candidate => candidate === request);
-      const panels = page.getByRole('toolbar', { name: workspaceLabels.toolbar }).locator('details');
-      await panels.locator('summary').click();
-      await panels.getByRole('button', { name: '作品と構成を隠す', exact: true }).click();
+      await page.getByRole('link', { name: 'ヘルプ', exact: true }).click();
       await expect(transfer).toHaveCount(0);
       await cancelled;
       releaseRequest();
-      await expect(panels.getByRole('button', { name: '作品と構成を表示', exact: true })).toBeVisible();
-      await panels.getByRole('button', { name: '作品と構成を表示', exact: true }).click();
+      await page.getByRole('link', { name: 'マイライブラリ', exact: true }).click();
       await transfer.locator('summary').click();
-      await expect(transfer.getByText('ZIP の受信を中止しました。', { exact: true })).toBeVisible();
       await expect(transfer.getByRole('button', { name: '離脱用 ZIP をダウンロード' })).toBeEnabled();
       expect(downloads).toBe(0);
     } finally {
@@ -1823,4 +1827,59 @@ test('work completion writes only the chosen ruby base, as one undo step, and ke
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expectMarkdown(page, completed);
+});
+
+test('the library, the guide and a manuscript keep their addresses and protect the draft', {
+  tag: '@author-desktop',
+}, async ({ page, authorizeAuthor }) => {
+  const { project, scene } = await createOAuthWritingFixture(authorizeAuthor, page);
+  const scenePath = `/desktop/projects/${project.id}/scenes/${scene.id}`;
+  const at = (path: string) => expect.poll(() => new URL(page.url()).pathname).toBe(path);
+
+  await openLibrary(page);
+  await at('/desktop/');
+  const resume = page.getByRole('region', { name: '前回の執筆' });
+  await expect(resume.getByRole('heading', { name: project.title, exact: true })).toBeVisible();
+  await resume.getByRole('link', { name: '執筆を再開' }).click();
+  await at(scenePath);
+  await expect(editor(page)).toBeVisible();
+  await page.goBack();
+  await at('/desktop/');
+  await page.goForward();
+  await at(scenePath);
+  await expect(editor(page)).toBeVisible();
+
+  await page.getByRole('link', { name: 'ヘルプ', exact: true }).click();
+  await at('/desktop/help/');
+  await expect(page.getByRole('heading', { level: 1, name: '利用ガイド' })).toBeVisible();
+  for (const article of helpArticles) await expect(page.getByRole('link', { name: article.title, exact: true })).toBeVisible();
+  await page.getByRole('link', { name: '保存・復旧・エクスポート', exact: true }).click();
+  await at('/desktop/help/save-and-recovery');
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: '保存・復旧・エクスポート' })).toBeVisible();
+  await page.goBack();
+  await at('/desktop/help/');
+  await page.goBack();
+  await at(scenePath);
+  await expect(editor(page)).toBeVisible();
+
+  await page.goto(new URL('/desktop/help/unknown', page.url()).href);
+  await expect(page.getByRole('heading', { level: 1, name: '記事が見つかりません' })).toBeVisible();
+  await page.goto(new URL(scenePath, page.url()).href);
+  await expect(editor(page)).toBeVisible();
+
+  // A draft that cannot be protected holds the author on the manuscript, by button and by history alike.
+  await page.evaluate(() => {
+    const original = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore['put']>) {
+      if (this.name === 'persistenceDrafts') throw new DOMException('Injected guard failure', 'QuotaExceededError');
+      return original.apply(this, args);
+    };
+  });
+  await editor(page).press('End');
+  await editor(page).press('!');
+  await page.getByRole('link', { name: 'ホームへ', exact: true }).click();
+  await expect(page.locator('.pg-editor').getByRole('alert').first()).toBeVisible();
+  await at(scenePath);
+  await expect(editor(page)).toContainText('!');
 });

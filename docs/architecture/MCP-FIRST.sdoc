@@ -27,7 +27,7 @@ Codexiaは原稿と創作知識、構造化検索、決定論的な検証、提�
 
 サーバーからの LLM API 呼び出しは禁止する。iOSの作者向けアプリ内AI支援は端末内で実行する。[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-on-device-intelligence, 端末内推論と検索]が実行経路を所有する。Desktopのローカル推論中継をiOSに拡張せず、外部MCPにiOSの推論実行面を公開しない。生成結果に業務上の書込み権限を与えない。Station は推論先の資格情報を保持せず、モデル管理、課金、推論キューを提供しない。Assistant の決定論的な分析と、出典を確認できるプロンプトの生成は、推論を使わずに利用できる。
 
-[Issue #1795](https://github.com/yohn-jp/codexia/issues/1795) のローカル推論は Desktop の任意機能とする。作者はブラウザで 127.0.0.1 のポートを指定し、OpenAI 互換 API への接続を確認してモデルを選ぶ。画面と MCP は同じ作品の `assistant.context.prompt.preview` から得た指示と本文を、同じブラウザ内クライアントで処理する。接続先、認証情報、モデルは外部クライアントから指定できない。応答はテキストとして扱い、変更には従来の提案と作者承認を必要とする。
+[Issue #1795](https://github.com/yohn-jp/codexia/issues/1795) のローカル推論は Desktop の任意機能とする。作者はブラウザで 127.0.0.1 のポートを指定し、OpenAI 互換 API への接続を確認してモデルを選ぶ。画面と MCP は同じ作品の `assistant.context.prompt.preview` から得た指示と本文を、同じブラウザ内クライアントで処理する。このactionは `continuation` と `revision` も作者の視点に限って受け付け、`story.context.package` の目的別packageと欠落を同じ予算で使う。`revision` の選択範囲は保存済み本文に含まれる場合だけ受け付ける。画面はこの2用途を使い、`run_local_inference` の入力は変えない。接続先、認証情報、モデルは外部クライアントから指定できない。応答はテキストとして扱い、変更には従来の提案と作者承認を必要とする。
 
 Desktopのローカル推論の接続契約は、OpenAI 互換 API の最小部分に限る。接続先は常に `http://127.0.0.1:{port}/v1` とし、リダイレクトを追わず、Cookie と Referrer を送らない。`GET /v1/models` の `data[].id` からモデルを選び、`POST /v1/chat/completions` に `model`、`messages`（system と user の各 1 件）、`stream: true` を送り、`text/event-stream` の `choices[0].delta.content` を `[DONE]` まで受け取る。`Authorization: Bearer` は作者がブラウザーで入力した API キーがある場合だけ付ける。サンプリング、思考の制御、ツール呼び出しは指定せず、この契約を満たすサーバーであればモデルと推論基盤を問わない。Codexia 本体は特定のモデルや Unsloth に依存しない。参照構成（Unsloth と Gemma 4 12B QAT）の取得元、リビジョン、起動値は `deploy/local-inference/profile.json`、導入・起動・更新の手順は同ディレクトリの README を正本とし、ここには複製しない。
 

@@ -444,3 +444,26 @@ test('the prompt question is limited to 4000 code points, as the MCP input alrea
   assert.doesNotThrow(() => inputSchema.parse(input('𠮷'.repeat(4000))));
   assert.throws(() => inputSchema.parse(input('𠮷'.repeat(4001))), { code: 'invalid_input' });
 });
+
+test('writing purposes request the author package with its gaps under a purpose budget', async () => {
+  const preview = getAction(createAssistantActions(), 'assistant.context.prompt.preview');
+  const input = { sceneId: 'sc-a', scope: 'author', purpose: 'continuation', question: '続きを書いて', maxTokens: 8192 };
+  const requested: unknown[] = [];
+  const result = await preview.invoke(
+    input,
+    context({
+      async invoke(id, value) {
+        if (id === 'story.context.package') {
+          requested.push(value);
+          return { ok: true, snapshot, data: { parts: [], omitted: 0, gaps: [{ code: 'no-next-scene' }] } };
+        }
+        return { ok: true, snapshot, data: { snapshot, counts: [10, 20], counter: { exact: false } } };
+      },
+    }),
+  );
+  assert.equal(result.ok, true, result.ok ? undefined : result.error.message);
+  assert.deepEqual(requested, [{ sceneId: 'sc-a', scope: 'author', budget: 16384, purpose: 'continuation' }]);
+  if (result.ok) assert.deepEqual(JSON.parse((result.data as { prompt: string }).prompt).gaps, [{ code: 'no-next-scene' }]);
+  assert.throws(() => preview.inputSchema.parse({ ...input, scope: 'reader' }), { code: 'invalid_input' });
+  assert.throws(() => preview.inputSchema.parse({ ...input, selectedText: '文' }), { code: 'invalid_input' });
+});

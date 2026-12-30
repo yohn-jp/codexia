@@ -1,0 +1,182 @@
+/**
+ * The user guide shipped with the Desktop frontend. This file is its only source: a change to a feature updates the
+ * article that names it in the same pull request. An article names only operations the screens actually offer and
+ * says when an operation depends on a permission or an enabled module.
+ */
+export interface HelpArticle {
+  readonly slug: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly sections: readonly { readonly heading: string; readonly body: readonly string[] }[];
+  readonly related: readonly string[];
+}
+
+export const helpArticles: readonly HelpArticle[] = [
+  {
+    slug: 'first-work',
+    title: '最初の作品と執筆再開',
+    summary: '作品を作り、書き始め、次に続きから開くまで。',
+    sections: [
+      {
+        heading: '作品を作る',
+        body: [
+          'マイライブラリの「作品を作成」で作品名を入力します。作成した作品が開くので、「最初の文書を作成」から書き始めます。',
+          '作品の作成は、所有者と、作成を許可された利用者だけが行えます。',
+        ],
+      },
+      {
+        heading: '続きから書く',
+        body: [
+          'このブラウザーで最後に開いた原稿は、マイライブラリの上部に「執筆を再開」として表示します。',
+          'カーソルの位置は、本文が前回から変わっていない場合にだけ復元します。',
+        ],
+      },
+    ],
+    related: ['outline-and-import', 'save-and-recovery'],
+  },
+  {
+    slug: 'outline-and-import',
+    title: '作品・章・場面と取り込み',
+    summary: '構成を作り、既存の原稿を取り込む。',
+    sections: [
+      {
+        heading: '構成を作る',
+        body: [
+          '「作品と構成」の「巻・章・シーンを追加」で、巻、章、シーン、ノートを作ります。作品の直下にも文書を置けます。',
+          '文書名は「構成を検索」で絞り込めます。作品の切り替えは作品の選択欄かマイライブラリで行います。',
+        ],
+      },
+      {
+        heading: '取り込みと持ち出し',
+        body: [
+          'マイライブラリの「作品のエクスポート・インポート」で、作品JSONと離脱用ZIPを取り込めます。既存の作品は上書きせず、新しい作品になります。',
+          '離脱用ZIPの取り込みは作品名・目次・現在の原稿だけが対象で、完全な復元ではありません。',
+          '持ち出し（エクスポート）には、その作品を公開できる権限が必要です。',
+        ],
+      },
+    ],
+    related: ['first-work', 'save-and-recovery'],
+  },
+  {
+    slug: 'writing',
+    title: '日本語入力・ルビ・ショートカット',
+    summary: 'ルビと傍点の指定、記号の挿入、ショートカットの登録。',
+    sections: [
+      {
+        heading: 'ルビと傍点',
+        body: [
+          '本文で文字を選択し、書式の操作から「ルビ」または「傍点」を指定します。指定は1行の中で行います。',
+          '日本語入力の変換中は、画面の移動や切り替えを保留します。',
+        ],
+      },
+      {
+        heading: '記号と定型文',
+        body: [
+          '原稿の「記号と定型文」から挿入できます。よく使う項目はお気に入りや自作の項目にできます。',
+          'ショートカットは Alt または Alt+Shift と英数字の組み合わせを項目ごとに登録します。ブラウザーが使う組み合わせは登録できません。',
+        ],
+      },
+    ],
+    related: ['knowledge', 'save-and-recovery'],
+  },
+  {
+    slug: 'knowledge',
+    title: '人物・設定・根拠',
+    summary: '知識を登録し、本文の根拠と結び付ける。',
+    sections: [
+      {
+        heading: '知識を登録する',
+        body: ['「知識と根拠」で人物や用語などの候補を保存します。本文で選んだ語からも候補を作れます。'],
+      },
+      {
+        heading: '根拠を結び付ける',
+        body: [
+          '保存済みの本文を選択して「選択範囲を本文の根拠にする」を実行し、知識に結び付けます。',
+          '本文が変わった根拠は、現在の位置を再確認するまで確定扱いしません。',
+        ],
+      },
+    ],
+    related: ['search-and-analysis', 'proposals'],
+  },
+  {
+    slug: 'search-and-analysis',
+    title: '検索・解析',
+    summary: '作品内を探し、原稿を解析する。',
+    sections: [
+      {
+        heading: '使える機能',
+        body: [
+          '文書名の検索は「作品と構成」で常に使えます。',
+          '意味検索、文章診断、日本語解析などのパネルは、この環境で有効なモジュールのものだけがパネル一覧に表示されます。表示されないパネルは利用できません。',
+        ],
+      },
+      {
+        heading: '結果の扱い',
+        body: ['解析結果は指摘や候補であり、原稿を自動では書き換えません。作品を更新した後は、もう一度実行して確認してください。'],
+      },
+    ],
+    related: ['knowledge', 'external-and-local-ai'],
+  },
+  {
+    slug: 'external-and-local-ai',
+    title: '外部AI・ローカルAI',
+    summary: 'MCPクライアントの登録と、ローカル推論の設定。',
+    sections: [
+      {
+        heading: '外部AI（MCP）',
+        body: [
+          '接続するクライアントは、所有者は「認証とセキュリティ」、追加の利用者は画面上部の「外部AI」から登録します。',
+          '登録時に許可する作品と権限を選びます。直接反映を許可していない操作は、提案として作者の承認を待ちます。',
+        ],
+      },
+      {
+        heading: 'ローカルAI',
+        body: [
+          '原稿を開いた画面の「AI連携」から、ローカルLLMの接続を設定します。「AI連携」は、AI連携モジュールが有効な環境にだけ表示されます。',
+        ],
+      },
+    ],
+    related: ['proposals', 'search-and-analysis'],
+  },
+  {
+    slug: 'proposals',
+    title: '提案と承認',
+    summary: 'AIや解析の提案を確認して反映する。',
+    sections: [
+      {
+        heading: '確認して反映する',
+        body: [
+          '「提案レビュー」パネルで変更の前後を確認します。提案を閲覧しただけでは原稿は変わりません。',
+          '承認と反映には、その作品の承認権限が必要です。反映後はRevision履歴から元の版を確認できます。',
+        ],
+      },
+    ],
+    related: ['external-and-local-ai', 'save-and-recovery'],
+  },
+  {
+    slug: 'save-and-recovery',
+    title: '保存・復旧・エクスポート',
+    summary: '保存状態の見方、下書きの復旧、版の復元。',
+    sections: [
+      {
+        heading: '保存状態',
+        body: [
+          '原稿の上の保存状態で、作品への保存と、このブラウザーの下書きを区別して確認できます。',
+          'ブラウザーのデータを削除すると、作品へ保存していない下書きは失われます。',
+        ],
+      },
+      {
+        heading: '復旧と版の復元',
+        body: [
+          '保存できなかった下書きや競合がある原稿を開くと、比較してどちらを使うか選べます。',
+          'Revision履歴から過去の版を復元すると、新しいRevisionになり、過去の内容は残ります。',
+        ],
+      },
+      {
+        heading: '持ち出し',
+        body: ['エクスポートはマイライブラリで行います。このブラウザーだけにある下書きは含まれないので、先に保存を確認してください。'],
+      },
+    ],
+    related: ['first-work', 'outline-and-import'],
+  },
+];

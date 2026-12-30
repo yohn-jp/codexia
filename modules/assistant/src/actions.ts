@@ -21,6 +21,7 @@ import { defineModuleAction, moduleActionInputError, parseRecord, validateModule
 import { readStorySnapshot, type StoryEntity } from '@codexia/module-story';
 import YAML from 'yaml';
 import { z } from 'zod';
+import { isWritingPurpose, promptBudget, SHARED_PROMPT_PURPOSES } from './ai-tasks.js';
 import { type AspectId, normalizeAspectIds, runDeterministicAspectReview } from './aspect-review.js';
 import { buildContinuationContext, buildContinuationRetrievalQuery, normalizeContinuationRetrievalHits } from './continuation-context.js';
 import {
@@ -346,28 +347,56 @@ function revisionList(files: readonly StoryFile[], extra: FileRevision[] = []): 
   return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
 }
 
+/** A selected passage is only meaningful for a revision. */
+function parseSelectedText(value: unknown, purpose: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (purpose !== 'revision') throw moduleActionInputError('selectedText is only accepted for revision');
+  return parseString(value, 'selectedText', 20_000);
+}
+
+/** Every request reads the saved manuscript, so a passage that exists only in the editor is refused. */
+async function assertSavedSelection(context: ModuleActionContext, sceneId: string, selectedText: string): Promise<void> {
+  const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
+  if (!sceneContext(story, sceneId).body.includes(selectedText))
+    throw codeError('assistant_selection_stale', 'The selected text is not in the saved manuscript');
+}
+
 function parseSharedContextRequest(value: unknown) {
   const raw = parseRecord(value, 'shared context request', 'invalid_input');
   const sceneId = parseString(raw.sceneId, 'sceneId', 256);
   const scope = raw.scope;
   if (scope !== 'author' && scope !== 'character' && scope !== 'reader') throw moduleActionInputError('Invalid context scope');
   const characterId = scope === 'character' ? parseString(raw.characterId, 'characterId', 256) : undefined;
-  const purpose = raw.purpose;
-  if (purpose !== 'setting-qa' && purpose !== 'continuation-options' && purpose !== 'first-read-reaction')
-    throw moduleActionInputError('Invalid context purpose');
+  const purpose = SHARED_PROMPT_PURPOSES.find(item => item === raw.purpose);
+  if (!purpose) throw moduleActionInputError('Invalid context purpose');
+  if (isWritingPurpose(purpose) && scope !== 'author')
+    throw moduleActionInputError(`${purpose} reads author material and needs the author scope`);
+  const selectedText = parseSelectedText(raw.selectedText, purpose);
   const question = parseString(raw.question, 'question', ASSISTANT_QUESTION_MAX_LENGTH);
   const maxTokens = raw.maxTokens ?? 4096;
   if (typeof maxTokens !== 'number' || !Number.isSafeInteger(maxTokens) || maxTokens < 512 || maxTokens > 32768)
     throw moduleActionInputError('Invalid token budget');
-  return { sceneId, scope, ...(characterId ? { characterId } : {}), purpose, question, maxTokens };
+  return {
+    sceneId,
+    scope,
+    ...(characterId ? { characterId } : {}),
+    purpose,
+    question,
+    maxTokens,
+    ...(selectedText ? { selectedText } : {}),
+  };
 }
 async function sharedContextPrompt(input: RecordValue, context: ModuleActionContext) {
   const request = parseSharedContextRequest(input);
+  const writing = isWritingPurpose(request.purpose) ? request.purpose : undefined;
+  if (request.selectedText) await assertSavedSelection(context, request.sceneId, request.selectedText);
+  const { budget } = promptBudget(request.purpose, request.maxTokens);
   const result = await context.invoke('story.context.package', {
     sceneId: request.sceneId,
     scope: request.scope,
     ...('characterId' in request ? { characterId: request.characterId } : {}),
-    budget: Math.min(200000, request.maxTokens * 3),
+    budget,
+    ...(writing ? { purpose: writing } : {}),
   });
   if (!result.ok) throw codeError(result.error.code, result.error.message);
   if (snapshotKey(result.snapshot) !== snapshotKey(context.reader.snapshot)) throw codeError('stale_source', 'Context snapshot changed');
@@ -414,8 +443,10 @@ async function sharedContextPrompt(input: RecordValue, context: ModuleActionCont
     purpose: request.purpose,
     scope: request.scope,
     question: request.question,
+    ...(request.selectedText ? { selection: request.selectedText } : {}),
     context: parts,
     omitted: data.omitted,
+    ...(writing ? { gaps: data.gaps } : {}),
   });
   const counted = await invokeData(context, 'nlp.countTokens', { texts: [system, prompt] });
   if (!counted.snapshot || snapshotKey(counted.snapshot as SnapshotId) !== snapshotKey(context.reader.snapshot))
@@ -440,6 +471,7 @@ async function sharedContextPrompt(input: RecordValue, context: ModuleActionCont
     tokenExact: counter.exact === true,
     ...sources,
     previewDigest: binding,
+    budget,
     snapshot: context.reader.snapshot,
   };
 }
@@ -1481,12 +1513,24 @@ export function createAssistantActions(): ModuleAction[] {
         const budget = raw.budget === undefined ? 12000 : raw.budget;
         if (typeof budget !== 'number' || !Number.isSafeInteger(budget) || budget < 128 || budget > 200000)
           throw new TypeError('Invalid context budget');
-        return { sceneId, scope, ...(characterId ? { characterId } : {}), budget };
+        const purpose = raw.purpose;
+        if (purpose !== undefined && !(isWritingPurpose(purpose) && scope === 'author')) throw new TypeError('Invalid context purpose');
+        const selectedText = parseSelectedText(raw.selectedText, purpose);
+        return {
+          sceneId,
+          scope,
+          ...(characterId ? { characterId } : {}),
+          budget,
+          ...(purpose ? { purpose } : {}),
+          ...(selectedText ? { selectedText } : {}),
+        };
       },
       async (input, context) => {
         // The same Story action is available to MCP through the existing action registry.
         // No model, provider, or external transfer participates in this preview.
-        const result = await context.invoke('story.context.package', input);
+        const { selectedText, ...packageInput } = input;
+        if (typeof selectedText === 'string') await assertSavedSelection(context, String(input.sceneId), selectedText);
+        const result = await context.invoke('story.context.package', packageInput);
         if (!result.ok) throw codeError(result.error.code, result.error.message);
         if (snapshotKey(result.snapshot) !== snapshotKey(context.reader.snapshot))
           throw codeError('stale_source', 'Context snapshot changed');

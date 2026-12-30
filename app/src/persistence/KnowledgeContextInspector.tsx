@@ -30,6 +30,7 @@ import {
 import { persistenceLabels } from './labels';
 import { ProposalMarker } from './proposals/SubjectProposals';
 import type { EvidenceRevisionIdentity } from './saved-evidence';
+import type { SubjectTab } from './subject/subject';
 
 type Modality = 'fact' | 'belief' | 'disclosure' | 'hypothesis';
 type PersistenceDocuments = Awaited<ReturnType<typeof api.persistenceDocuments>>['documents'];
@@ -103,7 +104,15 @@ export function KnowledgeContextInspector({
   onNodeUpdate,
   draft = emptyKnowledgeDraft,
   onDraftChange,
+  tab,
+  onOpenNode,
+  storyOptions,
 }: {
+  /** The face shown. The others stay mounted, so their open disclosures and previews are kept. */
+  tab: SubjectTab;
+  onOpenNode: (node: KnowledgeNode) => void;
+  /** Story entities the author can choose to associate, when the Story module is available. */
+  storyOptions: readonly { id: string; label: string }[];
   node: KnowledgeNode;
   nodes: KnowledgeNode[];
   documentId?: string;
@@ -313,7 +322,7 @@ export function KnowledgeContextInspector({
 
       {detail != null && (
         <div className={styles.body}>
-          <section className={styles.section} aria-labelledby={`${uniqueElementId}-kci-aliases-heading`}>
+          <section hidden={tab !== 'overview'} className={styles.section} aria-labelledby={`${uniqueElementId}-kci-aliases-heading`}>
             <div className={styles.sectionHeading}>
               <div className={styles.headingCopy}>
                 <p className={styles.kicker}>表記</p>
@@ -434,7 +443,7 @@ export function KnowledgeContextInspector({
             </details>
           </section>
 
-          <section className={styles.section} aria-labelledby={`${uniqueElementId}-kci-relation-heading`}>
+          <section hidden={tab !== 'relations'} className={styles.section} aria-labelledby={`${uniqueElementId}-kci-relation-heading`}>
             <div className={styles.sectionHeading}>
               <div className={styles.headingCopy}>
                 <p className={styles.kicker}>1 hop · 取得済みデータ</p>
@@ -448,6 +457,7 @@ export function KnowledgeContextInspector({
               nodes={nodes}
               relations={detail.relations}
               actionsDisabled={busy || !canEdit}
+              onOpenNode={onOpenNode}
               onStatusChange={(relation, status) => void relationSave(relation, status)}
             />
             <details className="kci__edit-disclosure">
@@ -533,20 +543,22 @@ export function KnowledgeContextInspector({
             </details>
           </section>
 
-          <KnowledgeEvidenceList
-            nodeId={node.id}
-            items={linked}
-            documentLabels={documentLabels}
-            documentsLoading={documentsLoading}
-            documentsError={documentsError}
-            documentId={documentId}
-            revisionId={revisionId}
-            clean={clean}
-            selectedEvidenceId={selectedEvidenceId}
-            onOpenEvidence={onOpenEvidence}
-          />
+          <div hidden={tab !== 'appearances'}>
+            <KnowledgeEvidenceList
+              nodeId={node.id}
+              items={linked}
+              documentLabels={documentLabels}
+              documentsLoading={documentsLoading}
+              documentsError={documentsError}
+              documentId={documentId}
+              revisionId={revisionId}
+              clean={clean}
+              selectedEvidenceId={selectedEvidenceId}
+              onOpenEvidence={onOpenEvidence}
+            />
+          </div>
 
-          <section className={styles.section} aria-labelledby={`${uniqueElementId}-kci-assertions-heading`}>
+          <section hidden={tab !== 'facts'} className={styles.section} aria-labelledby={`${uniqueElementId}-kci-assertions-heading`}>
             <div className={styles.sectionHeading}>
               <div className={styles.headingCopy}>
                 <p className={styles.kicker}>作中事実と視点</p>
@@ -569,6 +581,9 @@ export function KnowledgeContextInspector({
                         {knowledgeStatusLabel(assertion.status)}
                       </p>
                       <ProposalMarker subject={{ kind: 'assertion', id: assertion.id }} label={statementText || '命題'} />
+                      {Object.keys(assertion.narrativeTime ?? {}).length > 0 && (
+                        <p className={styles.meta}>時点: {JSON.stringify(assertion.narrativeTime)}</p>
+                      )}
                       <FactEditor
                         canEdit={canEdit}
                         key={`fact:${projectId}:${assertion.id}:${assertion.version}`}
@@ -780,7 +795,11 @@ export function KnowledgeContextInspector({
             </details>
           </section>
 
-          <details className={`kci__edit-disclosure ${styles.section}`} aria-labelledby={`${uniqueElementId}-kci-merge-heading`}>
+          <details
+            hidden={tab !== 'overview'}
+            className={`kci__edit-disclosure ${styles.section}`}
+            aria-labelledby={`${uniqueElementId}-kci-merge-heading`}
+          >
             <summary>知識を統合</summary>
             <div className={styles.sectionHeading}>
               <div className={styles.headingCopy}>
@@ -893,9 +912,25 @@ export function KnowledgeContextInspector({
             )}
           </details>
 
-          <details className={styles.technicalAssociation}>
+          <details hidden={tab !== 'overview'} className={styles.technicalAssociation}>
             <summary className={styles.technicalAssociationSummary}>Storyとの明示的な関連付け（詳細）</summary>
             <p className={styles.guidance}>IDを手入力する詳細操作です。同名の知識からStory実体を推定しません。</p>
+            {storyOptions.length > 0 && (
+              <label className={styles.field}>
+                Storyの項目から選ぶ
+                <Select
+                  value={storyOptions.some(option => option.id === storyEntityId) ? storyEntityId : ''}
+                  onChange={event => setStoryEntityId(event.target.value)}
+                >
+                  <option value="">関連付けなし</option>
+                  {storyOptions.map(option => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            )}
             <label className={styles.field}>
               Story entity ID
               <TextInput value={storyEntityId} onChange={event => setStoryEntityId(event.target.value)} />
