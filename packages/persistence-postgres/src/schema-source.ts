@@ -93,7 +93,7 @@ export async function releaseSchemaFingerprint(read: Parameters<typeof readMigra
   return (await releaseSchemaIdentity(read)).fingerprint;
 }
 
-export function directoryReader(directory: string): (name: string) => Promise<string | undefined> {
+export function directoryReader(directory: string = schemaDirectory): (name: string) => Promise<string | undefined> {
   return async name => {
     try {
       return await readFile(path.join(directory, name), 'utf8');
