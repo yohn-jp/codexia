@@ -44,8 +44,8 @@ import {
   type RevisionId,
   replayDocumentTextChanges,
   type SaveDocumentCommand,
-  STORY_ARTIFACTS,
   SCRATCH_CHANGESET_SOURCE,
+  STORY_ARTIFACTS,
   STORY_CHANGESET_SOURCE,
   storyDocumentId,
   storyMetadata,
@@ -54,7 +54,7 @@ import {
   type UpdateDocumentCommand,
 } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
-import { assertDocumentTitle, canonicalJson, fail, hash, pid, rethrowHierarchyConflict, stableId, isJsonValue } from './core-primitives.js';
+import { assertDocumentTitle, canonicalJson, fail, hash, isJsonValue, pid, rethrowHierarchyConflict, stableId } from './core-primitives.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 import type { SnapshotLifecycle } from './snapshot-lifecycle.js';
 import { snapshotFile } from './snapshot-reader.js';

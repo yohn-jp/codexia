@@ -163,44 +163,11 @@ async function createRuntime(cacheDirectory) {
 }
 
 function actionHost(store, projectId, reader) {
-  const passThrough = {
-    parse(value) {
-      return value;
-    },
-  };
   return {
     projectId,
     reader,
     signal: new AbortController().signal,
     access: 'owner',
-    actions: [
-      {
-        module: 'core',
-        action: {
-          id: 'core.proposals.get',
-          effect: 'read',
-          inputSchema: passThrough,
-          outputSchema: passThrough,
-          async invoke(input, context) {
-            const proposalId = input?.proposalId;
-            if (typeof proposalId !== 'string') throw new TypeError('proposalId is required');
-            const proposal = await store.getProposal(projectId, proposalId);
-            if (!proposal) throw Object.assign(new Error('Proposal not found'), { code: 'PROPOSAL_NOT_FOUND' });
-            return { ok: true, snapshot: context.reader.snapshot, data: { proposal } };
-          },
-        },
-      },
-    ],
-    async propose(operations, evidence, proposalId, signal) {
-      if (signal?.aborted) throw Object.assign(new Error('Acceptance proposal was cancelled'), { code: 'action_cancelled' });
-      return store.propose(projectId, {
-        id: proposalId ?? `p06_${randomUUID().replaceAll('-', '')}`,
-        snapshot: reader.snapshot,
-        operations,
-        source: 'module',
-        ...(evidence ? { evidence } : {}),
-      });
-    },
     async proposeChangeSet(moduleId, input) {
       return store.proposeModuleChange(moduleId, reader.snapshot, input, { actorId: 'p06-synthetic-owner' });
     },
@@ -211,21 +178,6 @@ function actionData(result, name, reader) {
   assert.equal(result.ok, true, `${name} failed: ${JSON.stringify(result.error)}`);
   assert.deepEqual(result.snapshot, reader.snapshot, `${name} must report the Core-pinned snapshot`);
   return result.data;
-}
-
-function proposalFor(result, name) {
-  const proposal = result.proposals?.[0] ?? result.data?.proposal;
-  assert.ok(proposal && Array.isArray(proposal.operations) && proposal.operations.length > 0, `${name} did not return a Core proposal`);
-  assert.equal(proposal.source, 'module');
-  return proposal;
-}
-
-async function approveAndApply(store, projectId, proposal) {
-  const operationIds = proposal.operations.map(operation => operation.id);
-  await store.approve(projectId, { proposalId: proposal.id, operationIds, authorScope: 'p06-synthetic-owner' });
-  const receipts = [];
-  for (const operation of proposal.operations) receipts.push(await store.apply(projectId, operation));
-  return receipts;
 }
 
 /** The single Native ChangeSet an action registered, with its planned operations. */
@@ -463,9 +415,7 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
       voice.warnings.some(warning => warning.issue === 'unexpected-first-person' && warning.basis === 'profile' && warning.found === '俺'),
     );
 
-    const proposals = [];
     const changes = [];
-    const appliedReceipts = [];
     const assertCurrentUnchanged = async (paths, beforeReader) => {
       const unchangedReader = await currentReader(store, project.id);
       assert.deepEqual(
@@ -587,16 +537,15 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     assert.deepEqual(sourceNcs.diagnostics, { before: null, after: null });
     const sourceSubmitResult = await runtime.invokeAction('story', 'story.changes.propose', sourceNcs, host);
     const sourceSubmit = actionData(sourceSubmitResult, 'story.changes.propose formatted NCS', reader);
-    const sourceCoreProposal = proposalFor(sourceSubmitResult, 'story.changes.propose formatted NCS');
+    const sourceChange = await changeSetFor(fixture.persistence, project.id, sourceSubmitResult, 'story.changes.propose formatted NCS');
     assert.equal(sourceSubmit.changeSetId, sourceNcs.id, 'the emitted source NarrativeChangeSet is accepted by Story submission');
-    assert.ok(
-      sourceCoreProposal.operations.some(operation =>
-        operation.writes.some(write => write.path === 'manuscript/vol-one/ch-one/sc-three.md'),
-      ),
+    assert.deepEqual(
+      sourceChange.operations.map(operation => operation.type),
+      ['document.save'],
     );
     await assertCurrentUnchanged(['manuscript/vol-one/ch-one/sc-three.md'], reader);
-    proposals.push(sourceCoreProposal);
-    appliedReceipts.push(...(await approveAndApply(store, project.id, sourceCoreProposal)));
+    changes.push(sourceChange);
+    await approveAndApplyChangeSet(fixture.persistence, project.id, sourceChange);
     reader = await currentReader(store, project.id);
     host = actionHost(store, project.id, reader);
 
@@ -635,11 +584,9 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     reader = await currentReader(store, project.id);
     host = actionHost(store, project.id, reader);
 
-    assert.equal(changes.length, 4);
+    assert.equal(changes.length, 5);
     for (const change of changes)
       assert.equal((await fixture.persistence.read(r => r.getChangeSet(project.id, change.id))).status, 'applied');
-    for (const proposal of proposals)
-      assert.equal((await store.listProposals(project.id)).find(status => status.proposal.id === proposal.id)?.state, 'applied');
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'all NLP and diagnostics workers have exited before Core reconnect');
     await runtime.disable('speaker');
     await runtime.disable('story');
@@ -684,19 +631,12 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
       appliedVersion,
       'a new Core instance reconnects to the same durable PostgreSQL project revision',
     );
-    const rebuiltStatuses = await store.listProposals(project.id);
     for (const change of changes)
       assert.equal(
         (await persistence.read(r => r.getChangeSet(project.id, change.id))).status,
         'applied',
         `applied ChangeSet ${change.id} remains durable after Core reconnect`,
       );
-    for (const proposal of proposals) {
-      const rebuilt = rebuiltStatuses.find(status => status.proposal.id === proposal.id);
-      assert.ok(rebuilt, `applied proposal ${proposal.id} remains durable after Core reconnect`);
-      assert.equal(rebuilt.state, 'applied');
-      assert.deepEqual(new Set(rebuilt.appliedOperationIds), new Set(proposal.operations.map(operation => operation.id)));
-    }
 
     restartedRuntime = await createRuntime(join(root, 'runtime-cache-after'));
     host = actionHost(store, project.id, rebuiltReader);

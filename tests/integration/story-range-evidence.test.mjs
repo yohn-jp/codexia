@@ -234,39 +234,6 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
       { code: 'conflict' },
     );
     assert.equal((await persistence.read(db => db.getDocument(project.id, scene.id)))?.headRevisionId, headRevisionId);
-
-    const legacyReader = await core.reader(project.id);
-    const legacyBase = await legacyReader.read(manuscriptPath);
-    const legacyOperation = {
-      id: `legacy-${randomUUID()}`,
-      generation: 0,
-      projectId: project.id,
-      baseProjectVersion: legacyReader.snapshot.projectVersion,
-      effect: 'manuscript',
-      reads: [{ path: manuscriptPath, revision: legacyBase.revision }],
-      writes: [{ path: manuscriptPath, revision: legacyBase.revision, content: 'Legacy full-document proposal' }],
-      message: 'Legacy Story proposal',
-    };
-    const legacyProposalId = `legacy-${randomUUID()}`;
-    await persistence.transaction(tx =>
-      tx.saveModuleRecord({
-        projectId: project.id,
-        moduleId: 'core.authority.proposals',
-        key: `proposal:${legacyProposalId}`,
-        value: {
-          proposal: { id: legacyProposalId, snapshot: legacyReader.snapshot, operations: [legacyOperation], source: 'module' },
-          state: 'approved',
-          approvedOperationIds: [legacyOperation.id],
-          approvedByOperationId: { [legacyOperation.id]: 'legacy-owner' },
-          applications: [],
-          appliedOperationIds: [],
-          stale: false,
-        },
-        expectedVersion: null,
-      }),
-    );
-    await core.apply(project.id, legacyOperation);
-    assert.equal((await core.readSceneSnapshot(project.id, 's1')).document.content, 'Legacy full-document proposal');
   } finally {
     await persistence.close();
   }

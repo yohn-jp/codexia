@@ -59,10 +59,7 @@ interface ModuleRead {
 const NO_MODULES: ModuleStatus[] = [];
 const NO_CONTRIBUTIONS: UiContribution[] = [];
 
-export function useModules(
-  coordinator: WorkspaceAuthoringCoordinator,
-  key: ModuleFeatureKey,
-): ModuleFeature {
+export function useModules(coordinator: WorkspaceAuthoringCoordinator, key: ModuleFeatureKey): ModuleFeature {
   const { projectId, authorScope, documentId, revisionId, sessionBlocked } = key;
   // The identity of the revalidation a snapshot was read for. A revalidation advances it, so the snapshot of the
   // earlier one is not offered until the read that follows. It names a read; it is not a request to read.

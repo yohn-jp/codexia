@@ -132,7 +132,7 @@ export function MountedContribution({
     navigateDocument,
     listDocuments,
     resolveDocumentPath,
-      onNativeChangeSetProposed,
+    onNativeChangeSetProposed,
     refresh,
   });
   useLayoutEffect(() => {
@@ -144,7 +144,7 @@ export function MountedContribution({
       navigateDocument,
       listDocuments,
       resolveDocumentPath,
-          onNativeChangeSetProposed,
+      onNativeChangeSetProposed,
       refresh,
     };
   }, [
@@ -155,7 +155,7 @@ export function MountedContribution({
     navigateDocument,
     listDocuments,
     resolveDocumentPath,
-      onNativeChangeSetProposed,
+    onNativeChangeSetProposed,
     refresh,
   ]);
   useLayoutEffect(() => {

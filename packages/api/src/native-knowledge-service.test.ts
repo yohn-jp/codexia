@@ -48,7 +48,7 @@ function nodeOperation(projectId: ProjectId, name: string, id = randomUUID() as 
 
 test('Knowledge browse cursors round trip the longest legal names with filter, project and version binding', async () => {
   const p = await project('knowledge-cursor');
-  const names = ['A' + '\u0001'.repeat(511), '𠮷'.repeat(512)];
+  const names = [`A${'\u0001'.repeat(511)}`, '𠮷'.repeat(512)];
   for (const name of names) {
     const query = Array.from(name).slice(0, 64).join('');
     const ids = [randomUUID(), randomUUID()] as KnowledgeNodeId[];
@@ -167,7 +167,6 @@ test('only author review reads include private Publishing ChangeSets and receipt
     invoke: unusedAccess,
     listActions: unusedAccess,
     linkedReader: unusedAccess,
-    propose: unusedAccess,
     runJob: unusedAccess,
   };
   const relevant = actions.find(action => action.id === 'core.changesets.list');
@@ -261,7 +260,6 @@ test('native proposal action replays the original PostgreSQL record under a newe
     invoke: unusedAccess,
     listActions: unusedAccess,
     linkedReader: unusedAccess,
-    propose: unusedAccess,
     runJob: unusedAccess,
   };
   const actions = createNativeKnowledgeActions({
@@ -855,28 +853,50 @@ test('project audit records committed owner changes, deduplicates native revisio
   assert.equal(delegatedRows.entries[0]?.actorId, 'verified-owner');
   assert.equal(delegatedRows.entries[0]?.clientId, 'fixture-client');
   assert.equal(delegatedRows.entries[0]?.afterVersion, p.version + 5);
-  const snapshot = (await core.observe(p.id)).snapshot;
-  const operation: import('@codexia/contracts').ChangeOperation = {
-    id: randomUUID(),
+  // A stored Core proposal receipt from an earlier release stays part of the read-only audit history.
+  const storeApplied = (proposalId: string, application: import('@codexia/persistence-contracts').JsonObject, createdBy?: object) =>
+    persistence.transaction(tx =>
+      tx.saveModuleRecord({
+        projectId: p.id,
+        moduleId: 'core.authority.proposals',
+        key: `proposal:${proposalId}`,
+        expectedVersion: null,
+        value: JSON.parse(
+          JSON.stringify({
+            proposal: {
+              id: proposalId,
+              snapshot: { projectId: p.id, projectVersion: p.version + 5 },
+              source: 'author',
+              operations: [{ id: application.operationId, message: 'audit fixture', writes: [{ content: 'private core notes' }] }],
+            },
+            state: 'applied',
+            approvedOperationIds: [application.operationId],
+            appliedOperationIds: [application.operationId],
+            applications: [application],
+            stale: false,
+            createdBy,
+          }),
+        ),
+      }),
+    );
+  const proposalId = randomUUID();
+  const receipt = {
+    operationId: randomUUID(),
     generation: 1,
-    projectId: p.id,
-    baseProjectVersion: snapshot.projectVersion,
-    effect: 'metadata',
-    reads: [],
-    writes: [{ path: 'notes/audit.md', revision: null, content: 'private core notes' }],
-    message: 'audit fixture',
+    projectVersion: p.version + 6,
+    revisions: [],
+    operationDigest: 'a'.repeat(64),
+    appliedAt: new Date().toISOString(),
+    appliedBy: 'verified-owner',
+    beforeProjectVersion: p.version + 5,
   };
-  const proposal = { id: randomUUID(), snapshot, source: 'author' as const, operations: [operation] };
-  await core.propose(p.id, proposal, undefined, { subject: 'proposer-a', clientId: 'client-x' });
-  await core.approve(p.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'verified-owner' });
-  const receipt = await core.apply(p.id, operation);
-  assert.ok(receipt.appliedAt);
+  await storeApplied(proposalId, receipt, { subject: 'proposer-a', clientId: 'client-x' });
   const coreRows = (await invoke('persistence_project_audit_get', { projectId: p.id }, undefined))
     .body as import('@codexia/persistence-contracts').ProjectAuditPage;
   assert.equal(coreRows.entries.length, 6);
   assert.equal(coreRows.entries[0]?.operation, 'core.proposal.apply');
   assert.equal(coreRows.entries[0]?.actorId, 'verified-owner');
-  assert.equal(coreRows.entries[0]?.proposalId, proposal.id);
+  assert.equal(coreRows.entries[0]?.proposalId, proposalId);
   assert.deepEqual(coreRows.entries[0]?.proposer, { actorId: 'proposer-a', clientId: 'client-x' });
   assert.ok(!JSON.stringify(coreRows).includes('private core notes'));
   // An untrusted idempotency key resembling an applied Core operation must not hide a verified owner edit.
@@ -899,45 +919,13 @@ test('project audit records committed owner changes, deduplicates native revisio
   assert.equal(newProjectRows.entries[0]?.operation, 'project.create');
   assert.equal(newProjectRows.entries[0]?.beforeVersion, null);
   assert.equal(newProjectRows.entries[0]?.afterVersion, 1);
-  // Simulate a pre-audit Core receipt by removing only the new metadata from an actual applied document operation.
-  const documentId = (created.body as { document: { id: string } }).document.id;
-  const legacySnapshot = (await core.observe(p.id)).snapshot;
-  const path = `documents/${documentId}.md`;
-  const file = await (await core.reader(p.id, legacySnapshot)).read(path);
-  assert.ok(file);
-  const legacyOperation: import('@codexia/contracts').ChangeOperation = {
-    id: randomUUID(),
-    generation: 1,
-    projectId: p.id,
-    baseProjectVersion: legacySnapshot.projectVersion,
-    effect: 'manuscript',
-    reads: [{ path, revision: file.revision }],
-    writes: [{ path, revision: file.revision, content: 'historical core save' }],
-    message: 'legacy receipt fixture',
-  };
-  const legacyProposal = { id: randomUUID(), snapshot: legacySnapshot, source: 'author' as const, operations: [legacyOperation] };
-  await core.propose(p.id, legacyProposal);
-  await core.approve(p.id, { proposalId: legacyProposal.id, operationIds: [legacyOperation.id], authorScope: 'verified-owner' });
-  await core.apply(p.id, legacyOperation);
-  await persistence.transaction(async tx => {
-    const record = await tx.getModuleRecord(p.id, 'core.authority.proposals', `proposal:${legacyProposal.id}`);
-    assert.ok(record);
-    const value = structuredClone(record.value);
-    const applications = value.applications as import('@codexia/persistence-contracts').JsonObject[];
-    for (const application of applications) {
-      delete application.operationDigest;
-      delete application.appliedAt;
-      delete application.appliedBy;
-      delete application.beforeProjectVersion;
-    }
-    await tx.saveModuleRecord({ projectId: p.id, moduleId: record.moduleId, key: record.key, value, expectedVersion: record.version });
-  });
+  // A pre-audit Core receipt carries no actor, time or operation digest.
+  const legacyProposalId = randomUUID();
+  await storeApplied(legacyProposalId, { operationId: randomUUID(), generation: 1, projectVersion: p.version + 6, revisions: [] });
   const legacyRows = (await invoke('persistence_project_audit_get', { projectId: p.id }, undefined))
     .body as import('@codexia/persistence-contracts').ProjectAuditPage;
-  assert.equal(legacyRows.entries.length, 9, 'legacy receipts without a persisted operation digest are not inferred or hidden');
-  const uncertainEdits = legacyRows.entries.filter(row => row.source === 'edit-operation' && row.actorKind === 'unknown');
-  assert.equal(uncertainEdits.length, 1, 'the legacy edit remains visible without guessing the actor or relation');
-  const historical = legacyRows.entries.find(row => row.proposalId === legacyProposal.id);
+  assert.equal(legacyRows.entries.length, 8, 'legacy receipts without a persisted operation digest are not inferred or hidden');
+  const historical = legacyRows.entries.find(row => row.proposalId === legacyProposalId);
   assert.equal(historical?.occurredAt, null);
   assert.equal(historical?.actorKind, 'unknown');
   assert.equal(historical?.proposer, undefined);

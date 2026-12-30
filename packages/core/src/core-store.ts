@@ -18,7 +18,6 @@ import type {
 } from '@codexia/persistence-contracts';
 import { type AuthorReviewItem, ModuleProposals } from './module-proposals.js';
 import {
-  type CoauthorGrant,
   type CreateHierarchyInput,
   type HierarchyTarget,
   NativeChangeSets,

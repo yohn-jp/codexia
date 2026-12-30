@@ -332,9 +332,6 @@ function makeActionContext(
       return options.linkedReader(repositoryId);
     },
     signal: new AbortController().signal,
-    async propose() {
-      throw new Error('Story registers Native ChangeSets only');
-    },
     async proposeChangeSet(input) {
       const proposal: RegisteredProposal = {
         id: input.proposalId ?? `proposal-${(options.proposals?.length ?? 0) + 1}`,

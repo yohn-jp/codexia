@@ -5,9 +5,11 @@ import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page } from '@playwright/test';
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { workspaceLabels } from '../../app/src/workspace/labels.js';
+import { seedProjectFiles } from '../helpers/seed-project-files.mjs';
 import { type AuthorizeAuthor, type AuthorSession, test as base, expect } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
 import {
@@ -564,19 +566,9 @@ async function createWorkspaceFixture(author: AuthorSession): Promise<WorkspaceF
   return { project, scenes: [one, two], scene: one };
 }
 
-async function seedTermRegistry(author: AuthorSession, fixture: WorkspaceFixture): Promise<void> {
-  const { origin } = author;
-  const projectPath = `/api/projects/${fixture.project.id}`;
+async function seedTermRegistry(fixture: WorkspaceFixture): Promise<void> {
   const documentId = fixture.scenes[1].document.id;
-  const snapshotResponse = await author.fetch(`${projectPath}/snapshot?projection=editor&documentId=${encodeURIComponent(documentId)}`);
-  expect(snapshotResponse.ok()).toBe(true);
-  const snapshotRead = (await snapshotResponse.json()) as {
-    snapshot: { projectId: string; projectVersion: number };
-    document: { path: string; revision: string } | null;
-  };
   const targetPath = `documents/${documentId}.md`;
-  expect(snapshotRead.document?.path).toBe(targetPath);
-  const registryPath = 'meta/scriptorium/modules/search/terms.json';
   const terms = {
     schemaVersion: 1,
     terms: [
@@ -584,31 +576,14 @@ async function seedTermRegistry(author: AuthorSession, fixture: WorkspaceFixture
       { id: `lantern-${randomUUID()}`, canonical: 'Lantern Harbor', aliases: ['Lantern Bay'], targetPath },
     ],
   };
-  const operation = {
-    id: `terms-${randomUUID()}`,
-    generation: 1,
-    projectId: fixture.project.id,
-    baseProjectVersion: snapshotRead.snapshot.projectVersion,
-    effect: 'metadata',
-    reads: [{ path: registryPath, revision: null }],
-    writes: [{ path: registryPath, revision: null, content: JSON.stringify(terms) }],
-    message: 'Acceptance terminology registry',
-  };
-  const proposalId = `terms-proposal-${randomUUID()}`;
-  const proposal = await author.fetch(`${projectPath}/proposals`, {
-    method: 'POST',
-    headers: { Origin: origin },
-    data: { id: proposalId, snapshot: snapshotRead.snapshot, operations: [operation] },
-  });
-  expect(proposal.status()).toBe(201);
-  const approval = await author.fetch(`${projectPath}/approvals`, {
-    method: 'POST',
-    headers: { Origin: origin },
-    data: { proposalId, operationIds: [operation.id] },
-  });
-  expect(approval.status()).toBe(204);
-  const applied = await author.fetch(`${projectPath}/apply`, { method: 'POST', headers: { Origin: origin }, data: operation });
-  expect(applied.status()).toBe(201);
+  const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
+  assert.ok(databaseUrl, 'Browser acceptance requires its disposable PostgreSQL database');
+  const persistence = createPostgresPersistence(databaseUrl);
+  try {
+    await seedProjectFiles(persistence, fixture.project.id, { 'meta/scriptorium/modules/search/terms.json': JSON.stringify(terms) });
+  } finally {
+    await persistence.close();
+  }
 }
 
 async function openFixtureScene(
@@ -619,7 +594,7 @@ async function openFixtureScene(
 ): Promise<WorkspaceFixture & { author: AuthorSession }> {
   const initialAuthor = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
   const fixture = await createWorkspaceFixture(initialAuthor);
-  if (seedTerms) await seedTermRegistry(initialAuthor, fixture);
+  if (seedTerms) await seedTermRegistry(fixture);
   const scene = fixture.scenes[sceneIndex];
   assert.ok(scene);
   // Select by canonical project/document IDs. Several fixtures use the same

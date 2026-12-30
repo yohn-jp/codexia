@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import type { ChangeOperation, ChangeProposal, SnapshotId } from '@codexia/contracts';
 import { orderKeyAt } from '@codexia/contracts';
 import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
-import { type ChangeSet, type DocumentId, type EvidenceId, type JsonObject, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
+import { type ChangeSet, type DocumentId, type JsonObject, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import YAML from 'yaml';
 import { CoreError, CoreStore } from './index.js';

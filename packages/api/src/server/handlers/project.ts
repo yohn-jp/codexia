@@ -1,9 +1,7 @@
-import { randomBytes } from 'node:crypto';
-import type { ChangeOperation, ChangeProposal, ProposalEvidence, ProposalStatus, SnapshotId } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import type { ProjectId, ProjectPageCursor } from '@codexia/persistence-contracts';
 import { httpContractQueryDefault } from '../../http-contract.js';
-import { hasPermission, mayApplyOperations, permittedProjectIds } from '../../member-access.js';
+import { hasPermission, permittedProjectIds } from '../../member-access.js';
 import { decodeProjectPageCursor, encodeProjectPageCursor } from '../../project-pagination.js';
 import type { RecentActivityStore } from '../../recent-activity-store.js';
 import type { Handler } from '../handler-context.js';
@@ -11,13 +9,12 @@ import {
   httpFailure,
   isHttpFailure,
   isPostgresRevisionId,
-  isRecord,
   MAX_SNAPSHOT_BYTES,
   RECENT_ACTIVITY_ORDER_HEADER,
   requirePathParam,
 } from '../http-support.js';
 import type { ProjectAccess } from '../project-access.js';
-import { canReadProposalApplication, discloseProposalStatus } from '../receipt-read.js';
+import { discloseProposalStatus } from '../receipt-read.js';
 import { isVisibleProposal, optionalSnapshot, parseRecentActivityInput } from '../request-input.js';
 import { createScratch } from '../scratch.js';
 

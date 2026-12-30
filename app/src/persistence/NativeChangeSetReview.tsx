@@ -253,9 +253,7 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
   'scratch.file.save': {
     label: 'メモの保存',
     target: operation => operation.command.path,
-    fields: operation => [
-      { label: '内容', value: operation.command.encoding === 'base64' ? '添付ファイル' : operation.command.content },
-    ],
+    fields: operation => [{ label: '内容', value: operation.command.encoding === 'base64' ? '添付ファイル' : operation.command.content }],
   },
   'story.hierarchy.save': {
     label: '目次の設定',
@@ -507,9 +505,8 @@ export function NativeChangeSetReview({
             : (await api.nativeChangeSets(idProject, 100, signal)).changeSets;
           if (feed?.items.some(item => item.projectId !== idProject)) throw new Error('提案の作品スコープが一致しません。');
           const coreReviews =
-            feed?.items.filter(
-              (item): item is Extract<AuthorReviewFeedItem, { kind: 'core-proposal' }> => item.kind === 'core-proposal',
-            ) ?? [];
+            feed?.items.filter((item): item is Extract<AuthorReviewFeedItem, { kind: 'core-proposal' }> => item.kind === 'core-proposal') ??
+            [];
           return { changeSets, coreReviews };
         },
         approve: (idProject, id, version, signal) => api.approveNativeChangeSet(idProject, id, version, signal),
@@ -687,9 +684,7 @@ export function NativeChangeSetReview({
             <h3 className={styles.queueTitle}>過去の提案記録</h3>
             <span className={styles.queueCount}>{coreReviews.length}件</span>
           </div>
-          <p className={styles.coreFeedIntro}>
-            以前の方式で保存した提案の状態と適用receiptです。閲覧のみで、承認や適用はできません。
-          </p>
+          <p className={styles.coreFeedIntro}>以前の方式で保存した提案の状態と適用receiptです。閲覧のみで、承認や適用はできません。</p>
           <ul className={styles.coreList}>
             {coreReviews.map(item => {
               const operationCount = item.status.proposal.operations.length;

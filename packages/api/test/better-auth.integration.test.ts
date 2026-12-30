@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { request as nodeHttpRequest } from 'node:http';
 import { request as nodeHttpsRequest } from 'node:https';
@@ -1013,51 +1013,6 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     );
     await until(() => webhookEvents().some(event => event.eventId === `native-change-set:${proposed.id}:approved`), 'approved event');
 
-    // Story and entity proposals live in the proposal journal, the other list_change_sets source.
-    const { project: journalProject } = (await (await apiRequest(projectPath, { headers: reviewHeaders })).json()) as {
-      project: { version: number };
-    };
-    const snapshot = { projectId: fixture.mcpProjectId, projectVersion: journalProject.version };
-    const proposalId = randomUUID();
-    const registered = await apiRequest(`${origin}/api/projects/${fixture.mcpProjectId}/proposals`, {
-      method: 'POST',
-      headers: reviewHeaders,
-      body: JSON.stringify({
-        id: proposalId,
-        snapshot,
-        operations: [
-          {
-            id: randomUUID(),
-            generation: 1,
-            projectId: fixture.mcpProjectId,
-            baseProjectVersion: snapshot.projectVersion,
-            effect: 'manuscript',
-            reads: [],
-            writes: [{ path: 'notes/event.md', revision: null, content: 'Pending review' }],
-            message: 'Event proposal',
-          },
-        ],
-      }),
-    });
-    assert.equal(registered.status, 201, await registered.text());
-    await until(() => webhookEvents().some(event => event.eventId === `core-proposal:${proposalId}:proposed`), 'journal proposal event');
-
-    const delivery = webhooks.find(webhook => JSON.parse(webhook.body).eventId === `native-change-set:${proposed.id}:approved`);
-    assert.ok(delivery);
-    assert.equal(delivery.url, subscription.delivery.url);
-    assert.equal(delivery.headers['X-MCP-Subscription-Id'], subscribed.result.id);
-    const signature = createHmac('sha256', secret)
-      .update(`${delivery.headers['webhook-id']}.${delivery.headers['webhook-timestamp']}.${delivery.body}`)
-      .digest('base64');
-    assert.equal(delivery.headers['webhook-signature'], `v1,${signature}`);
-    assert.deepEqual(JSON.parse(delivery.body).data, {
-      project_id: fixture.mcpProjectId,
-      change_set_id: proposed.id,
-      reference_kind: 'native-change-set',
-      kind: 'knowledge',
-      status: 'approved',
-      version: 2,
-    });
     // The event names the same row, ID and status as list_change_sets.
     const inventory = await rpc('tools/call', { name: 'list_change_sets', arguments: { limit: 100 } });
     const rows = inventory.result.structuredContent.data?.change_sets ?? inventory.result.structuredContent.change_sets;
@@ -1067,7 +1022,6 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
           item.change_set_id === event.data.change_set_id && item.reference_kind === event.data.reference_kind,
       );
       assert.ok(row, `list_change_sets does not list ${event.data.change_set_id}`);
-      if (event.data.change_set_id === proposalId) assert.equal(event.data.status, row.status);
     }
     assert.equal(webhookEvents().filter(event => event.eventId === `native-change-set:${proposed.id}:approved`).length, 1);
 

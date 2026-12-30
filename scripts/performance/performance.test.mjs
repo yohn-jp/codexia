@@ -305,7 +305,7 @@ test('PostgreSQL author pipeline records receipts without manuscript Git process
     const result = await runWorker(new URL('./core.mjs', import.meta.url).pathname, [datasetPath, output, '1', 'mutation'], output, 30000);
     assert.equal(result.status, 'complete', JSON.stringify(result.error));
     assert.equal(result.execution.code, 0);
-    for (const name of ['document.save', 'proposal.create', 'proposal.approval', 'operation.apply.receipt', 'application.receipt.replay']) {
+    for (const name of ['document.save', 'changeset.create', 'changeset.approval', 'changeset.apply']) {
       const sample = result.samples.find(row => row.name === name);
       assert.ok(sample && sample.status === 'complete' && sample.ms > 0 && sample.counters.gitProcesses === 0, name);
     }

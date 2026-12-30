@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import { CoreStore } from '../../packages/core/src/index.js';
+import { seedProjectFiles } from '../helpers/seed-project-files.mjs';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
 import {
@@ -196,35 +197,14 @@ async function createReviewProject(
       );
     }
   }
-  const operation = {
-    id: randomUUID(),
-    generation: 0,
-    projectId: project.id,
-    baseProjectVersion: current.snapshot.projectVersion,
-    effect: 'structure',
-    reads: writes.map(({ path, revision }) => ({ path, revision })),
-    writes,
-    message: 'Seed Story and Speaker review data in PostgreSQL',
-  };
-  const proposalResponse = await author.fetch(`${origin}/api/projects/${encodeURIComponent(project.id)}/proposals`, {
-    method: 'POST',
-    headers: { Origin: origin },
-    data: { id: randomUUID(), snapshot: current.snapshot, operations: [operation] },
-  });
-  expect(proposalResponse.status(), await proposalResponse.text()).toBe(201);
-  const proposal = (await proposalResponse.json()) as { id: string };
-  const approvalResponse = await author.fetch(`${origin}/api/projects/${encodeURIComponent(project.id)}/approvals`, {
-    method: 'POST',
-    headers: { Origin: origin },
-    data: { proposalId: proposal.id, operationIds: [operation.id] },
-  });
-  expect(approvalResponse.status(), await approvalResponse.text()).toBe(204);
-  const applyResponse = await author.fetch(`${origin}/api/projects/${encodeURIComponent(project.id)}/apply`, {
-    method: 'POST',
-    headers: { Origin: origin },
-    data: operation,
-  });
-  expect(applyResponse.status(), await applyResponse.text()).toBe(201);
+  const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
+  if (!databaseUrl) throw new Error('Browser acceptance requires its disposable PostgreSQL database');
+  const persistence = createPostgresPersistence(databaseUrl);
+  try {
+    await seedProjectFiles(persistence, project.id, Object.fromEntries(writes.map(({ path, content }) => [path, content])));
+  } finally {
+    await persistence.close();
+  }
   const seededFiles = await readReviewFiles(project.id, [zukanPath, scenePath, manuscriptPath]);
   expect(seededFiles.get(zukanPath)).toContain('zukan-review-queue-item');
   expect(seededFiles.get(scenePath)).toContain('char-akari');

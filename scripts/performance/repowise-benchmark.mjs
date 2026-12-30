@@ -16,10 +16,6 @@ const methodSeries = [
   ['literal.search', 'searchSnapshot'],
   ['writing.statistics', 'writingStatsSnapshot'],
   ['mutation.snapshot.prepare', 'readSceneSnapshot'],
-  ['proposal.create', 'propose'],
-  ['proposal.approval', 'approve'],
-  ['operation.apply.receipt', 'apply'],
-  ['application.receipt.replay', 'apply'],
 ];
 
 function finite(value, label) {

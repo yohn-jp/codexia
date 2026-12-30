@@ -19,13 +19,6 @@ const invalidResponse = { status: 502, code: 'INVALID_RESPONSE' };
 test('generated browser responses accept exactly the canonical built-in module IDs', async t => {
   const respond = respondWith(t);
   const projectId = snapshot.projectId;
-  const proposal = (module: string) => ({
-    id: 'proposal-1',
-    snapshot,
-    source: 'module',
-    operations: [],
-    evidence: [{ id: 'evidence-1', snapshot, module, kind: 'test', paths: [], details: {} }],
-  });
   const modules = (id: string) => [{ id, availability: 'disabled', activeJobs: 0 }];
   const contributions = (id: string) => [
     {
@@ -46,17 +39,12 @@ test('generated browser responses accept exactly the canonical built-in module I
     assert.deepEqual(await api.modules(projectId), modules(id));
     respond(contributions(id));
     assert.deepEqual(await api.contributions(projectId), contributions(id));
-    const result = { ok: true, snapshot, data: {}, proposals: [proposal(id)] };
-    respond(result);
-    assert.deepEqual(await api.action(projectId, 'fixture.action', {}), result);
   }
 
   respond(modules('experimental'));
   await assert.rejects(api.modules(projectId), invalidResponse);
   respond(contributions('experimental'));
   await assert.rejects(api.contributions(projectId), invalidResponse);
-  respond({ ok: true, snapshot, data: {}, proposals: [proposal('experimental')] });
-  await assert.rejects(api.action(projectId, 'fixture.action', {}), invalidResponse);
 });
 
 test('Publishing actions can return a thin native ChangeSet reference for author review', () => {

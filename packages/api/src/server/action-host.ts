@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import {
   type ActionDescriptor,
   type ActionResult,
-  type ChangeOperation,
   type ChangeProposal,
   COAUTHOR_EFFECTS,
   isPublishingRecordKey,
@@ -10,8 +9,6 @@ import {
   type ModuleActionContext,
   type ModuleId,
   moduleOperationEffects,
-  type ProposalCreator,
-  type ProposalEvidence,
   type SnapshotId,
   snapshotKey,
 } from '@codexia/contracts';
@@ -20,11 +17,10 @@ import type { ActionHostContext, DomainJobActionExecutor } from '@codexia/module
 import { type JobEvent, JobHistoryError, type JobHistoryStore } from '../job-history-store.js';
 import { actionFailure } from './action-result.js';
 import type { CoreActionBuilder } from './core-actions.js';
-import type { AdmittedRequest, MayApply, WithCoauthorGrant } from './handler-context.js';
+import type { AdmittedRequest, WithCoauthorGrant } from './handler-context.js';
 import { httpFailure } from './http-support.js';
 import type { ProjectAccess } from './project-access.js';
 import type { ReceiptReader } from './receipt-read.js';
-import { isVisibleProposal } from './request-input.js';
 
 const SOURCE_DOMAIN_JOB_TYPES = new Set(['speaker-eval', 'speaker-retrain', 'aspect-review', 'zukan-proposal', 'summary-refresh']);
 const MAX_ACTIVE_DOMAIN_JOBS = 32;
@@ -79,9 +75,6 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
     pinnedRead = false,
     requireCurrentMcpAssignment?: AdmittedRequest['requireCurrentMcpAssignment'],
   ): ApiActionHost => {
-    const creator: ProposalCreator = receiptReader
-      ? { subject: receiptReader.userId, clientId: receiptReader.clientId }
-      : { subject: actorId };
     const host: ApiActionHost = {
       projectId,
       reader,

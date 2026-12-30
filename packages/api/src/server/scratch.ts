@@ -32,12 +32,7 @@ function hasBase64AlphabetAndPadding(value: string): boolean {
 }
 
 // Scratch capture: validates the author's input, then saves the note and attachments as one approved and applied ChangeSet.
-export async function createScratch(
-  store: CoreStore,
-  projectId: string,
-  value: unknown,
-  authorScope: string,
-): Promise<unknown> {
+export async function createScratch(store: CoreStore, projectId: string, value: unknown, authorScope: string): Promise<unknown> {
   if (
     !isRecord(value) ||
     typeof value.text !== 'string' ||

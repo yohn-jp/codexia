@@ -14,13 +14,14 @@ import type {
   HttpContribution,
   JobRequest,
   ModuleAction,
+  ModuleChangeSetProposal,
   ModuleDefinition,
   ModuleManifest,
   ProposalStatus,
   SnapshotId,
   ValueSchema,
 } from '@codexia/contracts';
-import { delegationPreset } from '@codexia/contracts';
+import { delegationPreset, registerChangeSet } from '@codexia/contracts';
 import { coreProposalIdForChangeSet } from '@codexia/contracts/narrative-reference';
 import { CoreStore, type CoreStore as CoreStoreShape } from '@codexia/core';
 import { ModuleRuntime } from '@codexia/module-runtime';
@@ -163,9 +164,30 @@ function admissionPersistence(store: CoreStore, projects?: readonly { id: string
   } as unknown as ApiServerOptions['persistence'];
 }
 
+/** A stored Core proposal as earlier releases left it: read-only review history. */
+async function storeProposal(persistence: ReturnType<typeof createPostgresPersistence>, proposal: ChangeProposal) {
+  const status: ProposalStatus = {
+    proposal,
+    state: 'proposed',
+    approvedOperationIds: [],
+    appliedOperationIds: [],
+    applications: [],
+    stale: false,
+  };
+  await persistence.transaction(tx =>
+    tx.saveModuleRecord({
+      projectId: proposal.snapshot.projectId as import('@codexia/persistence-contracts').ProjectId,
+      moduleId: 'core.authority.proposals',
+      key: `proposal:${proposal.id}`,
+      expectedVersion: null,
+      value: status as unknown as JsonObject,
+    }),
+  );
+}
+
 function makeSnapshotStore() {
-  const proposed: ChangeProposal[] = [];
-  const approvals: Array<{ proposalId: string; operationIds: string[]; authorScope: string }> = [];
+  const proposed: Array<{ moduleId: string; input: ModuleChangeSetProposal; actorId: string }> = [];
+  const scratch: Array<{ files: ReadonlyArray<{ path: string; content: string; encoding: 'utf8' | 'base64' }>; actorId: string }> = [];
   const pinnedReads: Array<number | undefined> = [];
   const snapshotReads: Array<{ kind: 'tree' | 'scene' | 'views'; pinned?: SnapshotId }> = [];
   const document = {
@@ -259,23 +281,19 @@ function makeSnapshotStore() {
     async getProposal() {
       return null;
     },
-    async propose(_projectId: string, proposal: ChangeProposal) {
-      proposed.push(proposal);
-      return proposal;
+    async saveScratch(projectId: string, files: (typeof scratch)[number]['files'], actorId: string) {
+      scratch.push({ files, actorId });
+      return { changeSet: { id: 'scratch-change-set', projectId }, replayed: false };
     },
-    async approve(_projectId: string, approval: { proposalId: string; operationIds: string[]; authorScope: string }) {
-      approvals.push(approval);
+    async findModuleChange() {
+      return undefined;
     },
-    async apply(_projectId: string, operation: ChangeOperation) {
-      return {
-        operationId: operation.id,
-        generation: operation.generation,
-        projectVersion: operation.baseProjectVersion + 1,
-        revisions: operation.writes.map(({ path, revision }) => ({ path, revision })),
-      };
+    async proposeModuleChange(moduleId: string, snapshot: SnapshotId, input: ModuleChangeSetProposal, options: { actorId: string }) {
+      proposed.push({ moduleId, input, actorId: options.actorId });
+      return { id: 'module-change-set', projectId: snapshot.projectId };
     },
   }) as unknown as CoreStore;
-  return { store, proposed, approvals, pinnedReads, snapshotReads };
+  return { store, proposed, scratch, pinnedReads, snapshotReads };
 }
 
 interface PublishingObservations {
@@ -368,6 +386,10 @@ function publishingRuntime(cacheDirectory: string, observed: PublishingObservati
   });
 }
 
+const noteChange: ModuleChangeSetProposal = {
+  operations: [{ type: 'module.record.save', effect: 'metadata', key: 'note', value: {}, expectedVersion: null }],
+};
+
 function actionBoundaryRuntime(cacheDirectory: string, onLinkedRead?: (stage: 'before' | 'after') => void): ModuleRuntime {
   const schema: ValueSchema = {
     parse(value) {
@@ -402,9 +424,9 @@ function actionBoundaryRuntime(cacheDirectory: string, onLinkedRead?: (stage: 'b
         effect: 'propose',
         inputSchema: schema,
         outputSchema: schema,
-        async invoke(input, context): Promise<ActionResult> {
-          const proposal = await context.propose([input as ChangeOperation]);
-          return { ok: true, snapshot: context.reader.snapshot, data: { proposal } };
+        async invoke(_input, context): Promise<ActionResult> {
+          const changeSet = await registerChangeSet(context, noteChange);
+          return { ok: true, snapshot: context.reader.snapshot, data: { changeSet } };
         },
       },
     ],
@@ -416,9 +438,8 @@ function actionBoundaryRuntime(cacheDirectory: string, onLinkedRead?: (stage: 'b
         methods: ['POST'],
         access: 'owner',
         effect: 'propose',
-        async handle(request, context) {
-          const proposal = await context.propose([(await request.json()) as ChangeOperation]);
-          return Response.json({ source: proposal.source });
+        async handle(_request, context) {
+          return Response.json(await registerChangeSet(context, noteChange));
         },
       },
       {
@@ -466,7 +487,7 @@ function actionBoundaryRuntime(cacheDirectory: string, onLinkedRead?: (stage: 'b
         access: 'owner',
         effect: 'compute',
         async handle(request, context) {
-          const input = (await request.json()) as { operation?: ChangeOperation; linkedProjectId?: string };
+          const input = (await request.json()) as { linkedProjectId?: string };
           const document = await context.reader.read('manuscript/ms-one/scene-one.md');
           const nested = await context.invoke('nlp.analyze', {});
           let linkedProjectError: string | null = null;
@@ -481,7 +502,7 @@ function actionBoundaryRuntime(cacheDirectory: string, onLinkedRead?: (stage: 'b
           }
           let proposalCode: string | null = null;
           try {
-            await context.propose([input.operation as ChangeOperation]);
+            await registerChangeSet(context, noteChange);
           } catch (error) {
             proposalCode = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : 'unknown';
           }
@@ -2878,46 +2899,15 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(readCannotCompute.status, 403);
     assert.equal(((await readCannotCompute.json()) as { code: string }).code, 'OAUTH_MCP_SCOPE_REQUIRED');
 
-    const readCannotPropose = await send('/api/projects/project-1/proposals', readToken, {
+    const readCannotPropose = await send('/api/projects/project-1/modules/mcp/propose', readToken, {
       method: 'POST',
-      body: JSON.stringify({ snapshot: SNAPSHOT, operations: [operation] }),
+      body: '{}',
     });
     assert.equal(readCannotPropose.status, 403);
     assert.equal(((await readCannotPropose.json()) as { code: string }).code, 'OAUTH_MCP_SCOPE_REQUIRED');
-    assert.ok(storeFixture.store.getProposal);
-    const getProposal = storeFixture.store.getProposal.bind(storeFixture.store);
-    const proposedBefore = storeFixture.proposed.length;
-    storeFixture.store.getProposal = async (...args) => {
-      const existing = await getProposal(...args);
-      currentAssignments = [firstAssignedId];
-      return existing;
-    };
-    const revokedProposal = await send('/api/projects/project-1/proposals', proposeToken, {
-      method: 'POST',
-      body: JSON.stringify({ id: 'revoked-proposal', snapshot: SNAPSHOT, operations: [operation] }),
-    });
-    assert.equal(revokedProposal.status, 404);
-    assert.equal(storeFixture.proposed.length, proposedBefore);
-    storeFixture.store.getProposal = getProposal;
-    currentAssignments = allAssigned;
-    const proposal = await send('/api/projects/project-1/proposals', proposeToken, {
-      method: 'POST',
-      body: JSON.stringify({ snapshot: SNAPSHOT, operations: [operation] }),
-    });
-    assert.equal(proposal.status, 201);
-    assert.equal(((await proposal.json()) as ChangeProposal).source, 'mcp');
-    assert.equal(storeFixture.proposed.at(-1)?.source, 'mcp');
-
-    const mcpCannotApprove = await send('/api/projects/project-1/approvals', proposeToken, {
-      method: 'POST',
-      body: JSON.stringify({ proposalId: 'mcp-scope-proposal', operationIds: [operation.id] }),
-    });
-    assert.equal(mcpCannotApprove.status, 403);
-    const mcpCannotApply = await send('/api/projects/project-1/apply', proposeToken, {
-      method: 'POST',
-      body: JSON.stringify(operation),
-    });
-    assert.equal(mcpCannotApply.status, 403);
+    const proposal = await send('/api/projects/project-1/modules/mcp/propose', proposeToken, { method: 'POST', body: '{}' });
+    assert.equal(proposal.status, 200);
+    assert.match(storeFixture.proposed.at(-1)?.actorId ?? '', /^mcp:/u);
 
     const foreignProject = await send('/api/projects/not-a-project', readToken);
     assert.equal(foreignProject.status, 404, 'MCP audience does not bypass existing project identity checks');
@@ -3200,379 +3190,6 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(statsBody.stats.totalPages400, 1);
   });
 
-  it('assigns proposal source at the host and keeps approval exclusive to the verified OAuth owner', async t => {
-    const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-proposals-'));
-    tempDirs.push(staticDir);
-    const fixture = makeSnapshotStore();
-    const apiServer = await startCustomApi(fixture.store, staticDir);
-    t.after(apiServer.close);
-    const operation: ChangeOperation = {
-      id: 'operation-1',
-      generation: 0,
-      projectId: SNAPSHOT.projectId,
-      baseProjectVersion: SNAPSHOT.projectVersion,
-      effect: 'metadata',
-      reads: [],
-      writes: [],
-      message: 'propose a bounded metadata update',
-    };
-    const proposal = await fetch(`${apiServer.base}/api/projects/project-1/proposals`, {
-      method: 'POST',
-      headers: { Authorization: signedRequests.mcpHeaders().Authorization, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: 'mcp-batch-1', source: 'author', snapshot: SNAPSHOT, operations: [operation] }),
-    });
-    assert.equal(proposal.status, 201);
-    assert.equal(((await proposal.json()) as ChangeProposal).source, 'mcp');
-    assert.equal(fixture.proposed[0]?.id, 'mcp-batch-1');
-    assert.equal(fixture.proposed[0]?.source, 'mcp');
-
-    const mcpApproval = await fetch(`${apiServer.base}/api/projects/project-1/approvals`, {
-      method: 'POST',
-      headers: { Authorization: signedRequests.mcpHeaders().Authorization, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ proposalId: 'mcp-batch-1', operationIds: [operation.id], authorScope: 'forged' }),
-    });
-    assert.equal(mcpApproval.status, 403);
-    assert.deepEqual(fixture.approvals, []);
-
-    const owner = signedRequests.ownerHeaders();
-    const authorApproval = await fetch(`${apiServer.base}/api/projects/project-1/approvals`, {
-      method: 'POST',
-      headers: { Authorization: owner.Authorization, 'Content-Type': 'application/json', Origin: apiServer.base },
-      body: JSON.stringify({ proposalId: 'mcp-batch-1', operationIds: [operation.id], authorScope: 'forged' }),
-    });
-    assert.equal(authorApproval.status, 204);
-    assert.deepEqual(fixture.approvals, [{ proposalId: 'mcp-batch-1', operationIds: [operation.id], authorScope: 'owner' }]);
-    const invalidApproval = await fetch(`${apiServer.base}/api/projects/project-1/approvals`, {
-      method: 'POST',
-      headers: { Authorization: owner.Authorization, 'Content-Type': 'application/json', Origin: apiServer.base },
-      body: JSON.stringify({ operationIds: [operation.id] }),
-    });
-    assert.equal(invalidApproval.status, 400);
-    assert.equal(((await invalidApproval.json()) as { code: string }).code, 'INVALID_APPROVAL');
-    assert.equal(fixture.approvals.length, 1);
-  });
-
-  it('keeps a strict Core proposal after an owner request is aborted following its durable write', async t => {
-    const root = await mkdtemp(resolve(tmpdir(), 'codexia-native-core-api-'));
-    const persistence = await nativePersistence(t);
-    tempDirs.push(root);
-    const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-aborted-proposal-'));
-    tempDirs.push(staticDir);
-    const store = new CoreStore({ persistence });
-    const apiServer = await startCustomApi(store, staticDir, { persistence });
-    t.after(apiServer.close);
-    const owner = signedRequests.ownerHeaders();
-    const headers = { Authorization: owner.Authorization, Origin: apiServer.base, 'Content-Type': 'application/json' };
-    const registration = await fetch(`${apiServer.base}/api/projects`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ title: 'Native API test project' }),
-    });
-    assert.equal(registration.status, 201);
-    const project = (await registration.json()) as { id: string };
-    const snapshot = (await store.observe(project.id)).snapshot;
-    const operation: ChangeOperation = {
-      id: 'aborted_response_operation',
-      generation: 1,
-      projectId: snapshot.projectId,
-      baseProjectVersion: snapshot.projectVersion,
-      effect: 'metadata',
-      reads: [],
-      writes: [{ path: 'meta/scriptorium/modules/publishing/aborted-response.md', revision: null, content: 'Pending author decision.\n' }],
-      message: 'proposal retained across lost response',
-    };
-    const proposal: ChangeProposal = {
-      id: 'aborted_response_proposal',
-      snapshot,
-      operations: [operation],
-      source: 'author',
-    };
-
-    let acknowledgeStored!: () => void;
-    const stored = new Promise<void>(resolve => {
-      acknowledgeStored = resolve;
-    });
-    let releaseResponse!: () => void;
-    const resume = new Promise<void>(resolve => {
-      releaseResponse = resolve;
-    });
-    const originalPropose = store.propose.bind(store);
-    store.propose = async (projectId, input) => {
-      const durableProposal = await originalPropose(projectId, input);
-      acknowledgeStored();
-      await resume; // Simulate a lost response after the disk write, not an unprocessed request.
-      return durableProposal;
-    };
-    const abort = new AbortController();
-    const pending = fetch(`${apiServer.base}/api/projects/${project.id}/proposals`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(proposal),
-      signal: abort.signal,
-    });
-    try {
-      await stored;
-      abort.abort();
-      await assert.rejects(pending, (error: unknown) => (error as Error).name === 'AbortError');
-    } finally {
-      releaseResponse();
-    }
-
-    const recovered = await store.getProposal(project.id, proposal.id);
-    assert.deepEqual(recovered?.proposal, proposal);
-    const reopened = new CoreStore({ persistence });
-    assert.deepEqual(
-      (await reopened.getProposal(project.id, proposal.id))?.proposal,
-      proposal,
-      'PostgreSQL retains an unacknowledged proposal across Core reconstruction',
-    );
-  });
-
-  it('retains a partially applied MCP proposal through exact owner retry after Core reconstruction', async t => {
-    const root = await mkdtemp(resolve(tmpdir(), 'codexia-native-core-api-'));
-    const persistence = await nativePersistence(t);
-    tempDirs.push(root);
-    const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-proposal-recovery-'));
-    tempDirs.push(staticDir);
-    let store = new CoreStore({ persistence });
-    let apiServer: Awaited<ReturnType<typeof startCustomApi>> | undefined;
-    t.after(async () => {
-      if (apiServer) await apiServer.close();
-    });
-
-    const project = await store.createProject({ title: 'Native API test project' });
-    const settings = testClientSettings(project.id, signedRequests.introspectAccessToken);
-    apiServer = await startCustomApi(store, staticDir, { persistence, ...settings });
-    let owner = signedRequests.ownerHeaders();
-    const ownerHeaders = () => ({ ...owner, Origin: present(apiServer).base });
-    const snapshot = (await store.observe(project.id)).snapshot;
-    const operation = (id: string, path: string, content: string): ChangeOperation => ({
-      id,
-      generation: 1,
-      projectId: snapshot.projectId,
-      baseProjectVersion: snapshot.projectVersion,
-      effect: 'metadata',
-      reads: [{ path, revision: null }],
-      writes: [{ path, revision: null, content }],
-      message: `Write ${path}`,
-    });
-    const selected = operation('recovery_selected_op', 'meta/recovery/selected.md', 'Selected and published.\n');
-    const unselected = operation('recovery_unselected_op', 'meta/recovery/unselected.md', 'Still pending after recovery.\n');
-    const staleOperation = operation('stale_mcp_op', 'meta/recovery/stale.md', 'Generated before the version change.\n');
-    const staleProposal = { id: 'stale_mcp_proposal', snapshot, operations: [staleOperation] };
-    const proposal: ChangeProposal = {
-      id: 'recovery_mcp_batch',
-      snapshot,
-      operations: [selected, unselected],
-      source: 'mcp',
-      evidence: [
-        {
-          id: 'recovery_mcp_evidence',
-          snapshot,
-          module: 'mcp',
-          kind: 'source_change_set_mapping',
-          paths: [],
-          details: { sourceChangeSetId: 'source-change-set-recovery' },
-        },
-      ],
-    };
-
-    const legacyId = await fetch(`${apiServer.base}/api/projects/${project.id}/proposals`, {
-      method: 'POST',
-      headers: ownerHeaders(),
-      body: JSON.stringify({ proposalId: proposal.id, snapshot, operations: [selected] }),
-    });
-    assert.equal(legacyId.status, 400);
-    assert.equal(((await legacyId.json()) as { code: string }).code, 'INVALID_PROPOSAL');
-    assert.equal(await store.getProposal(project.id, proposal.id), null);
-
-    const initial = await fetch(`${apiServer.base}/api/projects/${project.id}/proposals`, {
-      method: 'POST',
-      headers: { Authorization: signedRequests.mcpHeaders().Authorization, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...proposal, source: 'author' }),
-    });
-    assert.equal(initial.status, 201);
-    assert.deepEqual(await initial.json(), proposal, 'new bearer submissions are attributed to MCP regardless of request source');
-
-    const authorOperation = operation('oauth_author_source_op', 'meta/recovery/oauth-author.md', 'Created by the owner session.\n');
-    const authorCreated = await fetch(`${apiServer.base}/api/projects/${project.id}/proposals`, {
-      method: 'POST',
-      headers: ownerHeaders(),
-      body: JSON.stringify({ id: 'oauth_author_source', snapshot, operations: [authorOperation], source: 'mcp' }),
-    });
-    assert.equal(authorCreated.status, 201);
-    assert.equal(
-      ((await authorCreated.json()) as ChangeProposal).source,
-      'author',
-      'new OAuth author submissions cannot claim MCP provenance',
-    );
-
-    const approval = await fetch(`${apiServer.base}/api/projects/${project.id}/approvals`, {
-      method: 'POST',
-      headers: ownerHeaders(),
-      body: JSON.stringify({ proposalId: proposal.id, operationIds: [selected.id] }),
-    });
-    assert.equal(approval.status, 204);
-    const applyResponse = await fetch(`${apiServer.base}/api/projects/${project.id}/apply`, {
-      method: 'POST',
-      headers: ownerHeaders(),
-      body: JSON.stringify(selected),
-    });
-    assert.equal(applyResponse.status, 201);
-    const receipt = (await applyResponse.json()) as { projectVersion: number; operationId: string };
-    assert.equal(receipt.operationId, selected.id);
-    assert.ok(receipt.projectVersion > snapshot.projectVersion);
-
-    // A new proposal generated before the applied change must retain its original version and fail closed.
-    const mcpHeaders = { Authorization: signedRequests.mcpHeaders().Authorization, 'Content-Type': 'application/json' };
-    const submit = (body: unknown) =>
-      fetch(`${present(apiServer).base}/api/projects/${project.id}/proposals`, {
-        method: 'POST',
-        headers: mcpHeaders,
-        body: JSON.stringify(body),
-      });
-    const staleResponse = await submit(staleProposal);
-    assert.equal(staleResponse.status, 409);
-    const staleError = (await staleResponse.json()) as { code: string; error: string };
-    assert.equal(staleError.code, 'project_version_conflict');
-    assert.equal(await store.getProposal(project.id, staleProposal.id), null);
-
-    const current = (await store.observe(project.id)).snapshot;
-    const invalidBinding = await submit({ ...staleProposal, snapshot: current });
-    assert.equal(invalidBinding.status, 400);
-    assert.equal(((await invalidBinding.json()) as { code: string }).code, 'invalid_proposal');
-
-    const regenerated = { ...staleOperation, baseProjectVersion: current.projectVersion };
-    const freshResponse = await submit({ ...staleProposal, snapshot: current, operations: [regenerated] });
-    assert.equal(freshResponse.status, 201);
-    assert.deepEqual(((await freshResponse.json()) as ChangeProposal).snapshot, current);
-    await apiServer.close();
-    apiServer = undefined;
-    store = new CoreStore({ persistence });
-    apiServer = await startCustomApi(store, staticDir, { persistence, ...settings });
-    owner = signedRequests.ownerHeaders();
-    const recoveredProject = present((await store.listProjectsPage()).projects.find(item => item.id === project.id));
-    assert.equal(recoveredProject.id, project.id, 'PostgreSQL project identity survives host replacement');
-
-    const statusPath = `${apiServer.base}/api/projects/${recoveredProject.id}/proposals/${proposal.id}`;
-    const partialResponse = await fetch(statusPath, { headers: { Authorization: owner.Authorization } });
-    assert.equal(partialResponse.status, 200);
-    const partial = (await partialResponse.json()) as ProposalStatus;
-    assert.equal(partial.proposal.source, 'mcp');
-    assert.deepEqual(
-      partial.proposal.operations.map(({ id }) => id),
-      [selected.id, unselected.id],
-    );
-    assert.deepEqual(partial.proposal, proposal, 'PostgreSQL retains the complete private proposal and evidence');
-    assert.deepEqual(partial.approvedOperationIds, [selected.id]);
-    assert.deepEqual(partial.appliedOperationIds, [selected.id]);
-
-    const retry = await fetch(`${apiServer.base}/api/projects/${recoveredProject.id}/proposals`, {
-      method: 'POST',
-      headers: ownerHeaders(),
-      body: JSON.stringify(proposal),
-    });
-    assert.equal(retry.status, 201);
-    assert.deepEqual(await retry.json(), proposal, 'the owner retry restores the exact original MCP payload and source');
-    const restoredResponse = await fetch(statusPath, { headers: { Authorization: owner.Authorization } });
-    const restored = (await restoredResponse.json()) as ProposalStatus;
-    assert.deepEqual(restored.proposal, proposal);
-    assert.deepEqual(
-      restored.proposal.operations.map(({ id }) => id),
-      [selected.id, unselected.id],
-    );
-    assert.deepEqual(restored.approvedOperationIds, [selected.id], 'restoring payload must not approve the remaining operation');
-    assert.deepEqual(restored.appliedOperationIds, [selected.id]);
-
-    const changed = {
-      ...proposal,
-      operations: proposal.operations.map(item =>
-        item.id === unselected.id ? { ...item, writes: [{ ...present(item.writes[0]), content: 'Changed recovered payload.\n' }] } : item,
-      ),
-    };
-    const changedRetry = await fetch(`${apiServer.base}/api/projects/${recoveredProject.id}/proposals`, {
-      method: 'POST',
-      headers: ownerHeaders(),
-      body: JSON.stringify(changed),
-    });
-    assert.equal(changedRetry.status, 409);
-    assert.equal(
-      ((await changedRetry.json()) as { code: string }).code,
-      'proposal_identity_conflict',
-      'Core must keep enforcing the original full-payload digest',
-    );
-
-    const unapprovedApply = await fetch(`${apiServer.base}/api/projects/${recoveredProject.id}/apply`, {
-      method: 'POST',
-      headers: ownerHeaders(),
-      body: JSON.stringify(unselected),
-    });
-    assert.equal(unapprovedApply.status, 403);
-    assert.equal(((await unapprovedApply.json()) as { code: string }).code, 'operation_not_approved');
-
-    const currentSnapshot = (await store.observe(recoveredProject.id)).snapshot;
-    const newAuthorOperation = {
-      ...authorOperation,
-      projectId: currentSnapshot.projectId,
-      baseProjectVersion: currentSnapshot.projectVersion,
-    };
-    const newAuthorProposal = await fetch(`${apiServer.base}/api/projects/${recoveredProject.id}/proposals`, {
-      method: 'POST',
-      headers: ownerHeaders(),
-      body: JSON.stringify({ id: 'new_oauth_after_recovery', snapshot: currentSnapshot, operations: [newAuthorOperation], source: 'mcp' }),
-    });
-    assert.equal(newAuthorProposal.status, 201);
-    assert.equal(
-      ((await newAuthorProposal.json()) as ChangeProposal).source,
-      'author',
-      'transport attribution still applies to new OAuth author proposals after recovery',
-    );
-    // Reachable Core error responses declared by the HTTP contract, observed through the real owner wire.
-    const pid = recoveredProject.id;
-    const ghost = '11111111-2222-4333-8444-555555555555';
-    const expectError = async (path: string, init: RequestInit | undefined, status: number, code: string) => {
-      const response = await fetch(`${present(apiServer).base}${path}`, { headers: ownerHeaders(), ...init });
-      assert.equal(response.status, status, `${init?.method ?? 'GET'} ${path}`);
-      assert.equal(((await response.json()) as { code: string }).code, code);
-    };
-    const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
-    await expectError(`/api/projects/${ghost}/history`, undefined, 404, 'project_not_found');
-    await expectError(`/api/projects/${pid}/history?snapshot=x`, undefined, 400, 'INVALID_SNAPSHOT');
-    await expectError(`/api/projects/${pid}/history?projectVersion=999`, undefined, 409, 'snapshot_unavailable');
-    await expectError(
-      `/api/projects/${ghost}/proposals`,
-      post({
-        id: 'ghost',
-        snapshot: { projectId: ghost, projectVersion: 1 },
-        operations: [{ ...selected, projectId: ghost, baseProjectVersion: 1 }],
-      }),
-      404,
-      'project_not_found',
-    );
-    await expectError(`/api/projects/${ghost}/scratch`, post({ text: 'x' }), 404, 'project_not_found');
-    await expectError(`/api/projects/${pid}/apply`, post({}), 400, 'invalid_operation');
-    await expectError(`/api/projects/${pid}/apply`, post({ ...selected, projectId: ghost }), 409, 'operation_scope_mismatch');
-    await expectError(`/api/projects/${ghost}/apply`, post({ ...selected, projectId: ghost }), 404, 'project_not_found');
-    await expectError(
-      `/api/projects/${pid}/approvals`,
-      post({ proposalId: 'missing', operationIds: [selected.id] }),
-      404,
-      'proposal_not_found',
-    );
-    await expectError(
-      `/api/projects/${pid}/approvals`,
-      post({ proposalId: proposal.id, operationIds: ['outside'] }),
-      400,
-      'invalid_approval',
-    );
-    await expectError(
-      `/api/projects/${pid}/actions/core.projects.list`,
-      post({ input: {}, snapshot: { projectId: pid, projectVersion: 999 } }),
-      409,
-      'snapshot_unavailable',
-    );
-  });
-
   it('opens an existing PostgreSQL project outside the bounded project listing', async t => {
     const native = await nativeProject(t, 'Outside project page');
     const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-project-page-'));
@@ -3711,7 +3328,7 @@ describe('Codexia HTTP boundary', () => {
       operations: [operation],
       source: 'author',
     };
-    await native.store.propose(native.project.id, proposal);
+    await storeProposal(native.persistence, proposal);
 
     let readCompleted!: () => void;
     const completedRead = new Promise<void>(resolveRead => {
@@ -3893,21 +3510,13 @@ describe('Codexia HTTP boundary', () => {
     });
     assert.equal(registration.status, 201);
     const project = (await registration.json()) as { id: string };
-    const snapshot = (await store.observe(project.id)).snapshot;
-    const operation: ChangeOperation = {
-      id: 'retained-native-file',
-      generation: 1,
-      projectId: project.id,
-      baseProjectVersion: snapshot.projectVersion,
-      effect: 'metadata',
-      reads: [],
-      writes: [{ path: 'meta/retained.md', revision: null, content: 'Durable native content\n' }],
-      message: 'Native durability',
-    };
-    const proposal = { id: 'native-durability-proposal', snapshot, operations: [operation], source: 'author' as const };
-    await store.propose(project.id, proposal);
-    await store.approve(project.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'owner' });
-    const applied = await store.apply(project.id, operation);
+    await store.saveScratch(
+      project.id,
+      [{ path: 'meta/scratch/retained.md', content: 'Durable native content\n', encoding: 'utf8' }],
+      'owner',
+      'retained-native-file',
+    );
+    const written = (await store.observe(project.id)).snapshot.projectVersion;
     for (const [method, suffix] of [
       ['PUT', ''],
       ['DELETE', ''],
@@ -3926,9 +3535,8 @@ describe('Codexia HTTP boundary', () => {
       );
     }
     const reopened = new CoreStore({ persistence });
-    assert.equal((await reopened.observe(project.id)).snapshot.projectVersion, applied.projectVersion);
-    assert.equal((await (await reopened.reader(project.id)).read('meta/retained.md'))?.content, 'Durable native content\n');
-    assert.deepEqual(await reopened.apply(project.id, operation), applied, 'retry retains operation identity and does not apply twice');
+    assert.equal((await reopened.observe(project.id)).snapshot.projectVersion, written);
+    assert.equal((await (await reopened.reader(project.id)).read('meta/scratch/retained.md'))?.content, 'Durable native content\n');
   });
 
   it('allows bearer compute under runtime effect limits and host-assigns MCP proposal source', async t => {
@@ -3956,7 +3564,7 @@ describe('Codexia HTTP boundary', () => {
     const httpCompute = await fetch(`${apiServer.base}/api/projects/project-1/modules/mcp/compute`, {
       method: 'POST',
       headers: bearer,
-      body: JSON.stringify({ operation: { id: 'must-not-propose' } }),
+      body: '{}',
     });
     assert.equal(httpCompute.status, 200);
     const httpComputeResult = (await httpCompute.json()) as {
@@ -3978,34 +3586,28 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(httpComputeResult.proposalCode, 'action_effect_denied', 'HTTP compute may not use the host proposal capability');
     assert.equal(fixture.proposed.length, 0, 'bearer HTTP compute must not reach the proposal coordinator');
 
-    const operation: ChangeOperation = {
-      id: 'mcp-owner-operation',
-      generation: 0,
-      projectId: SNAPSHOT.projectId,
-      baseProjectVersion: SNAPSHOT.projectVersion,
-      effect: 'metadata',
-      reads: [],
-      writes: [],
-      message: 'MCP contribution proposal',
-    };
     const owner = signedRequests.ownerHeaders();
+    const headers = { Authorization: owner.Authorization, 'Content-Type': 'application/json', Origin: apiServer.base };
     const actionProposal = await fetch(`${apiServer.base}/api/projects/project-1/actions/mcp.propose`, {
       method: 'POST',
-      headers: { Authorization: owner.Authorization, 'Content-Type': 'application/json', Origin: apiServer.base },
-      body: JSON.stringify({ input: operation }),
+      headers,
+      body: JSON.stringify({ input: {} }),
     });
     assert.equal(actionProposal.status, 200);
-    assert.equal(((await actionProposal.json()) as ActionResult<{ proposal: ChangeProposal }>).ok, true);
-    assert.equal(fixture.proposed[0]?.source, 'mcp');
-
+    assert.equal(((await actionProposal.json()) as ActionResult).ok, true);
     const httpProposal = await fetch(`${apiServer.base}/api/projects/project-1/modules/mcp/propose`, {
       method: 'POST',
-      headers: { Authorization: owner.Authorization, 'Content-Type': 'application/json', Origin: apiServer.base },
-      body: JSON.stringify(operation),
+      headers,
+      body: '{}',
     });
     assert.equal(httpProposal.status, 200);
-    assert.deepEqual(await httpProposal.json(), { source: 'mcp' });
-    assert.equal(fixture.proposed[1]?.source, 'mcp');
+    assert.deepEqual(
+      fixture.proposed.map(({ moduleId, actorId }) => ({ moduleId, actorId })),
+      [
+        { moduleId: 'mcp', actorId: 'owner' },
+        { moduleId: 'mcp', actorId: 'owner' },
+      ],
+    );
   });
 
   it('passes public module requests through the registered relative route with a fresh remote reader', async t => {
@@ -4225,7 +3827,7 @@ describe('Codexia HTTP boundary', () => {
     });
   }
 
-  it('stores scratch text and bounded attachments only through Core proposal/checkpoint operations', async t => {
+  it('stores scratch text and bounded attachments as one Core ChangeSet', async t => {
     const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-scratch-'));
     tempDirs.push(staticDir);
     const fixture = makeSnapshotStore();
@@ -4247,7 +3849,7 @@ describe('Codexia HTTP boundary', () => {
       }),
     });
     assert.equal(response.status, 201);
-    const result = (await response.json()) as { attachments: Array<{ path: string; filename: string }>; proposal: ChangeProposal };
+    const result = (await response.json()) as { attachments: Array<{ path: string; filename: string }>; changeSet: { id: string } };
     assert.equal(result.attachments[0]?.filename.includes('/'), false);
     assert.equal(result.attachments[0]?.filename, 'note.png');
     assert.deepEqual(
@@ -4255,18 +3857,18 @@ describe('Codexia HTTP boundary', () => {
       ['note.png', 'note.png'],
     );
     assert.notEqual(result.attachments[0]?.path, result.attachments[1]?.path);
-    assert.equal(result.proposal.source, 'author');
-    const writes = fixture.proposed[0]?.operations[0]?.writes ?? [];
+    assert.equal(result.changeSet.id, 'scratch-change-set');
+    const writes = fixture.scratch[0]?.files ?? [];
     const attachment = writes.find(write => write.encoding === 'base64');
     assert.ok(attachment);
     assert.equal(Buffer.from(attachment.content ?? '', 'base64').toString('hex'), raw.toString('hex'));
     const markdown = writes.find(write => write.path.endsWith('.md'))?.content ?? '';
     assert.ok(markdown.includes('filename: "note.png"'));
     assert.equal((markdown.match(/!\[note\.png\]/g) ?? []).length, 2);
-    assert.equal(fixture.approvals[0]?.authorScope, 'owner');
+    assert.equal(fixture.scratch[0]?.actorId, 'owner');
   });
 
-  it('preserves scratch attachments in PostgreSQL and enforces the proposal and HTTP size boundaries', async t => {
+  it('preserves scratch attachments in PostgreSQL and enforces the stored change and HTTP size boundaries', async t => {
     const native = await nativeProject(t, 'Scratch attachment paths');
     const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-native-scratch-'));
     t.after(() => rm(staticDir, { recursive: true, force: true }));
@@ -4331,9 +3933,20 @@ describe('Codexia HTTP boundary', () => {
     const probe = Buffer.from([1, 2, 3]);
     const probeResponse = await sendBoundaryAttachment(probe);
     assert.equal(probeResponse.status, 201);
-    const probeResult = (await probeResponse.json()) as { proposal: ChangeProposal };
+    const probeResult = (await probeResponse.json()) as { changeSet: { id: string } };
     const probeBase64 = probe.toString('base64');
-    const envelopeOverhead = Buffer.byteLength(JSON.stringify(probeResult.proposal), 'utf8') - probeBase64.length;
+    const storedBytes = async (id: string) => {
+      const changeSet = await native.persistence.read(tx =>
+        tx.getChangeSet(native.project.id as import('@codexia/persistence-contracts').ProjectId, id as ChangeSetId),
+      );
+      const files = present(changeSet).operations.map(operation => {
+        assert.equal(operation.type, 'scratch.file.save');
+        const { path, content, encoding } = (operation as Extract<typeof operation, { type: 'scratch.file.save' }>).command;
+        return { path, content, encoding };
+      });
+      return Buffer.byteLength(JSON.stringify(files), 'utf8');
+    };
+    const envelopeOverhead = (await storedBytes(probeResult.changeSet.id)) - probeBase64.length;
     const proposalLimit = 8 * 1024 * 1024;
     const maxRawLength = Math.floor((proposalLimit - envelopeOverhead) / 4) * 3;
     const maxRaw = Buffer.alloc(maxRawLength, 0x5a);
@@ -4342,8 +3955,8 @@ describe('Codexia HTTP boundary', () => {
     assert.ok(envelopeOverhead + Buffer.alloc(maxRawLength + 1).toString('base64').length > proposalLimit);
     const maxResponse = await sendBoundaryAttachment(maxRaw);
     assert.equal(maxResponse.status, 201);
-    const maxResult = (await maxResponse.json()) as { attachments: Array<{ path: string }>; proposal: ChangeProposal };
-    assert.equal(Buffer.byteLength(JSON.stringify(maxResult.proposal), 'utf8'), envelopeOverhead + maxEncodedLength);
+    const maxResult = (await maxResponse.json()) as { attachments: Array<{ path: string }>; changeSet: { id: string } };
+    assert.equal(await storedBytes(maxResult.changeSet.id), envelopeOverhead + maxEncodedLength);
     const freshReader = await native.store.reader(native.project.id);
     assert.deepEqual(
       Buffer.from(present(present(await freshReader.read(present(maxResult.attachments[0]).path, 'base64')).content), 'base64'),
@@ -4362,7 +3975,7 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(((await rejectedHttpResponse.json()) as { code?: string }).code, 'BODY_TOO_LARGE');
   });
 
-  it('rejects a canonical payload that exceeds the persisted proposal cap before calling Core', async t => {
+  it('rejects a canonical payload that exceeds the stored change cap before calling Core', async t => {
     const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-large-scratch-'));
     tempDirs.push(staticDir);
     const fixture = makeSnapshotStore();
@@ -4385,8 +3998,7 @@ describe('Codexia HTTP boundary', () => {
     });
     assert.equal(response.status, 413);
     assert.equal(((await response.json()) as { code?: string }).code, 'SCRATCH_ATTACHMENT_TOO_LARGE');
-    assert.equal(fixture.proposed.length, 0);
-    assert.equal(fixture.approvals.length, 0);
+    assert.equal(fixture.scratch.length, 0);
   });
 
   it('rejects malformed large base64 attachments before calling Core', async t => {
@@ -4415,8 +4027,7 @@ describe('Codexia HTTP boundary', () => {
       assert.equal(response.status, 400);
       assert.equal(((await response.json()) as { code?: string }).code, 'INVALID_SCRATCH_ATTACHMENT');
     }
-    assert.equal(fixture.proposed.length, 0);
-    assert.equal(fixture.approvals.length, 0);
+    assert.equal(fixture.scratch.length, 0);
   });
 
   it('stores project recent activity for OAuth authors across API restarts and rejects MCP or cross-origin access', async t => {
@@ -4893,27 +4504,7 @@ it('restricts Publishing review payloads and legacy files to authenticated autho
       ],
     };
     const proposal: ChangeProposal = { id, snapshot, operations: [operation], source: 'author' };
-    if (privatePath) {
-      const status: ProposalStatus = {
-        proposal,
-        state: 'proposed',
-        approvedOperationIds: [],
-        appliedOperationIds: [],
-        applications: [],
-        stale: false,
-      };
-      await persistence.transaction(tx =>
-        tx.saveModuleRecord({
-          projectId,
-          moduleId: 'core.authority.proposals',
-          key: `proposal:${id}`,
-          expectedVersion: null,
-          value: status as unknown as JsonObject,
-        }),
-      );
-    } else {
-      await store.propose(projectId, proposal);
-    }
+    await storeProposal(persistence, proposal);
   }
   const native = await persistence.transaction(tx =>
     tx.createChangeSet({

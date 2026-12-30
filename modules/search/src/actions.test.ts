@@ -74,9 +74,6 @@ function actionContext(
     async linkedReader() {
       throw new Error('unused');
     },
-    async propose() {
-      throw new Error('unexpected proposal');
-    },
     async proposeChangeSet(input) {
       if (options.proposeChangeSet) return options.proposeChangeSet(input);
       throw new Error('unexpected proposal');

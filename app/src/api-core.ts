@@ -1,17 +1,11 @@
 import type {
   ActionResult,
-  ApplyReceipt,
-  Approval,
-  ChangeOperation,
-  ChangeProposal,
   ModuleStatus,
-  ProposalStatus,
   RecentActivityInput,
   RecentActivityResponse,
   SnapshotId,
   UiContribution,
 } from '@codexia/contracts';
-import { assertChangeOperation } from '@codexia/contracts';
 import { ApiError } from './api-error';
 import * as generated from './generated/http/client';
 import type * as wire from './generated/http/schemas';
@@ -111,7 +105,7 @@ export const coreApi = {
           schema: generatedSchemas.DesktopActionResultBody,
         },
       )
-      .then(response => validateActionResult(response as unknown as wire.DesktopActionResultBody)),
+      .then(response => response as unknown as ActionResult),
   resolveDocumentReference: async (projectId: string, path: string, snapshot?: SnapshotId): Promise<string | null> => {
     const resolution = await coreApi.action(projectId, 'core.document.resolve', { path }, undefined, snapshot);
     if (!resolution.ok) throw new Error(resolution.error.message);

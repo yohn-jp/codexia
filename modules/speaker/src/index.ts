@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  type ActionResult,
   codePointLength,
   type JobRequest,
   MAX_JOB_INPUT_BYTES,
@@ -141,22 +140,13 @@ function defineSpeakerAction(
     effect,
     inputSchema,
     async (value, context) => {
-      const proposals: NonNullable<Extract<ActionResult, { ok: true }>['proposals']> = [];
-      const scopedContext: ModuleActionContext = {
-        ...context,
-        async invoke(actionId, input, signal) {
-          const result = await context.invoke(actionId, input, signal);
-          if (result.ok && result.proposals) proposals.push(...result.proposals);
-          return result;
-        },
-      };
       if (context.signal.aborted)
         throw context.signal.reason ?? Object.assign(new Error('Speaker action cancelled'), { code: 'job_cancelled' });
       const input = validateModuleActionInput(() => parseRecord(inputSchema.parse(value)));
-      const data = await handler(input, scopedContext);
+      const data = await handler(input, context);
       if (context.signal.aborted)
         throw context.signal.reason ?? Object.assign(new Error('Speaker action cancelled'), { code: 'job_cancelled' });
-      return { ok: true, snapshot: context.reader.snapshot, data, ...(proposals.length ? { proposals } : {}) };
+      return { ok: true, snapshot: context.reader.snapshot, data };
     },
     { ...(job ? { job } : {}), failureCode: 'speaker_action_failed', outputSchema: passThrough },
   );
@@ -1360,7 +1350,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         context.signal,
       );
       if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
-      return { proposed: Boolean(result.proposals?.length || result.changeSets?.length) };
+      return { proposed: Boolean(result.changeSets?.length) };
     }),
     defineSpeakerAction('speaker.evaluation.latest', 'read', emptyInput, async (_input, context) =>
       readEvaluationCache(speakerStateOf(moduleContext), context.reader.snapshot, await cacheIdentityFor(context)),

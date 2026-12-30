@@ -50,9 +50,6 @@ function context(
     async reportProgress(progress) {
       options.onProgress?.(progress);
     },
-    async propose() {
-      throw new Error('assistant registers Native ChangeSets only');
-    },
     async proposeChangeSet(input) {
       options.onPropose?.(input);
       return { id: 'change-test', projectId: snapshot.projectId };

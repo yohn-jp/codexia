@@ -280,9 +280,6 @@ test('Story edits only current characters and NLP excludes preserved characters'
       async runJob() {
         throw new Error('Unexpected job');
       },
-      async propose(): Promise<never> {
-        throw new Error('Story registers Native ChangeSets only');
-      },
       async proposeChangeSet(proposal) {
         return store.proposeModuleChange('story', reader.snapshot, proposal, { actorId: 'author' });
       },

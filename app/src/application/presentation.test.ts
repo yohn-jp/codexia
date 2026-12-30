@@ -43,7 +43,6 @@ test('an available panel keeps its workspace identity and explains a missing pro
     contributions: [contribution],
     modules: [{ id: 'story', availability: 'active', activeJobs: 0 }],
     projectId: null,
-    authorScope: 'author:one',
     snapshot: null,
     memory: new Map(),
     refresh: async () => undefined,

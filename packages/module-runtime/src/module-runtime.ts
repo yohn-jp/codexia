@@ -3,8 +3,6 @@ import {
   type ActionDescriptor,
   type ActionResult,
   type CapabilityDefinition,
-  type ChangeOperation,
-  type ChangeProposal,
   type HttpContribution,
   isModuleIdentifier,
   type JobOutcome,
@@ -1494,12 +1492,6 @@ export class ModuleRuntime {
     if (!manifest.workerEntry) return undefined;
     const root = this.moduleDirectories[manifest.id] ?? process.cwd();
     return path.resolve(root, manifest.workerEntry);
-  }
-
-  private assertOperationSnapshot(operation: ChangeOperation, snapshot: SnapshotId): void {
-    if (!operation || operation.baseProjectVersion !== snapshot.projectVersion || operation.projectId !== snapshot.projectId) {
-      throw new ModuleRuntimeError('action_snapshot_mismatch', 'Proposed operation does not belong to the action snapshot');
-    }
   }
 
   private validateActionResult(action: ModuleAction, value: unknown, snapshot: SnapshotId): ActionResult {

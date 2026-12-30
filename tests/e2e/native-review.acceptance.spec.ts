@@ -48,27 +48,34 @@ async function proposeNode(author: AuthorSession, projectId: string, label: stri
   return { id, changeSetId: result.changeSet.id };
 }
 
-async function proposeCoreMetadata(author: AuthorSession, projectId: string, message: string) {
-  const snapshotResponse = await author.fetch(`/api/projects/${projectId}/snapshot?projection=editor`);
-  expect(snapshotResponse.ok(), await snapshotResponse.text()).toBe(true);
-  const { snapshot } = (await snapshotResponse.json()) as { snapshot: { projectId: string; projectVersion: number } };
+/** A record left by the removed proposal path; the author only reads it as history. */
+async function seedProposalHistory(projectId: string, message: string) {
   const id = crypto.randomUUID();
   const operation = {
     id: crypto.randomUUID(),
     generation: 0,
     projectId,
-    baseProjectVersion: snapshot.projectVersion,
+    baseProjectVersion: 1,
     effect: 'metadata',
     reads: [],
     writes: [{ path: `meta/review-feed/${id}.yaml`, revision: null, content: 'status: proposed\n' }],
     message,
   };
-  const response = await author.fetch(`/api/projects/${projectId}/proposals`, {
-    method: 'POST',
-    headers: { Origin: author.origin },
-    data: { id, snapshot, operations: [operation] },
-  });
-  expect(response.status(), await response.text()).toBe(201);
+  const proposal = { id, snapshot: { projectId, projectVersion: 1 }, operations: [operation], source: 'author' };
+  const persistence = createPostgresPersistence(databaseUrl as string);
+  try {
+    await persistence.transaction(tx =>
+      tx.saveModuleRecord({
+        projectId: projectId as ProjectId,
+        moduleId: 'core.authority.proposals',
+        key: `proposal:${id}`,
+        value: { proposal, state: 'proposed', approvedOperationIds: [], applications: [], appliedOperationIds: [], stale: false },
+        expectedVersion: null,
+      }),
+    );
+  } finally {
+    await persistence.close();
+  }
   return id;
 }
 
@@ -453,7 +460,7 @@ test('author review reads native ChangeSets from the unified feed and keeps one 
     'Unified author review feed',
     originalMarkdown,
   );
-  const coreProposalId = await proposeCoreMetadata(author, project.id, 'Core feed proposal');
+  const coreProposalId = await seedProposalHistory(project.id, 'Core feed proposal');
   const native = await proposeNode(author, project.id, 'Native feed proposal');
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
@@ -466,11 +473,10 @@ test('author review reads native ChangeSets from the unified feed and keeps one 
     if (/\/changesets$/u.test(path)) nativeListReads += 1;
   });
   await openReview(page);
-  await expect(page.getByRole('region', { name: 'Core提案の承認と適用状況' })).toHaveCount(0);
   const coreCard = page.locator('.proposal-card').filter({ hasText: coreProposalId });
   await expect(coreCard).toHaveCount(1);
   await expect(coreCard).toContainText('Core feed proposal');
-  await expect(coreCard.getByRole('button', { name: '承認して PostgreSQL Revision' })).toBeEnabled();
+  await expect(coreCard.getByRole('button')).toHaveCount(0);
   const nativeCard = page.locator('.native-changeset-card');
   await expect(nativeCard).toContainText(native.changeSetId);
   await expect(nativeCard).toContainText('提案');
@@ -482,14 +488,8 @@ test('author review reads native ChangeSets from the unified feed and keeps one 
 test('author review shows durable Core status once when IndexedDB journal is unavailable', async ({ page, authorizeAuthor }) => {
   expect(databaseUrl).toBeTruthy();
   await page.setViewportSize({ width: 1440, height: 900 });
-  const { project, author } = await createOAuthWritingFixture(
-    authorizeAuthor,
-    page,
-    'desktop',
-    'Unavailable review journal',
-    originalMarkdown,
-  );
-  const coreProposalId = await proposeCoreMetadata(author, project.id, 'Server-only Core review');
+  const { project } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Unavailable review journal', originalMarkdown);
+  const coreProposalId = await seedProposalHistory(project.id, 'Server-only Core review');
   await page.addInitScript(() =>
     Object.defineProperty(window, 'indexedDB', {
       configurable: true,

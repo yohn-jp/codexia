@@ -1,11 +1,4 @@
-import {
-  type ApplyReceipt,
-  assertChangeOperation,
-  type ChangeOperation,
-  type ChangeProposal,
-  normalizedOperation,
-  type SnapshotId,
-} from '@codexia/contracts';
+import { type ApplyReceipt, assertChangeOperation, type ChangeOperation, normalizedOperation, type SnapshotId } from '@codexia/contracts';
 import type { TextChange } from '../editor/evidence';
 
 const DATABASE_NAME = 'scriptorium-recovery';

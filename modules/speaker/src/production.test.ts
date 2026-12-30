@@ -205,9 +205,6 @@ async function createRuntime(
         return [...files.keys()].filter(filePath => filePath === prefix || filePath.startsWith(`${prefix}/`)).sort();
       },
     },
-    async propose(): Promise<never> {
-      throw new Error('speaker registers Native ChangeSets only');
-    },
     async proposeChangeSet(_moduleId: string, input: ModuleChangeSetProposal) {
       const id = `change-${proposals.length + 1}`;
       proposals.push({ ...input, id });
