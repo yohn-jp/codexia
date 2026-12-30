@@ -20,7 +20,7 @@ generator_pid=$!
 python3 "$package/normalize-openapi.py" "$contract" "$scratch/openapi.yaml" "$scratch/expected"
 
 wait "$generator_pid"
-bin_path=$(swift build --package-path "$package" --force-resolved-versions --show-bin-path)
+bin_path=$(swift build --package-path "$package" --force-resolved-versions --show-bin-path "$@")
 generate() {
   mkdir "$1"
   "$bin_path/swift-openapi-generator" generate \
