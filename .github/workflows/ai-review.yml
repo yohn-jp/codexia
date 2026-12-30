@@ -1,4 +1,4 @@
-name: AI review preparation
+name: Independent AI review
 on:
   workflow_dispatch:
     inputs:
@@ -15,10 +15,12 @@ concurrency:
   group: devin-review
   cancel-in-progress: false
 jobs:
-  prepare:
+  review:
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
+      issues: read
+      checks: read
     uses: ./.github/workflows/reusable-ai-review.yml
     with:
       pr_number: ${{ inputs.pr_number }}
