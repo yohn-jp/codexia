@@ -290,7 +290,10 @@ async function runEpochUpgrade(ctx, baseKey, baseImage) {
   // The Frontend now serves the candidate epoch; the approved resumption opens publication.
   const resume = join(ctx.tmp, 'epoch-vars-resume.yml');
   const held = { prior: baseImage, backupOmitted: true };
-  await writeFile(resume, `${approved}codexia_expected_prior_image: ${baseImage}\ncodexia_expected_held_schema_change: ${JSON.stringify(held)}\n`);
+  await writeFile(
+    resume,
+    `${approved}codexia_expected_prior_image: ${baseImage}\ncodexia_expected_held_schema_change: ${JSON.stringify(held)}\n`,
+  );
   await expectDeployFailure(ctx, 'epoch-upgrade', {
     stage: 'deploy-epoch-resume-killed',
     varsFile: resume,
@@ -462,10 +465,12 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   assert.equal(failedIntent.phase, 'pending');
   assert.equal(failedIntent.schemaChange.planDigest, failedPlan.digest);
   await assertHold(ctx);
-  assert.equal(await db(ctx, "SELECT to_regclass('public.lifecycle_schema_probe_b') IS NOT NULL"), 't');
   assert.equal((await plan(ctx, failedImage, upgraded)).steps, 0);
-  await expectDeployFailure(ctx, 'schema-resumed', { stage: 'deploy-schema-hold-recover' });
+  // An older release would drop the committed probes; reject it at native planning, before Ansible admission.
+  await assert.rejects(plan(ctx, replacement, upgraded), { name: 'FixtureCommandError', exitCode: 1 });
   await assertHold(ctx);
+  assert.deepEqual(await jsonRootless(ctx, journalFile(ctx)), failedIntent);
+  assert.equal(await db(ctx, "SELECT to_regclass('public.lifecycle_schema_probe_b') IS NOT NULL"), 't');
   await ctx.setState('schema_change_failure_hold', 'PASS', 'closed publication and held changed database without restarting prior writer');
 }
 
