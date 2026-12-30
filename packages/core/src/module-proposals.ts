@@ -39,6 +39,7 @@ import {
 } from './apply-operation.js';
 import { fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
 import type { CoauthorGrant } from './native-changesets.js';
+import { moduleIdempotencyKey } from './native-changesets.js';
 import { assertPersistedProposal, assertUserOperationPaths, operationDigest, proposalDigest } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
@@ -278,6 +279,7 @@ export class ModuleProposals {
     proposalId: string | undefined,
     changeSetId: string | undefined,
     privateVisible: boolean,
+    storyProposalId?: string,
   ): Promise<AuthorReviewItem[]> {
     return this.persistence.read(async reader => {
       const project = await reader.getProject(pid(projectId));
@@ -285,7 +287,11 @@ export class ModuleProposals {
       const record =
         proposalId === undefined ? undefined : await reader.getModuleRecord(pid(projectId), AUTHORITY, `proposal:${proposalId}`);
       const status = record?.value as unknown as ProposalStatus | undefined;
-      const native = changeSetId === undefined ? undefined : await reader.getChangeSet(pid(projectId), changeSetId as ChangeSetId);
+      const byId = changeSetId === undefined ? undefined : await reader.getChangeSet(pid(projectId), changeSetId as ChangeSetId);
+      const registered =
+        storyProposalId === undefined
+          ? undefined
+          : await reader.getChangeSetByIdempotencyKey(pid(projectId), moduleIdempotencyKey('story', storyProposalId));
       const items: AuthorReviewItem[] = [];
       if (
         record &&
@@ -294,8 +300,9 @@ export class ModuleProposals {
           !status.proposal.operations.some(operation => operation.writes.some(write => isPrivatePublishingPath(write.path))))
       )
         items.push(coreReviewItem(projectId, record.createdAt, status, project.version));
-      if (native && (privateVisible || native.provenance.source !== PUBLISHING_CHANGESET_SOURCE))
-        items.push(await nativeReviewItem(reader, projectId, native));
+      for (const native of [byId, registered?.id === byId?.id ? undefined : registered])
+        if (native && (privateVisible || native.provenance.source !== PUBLISHING_CHANGESET_SOURCE))
+          items.push(await nativeReviewItem(reader, projectId, native));
       return items;
     });
   }

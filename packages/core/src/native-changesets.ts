@@ -181,7 +181,7 @@ export async function replayedChangeSet(
   return existing;
 }
 
-const moduleIdempotencyKey = (moduleId: string, proposalId: string): string => `module:${moduleId}:${proposalId}`;
+export const moduleIdempotencyKey = (moduleId: string, proposalId: string): string => `module:${moduleId}:${proposalId}`;
 
 export class NativeChangeSets {
   constructor(

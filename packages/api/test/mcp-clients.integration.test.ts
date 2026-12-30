@@ -277,17 +277,24 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     });
     assert.equal(deleted.changeSet.status, 'applied');
     const createStory = () => client.callTool({ name: 'invoke_action', arguments: storyArgs });
+    const registered = (result: Awaited<ReturnType<typeof createStory>>) =>
+      (result.structuredContent?.changeSets as { id: string }[] | undefined)?.[0]?.id;
+    const readChangeSet = async (changeSetId: string) => {
+      const result = await client.callTool({ name: 'get_change_set', arguments: { change_set_id: changeSetId } });
+      assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
+      return result.structuredContent?.data as {
+        changeSet: { status: string; provenance: { details: { clientId?: string; mode?: string } } };
+        receipt?: unknown;
+      };
+    };
     const story = await createStory();
     assert.notEqual(story.isError, true, JSON.stringify(story.structuredContent));
-    const proposalId = (story.structuredContent?.proposals as { id: string }[] | undefined)?.[0]?.id;
-    assert.ok(proposalId, JSON.stringify(story.structuredContent));
-    delegatedStoryId = proposalId;
-    const storyStatusResponse = await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${proposalId}`, { headers: owner() });
-    assert.equal(storyStatusResponse.status, 200, await storyStatusResponse.clone().text());
-    const storyStatus = (await storyStatusResponse.json()) as { state: string; coauthor: { clientId: string }; applications: unknown[] };
-    assert.equal(storyStatus.state, 'applied');
-    assert.equal(storyStatus.coauthor.clientId, FIXTURE_MCP_CLIENT_ID);
-    assert.equal(storyStatus.applications.length, 1);
+    delegatedStoryId = registered(story);
+    assert.ok(delegatedStoryId, JSON.stringify(story.structuredContent));
+    const storyStatus = await readChangeSet(delegatedStoryId);
+    assert.equal(storyStatus.changeSet.status, 'applied');
+    assert.equal(storyStatus.changeSet.provenance.details.clientId, FIXTURE_MCP_CLIENT_ID);
+    assert.ok(storyStatus.receipt);
     const storyReplay = await createStory();
     assert.notEqual(storyReplay.isError, true, JSON.stringify(storyReplay.structuredContent));
     const seriesArgs = {
@@ -301,16 +308,48 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     };
     const series = await client.callTool({ name: 'invoke_action', arguments: seriesArgs });
     assert.notEqual(series.isError, true, JSON.stringify(series.structuredContent));
-    const seriesId = (series.structuredContent?.proposals as { id: string }[] | undefined)?.[0]?.id;
-    assert.ok(seriesId);
-    const seriesStatus = (await (
-      await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${seriesId}`, { headers: owner() })
-    ).json()) as { state: string; coauthor?: unknown };
-    assert.equal(seriesStatus.state, 'proposed');
-    assert.equal(seriesStatus.coauthor, undefined);
+    const seriesId = registered(series);
+    assert.ok(seriesId, JSON.stringify(series.structuredContent));
+    const seriesStatus = await readChangeSet(seriesId);
+    assert.equal(seriesStatus.changeSet.status, 'proposed');
+    assert.equal(seriesStatus.changeSet.provenance.details.mode, undefined);
     const seriesReplay = await client.callTool({ name: 'invoke_action', arguments: seriesArgs });
     assert.notEqual(seriesReplay.isError, true, JSON.stringify(seriesReplay.structuredContent));
-    assert.equal((seriesReplay.structuredContent?.proposals as { id: string }[] | undefined)?.[0]?.id, seriesId);
+    assert.equal(registered(seriesReplay), seriesId);
+    // A source NarrativeChangeSet stays addressable by its own ID after it becomes one Native ChangeSet.
+    const narrative = {
+      schemaVersion: 1,
+      id: 'coauthor-narrative',
+      projectId: mcpProjectId,
+      goal: 'Add a character',
+      status: 'proposed',
+      assessment: { confidence: 1, risk: 'low' },
+      operations: [
+        {
+          id: 'add',
+          kind: 'entity.create',
+          precondition: { kind: 'absent' },
+          target: { entityType: 'character', entityId: 'char-narrative' },
+          values: { name: 'Narrative' },
+          evidenceIds: ['source'],
+          assessment: { confidence: 1, risk: 'low' },
+        },
+      ],
+      evidence: [{ id: 'source', sourceKind: 'entity', sourceId: 'char-coauthor-test', revision: 'observed' }],
+      diagnostics: { before: null, after: null },
+    };
+    const submitted = await client.callTool({ name: 'submit_change_set', arguments: { change_set: narrative } });
+    assert.notEqual(submitted.isError, true, JSON.stringify(submitted.structuredContent));
+    assert.equal(submitted.structuredContent?.status, 'applied');
+    const bySourceId = await client.callTool({ name: 'get_change_set', arguments: { change_set_id: narrative.id } });
+    assert.deepEqual(bySourceId.structuredContent, submitted.structuredContent);
+    const reviews = await client.callTool({ name: 'list_change_sets', arguments: {} });
+    assert.ok(
+      (reviews.structuredContent as { change_sets: { change_set_id: string; kind: string; status: string }[] }).change_sets.some(
+        item => item.change_set_id === narrative.id && item.kind === 'narrative' && item.status === 'applied',
+      ),
+      JSON.stringify(reviews.structuredContent),
+    );
     const readDocuments = async () => {
       const result = await client.callTool({ name: 'invoke_action', arguments: { action_id: 'core.documents', input: {} } });
       assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
@@ -562,10 +601,14 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   const downgraded = new sdk.Client({ name: 'downgraded-fixture', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
   try {
     await downgraded.connect(downgradedTransport);
-    const blocked = await downgraded.callTool({ name: 'invoke_action', arguments: storyArgs });
-    assert.equal(blocked.isError, true, JSON.stringify(blocked.structuredContent));
-    const error = blocked.structuredContent?.error as { code: string; message: string } | undefined;
-    assert.equal(error?.code, 'PROPOSAL_IDENTITY_CONFLICT');
+    // A resend after the downgrade answers with the registered ChangeSet: nothing is registered or applied again.
+    const replayed = await downgraded.callTool({ name: 'invoke_action', arguments: storyArgs });
+    assert.notEqual(replayed.isError, true, JSON.stringify(replayed.structuredContent));
+    assert.deepEqual(
+      (replayed.structuredContent?.changeSets as { id: string }[] | undefined)?.map(reference => reference.id),
+      [delegatedStoryId],
+    );
+    assert.equal((replayed.structuredContent?.data as { replayed: boolean } | undefined)?.replayed, true);
   } finally {
     await downgraded.close();
     await downgradedTransport.close();
@@ -594,40 +637,21 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     const reader = new sdk.Client({ name: 'audit-reader', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
     try {
       await reader.connect(readerTransport);
-      const core = await reader.callTool({ name: 'get_change_set', arguments: { change_set_id: delegatedStoryId } });
-      assert.notEqual(core.isError, true, JSON.stringify(core.structuredContent));
-      assert.equal(core.structuredContent?.status, 'applied');
-      assert.equal(Boolean(core.structuredContent?.coauthor), self);
-      assert.equal(Boolean(core.structuredContent?.applications), self);
-      const genericCore = await reader.callTool({
-        name: 'invoke_action',
-        arguments: { action_id: 'core.proposals.get', input: { proposalId: delegatedStoryId } },
-      });
-      const coreData = genericCore.structuredContent?.data as { proposal: { state: string; coauthor?: unknown; applications: unknown[] } };
-      assert.equal(coreData.proposal.state, 'applied');
-      assert.equal(Boolean(coreData.proposal.coauthor), self);
-      assert.equal(coreData.proposal.applications.length === 1, self);
-      const http: Response = await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${delegatedStoryId}`, {
-        headers: { authorization: `Bearer ${token.accessToken}` },
-      });
-      assert.equal(http.status, 200);
-      const direct = (await http.json()) as typeof coreData.proposal;
-      assert.equal(direct.state, 'applied');
-      assert.equal(Boolean(direct.coauthor), self);
-      assert.equal(direct.applications.length === 1, self);
-      const native = await reader.callTool({ name: 'get_change_set', arguments: { change_set_id: change.id } });
-      const nativeData = native.structuredContent?.data as {
-        changeSet: { status: string; provenance: { details: { clientId?: string } } };
-        receipt?: unknown;
-      };
-      assert.equal(nativeData.changeSet.status, 'applied');
-      assert.equal(Boolean(nativeData.receipt), self);
-      assert.equal(nativeData.changeSet.provenance.details.clientId, self ? FIXTURE_MCP_CLIENT_ID : undefined);
-      const genericNative = await reader.callTool({
-        name: 'invoke_action',
-        arguments: { action_id: 'core.changeset.get', input: { changeSetId: change.id } },
-      });
-      assert.deepEqual(genericNative.structuredContent?.data, native.structuredContent?.data);
+      for (const changeSetId of [delegatedStoryId, change.id]) {
+        const native = await reader.callTool({ name: 'get_change_set', arguments: { change_set_id: changeSetId } });
+        const nativeData = native.structuredContent?.data as {
+          changeSet: { status: string; provenance: { details: { clientId?: string } } };
+          receipt?: unknown;
+        };
+        assert.equal(nativeData.changeSet.status, 'applied');
+        assert.equal(Boolean(nativeData.receipt), self);
+        assert.equal(nativeData.changeSet.provenance.details.clientId, self ? FIXTURE_MCP_CLIENT_ID : undefined);
+        const genericNative = await reader.callTool({
+          name: 'invoke_action',
+          arguments: { action_id: 'core.changeset.get', input: { changeSetId } },
+        });
+        assert.deepEqual(genericNative.structuredContent?.data, native.structuredContent?.data);
+      }
     } finally {
       await reader.close();
       await readerTransport.close();

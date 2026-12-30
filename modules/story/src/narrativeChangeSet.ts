@@ -530,6 +530,12 @@ export async function buildNarrativeChangeProposal(
       affectedEntities,
     },
   });
+  // Creating or inserting reshapes the work, which needs more than the delegation to edit metadata.
+  const structurePaths = new Set(
+    changeSet.operations.flatMap(op =>
+      op.kind === 'scene.create' || op.kind === 'scene.insert' || op.kind === 'entity.create' ? (resultPaths[op.id] ?? []) : [],
+    ),
+  );
   const evidenceBytes = Buffer.byteLength(JSON.stringify(evidence), 'utf8');
   if (evidenceBytes > NARRATIVE_SOURCE_EVIDENCE_BYTES) fail('NarrativeChangeSet source evidence exceeds the Story evidence budget');
   return {
@@ -545,7 +551,11 @@ export async function buildNarrativeChangeProposal(
       sourceFingerprint,
       replayed: false,
     },
-    writes: [...changes].map(([path, content]) => ({ path, content })),
+    writes: [...changes].map(([path, content]) => ({
+      path,
+      content,
+      ...(structurePaths.has(path) ? { effect: 'structure' as const } : {}),
+    })),
     evidence,
   };
 }

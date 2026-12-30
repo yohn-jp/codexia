@@ -1,4 +1,10 @@
-import type { ModuleActionContext, ModuleChangeOperation, NativeChangeSetReference, ProposalEvidence } from '@codexia/contracts';
+import type {
+  EffectClass,
+  ModuleActionContext,
+  ModuleChangeOperation,
+  NativeChangeSetReference,
+  ProposalEvidence,
+} from '@codexia/contracts';
 import { manuscriptIdForPath } from '@codexia/contracts/manuscript';
 import YAML from 'yaml';
 import { isRecord } from './operations.js';
@@ -7,6 +13,8 @@ import { isRecord } from './operations.js';
 export interface ProposedWrite {
   path: string;
   content: string | null;
+  /** The delegation this write needs; a change of existing metadata unless stated. */
+  effect?: EffectClass;
 }
 
 /** The action context Story handlers see: they state the files they change and Story registers the typed writes. */
@@ -27,6 +35,8 @@ export async function storyChangeOperations(
 ): Promise<ModuleChangeOperation[]> {
   // Later writes of the same file replace earlier ones, so each record is written once.
   const files = new Map(writes.map(write => [write.path, write.content]));
+  const effects = new Map(writes.flatMap(write => (write.effect ? [[write.path, write.effect] as const] : [])));
+  const effectOf = (path: string): EffectClass => effects.get(path) ?? 'metadata';
   const hierarchyPaths = new Set(reader.nativeStoryDocuments?.map(document => document.metadataPath));
   const created: Extract<ModuleChangeOperation, { type: 'document.create' }>[] = [];
   const createdManuscripts = new Set<string>();
@@ -38,7 +48,7 @@ export async function storyChangeOperations(
     const metadata: unknown = YAML.parse(content);
     if (!isRecord(metadata)) throw new TypeError(`Story hierarchy metadata is invalid: ${path}`);
     if (await reader.read(path)) {
-      operations.push({ type: 'story.metadata.save', effect: 'metadata', path, content });
+      operations.push({ type: 'story.metadata.save', effect: effectOf(path), path, content });
       continue;
     }
     if (!match) throw new TypeError(`Story hierarchy path is not canonical: ${path}`);
@@ -63,11 +73,11 @@ export async function storyChangeOperations(
   created.sort((a, b) => HIERARCHY_DEPTH[a.kind] - HIERARCHY_DEPTH[b.kind]);
   for (const [path, content] of files) {
     if (hierarchyPaths.has(path) || HIERARCHY_PATH.test(path) || createdManuscripts.has(path)) continue;
-    if (path.startsWith(STORY_STATE_PREFIX)) operations.push({ type: 'module.artifact.save', effect: 'metadata', path, content });
+    if (path.startsWith(STORY_STATE_PREFIX)) operations.push({ type: 'module.artifact.save', effect: effectOf(path), path, content });
     else if (manuscriptIdForPath(path) !== null) {
       if (content === null) throw new TypeError(`Story does not remove manuscripts: ${path}`);
       operations.push({ type: 'manuscript.save', effect: 'manuscript', path, content });
-    } else operations.push({ type: 'story.artifact.save', effect: 'metadata', path, content });
+    } else operations.push({ type: 'story.artifact.save', effect: effectOf(path), path, content });
   }
   return [...created, ...operations];
 }

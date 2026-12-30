@@ -244,6 +244,10 @@ export function MountedContribution({
               const changeSet = readActionChangeSet(result.data, nativeReviewReference);
               if (changeSet.projectId !== projectId) throw new Error('この変更セットは別の作品のものです。');
               hostCallbacksRef.current.onNativeChangeSetProposed(changeSet.projectId, changeSet.id);
+            } else if (result.ok && result.changeSets?.length) {
+              const [reference] = result.changeSets;
+              if (reference.projectId !== projectId) throw new Error('この変更セットは別の作品のものです。');
+              hostCallbacksRef.current.onNativeChangeSetProposed(reference.projectId, reference.id);
             } else if (result.ok && result.proposals?.length) {
               if (!journal) throw new Error('ブラウザーの復旧用保存領域を使えないため、提案をパネルへ渡せませんでした。');
               for (const proposal of result.proposals) await journal.putProposal(snapshot.projectId, authorScope, proposal);

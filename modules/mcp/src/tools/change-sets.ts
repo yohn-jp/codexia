@@ -1,5 +1,5 @@
 import { narrativeChangeSetSchema } from '@codexia/contracts/narrative-change-set';
-import { coreProposalIdForChangeSet, narrativeReviewState } from '@codexia/contracts/narrative-reference';
+import { coreProposalIdForChangeSet, narrativeReviewState, registeredNarrativeSource } from '@codexia/contracts/narrative-reference';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
@@ -248,6 +248,69 @@ function receiptFields(status: JsonRecord) {
   };
 }
 
+/** A source NarrativeChangeSet registered as one indivisible Native ChangeSet; other ChangeSets yield nothing. */
+function changeSetRecordFromNativeReview(review: JsonRecord): JsonRecord | undefined {
+  const { changeSet, receipt } = review;
+  if (!isRecord(changeSet) || !isRecord(changeSet.provenance) || !isRecord(changeSet.provenance.details)) return undefined;
+  const details = registeredNarrativeSource(changeSet.provenance.details);
+  if (!details) return undefined;
+  const source = details.sourceChangeSet;
+  if (
+    !isRecord(source) ||
+    typeof source.id !== 'string' ||
+    !Array.isArray(source.operations) ||
+    !source.operations.every(isRecord) ||
+    typeof details.sourceFingerprint !== 'string' ||
+    typeof details.submittedAt !== 'string' ||
+    !stringRecord(details.resultIds) ||
+    !stringRecord(details.resultRevisions) ||
+    !isRecord(details.affectedEntities)
+  ) {
+    throw new ToolFailure('INVALID_RESPONSE', 'Story proposal source ChangeSet evidence is invalid');
+  }
+  const { resultIds, resultRevisions, affectedEntities } = details;
+  const operationIds = source.operations.map(operation => operation.id as string);
+  const approved = changeSet.status === 'approved' || changeSet.status === 'applied';
+  const applied = changeSet.status === 'applied';
+  const status =
+    changeSet.status === 'rejected'
+      ? 'rejected'
+      : narrativeReviewState(operationIds.length, approved ? operationIds.length : 0, applied ? operationIds.length : 0);
+  const { mode, clientId, grantRevision, appliedProjectVersion } = changeSet.provenance.details;
+  return {
+    changeSet: source,
+    fingerprint: details.sourceFingerprint,
+    submittedAt: details.submittedAt,
+    status,
+    nativeChangeSet: { id: changeSet.id, projectId: changeSet.projectId, version: changeSet.version },
+    ...(approved ? { approvedOperationIds: operationIds } : {}),
+    ...(applied
+      ? {
+          result: {
+            changeSetId: source.id,
+            projectId: source.projectId,
+            status,
+            operations: source.operations.map(operation => {
+              const id = operation.id as string;
+              const affected = affectedEntities[id];
+              return {
+                operationId: id,
+                kind: operation.kind,
+                precondition: operation.precondition,
+                resultingRevision: requiredEntry(resultRevisions, id),
+                resultId: requiredEntry(resultIds, id),
+                ...(Array.isArray(affected) && affected.length ? { affectedEntities: affected } : {}),
+              };
+            }),
+          },
+        }
+      : {}),
+    ...(receipt ? { receipt } : {}),
+    // The shared read authority removes the delegation identity from readers who may not see it.
+    ...(mode === 'coauthor' && clientId ? { coauthor: { mode, clientId, grantRevision, appliedProjectVersion } } : {}),
+  };
+}
+
 /** Core review state of a proposal that carries no source NarrativeChangeSet. */
 function proposalDetail(status: unknown): JsonRecord | undefined {
   if (!isRecord(status) || !isRecord(status.proposal)) return undefined;
@@ -289,33 +352,29 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
       const proposalResult = await client.invoke('story.changes.propose', change_set);
       if (!proposalResult.ok) return actionResult(proposalResult);
       const data = isRecord(proposalResult.data) ? proposalResult.data : {};
-      // Without the read scope the host answers with the registered proposal identity alone.
-      const coreProposalId = coreProposalIdForChangeSet(change_set.id);
-      if (Array.isArray(data.proposalIds)) {
-        if (data.proposalIds.length !== 1 || data.proposalIds[0] !== coreProposalId)
-          return errorResult('INVALID_RESPONSE', 'Story proposal did not preserve the source ChangeSet identity mapping');
-        return actionResult(proposalResult);
-      }
-      const returnedProposalId = proposalResult.proposals?.[0]?.id;
-      const replayed = data.replayed === true;
+      const identityFailure = () =>
+        errorResult('INVALID_RESPONSE', 'Story proposal did not preserve the source ChangeSet identity mapping');
+      const proposalId = coreProposalIdForChangeSet(change_set.id);
+      // Without the read scope the host answers with the registered identities alone.
+      if (Array.isArray(data.proposalIds))
+        return data.proposalIds.length === 1 && data.proposalIds[0] === proposalId ? actionResult(proposalResult) : identityFailure();
+      const native = isRecord(data.nativeChangeSet) ? data.nativeChangeSet.id : undefined;
       if (
         data.changeSetId !== change_set.id ||
-        data.coreProposalId !== coreProposalId ||
-        data.proposalId !== coreProposalId ||
-        (returnedProposalId !== undefined && returnedProposalId !== coreProposalId) ||
-        (returnedProposalId === undefined && !replayed)
+        data.proposalId !== proposalId ||
+        typeof native !== 'string' ||
+        proposalResult.changeSets?.[0]?.id !== native
       ) {
-        return errorResult('INVALID_RESPONSE', 'Story proposal did not preserve the source ChangeSet identity mapping');
+        return identityFailure();
       }
-      const statusResult = await client.invoke('core.proposals.get', { proposalId: coreProposalId });
-      if (!statusResult.ok) return actionResult(statusResult);
-      requireSameSnapshot(proposalResult.snapshot, statusResult.snapshot);
-      const proposalStatus = isRecord(statusResult.data) ? statusResult.data.proposal : undefined;
-      const record = changeSetRecordFromProposalStatus(proposalStatus);
+      const review = await client.invoke('core.reviews.get', { id: native, authority: 'native-change-set' });
+      if (!review.ok) return actionResult(review);
+      requireSameSnapshot(proposalResult.snapshot, review.snapshot);
+      const record = isRecord(review.data) ? changeSetRecordFromNativeReview(review.data) : undefined;
       if (!record || !isRecord(record.changeSet) || record.changeSet.id !== change_set.id) {
         return errorResult('INVALID_RESPONSE', 'Core did not return the submitted source ChangeSet record');
       }
-      return structuredRecord(record, [coreProposalId]);
+      return structuredRecord(record, [native]);
     }),
   );
 
@@ -364,9 +423,9 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
         const record = changeSetRecordFromProposalStatus(status) ?? proposalDetail(status);
         return record ? structuredRecord(record) : errorResult('INVALID_RESPONSE', 'Proposal detail is invalid');
       }
-      return authority === 'native-change-set'
-        ? outputResult(data, result.snapshot)
-        : errorResult('INVALID_RESPONSE', 'Review authority is invalid');
+      if (authority !== 'native-change-set') return errorResult('INVALID_RESPONSE', 'Review authority is invalid');
+      const narrative = changeSetRecordFromNativeReview(data);
+      return narrative ? structuredRecord(narrative) : outputResult(data, result.snapshot);
     }),
   );
 }

@@ -97,7 +97,7 @@ function assertSeriesSettings(settings: SeriesSettings): void {
 }
 
 async function proposeSeriesSettings(context: StoryContext, settings: SeriesSettings) {
-  await context.propose([{ path: SERIES_SETTINGS_PATH, content: stableJson(settings) }]);
+  await context.propose([{ path: SERIES_SETTINGS_PATH, content: stableJson(settings), effect: 'settings' }]);
 }
 
 type ActionHandler<T = ObjectValue> = (input: T, context: StoryContext) => Promise<unknown>;
