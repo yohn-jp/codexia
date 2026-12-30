@@ -1905,6 +1905,10 @@ export class PostgresTransaction implements PersistenceTransaction {
         await this.checkHierarchyCreate(operation.command, operation.hierarchy, pending);
         pending.add(operation.command.documentId);
       }
+      for (const operation of command.operations) {
+        if (operation.type === 'story.hierarchy.save' && !pending.has(operation.command.documentId))
+          await this.assertStoryHierarchyIdentity(operation.command);
+      }
     } else if (firstOperation?.type === 'document.create' && firstOperation.hierarchy) {
       const { documents, mappingRows } = await this.checkHierarchyCreate(firstOperation.command, firstOperation.hierarchy);
       // The validator bound every following operation to this new chapter. Check child identities and paths now,
@@ -2143,6 +2147,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       }
       case 'story.hierarchy.save': {
         const { expectedVersion: _observed, ...mapping } = operation.command;
+        await this.assertStoryHierarchyIdentity(mapping);
         return this.saveHierarchyPathMapping(mapping);
       }
       case 'document.create': {
@@ -2409,6 +2414,21 @@ export class PostgresTransaction implements PersistenceTransaction {
       null,
     );
     return created;
+  }
+
+  /** Story attributes never rename or relocate the identity of an existing hierarchy document. */
+  private async assertStoryHierarchyIdentity(command: SaveHierarchyPathMappingCommand): Promise<void> {
+    const { projectId, documentId, metadata, metadataPath, manuscriptPath } = command;
+    const document = await this.getDocument(projectId, documentId);
+    const mapping = await this.getModuleRecord(projectId, CORE_DOCUMENT_PATHS, documentId);
+    if (
+      !document ||
+      !mapping ||
+      mapping.value.metadataPath !== metadataPath ||
+      mapping.value.manuscriptPath !== manuscriptPath ||
+      storyDocumentId(document, metadata) !== storyDocumentId(document, storyMetadata(mapping.value))
+    )
+      throw validationError('Story attributes must keep the identity and paths of their hierarchy document');
   }
 
   private async assertHierarchyReorderScope(changeSet: ChangeSet): Promise<void> {

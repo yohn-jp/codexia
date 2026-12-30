@@ -2620,6 +2620,10 @@ test('a Story ChangeSet applies source files and hierarchy attributes together o
   const project = await createProject(`story-changeset-${randomUUID()}`);
   const { document } = await createDocument(project.id, 'body');
   const path = 'bible/characters/hero/profile.yaml';
+  const metadataPath = 'plot/volumes/v/chapters/c/scenes/s.yaml';
+  await persistence.transaction(transaction =>
+    transaction.saveHierarchyPathMapping({ projectId: project.id, documentId: document.id, metadataPath, metadata: {} }),
+  );
   const propose = (idempotencyKey: string, source: string) =>
     persistence.transaction(async transaction => {
       const current = await transaction.getProject(project.id);
@@ -2630,7 +2634,7 @@ test('a Story ChangeSet applies source files and hierarchy attributes together o
         idempotencyKey,
         readSet: [
           { resource: 'module_record', id: JSON.stringify(['core.artifacts', path]), expectedVersion: null },
-          { resource: 'module_record', id: JSON.stringify(['core.document-paths', document.id]), expectedVersion: null },
+          { resource: 'module_record', id: JSON.stringify(['core.document-paths', document.id]), expectedVersion: 1 },
         ],
         writeSet: [
           { resource: 'module_record', id: JSON.stringify(['core.artifacts', path]) },
@@ -2647,9 +2651,9 @@ test('a Story ChangeSet applies source files and hierarchy attributes together o
             command: {
               projectId: project.id,
               documentId: document.id,
-              metadataPath: 'plot/volumes/v/chapters/c/scenes/s.yaml',
+              metadataPath,
               metadata: { pov: 'hero' },
-              expectedVersion: null,
+              expectedVersion: 1,
             },
           },
         ],
