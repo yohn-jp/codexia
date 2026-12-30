@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { KnowledgeAliasId, KnowledgeNodeId, ProjectId } from '@codexia/persistence-contracts';
+import type { KnowledgeAliasId, KnowledgeNodeId, KnowledgeRelationId, ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Locator, Page, Request, Response, Route } from '@playwright/test';
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
@@ -173,37 +173,59 @@ preparedAuthorTest('preserves unsent Knowledge forms per node while switching A 
   const assertionModality = detail
     .getByRole('region', { name: '保存済み命題', exact: true })
     .getByRole('combobox', { name: '種別', exact: true });
+  // Each form sits on its own face of the subject; a newly opened node starts at the overview.
+  const openForm = async (tab: '概要' | '関係' | '作中事実', label: string) => {
+    await showSubjectTab(page, tab);
+    const disclosure = detail.locator('details').filter({ has: page.locator('summary', { hasText: label }) });
+    if ((await disclosure.first().getAttribute('open')) === null) await disclosure.first().locator('summary').first().click();
+  };
   const selectNode = async (name: string) => {
     const row = browse.locator('li').filter({ hasText: name });
     await expect(row).toHaveCount(1);
     await row.getByRole('button').first().click();
     await expect(detail.getByRole('heading', { name, exact: true })).toBeVisible();
-    for (const label of ['別名を追加', '関係を追加', '命題候補を作成']) {
-      await detail.locator('summary').filter({ hasText: label }).click();
-    }
+  };
+  const expectForms = async (values: {
+    alias: string;
+    relation: string;
+    target: string;
+    statement: string;
+    view: string;
+    modality: string;
+  }) => {
+    await openForm('概要', '別名を追加');
+    await expect(detail.getByLabel('別名候補', { exact: true })).toHaveValue(values.alias);
+    await openForm('関係', '関係を追加');
+    await expect(detail.getByLabel('関係の種類', { exact: true })).toHaveValue(values.relation);
+    await expect(relationTarget).toHaveValue(values.target);
+    await openForm('作中事実', '命題候補を作成');
+    await expect(assertionStatement).toHaveValue(values.statement);
+    await expect(detail.getByLabel('視点', { exact: true })).toHaveValue(values.view);
+    await expect(assertionModality).toHaveValue(values.modality);
+  };
+  const unsent = {
+    alias: 'A alias unsent',
+    relation: 'knows unsent',
+    target: nodeB,
+    statement: 'A statement unsent',
+    view: 'A perspective unsent',
+    modality: 'hypothesis',
   };
   await selectNode('Draft A');
-  await detail.getByLabel('別名候補').fill('A alias unsent');
-  await detail.getByLabel('関係の種類', { exact: true }).fill('knows unsent');
+  await openForm('概要', '別名を追加');
+  await detail.getByLabel('別名候補').fill(unsent.alias);
+  await openForm('関係', '関係を追加');
+  await detail.getByLabel('関係の種類', { exact: true }).fill(unsent.relation);
   await relationTarget.selectOption(nodeB);
-  await assertionStatement.fill('A statement unsent');
-  await detail.getByLabel('視点', { exact: true }).fill('A perspective unsent');
-  await assertionModality.selectOption('hypothesis');
+  await openForm('作中事実', '命題候補を作成');
+  await assertionStatement.fill(unsent.statement);
+  await detail.getByLabel('視点', { exact: true }).fill(unsent.view);
+  await assertionModality.selectOption(unsent.modality);
 
   await selectNode('Draft B');
-  await expect(detail.getByLabel('別名候補', { exact: true })).toHaveValue('');
-  await expect(detail.getByLabel('関係の種類', { exact: true })).toHaveValue('');
-  await expect(relationTarget).toHaveValue('');
-  await expect(assertionStatement).toHaveValue('');
-  await expect(detail.getByLabel('視点', { exact: true })).toHaveValue('author');
-  await expect(assertionModality).toHaveValue('fact');
+  await expectForms({ alias: '', relation: '', target: '', statement: '', view: 'author', modality: 'fact' });
   await selectNode('Draft A');
-  await expect(detail.getByLabel('別名候補', { exact: true })).toHaveValue('A alias unsent');
-  await expect(detail.getByLabel('関係の種類', { exact: true })).toHaveValue('knows unsent');
-  await expect(relationTarget).toHaveValue(nodeB);
-  await expect(assertionStatement).toHaveValue('A statement unsent');
-  await expect(detail.getByLabel('視点', { exact: true })).toHaveValue('A perspective unsent');
-  await expect(assertionModality).toHaveValue('hypothesis');
+  await expectForms(unsent);
 });
 
 preparedAuthorTest(
@@ -354,6 +376,7 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   await refreshed;
   await expect(evidence).toContainText('確定先: Last');
   expect(anchorReads()).toBe(2);
+  await showSubjectTab(page, '登場・参照');
   const backlinks = page.getByRole('region', { name: persistenceLabels.nodeEvidence });
   await backlinks.getByRole('button', { name: /Last\.A/u }).click();
   await expect(page.locator('.pg-notice')).toContainText('現在のRevisionの根拠箇所を選択しました');
@@ -776,6 +799,10 @@ preparedAuthorTest(
   },
 );
 
+async function showSubjectTab(page: Page, name: '概要' | '関係' | '登場・参照' | '作中事実'): Promise<void> {
+  await page.getByRole('tablist', { name: '対象の情報' }).getByRole('tab', { name, exact: true }).click();
+}
+
 test('Knowledge browse searches literal aliases and pages the same project at wide and narrow Desktop widths', async ({
   page,
   authorizeAuthor,
@@ -914,6 +941,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
   const selectedNode = page.locator('.pg-knowledge-list li').filter({ hasText: 'Browse 0000' }).getByRole('button').first();
   await selectedNode.click();
+  await showSubjectTab(page, '関係');
   const detail = page.getByRole('region', { name: persistenceLabels.nodeDetail });
   const relationDisclosure = detail.locator('details').filter({ hasText: '関係を追加' });
   await relationDisclosure.locator('summary').click();
@@ -2748,6 +2776,7 @@ test('an assertion supported from another document can be confirmed and its open
   await expect(manuscriptEditor(page)).toBeVisible();
   await openResearchInspector(page);
   await page.getByLabel('本文の根拠の知識先').selectOption(nodeId);
+  await showSubjectTab(page, '作中事実');
   const statements = page.getByRole('region', { name: '保存済み命題' });
   await statements.getByRole('button', { name: '命題を確定' }).click();
   await expect(statements).toContainText('塔は青い。 · 世界の事実 · 作者 · 作者確定');
@@ -2854,6 +2883,7 @@ test('an assertion supported from another document can be confirmed and its open
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openResearchInspector(page);
   await page.getByLabel('本文の根拠の知識先').selectOption(nodeId);
+  await showSubjectTab(page, '作中事実');
   await statements.getByText('項目と値を編集', { exact: true }).click();
   await statements.getByRole('button', { name: '保存済みの設定を見直す' }).click();
   await other.locator('summary').first().click();
@@ -3226,6 +3256,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await expect(context).toContainText('塔 · 候補');
   await context.getByRole('button', { name: '別名を確定' }).click();
   await expect(context).toContainText('塔 · 作者確定');
+  await showSubjectTab(page, '作中事実');
   await context.locator('.kci__edit-disclosure').filter({ hasText: '命題候補を作成' }).locator('summary').click();
   const useQuote = context.getByRole('button', { name: '引用を命題の下書きに使う' });
   await useQuote.click();
@@ -3255,6 +3286,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await expect(impact).toHaveCount(0);
   await expect(statements.getByRole('button', { name: '変更を候補として保存' })).toHaveCount(0);
   await editFact.click();
+  await showSubjectTab(page, '登場・参照');
   const backlinks = page.getByRole('region', { name: persistenceLabels.nodeEvidence });
   await expect(backlinks).toContainText(documentTitle);
   await expect(backlinks).toContainText(firstDraft);
@@ -3412,6 +3444,7 @@ test('Knowledge relation pagination keeps the forty-first fetched relation actio
   await expect(page.getByRole('heading', { name: '日本語の原稿', exact: true })).toBeVisible();
   await openResearchInspector(page);
   await page.getByLabel('本文の根拠の知識先').selectOption(source);
+  await showSubjectTab(page, '関係');
   const context = page.getByRole('region', { name: persistenceLabels.nodeDetail });
   await expect(context.locator('.kci__graph-row')).toHaveCount(40);
   await context.getByRole('button', { name: '次の関係', exact: true }).click();
@@ -3663,6 +3696,7 @@ test('an evidence link opens Knowledge outside the current filter and ignores a 
   await evidenceLink.click();
   await requestedDetail;
   await expect(detail.getByRole('heading', { name: '絞り込み外の知識' })).toBeVisible();
+  await showSubjectTab(page, '登場・参照');
   await expect(page.getByRole('region', { name: persistenceLabels.nodeEvidence })).toContainText('最初の本文。');
   await results.getByRole('button', { name: /一覧に表示する知識/ }).click();
 
@@ -4007,6 +4041,7 @@ preparedAuthorTest(
     await expect(
       page.getByRole('region', { name: persistenceLabels.nodeDetail }).getByRole('heading', { name: 'Ownership A', exact: true }),
     ).toBeVisible();
+    await showSubjectTab(page, '登場・参照');
     await expect(page.getByRole('region', { name: persistenceLabels.nodeEvidence })).toContainText(
       'この知識にリンクされた根拠はありません。',
     );
@@ -4096,6 +4131,7 @@ preparedAuthorTest(
     await expect(
       page.getByRole('region', { name: persistenceLabels.nodeDetail }).getByRole('heading', { name: 'Late B', exact: true }),
     ).toBeVisible();
+    await showSubjectTab(page, '登場・参照');
     await expect(page.getByRole('region', { name: persistenceLabels.nodeEvidence })).toContainText('Late Bの根拠');
     await test.step('E2E phase: deliver stale evidence and assert selected node', async () => {
       expect(heldRequest).toBeDefined();
@@ -4246,6 +4282,7 @@ preparedAuthorTest(
     });
     releaseRead();
     await expect(page.getByRole('status').filter({ hasText: '知識詳細を読み込んでいます。' })).toHaveCount(0);
+    await showSubjectTab(page, '登場・参照');
     await expect(page.getByRole('region', { name: persistenceLabels.nodeEvidence })).toContainText(
       'この知識にリンクされた根拠はありません。',
     );
@@ -4362,5 +4399,101 @@ preparedAuthorTest(
     await outline.getByRole('button', { name: persistenceLabels.loadMoreProjects, exact: true }).click();
     await expect(option(older.id)).toHaveCount(1);
     await expect(option(updated.id)).toHaveCount(1);
+  },
+);
+
+preparedAuthorTest(
+  'Knowledge and Story lists reach one subject detail, walk relations back, and keep same-named subjects apart',
+  async ({ page, authorizeAuthor }) => {
+    const fixture = await seedOAuthWritingFixture(authorizeAuthor, 'desktop', `Subject reference ${crypto.randomUUID()}`);
+    const projectId = fixture.project.id;
+    const aoi = crypto.randomUUID() as KnowledgeNodeId;
+    const ren = crypto.randomUUID() as KnowledgeNodeId;
+    const persistence = createPostgresPersistence(present(databaseUrl));
+    try {
+      await persistence.transaction(async transaction => {
+        for (const [id, name, attributes] of [
+          [aoi, '蒼井', { storyEntityId: 'char-aoi' }],
+          [ren, '蓮', {}],
+        ] as const)
+          await transaction.saveKnowledgeNode({
+            projectId: projectId as ProjectId,
+            id,
+            type: 'person',
+            name,
+            attributes,
+            status: 'confirmed',
+            expectedVersion: null,
+          });
+        await transaction.saveKnowledgeRelation({
+          projectId: projectId as ProjectId,
+          id: crypto.randomUUID() as KnowledgeRelationId,
+          sourceId: aoi,
+          targetId: ren,
+          type: '幼なじみ',
+          attributes: {},
+          validity: {},
+          status: 'confirmed',
+          expectedVersion: null,
+        });
+      });
+    } finally {
+      await persistence.close();
+    }
+    // A linked entity, and another person of the same name that nothing associates with Knowledge.
+    for (const id of ['char-aoi', 'char-other']) {
+      const created = await fixture.author.fetch(`/api/projects/${projectId}/actions/story.entities.create`, {
+        method: 'POST',
+        data: { input: { type: 'character', id, name: '蒼井', operationId: `seed-${id}` } },
+      });
+      expect(created.ok(), await created.text()).toBe(true);
+      const { proposals } = (await created.json()) as { proposals: Array<{ id: string; operations: Array<{ id: string }> }> };
+      const proposal = present(proposals[0]);
+      const operation = present(proposal.operations[0]);
+      const approval = await fixture.author.fetch(`/api/projects/${projectId}/approvals`, {
+        method: 'POST',
+        data: { proposalId: proposal.id, operationIds: [operation.id] },
+      });
+      expect(approval.status(), await approval.text()).toBe(204);
+      const applied = await fixture.author.fetch(`/api/projects/${projectId}/apply`, { method: 'POST', data: operation });
+      expect(applied.ok(), await applied.text()).toBe(true);
+    }
+
+    await openWritingProject(authorizeAuthor, page, 'desktop', fixture.project, fixture.scene);
+    await openResearchInspector(page);
+    const detail = page.getByRole('region', { name: persistenceLabels.nodeDetail });
+    const knowledgeList = page.locator('.pg-knowledge-list');
+    const storyList = page.getByRole('region', { name: 'Storyの人物・設定' });
+    const tabs = page.getByRole('tablist', { name: '対象の情報' });
+
+    await storyList.getByRole('button', { name: /知識と関連あり/u }).click();
+    await expect(detail.getByRole('heading', { name: '蒼井', exact: true })).toBeVisible();
+    await expect(page.locator(`[data-subject-kind="knowledge"][data-subject-id="${aoi}"]`)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Story「蒼井」' })).toBeVisible();
+
+    await knowledgeList.getByRole('button', { name: /蒼井/u }).click();
+    await showSubjectTab(page, '関係');
+    await detail.getByRole('button', { name: /関係先の詳細を表示: 蓮/u }).click();
+    await detail.getByRole('button', { name: 'この知識の詳細へ移る' }).click();
+    await expect(detail.getByRole('heading', { name: '蓮', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '前の対象へ戻る' }).click();
+    await expect(detail.getByRole('heading', { name: '蒼井', exact: true })).toBeVisible();
+    await expect(tabs.getByRole('tab', { name: '関係' })).toHaveAttribute('aria-selected', 'true');
+    await tabs.getByRole('tab', { name: '関係' }).press('ArrowRight');
+    await expect(tabs.getByRole('tab', { name: '登場・参照' })).toBeFocused();
+    await expect(detail.getByRole('heading', { name: '別名' })).toBeHidden();
+    await expect(manuscriptEditor(page)).toBeVisible();
+
+    await storyList.getByRole('button', { name: /Storyのみ/u }).click();
+    const storyOnly = page.getByRole('region', { name: 'Story「蒼井」' });
+    await expect(storyOnly).toContainText('出所: Story');
+    await expect(page.getByText('関連付けられた知識はありません（Storyのみ）。')).toBeVisible();
+    await expect(detail).toHaveCount(0);
+
+    await storyOnly.getByRole('button', { name: '作品の設定で編集' }).click();
+    const inspector = page.locator('[data-workspace-panel="module:story.inspector"]');
+    await expect(inspector.getByRole('region', { name: '選択した項目' })).toBeVisible();
+    await inspector.getByRole('button', { name: '「蒼井」を知識と根拠で開く' }).click();
+    await expect(storyOnly).toBeVisible();
   },
 );

@@ -384,138 +384,141 @@ export function KnowledgeSection({
           onOpen={openStory}
         />
       ) : null}
-      {subject !== null && (
-        <div className={subjectStyle.header} data-subject-kind={subject.kind} data-subject-id={subject.id}>
-          {hub.canGoBack ? (
-            <Button type="button" tone="ghost" size="compact" onClick={hub.back}>
-              前の対象へ戻る
-            </Button>
-          ) : null}
-          {storyOnly ? <h3 className={subjectStyle.title}>{storyName(storyOnly)}</h3> : null}
-          {termReference && subject.kind === 'knowledge' && (
-            <Button type="button" tone="ghost" size="compact" onClick={termReference}>
-              用語の参照文書を開く
-            </Button>
-          )}
-        </div>
-      )}
-      {storyEntityId && !storyOnly && storyList.state === 'ready' && !sameKnowledge && (
-        <p role="status">このStoryの項目は現在の版にありません。</p>
-      )}
-      {storyOnly ? (
-        <SubjectTabs idPrefix={idPrefix} tab={tab} onTab={hub.setTab}>
-          {linkedKnowledge(links, storyOnly.id).length > 0 ? (
-            <div className={subjectStyle.group}>
-              <p className={subjectStyle.note}>複数の知識が関連付けられています。表示する知識を選んでください。</p>
-              {linkedKnowledge(links, storyOnly.id).map(link => (
-                <Button
-                  key={link.knowledgeId}
-                  type="button"
-                  tone="outline"
-                  size="compact"
-                  onClick={() => hub.open({ kind: 'knowledge', id: link.knowledgeId })}
-                >
-                  知識「{link.name}」を開く
-                </Button>
-              ))}
-            </div>
+      {/* One element names the subject shown, so that a surface beside it can find its canonical identity. */}
+      <div data-subject-kind={subject?.kind} data-subject-id={subject?.id}>
+        {subject !== null && (
+          <div className={subjectStyle.header}>
+            {hub.canGoBack ? (
+              <Button type="button" tone="ghost" size="compact" onClick={hub.back}>
+                前の対象へ戻る
+              </Button>
+            ) : null}
+            {storyOnly ? <h3 className={subjectStyle.title}>{storyName(storyOnly)}</h3> : null}
+            {termReference && subject.kind === 'knowledge' && (
+              <Button type="button" tone="ghost" size="compact" onClick={termReference}>
+                用語の参照文書を開く
+              </Button>
+            )}
+          </div>
+        )}
+        {storyEntityId && !storyOnly && storyList.state === 'ready' && !sameKnowledge && (
+          <p role="status">このStoryの項目は現在の版にありません。</p>
+        )}
+        {storyOnly ? (
+          <SubjectTabs idPrefix={idPrefix} tab={tab} onTab={hub.setTab}>
+            {linkedKnowledge(links, storyOnly.id).length > 0 ? (
+              <div className={subjectStyle.group}>
+                <p className={subjectStyle.note}>複数の知識が関連付けられています。表示する知識を選んでください。</p>
+                {linkedKnowledge(links, storyOnly.id).map(link => (
+                  <Button
+                    key={link.knowledgeId}
+                    type="button"
+                    tone="outline"
+                    size="compact"
+                    onClick={() => hub.open({ kind: 'knowledge', id: link.knowledgeId })}
+                  >
+                    知識「{link.name}」を開く
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              storyLinks.state === 'ready' && <p className={subjectStyle.note}>関連付けられた知識はありません（Storyのみ）。</p>
+            )}
+            {storyDetail(storyOnly)}
+          </SubjectTabs>
+        ) : null}
+        {nodeId &&
+          !selectedNode &&
+          (knowledge.selectionError ? (
+            <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
+              {knowledge.selectionError}
+            </p>
           ) : (
-            storyLinks.state === 'ready' && <p className={subjectStyle.note}>関連付けられた知識はありません（Storyのみ）。</p>
-          )}
-          {storyDetail(storyOnly)}
-        </SubjectTabs>
-      ) : null}
-      {nodeId &&
-        !selectedNode &&
-        (knowledge.selectionError ? (
-          <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
-            {knowledge.selectionError}
-          </p>
-        ) : (
-          <p role="status">知識詳細を読み込んでいます。</p>
-        ))}
-      {selectedNode !== null && knowledge.draftKey !== null && (
-        <SubjectTabs idPrefix={idPrefix} tab={tab} onTab={hub.setTab}>
-          <KnowledgeContextInspector
-            tab={tab}
-            onOpenNode={node => hub.open({ kind: 'knowledge', id: node.id }, node)}
-            storyOptions={storyOptions}
-            key={knowledge.draftKey}
-            node={selectedNode}
-            nodes={nodes}
-            draft={knowledge.draft}
-            onDraftChange={knowledge.updateDraft}
-            documentId={document?.id}
-            revisionId={document ? active?.revision.id : undefined}
-            clean={Boolean(active && !saveProjection.dirty && !hasConflict && saveProjection.save === 'saved')}
-            selectedEvidenceId={selectedEvidenceId ?? ''}
-            anchors={document ? documentEvidence.savedAnchors : noEvidence}
-            anchorsError={document ? (documentEvidence.issue?.message ?? '') : ''}
-            ensureRevision={documentEvidence.ensureRevision}
-            onOpenEvidence={item => void openNodeEvidence(item)}
-            onDataChanged={() => knowledge.refresh({ projectId: selectedNode.projectId })}
-            onChanged={() => {
-              knowledge.reloadSelected({ projectId: selectedNode.projectId, nodeId: selectedNode.id });
-              void documentEvidence.reload({ projectId: selectedNode.projectId });
-            }}
-            detail={knowledge.detail}
-            linked={knowledge.linkedEvidence ?? noEvidence}
-            projectVersion={project?.version}
-            readError={knowledge.detailError || knowledge.evidenceError}
-            documents={outlineReadyProject === projectId ? documents : null}
-            documentsError={outlineError}
-            onNodeUpdate={knowledge.nodeChanged}
-            onMerge={(target, source) => knowledge.merged(target, source)}
-          />
-          <section hidden={tab !== 'appearances'} className={knowledgeStyle.nested} aria-label={persistenceLabels.nodeEvidence}>
-            <h3>{selectedNode.name}の根拠</h3>
-            {Boolean(knowledge.evidenceError) && <p role="alert">{knowledge.evidenceError}</p>}
-            {!knowledge.evidenceError && selectedNodeEvidence === null && <p role="status">根拠を読み込んでいます。</p>}
-            {selectedNodeEvidence?.length === 0 && <p className={knowledgeStyle.note}>この知識にリンクされた根拠はありません。</p>}
-            <ul className={`pg-node-evidence-list ${knowledgeStyle.list}`}>
-              {selectedNodeEvidence?.map(item => {
-                const { anchor, quote } = item;
-                const link = item.mentions.find(({ link }) => link.nodeId === selectedNode.id)?.link;
-                const title = documents.find(document => document.id === anchor.documentId)?.title;
-                const status =
-                  anchor.status === 'confirmed'
-                    ? '確認済みの根拠'
-                    : anchor.status === 'orphaned'
-                      ? orphanedLabel(anchor.fromUtf16, anchor.toUtf16)
-                      : anchor.status === 'needs_review'
-                        ? '位置の再確認が必要'
-                        : '確認待ち';
-                return (
-                  <li className={knowledgeStyle.listItem} key={anchor.id}>
-                    <button className={knowledgeStyle.item} type="button" disabled={!title} onClick={() => void openNodeEvidence(item)}>
-                      <span>{title ?? '文書不明'}</span>
-                      <q className={knowledgeStyle.quote}>{quote || '引用なし'}</q>
-                      <small className={knowledgeStyle.meta}>
-                        {link?.status === 'confirmed' ? '確定リンク' : '候補リンク'} · {status}
-                        {item.quoteSource?.historical ? ' · 過去の版からの引用' : ''}
-                        {item.quoteSource === null ? ' · 引用の出典を確認できません' : ''}
-                      </small>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-          {linkedEntity ? storyDetail(linkedEntity) : null}
-          {linkedEntityIds.length > 1 && (
-            <div className={subjectStyle.group}>
-              <p className={subjectStyle.note}>
-                Storyの関連先の候補が複数あります。概要の「Storyとの明示的な関連付け」で一つに定めてください。
-              </p>
-              {linkedEntityIds.map(id => (
-                <Button key={id} type="button" tone="outline" size="compact" onClick={() => openStory(id)}>
-                  {linkedName(id)}を開く
-                </Button>
-              ))}
-            </div>
-          )}
-        </SubjectTabs>
-      )}
+            <p role="status">知識詳細を読み込んでいます。</p>
+          ))}
+        {selectedNode !== null && knowledge.draftKey !== null && (
+          <SubjectTabs idPrefix={idPrefix} tab={tab} onTab={hub.setTab}>
+            <KnowledgeContextInspector
+              tab={tab}
+              onOpenNode={node => hub.open({ kind: 'knowledge', id: node.id }, node)}
+              storyOptions={storyOptions}
+              key={knowledge.draftKey}
+              node={selectedNode}
+              nodes={nodes}
+              draft={knowledge.draft}
+              onDraftChange={knowledge.updateDraft}
+              documentId={document?.id}
+              revisionId={document ? active?.revision.id : undefined}
+              clean={Boolean(active && !saveProjection.dirty && !hasConflict && saveProjection.save === 'saved')}
+              selectedEvidenceId={selectedEvidenceId ?? ''}
+              anchors={document ? documentEvidence.savedAnchors : noEvidence}
+              anchorsError={document ? (documentEvidence.issue?.message ?? '') : ''}
+              ensureRevision={documentEvidence.ensureRevision}
+              onOpenEvidence={item => void openNodeEvidence(item)}
+              onDataChanged={() => knowledge.refresh({ projectId: selectedNode.projectId })}
+              onChanged={() => {
+                knowledge.reloadSelected({ projectId: selectedNode.projectId, nodeId: selectedNode.id });
+                void documentEvidence.reload({ projectId: selectedNode.projectId });
+              }}
+              detail={knowledge.detail}
+              linked={knowledge.linkedEvidence ?? noEvidence}
+              projectVersion={project?.version}
+              readError={knowledge.detailError || knowledge.evidenceError}
+              documents={outlineReadyProject === projectId ? documents : null}
+              documentsError={outlineError}
+              onNodeUpdate={knowledge.nodeChanged}
+              onMerge={(target, source) => knowledge.merged(target, source)}
+            />
+            <section hidden={tab !== 'appearances'} className={knowledgeStyle.nested} aria-label={persistenceLabels.nodeEvidence}>
+              <h3>{selectedNode.name}の根拠</h3>
+              {Boolean(knowledge.evidenceError) && <p role="alert">{knowledge.evidenceError}</p>}
+              {!knowledge.evidenceError && selectedNodeEvidence === null && <p role="status">根拠を読み込んでいます。</p>}
+              {selectedNodeEvidence?.length === 0 && <p className={knowledgeStyle.note}>この知識にリンクされた根拠はありません。</p>}
+              <ul className={`pg-node-evidence-list ${knowledgeStyle.list}`}>
+                {selectedNodeEvidence?.map(item => {
+                  const { anchor, quote } = item;
+                  const link = item.mentions.find(({ link }) => link.nodeId === selectedNode.id)?.link;
+                  const title = documents.find(document => document.id === anchor.documentId)?.title;
+                  const status =
+                    anchor.status === 'confirmed'
+                      ? '確認済みの根拠'
+                      : anchor.status === 'orphaned'
+                        ? orphanedLabel(anchor.fromUtf16, anchor.toUtf16)
+                        : anchor.status === 'needs_review'
+                          ? '位置の再確認が必要'
+                          : '確認待ち';
+                  return (
+                    <li className={knowledgeStyle.listItem} key={anchor.id}>
+                      <button className={knowledgeStyle.item} type="button" disabled={!title} onClick={() => void openNodeEvidence(item)}>
+                        <span>{title ?? '文書不明'}</span>
+                        <q className={knowledgeStyle.quote}>{quote || '引用なし'}</q>
+                        <small className={knowledgeStyle.meta}>
+                          {link?.status === 'confirmed' ? '確定リンク' : '候補リンク'} · {status}
+                          {item.quoteSource?.historical ? ' · 過去の版からの引用' : ''}
+                          {item.quoteSource === null ? ' · 引用の出典を確認できません' : ''}
+                        </small>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+            {linkedEntity ? storyDetail(linkedEntity) : null}
+            {linkedEntityIds.length > 1 && (
+              <div className={subjectStyle.group}>
+                <p className={subjectStyle.note}>
+                  Storyの関連先の候補が複数あります。概要の「Storyとの明示的な関連付け」で一つに定めてください。
+                </p>
+                {linkedEntityIds.map(id => (
+                  <Button key={id} type="button" tone="outline" size="compact" onClick={() => openStory(id)}>
+                    {linkedName(id)}を開く
+                  </Button>
+                ))}
+              </div>
+            )}
+          </SubjectTabs>
+        )}
+      </div>
     </section>
   );
 }
