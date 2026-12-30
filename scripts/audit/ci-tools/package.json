@@ -4,6 +4,6 @@
   "version": "0.0.0",
   "devDependencies": {
     "playwright-core": "1.64.1",
-    "repomix": "1.19.0"
+    "repomix": "1.20.0"
   }
 }
