@@ -209,6 +209,66 @@ esac
   );
 });
 
+test('Restic run recovery verifies a real snapshot payload and applies the approved retention', async t => {
+  const fixture = await createFixture();
+  t.after(() => rm(fixture.directory, { recursive: true, force: true }));
+  const config = path.join(fixture.home, '.config/codexia-backup');
+  const revision = path.join(config, 'restic', '7');
+  const localBin = path.join(fixture.home, '.local/bin');
+  const repositoryId = 'b'.repeat(64);
+  const snapshotId = 'a'.repeat(64);
+  const fingerprint = 'c'.repeat(64);
+  const runId = '00000000-0000-4000-8000-000000000003';
+  const calls = path.join(fixture.directory, 'restic-recovery-calls');
+  await Promise.all([revision, localBin].map(directory => mkdir(directory, { recursive: true, mode: 0o700 })));
+  await Promise.all([
+    writeFile(path.join(revision, 'repository'), 'rclone:codexia:fixture\n', { mode: 0o600 }),
+    writeFile(path.join(revision, 'password'), `${'p'.repeat(43)}\n`, { mode: 0o600 }),
+    writeFile(path.join(revision, 'retention.json'), '{"days":30,"generations":7}\n', { mode: 0o600 }),
+    writeFile(path.join(revision, 'repository-id'), `${repositoryId}\n`, { mode: 0o600 }),
+    writeFile(path.join(revision, 'rclone.conf'), '[codexia]\ntype = sftp\n', { mode: 0o600 }),
+    writeFile(path.join(revision, 'sftp-private-key'), 'fixture private key\n', { mode: 0o600 }),
+    writeFile(path.join(revision, 'known_hosts'), 'fixture known host\n', { mode: 0o600 }),
+    writeFile(path.join(localBin, 'rclone'), '#!/bin/sh\nexit 0\n', { mode: 0o700 }),
+  ]);
+  await writeFile(
+    path.join(localBin, 'restic'),
+    `#!/usr/bin/env bash
+set -eu
+[[ "$1" == --no-cache ]]
+shift
+printf '%s\\n' "$*" >> ${shellQuote(calls)}
+case "$1:\${2:-}" in
+  cat:config) printf '{"id":"${repositoryId}"}\\n' ;;
+  snapshots:--json) printf '[{"id":"${snapshotId}"}]\\n' ;;
+  cat:snapshot) printf '{"paths":["/database.dump"],"tags":["codexia","codexia-run-${runId}","database-fingerprint-${fingerprint}"]}\\n' ;;
+  dump:*) printf 'fixture database dump\\n' ;;
+  forget:*) ;;
+  *) exit 2 ;;
+esac
+`,
+    { mode: 0o700 },
+  );
+  const result = spawnSync('bash', [backupProgram, 'restic-verify-run', '7', runId], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      HOME: fixture.home,
+      CODEXIA_PUSH_STATE_DIR: fixture.stateDir,
+      PATH: `${localBin}:${fixture.bin}:${process.env.PATH}`,
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    repositoryId,
+    snapshotId,
+    databaseFingerprint: fingerprint,
+    dumpSha256: createHash('sha256').update('fixture database dump\n').digest('hex'),
+    found: true,
+  });
+  assert.match(await readFile(calls, 'utf8'), /forget --tag codexia --keep-within 30d --keep-last 7 --prune/u);
+});
+
 test('a stopped enabled backup executor resumes before and after the release symlink switch', async t => {
   const fixture = await createFixture();
   t.after(() => rm(fixture.directory, { recursive: true, force: true }));

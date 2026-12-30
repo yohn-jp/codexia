@@ -116,7 +116,12 @@ esac
 
 readonly STATE_DIR="${CODEXIA_PUSH_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/codexia-deploy}"
 lock_file="$STATE_DIR/host.lock"
-require_commands podman flock sync stat
+case "$operation" in
+  restic-init-locked|restic-check-locked|restic-probe-locked|restic-snapshots-locked|restic-verify-run)
+    require_commands flock sync stat
+    ;;
+  *) require_commands podman flock sync stat;;
+esac
 case "$operation" in
   restic-*) require_commands restic jq;;
   *) require_commands age;;
@@ -454,7 +459,7 @@ backup_restic(){
   restic_require_identity
   snapshots="$(restic_snapshot_for_run "$tag")" || die 'Cannot observe Restic snapshots'
   if ! jq -e 'type == "array" and length == 0' <<< "$snapshots" >/dev/null; then
-    jq -e 'type == "array" and length == 1 and .[0].id | test("^[a-f0-9]{64}$")' <<< "$snapshots" >/dev/null ||
+    jq -e 'type == "array" and length == 1 and (.[0].id | test("^[a-f0-9]{64}$"))' <<< "$snapshots" >/dev/null ||
       die 'Backup run has an ambiguous Restic snapshot result'
     local proof
     proof="$(restic_snapshot_proof "$revision" "$run_id" "$(jq -er '.[0].id' <<< "$snapshots")")" ||
@@ -489,7 +494,7 @@ restic_snapshot_proof(){
   restic_require_identity
   snapshot="$(restic_command cat snapshot "$snapshot_id")" || die 'Cannot read the Restic snapshot metadata'
   fingerprint="$(jq -er --arg tag "codexia-run-$run_id" --arg snapshotId "$snapshot_id" '
-    select(.id == $snapshotId and (.id | test("^[a-f0-9]{64}$")))
+    select($snapshotId | test("^[a-f0-9]{64}$"))
     | select(.paths == ["/database.dump"] and (.tags | index("codexia")) and (.tags | index($tag)))
     | [.tags[] | select(test("^database-fingerprint-[a-f0-9]{64}$"))]
     | select(length == 1) | .[0] | sub("^database-fingerprint-"; "")
@@ -946,7 +951,7 @@ case "${1:-}" in
     if jq -e 'type == "array" and length == 0' <<< "$recovered" >/dev/null; then
       jq -cn --arg repositoryId "$restic_repository_id" '{repositoryId:$repositoryId,found:false}'
     else
-      jq -e 'type == "array" and length == 1 and .[0].id | test("^[a-f0-9]{64}$")' <<< "$recovered" >/dev/null ||
+      jq -e 'type == "array" and length == 1 and (.[0].id | test("^[a-f0-9]{64}$"))' <<< "$recovered" >/dev/null ||
         die 'Restic run recovery is ambiguous'
       proof="$(restic_snapshot_proof "$2" "$3" "$(jq -er '.[0].id' <<< "$recovered")")" ||
         die 'Restic run recovery proof failed'
