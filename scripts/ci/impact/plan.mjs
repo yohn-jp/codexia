@@ -352,6 +352,8 @@ const SWIFT_LINUX_INPUTS = new Set([
   'scripts/ios/verify-linux-swift.sh',
   'scripts/ios/swift-linux-toolchain.json',
   'scripts/ios/test-fixture.sh',
+  'scripts/ci/browser/squashfs.sh',
+  'scripts/ci/browser/install-oras.sh',
   'ios/CodexiaApp/Sources/FixtureServer.swift',
   'scripts/shared/python-env.sh',
   'packages/http-contract/tspconfig.yaml',

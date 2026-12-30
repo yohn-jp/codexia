@@ -162,6 +162,9 @@ jobs:
       - plan
     if: needs.plan.result == 'success' && needs.plan.outputs.reuse != 'true' && needs.plan.outputs.unit != '[]'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
     timeout-minutes: ${{ matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux') && 10 || matrix.group == 'architecture' && 5 || matrix.group == 'api' && 10 || 12 }}
     env:
       CODEXIA_TEST_DATABASE_URL: postgres://codexia:codexia@127.0.0.1:5432/codexia_test
@@ -240,7 +243,7 @@ jobs:
             ${{ runner.temp }}/codexia-swift-build-appcore
             ${{ runner.temp }}/codexia-swift-build-fixture/CodexiaFixtureTests/build
           # Exact-source key only: fallback to unrelated compiled outputs can accept stale SwiftPM objects.
-          key: swiftpm-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'scripts/ios/verify-linux-swift.sh', 'scripts/ios/test-fixture.sh', 'scripts/shared/python-env.sh', 'ios/*/Package.*', 'ios/CodexiaTransport/*.sh', 'ios/CodexiaTransport/*.py', 'ios/CodexiaTransport/openapi-generator-config.yaml', 'ios/CodexiaTransport/Sources/**', 'ios/CodexiaEditor/Sources/**', 'ios/CodexiaAppCore/Sources/**', 'ios/CodexiaApp/Sources/FixtureServer.swift', 'ios/*/Tests/**', 'packages/http-contract/src/**/*.tsp', 'packages/http-contract/scripts/*.mjs', 'packages/http-contract/tspconfig.yaml', 'packages/http-contract/package.json', '.node-version', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml') }}
+          key: swiftpm-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'scripts/ci/browser/squashfs.sh', 'scripts/ci/browser/install-oras.sh', 'scripts/ios/verify-linux-swift.sh', 'scripts/ios/test-fixture.sh', 'scripts/shared/python-env.sh', 'ios/*/Package.*', 'ios/CodexiaTransport/*.sh', 'ios/CodexiaTransport/*.py', 'ios/CodexiaTransport/openapi-generator-config.yaml', 'ios/CodexiaTransport/Sources/**', 'ios/CodexiaEditor/Sources/**', 'ios/CodexiaAppCore/Sources/**', 'ios/CodexiaApp/Sources/FixtureServer.swift', 'ios/*/Tests/**', 'packages/http-contract/src/**/*.tsp', 'packages/http-contract/scripts/*.mjs', 'packages/http-contract/tspconfig.yaml', 'packages/http-contract/package.json', '.node-version', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml') }}
       - name: Materialize pinned DB contract restore image
         id: db_contract_image
         if: matrix.group == 'db' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'db-contract')
@@ -293,6 +296,12 @@ jobs:
           pnpm --dir tests/conformance/mcp install --frozen-lockfile --ignore-scripts
           docker exec "$POSTGRES_CONTAINER" createdb -U codexia codexia_perf_mcp_conformance
           echo 'CODEXIA_MCP_CONFORMANCE_DATABASE_URL=postgres://codexia:codexia@127.0.0.1:5432/codexia_perf_mcp_conformance' >> "$GITHUB_ENV"
+      - name: Verify and mount read-only Swift toolchain SquashFS
+        id: swift_toolchain
+        if: matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/browser/squashfs.sh mount swift
       - name: Run selected validations
         timeout-minutes: ${{ matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux') && 9 || matrix.group == 'architecture' && 3 || matrix.group == 'api' && 8 || 10 }}
         id: validation
@@ -314,6 +323,9 @@ jobs:
             unset NODE_V8_COVERAGE
           fi
           node scripts/ci/execution/group.mjs "unit-${{ matrix.group }}"
+      - name: Unmount Swift toolchain SquashFS
+        if: always() && steps.swift_toolchain.outcome == 'success'
+        run: bash scripts/ci/browser/squashfs.sh unmount swift
       # Never publish PR-controlled compiler artifacts to a cross-run cache.
       - name: Save SwiftPM compilation cache after passing selected validations
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux') && steps.swiftpm_cache.outputs.cache-hit != 'true' && success()
@@ -461,7 +473,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Unmount Chromium SquashFS
-        if: always() && matrix.group == 'trace'
+        if: always() && steps.chromium-input.outcome == 'success'
         shell: bash
         run: bash scripts/ci/browser/squashfs.sh unmount
   profile_core:

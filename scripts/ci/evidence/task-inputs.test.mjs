@@ -337,7 +337,7 @@ test('architecture G5 proof binds its isolated tool lock, immutable image, invoc
   assert.equal(closure.environment, createHash('sha256').update(JSON.stringify(expectedEnvironmentIdentity)).digest('hex'));
 });
 
-test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered after either failure', async t => {
+test('Swift private preparation overlaps G5, workspace writes and Go remain ordered after either failure', async t => {
   const root = await fixture(t);
   const assets = await mkdtemp(path.join(os.tmpdir(), 'codexia-architecture-runner-'));
   t.after(() => rm(assets, { recursive: true, force: true }));
@@ -347,7 +347,7 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
     await mkdir(path.resolve(root, directory), { recursive: true });
   }
   const shell = (file, body) => writeFile(file, `#!/bin/sh\nset -eu\n${body}\n`, { mode: 0o755 });
-  for (const name of ['pnpm', 'docker']) await shell(path.join(bin, name), 'exit 0');
+  for (const name of ['pnpm', 'docker', 'findmnt']) await shell(path.join(bin, name), 'exit 0');
   await shell(
     path.join(tools, 'swift'),
     `if [ "$1" = --version ]; then
@@ -360,17 +360,12 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
     if [ "$1" = test ]; then echo "$3" >> "$STATE/tested"; fi
   fi`,
   );
-  const archive = path.join(assets, 'swift.tar.gz');
-  execFileSync('tar', ['-czf', archive, '-C', assets, 'toolchain']);
   await writeFile(
     path.join(root, 'scripts/ios/swift-linux-toolchain.json'),
     JSON.stringify({
       version: '6.3.2',
       versionLine: 'Swift version 6.3.2 (swift-6.3.2-RELEASE)',
-      url: pathToFileURL(archive).href,
-      sha256: createHash('sha256')
-        .update(await readFile(archive))
-        .digest('hex'),
+      squashfs: { reference: `ghcr.io/example/swift@sha256:${'a'.repeat(64)}`, sha256: 'b'.repeat(64) },
     }),
   );
   await cp(new URL('../../ios/verify-linux-swift.sh', import.meta.url), path.join(root, 'scripts/ios/verify-linux-swift.sh'));
@@ -403,6 +398,7 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
   for (const mode of ['overlap', 'g5', 'swift', 'serial']) {
     const state = path.join(assets, mode);
     await mkdir(state);
+    await symlink(path.join(assets, 'toolchain'), path.join(state, 'swift-mounted'));
     const env = {
       ...baseEnv,
       PATH: bin + path.delimiter + process.env.PATH,
@@ -432,6 +428,7 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
     assert.equal(await git(root, 'status', '--porcelain'), '');
   }
   // Standalone verification never reads stdin. A CI process losing its parent fails closed.
+  await symlink(path.join(assets, 'toolchain'), path.join(assets, 'swift-mounted'));
   const env = {
     ...baseEnv,
     PATH: bin + path.delimiter + process.env.PATH,
