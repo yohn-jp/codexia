@@ -72,7 +72,10 @@ test('the generated document list URL preserves Desktop queries and the response
   respond = () => Response.json({ documents: [{ ...document, version: -1 }], projectVersion: 1 });
   await assert.rejects(api.persistenceDocuments(projectId, parentId, controller.signal), { status: 502, code: 'INVALID_RESPONSE' });
   respond = () => Response.json({ documents: [{ ...document, version: 0 }], projectVersion: 1 });
-  assert.deepEqual(await api.persistenceDocuments(projectId, parentId, controller.signal), { documents: [{ ...document, version: 0 }], projectVersion: 1 });
+  assert.deepEqual(await api.persistenceDocuments(projectId, parentId, controller.signal), {
+    documents: [{ ...document, version: 0 }],
+    projectVersion: 1,
+  });
   respond = () => Response.json({ error: 'Invalid query', code: 'INVALID_QUERY' }, { status: 400 });
   await assert.rejects(api.persistenceDocuments(projectId, parentId, controller.signal), { status: 400, code: 'INVALID_QUERY' });
   assert.equal(requestedUrls.length, 7);
