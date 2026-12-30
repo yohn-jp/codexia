@@ -4,10 +4,30 @@ import type { WorkerJobLifecycleSnapshot } from '@codexia/module-runtime';
 import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { Pool, PoolClient } from 'pg';
 
+import { readQueryAsset } from './query-assets.js';
+
+const SQL_RECORD_UPDATE_JOB = readQueryAsset('job-history-store/record-update-job');
+const SQL_MARK_ALL_INBOX_READ_UPDATE_INBOX = readQueryAsset('job-history-store/mark-all-inbox-read-update-inbox');
+const SQL_RECOVER_INTERRUPTED_UPDATE_JOB = readQueryAsset('job-history-store/recover-interrupted-update-job');
+const SQL_ADMIT_JOB_INSERT_JOB = readQueryAsset('job-history-store/admit-job-insert-job');
+const SQL_ADD_INBOX_ITEM_DELETE_INBOX = readQueryAsset('job-history-store/add-inbox-item-delete-inbox');
+const SQL_ADD_INBOX_ITEM_INSERT_INBOX = readQueryAsset('job-history-store/add-inbox-item-insert-inbox');
+const SQL_GET_JOB = readQueryAsset('job-history-store/get-job');
+const SQL_GET_JOB_METADATA = readQueryAsset('job-history-store/get-job-metadata');
+const SQL_LOCK_JOB_FOR_FINISH = readQueryAsset('job-history-store/lock-job-for-finish');
+const SQL_LIST_JOBS = readQueryAsset('job-history-store/list-jobs');
+const SQL_LIST_INBOX = readQueryAsset('job-history-store/list-inbox');
+const SQL_LIST_UNREAD_INBOX = readQueryAsset('job-history-store/list-unread-inbox');
+const SQL_MARK_INBOX_READ = readQueryAsset('job-history-store/mark-inbox-read');
+const SQL_RECOVER_INTERRUPTED_JOBS = readQueryAsset('job-history-store/recover-interrupted-jobs');
+const SQL_LOCK_JOB_HISTORY = readQueryAsset('job-history-store/lock-job-history');
+const SQL_EVICT_JOBS = readQueryAsset('job-history-store/evict-jobs');
+const SQL_EVICT_INBOX = readQueryAsset('job-history-store/evict-inbox');
+const SQL_MARK_DOMAIN_JOB_RUNNING = readQueryAsset('job-history-store/mark-domain-job-running');
+const SQL_REPORT_DOMAIN_JOB_PROGRESS = readQueryAsset('job-history-store/report-domain-job-progress');
+
 const MAX_RETAINED_JOBS = 500;
-const MAX_RETAINED_INBOX = 200;
 const MAX_STATE_BYTES = 32 * 1024 * 1024;
-const MAX_INBOX_BYTES = 4 * 1024 * 1024;
 const MAX_RESULT_BYTES = 8 * 1024 * 1024;
 const JOB_STATUSES = new Set(['queued', 'running', 'done', 'error']);
 const MODULES = new Set(['story', 'diagnostics', 'nlp', 'semantic', 'speaker', 'assistant', 'publishing', 'mcp']);
@@ -89,8 +109,6 @@ const recordBytes = (entry: StoredJob): number => Buffer.byteLength(JSON.stringi
 /** PostgreSQL handle shared with the API's persistence; the store never owns or closes it. */
 export type JobHistoryDatabase = Pick<Pool, 'connect' | 'query'>;
 
-const JOB_HISTORY_LOCK = "hashtext('codexia.job_history')";
-
 /**
  * Logical size = the UTF-8 length of the compact JSON of the retained record, exactly as JSON.stringify writes it. It is computed
  * once, in JavaScript, from the normalized record that is persisted, and stored in the same row as `retained_bytes` by the
@@ -105,77 +123,13 @@ const DOMAIN_RESERVATION_BYTES = MAX_RESULT_BYTES + 4096;
 /** Reservation held for every unfinished worker job: its terminal record carries no result and is under 1 KiB at maximum field lengths (tested). */
 const WORKER_RESERVATION_BYTES = 4096;
 
-const JOB_COLUMNS = `id, kind, owner_key, project_key, type, status, progress, error, error_code, retryable, created_at, updated_at, finished_at`;
-/** A single job is read with its result only once it is final; nothing else ever needs an unfinished job's result. */
-const JOB_ROW_SQL = `SELECT ${JOB_COLUMNS}, CASE WHEN finished_at IS NOT NULL THEN result END AS result FROM codexia_job_history.job`;
-const JOB_META_SQL = `SELECT ${JOB_COLUMNS}, NULL::jsonb AS result FROM codexia_job_history.job`;
-const JOB_LIST_SQL = `SELECT ${JOB_COLUMNS}, result FROM codexia_job_history.job`;
-const INBOX_COLUMNS = `id, kind, job_id, job_type, title, body, status, read, user_id, project_key, created_at`;
-
-/** Fixed JSON structure of one retained record (keys, braces, commas), measured once with one-byte placeholder values. */
-function jsonOverhead(shape: Record<string, unknown>, values: number): number {
-  return Buffer.byteLength(JSON.stringify(shape), 'utf8') - values;
-}
-const INBOX_BASE_BYTES = jsonOverhead(
-  { id: 0, kind: 0, jobId: 0, jobType: 0, title: 0, body: 0, status: 0, read: 0, userId: 0, projectKey: 0, createdAt: 0 },
-  11,
-);
-const ISO_TIMESTAMP_BYTES = 26;
-
-const jsonText = (column: string): string => `octet_length(to_jsonb(${column}::text)::text)`;
-function inboxBytesSql(row: string): string {
-  return `(${INBOX_BASE_BYTES}
-    + ${jsonText(`${row}.id`)} + ${jsonText(`${row}.kind`)} + ${jsonText(`${row}.job_id`)} + ${jsonText(`${row}.job_type`)}
-    + ${jsonText(`${row}.title`)} + ${jsonText(`${row}.body`)} + ${jsonText(`${row}.status`)}
-    + CASE WHEN ${row}.read THEN 4 ELSE 5 END
-    + CASE WHEN ${row}.user_id IS NULL THEN 4 ELSE ${jsonText(`${row}.user_id`)} END
-    + ${jsonText(`${row}.project_key`)} + ${ISO_TIMESTAMP_BYTES})::bigint`;
-}
-
-const jobReservationSql = (row: string): string =>
-  `CASE WHEN ${row}.finished_at IS NULL THEN (CASE WHEN ${row}.kind = 'domain' THEN ${DOMAIN_RESERVATION_BYTES} ELSE ${WORKER_RESERVATION_BYTES} END) ELSE 0 END`;
-
 /**
  * Evict the oldest finished jobs, by (finished_at, id), until the new record and every reservation fit in the count and
  * logical-size bounds; one statement over integers. An unfinished job is counted at its reservation alone (its terminal record is
  * the largest record it can ever be, so no later transition raises the total) and is never a candidate; a finished job is counted
  * at its stored `retained_bytes`. Each record adds one separator byte. $1 = the new record's counted bytes.
  */
-const JOB_EVICT_SQL = `
-  WITH sized AS (
-    SELECT j.id, j.finished_at, (CASE WHEN j.finished_at IS NULL THEN ${jobReservationSql('j')} ELSE j.retained_bytes END + 1) AS cost
-    FROM codexia_job_history.job j
-  ), totals AS (
-    SELECT count(*) + 1 AS n, coalesce(sum(cost), 0) + $1::bigint AS total FROM sized
-  ), ranked AS (
-    SELECT id, cost,
-      coalesce(sum(cost) OVER w, 0) AS before_cost,
-      row_number() OVER (ORDER BY finished_at, id COLLATE "C") - 1 AS before_n
-    FROM sized WHERE finished_at IS NOT NULL
-    WINDOW w AS (ORDER BY finished_at, id COLLATE "C" ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
-  ), doomed AS (
-    SELECT r.id, r.cost FROM ranked r, totals t WHERE t.total - r.before_cost > ${MAX_STATE_BYTES} OR t.n - r.before_n > ${MAX_RETAINED_JOBS}
-  ), gone AS (
-    DELETE FROM codexia_job_history.job USING doomed WHERE job.id = doomed.id RETURNING job.id
-  )
-  SELECT ((SELECT total FROM totals) - coalesce((SELECT sum(cost) FROM doomed), 0))::float8 AS total,
-         ((SELECT n FROM totals) - (SELECT count(*) FROM doomed))::int AS n`;
-
 /** Evict the oldest notifications, by (created_at, id), beyond the notification count and logical-size bounds. $1 = protected new ID. */
-const INBOX_EVICT_SQL = `
-  WITH sized AS (
-    SELECT i.id, i.created_at, ${inboxBytesSql('i')} + 1 AS cost FROM codexia_job_history.inbox i
-  ), totals AS (
-    SELECT count(*) AS n, coalesce(sum(cost), 0) AS total FROM sized
-  ), ranked AS (
-    SELECT id, coalesce(sum(cost) OVER w, 0) AS before_cost, row_number() OVER (ORDER BY created_at, id COLLATE "C") - 1 AS before_n
-    FROM sized WHERE id <> $1
-    WINDOW w AS (ORDER BY created_at, id COLLATE "C" ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
-  )
-  DELETE FROM codexia_job_history.inbox USING ranked, totals
-  WHERE inbox.id = ranked.id AND (totals.total - ranked.before_cost > ${MAX_INBOX_BYTES} OR totals.n - ranked.before_n > ${MAX_RETAINED_INBOX})`;
-
-const NEXT_UPDATED_AT_SQL = `GREATEST(date_trunc('milliseconds', statement_timestamp()), updated_at + interval '1 millisecond')`;
 
 /** Durable owner-host history for real module-runtime jobs. Construction performs no I/O. */
 export class JobHistoryStore {
@@ -189,7 +143,7 @@ export class JobHistoryStore {
       const ownerKey = hash('owner');
       const projectKey = projectKeyFor(normalized.projectId);
       const job = publicJob(normalized);
-      const current = await findJob(client, job.id, JOB_ROW_SQL);
+      const current = await findJob(client, job.id, SQL_GET_JOB);
       if (current && current.kind !== 'worker') {
         throw new JobHistoryError('job_identity_conflict', 'A worker lifecycle ID cannot replace a different host job record');
       }
@@ -210,22 +164,18 @@ export class JobHistoryStore {
       }
       if (current) {
         // The unfinished job's reservation already covers this terminal record, so an accepted job never needs capacity.
-        await client.query(
-          `UPDATE codexia_job_history.job SET status=$2, progress=$3, result=$4::jsonb, error=$5, error_code=$6, retryable=$7,
-             updated_at=$8, finished_at=$9, retained_bytes=$10 WHERE id=$1`,
-          [
-            job.id,
-            job.status,
-            job.progress,
-            JSON.stringify(job.result),
-            job.error,
-            null,
-            null,
-            job.updatedAt,
-            job.finishedAt,
-            job.finishedAt === null ? null : recordBytes({ kind: 'worker', ownerKey, projectKey, job }),
-          ],
-        );
+        await client.query(SQL_RECORD_UPDATE_JOB, [
+          job.id,
+          job.status,
+          job.progress,
+          JSON.stringify(job.result),
+          job.error,
+          null,
+          null,
+          job.updatedAt,
+          job.finishedAt,
+          job.finishedAt === null ? null : recordBytes({ kind: 'worker', ownerKey, projectKey, job }),
+        ]);
       } else {
         await admitJob(client, { kind: 'worker', ownerKey, projectKey, job });
       }
@@ -242,7 +192,7 @@ export class JobHistoryStore {
       if (!isProjectId(input.projectId)) throw new JobHistoryError('job_identity_invalid', 'Domain job project identity is invalid');
       const ownerKey = hash('owner');
       const projectKey = projectKeyFor(input.projectId);
-      const existing = await findJob(client, id, JOB_META_SQL);
+      const existing = await findJob(client, id, SQL_GET_JOB_METADATA);
       if (existing) {
         if (
           existing.kind !== 'domain' ||
@@ -273,13 +223,9 @@ export class JobHistoryStore {
 
   async markDomainJobRunning(id: string): Promise<JobEvent> {
     return this.write(async database => {
-      const started = await database.query<JobRow>(
-        `UPDATE codexia_job_history.job SET status='running', updated_at=${NEXT_UPDATED_AT_SQL}
-         WHERE id=$1 AND kind='domain' AND status='queued' RETURNING ${JOB_COLUMNS}, NULL::jsonb AS result`,
-        [id],
-      );
+      const started = await database.query<JobRow>(SQL_MARK_DOMAIN_JOB_RUNNING, [id]);
       if (started.rows[0]) return jobEvent(decodeJobRow(started.rows[0]).job);
-      const current = await findJob(database, id, JOB_META_SQL);
+      const current = await findJob(database, id, SQL_GET_JOB_METADATA);
       if (current?.kind !== 'domain') throw new JobHistoryError('job_not_found', 'Domain job was not registered');
       if (current.job.status === 'running') return jobEvent(current.job);
       throw new JobHistoryError('job_lifecycle_conflict', 'A finished domain job cannot start again');
@@ -292,12 +238,7 @@ export class JobHistoryStore {
     const boundedProgress = Math.max(0, Math.min(1, progress));
     return this.write(async database => {
       // One row-level statement: the unfinished job's reservation already covers the longer progress text.
-      const updated = await database.query<JobRow>(
-        `UPDATE codexia_job_history.job SET progress=$2, updated_at=${NEXT_UPDATED_AT_SQL}
-         WHERE id=$1 AND kind='domain' AND status='running' AND progress IS DISTINCT FROM $2
-         RETURNING ${JOB_COLUMNS}, NULL::jsonb AS result`,
-        [id, boundedProgress],
-      );
+      const updated = await database.query<JobRow>(SQL_REPORT_DOMAIN_JOB_PROGRESS, [id, boundedProgress]);
       if (updated.rows[0]) {
         const job = decodeJobRow(updated.rows[0]).job;
         return {
@@ -309,7 +250,7 @@ export class JobHistoryStore {
           at: job.updatedAt,
         };
       }
-      const current = await findJob(database, id, JOB_META_SQL);
+      const current = await findJob(database, id, SQL_GET_JOB_METADATA);
       if (current?.kind !== 'domain') throw new JobHistoryError('job_not_found', 'Domain job was not registered');
       if (current.job.status !== 'running')
         throw new JobHistoryError('job_lifecycle_conflict', 'Only a running domain job can report progress');
@@ -321,7 +262,7 @@ export class JobHistoryStore {
   async finishDomainJob(id: string, result: ActionResult): Promise<JobEvent> {
     return this.exclusive(async client => {
       // FOR UPDATE: progress and running updates are lock-free single statements, so the finish holds the row from read to commit.
-      const current = await findJob(client, id, JOB_ROW_SQL, true);
+      const current = await findJob(client, id, SQL_LOCK_JOB_FOR_FINISH);
       if (current?.kind !== 'domain') throw new JobHistoryError('job_not_found', 'Domain job was not registered');
       if (isFinalStatus(current.job.status)) {
         const expected = domainResultJob(current.job, result);
@@ -335,22 +276,18 @@ export class JobHistoryStore {
       completed.updatedAt = nextTimestamp(current.job.updatedAt);
       completed.finishedAt = completed.updatedAt;
       // The reservation made at registration covers this record, so a registered job's end is never refused for capacity.
-      await client.query(
-        `UPDATE codexia_job_history.job SET status=$2, progress=$3, result=$4::jsonb, error=$5, error_code=$6, retryable=$7,
-           updated_at=$8, finished_at=$9, retained_bytes=$10 WHERE id=$1`,
-        [
-          id,
-          completed.status,
-          completed.progress,
-          JSON.stringify(completed.result),
-          completed.error,
-          completed.errorCode ?? null,
-          completed.retryable ?? null,
-          completed.updatedAt,
-          completed.finishedAt,
-          recordBytes({ kind: 'domain', ownerKey: current.ownerKey, projectKey: current.projectKey, job: completed }),
-        ],
-      );
+      await client.query(SQL_RECORD_UPDATE_JOB, [
+        id,
+        completed.status,
+        completed.progress,
+        JSON.stringify(completed.result),
+        completed.error,
+        completed.errorCode ?? null,
+        completed.retryable ?? null,
+        completed.updatedAt,
+        completed.finishedAt,
+        recordBytes({ kind: 'domain', ownerKey: current.ownerKey, projectKey: current.projectKey, job: completed }),
+      ]);
       await addInboxItem(client, completed, current.ownerKey, current.projectKey);
       return jobEvent(completed);
     });
@@ -360,17 +297,14 @@ export class JobHistoryStore {
   async listJobs(projectIds?: readonly string[]): Promise<PublicJob[]> {
     const keys = projectIds?.map(projectKeyFor) ?? null;
     return this.read(async database => {
-      const rows = await database.query<JobRow>(
-        `${JOB_LIST_SQL} WHERE ($1::text[] IS NULL OR project_key = ANY($1::text[])) ORDER BY created_at DESC, id COLLATE "C" DESC`,
-        [keys],
-      );
+      const rows = await database.query<JobRow>(SQL_LIST_JOBS, [keys]);
       return rows.rows.map(row => decodeJobRow(row).job);
     });
   }
 
   async getJob(id: string, projectIds?: readonly string[]): Promise<PublicJob | undefined> {
     return this.read(async database => {
-      const found = await findJob(database, id, JOB_ROW_SQL);
+      const found = await findJob(database, id, SQL_GET_JOB);
       return found && (!projectIds || projectIds.map(projectKeyFor).includes(found.projectKey)) ? found.job : undefined;
     });
   }
@@ -380,13 +314,7 @@ export class JobHistoryStore {
   ): Promise<{ items: InboxItem[]; unreadCount: number }> {
     const keys = options.projectIds?.map(projectKeyFor) ?? null;
     return this.read(async database => {
-      const rows = await database.query<InboxRow & { unread: number }>(
-        `SELECT ${INBOX_COLUMNS}, (count(*) FILTER (WHERE NOT read) OVER ())::int AS unread
-         FROM codexia_job_history.inbox
-         WHERE ($1::text[] IS NULL OR project_key = ANY($1::text[])) ${options.unreadOnly ? 'AND NOT read' : ''}
-         ORDER BY created_at DESC, id COLLATE "C" DESC`,
-        [keys],
-      );
+      const rows = await database.query<InboxRow & { unread: number }>(options.unreadOnly ? SQL_LIST_UNREAD_INBOX : SQL_LIST_INBOX, [keys]);
       return { items: rows.rows.map(decodeInboxRow), unreadCount: rows.rows[0]?.unread ?? 0 };
     });
   }
@@ -394,26 +322,14 @@ export class JobHistoryStore {
   async markInboxRead(id: string, projectIds?: readonly string[]): Promise<InboxItem | undefined> {
     const keys = projectIds?.map(projectKeyFor) ?? null;
     return this.write(async database => {
-      const row = await database.query<InboxRow>(
-        `UPDATE codexia_job_history.inbox SET read=true
-         WHERE id=$1 AND ($2::text[] IS NULL OR project_key = ANY($2::text[])) RETURNING ${INBOX_COLUMNS}`,
-        [id, keys],
-      );
+      const row = await database.query<InboxRow>(SQL_MARK_INBOX_READ, [id, keys]);
       return row.rows[0] ? decodeInboxRow(row.rows[0]) : undefined;
     });
   }
 
   async markAllInboxRead(projectIds?: readonly string[]): Promise<number> {
     const keys = projectIds?.map(projectKeyFor) ?? null;
-    return this.write(
-      async database =>
-        (
-          await database.query(
-            `UPDATE codexia_job_history.inbox SET read=true WHERE NOT read AND ($1::text[] IS NULL OR project_key = ANY($1::text[]))`,
-            [keys],
-          )
-        ).rowCount ?? 0,
-    );
+    return this.write(async database => (await database.query(SQL_MARK_ALL_INBOX_READ_UPDATE_INBOX, [keys])).rowCount ?? 0);
   }
 
   /** Wait for every operation the store has accepted, including a measurement or retry still running outside the serial queue. */
@@ -425,7 +341,7 @@ export class JobHistoryStore {
   async recoverInterrupted(): Promise<number> {
     return this.exclusive(async client => {
       // A read-only startup (preflight) must stay writable-free when nothing is unfinished, so probe before updating.
-      const unfinished = await client.query<JobRow>(`${JOB_META_SQL} WHERE finished_at IS NULL`);
+      const unfinished = await client.query<JobRow>(SQL_RECOVER_INTERRUPTED_JOBS);
       for (const row of unfinished.rows) {
         const current = decodeJobRow(row);
         const interrupted: PublicJob = {
@@ -437,11 +353,11 @@ export class JobHistoryStore {
           updatedAt: nextTimestamp(current.job.updatedAt),
         };
         interrupted.finishedAt = interrupted.updatedAt;
-        await client.query(
-          `UPDATE codexia_job_history.job SET status='error', error='worker_interrupted', error_code='worker_interrupted', retryable=true,
-             updated_at=$2, finished_at=$2, retained_bytes=$3 WHERE id=$1`,
-          [current.job.id, interrupted.updatedAt, recordBytes({ ...current, job: interrupted })],
-        );
+        await client.query(SQL_RECOVER_INTERRUPTED_UPDATE_JOB, [
+          current.job.id,
+          interrupted.updatedAt,
+          recordBytes({ ...current, job: interrupted }),
+        ]);
       }
       return unfinished.rows.length;
     });
@@ -458,7 +374,7 @@ export class JobHistoryStore {
       }
       try {
         return await runClientTransaction(client, async () => {
-          await client.query(`SELECT pg_advisory_xact_lock(${JOB_HISTORY_LOCK})`);
+          await client.query(SQL_LOCK_JOB_HISTORY);
           return work(client);
         });
       } catch (error) {
@@ -491,8 +407,8 @@ export class JobHistoryStore {
 }
 
 /** `lock` takes the row lock so a lock-free progress or running update cannot commit between this read and the caller's write. */
-async function findJob(database: Pick<PoolClient, 'query'>, id: string, select: string, lock = false): Promise<StoredJob | undefined> {
-  const row = await database.query<JobRow>(`${select} WHERE id=$1${lock ? ' FOR UPDATE' : ''}`, [id]);
+async function findJob(database: Pick<PoolClient, 'query'>, id: string, select: string): Promise<StoredJob | undefined> {
+  const row = await database.query<JobRow>(select, [id]);
   return row.rows[0] ? decodeJobRow(row.rows[0]) : undefined;
 }
 
@@ -504,60 +420,56 @@ async function admitJob(client: PoolClient, entry: StoredJob): Promise<void> {
   const reserve = entry.kind === 'domain' ? DOMAIN_RESERVATION_BYTES : WORKER_RESERVATION_BYTES;
   const retained = isFinalStatus(entry.job.status) ? recordBytes(entry) : null;
   const counted = (retained ?? reserve) + 1;
-  const [left] = (await client.query<{ n: number; total: number }>(JOB_EVICT_SQL, [counted])).rows;
+  const [left] = (
+    await client.query<{ n: number; total: number }>(SQL_EVICT_JOBS, [
+      counted,
+      DOMAIN_RESERVATION_BYTES,
+      WORKER_RESERVATION_BYTES,
+      MAX_STATE_BYTES,
+      MAX_RETAINED_JOBS,
+    ])
+  ).rows;
   if (!left) throw new Error('Job history eviction returned no totals');
   if (left.n > MAX_RETAINED_JOBS || left.total > MAX_STATE_BYTES) {
     throw new JobHistoryError('job_history_full', 'Host job history cannot retain another job beside unfinished work');
   }
   const { job } = entry;
-  await client.query(
-    `INSERT INTO codexia_job_history.job
-       (id, kind, owner_key, project_key, type, status, progress, result, error, error_code, retryable, created_at, updated_at, finished_at, retained_bytes)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15)`,
-    [
-      job.id,
-      entry.kind,
-      entry.ownerKey,
-      entry.projectKey,
-      job.type,
-      job.status,
-      job.progress,
-      JSON.stringify(job.result),
-      job.error,
-      job.errorCode ?? null,
-      job.retryable ?? null,
-      job.createdAt,
-      job.updatedAt,
-      job.finishedAt,
-      retained,
-    ],
-  );
+  await client.query(SQL_ADMIT_JOB_INSERT_JOB, [
+    job.id,
+    entry.kind,
+    entry.ownerKey,
+    entry.projectKey,
+    job.type,
+    job.status,
+    job.progress,
+    JSON.stringify(job.result),
+    job.error,
+    job.errorCode ?? null,
+    job.retryable ?? null,
+    job.createdAt,
+    job.updatedAt,
+    job.finishedAt,
+    retained,
+  ]);
 }
 
 /** Replace the unread notification of the same task and project, add this one, then trim to the independent notification budget. */
 async function addInboxItem(client: PoolClient, job: PublicJob, ownerKey: string, projectKey: string): Promise<void> {
   if (job.status !== 'done' && job.status !== 'error') return;
-  await client.query(`DELETE FROM codexia_job_history.inbox WHERE NOT read AND job_type=$1 AND project_key=$2`, [job.type, projectKey]);
+  await client.query(SQL_ADD_INBOX_ITEM_DELETE_INBOX, [job.type, projectKey]);
   const id = `job-${hash(`${ownerKey}\0${projectKey}\0${job.id}`).slice(0, 40)}`;
   const failure = job.status === 'error';
-  await client.query(
-    `INSERT INTO codexia_job_history.inbox
-       (id, position, kind, job_id, job_type, title, body, status, read, user_id, project_key, created_at)
-     VALUES ($1,0,'job-complete',$2,$3,$4,$5,$6,false,'owner',$7,$8)
-     ON CONFLICT (id) DO UPDATE SET job_id=EXCLUDED.job_id, job_type=EXCLUDED.job_type, title=EXCLUDED.title, body=EXCLUDED.body,
-       status=EXCLUDED.status, read=EXCLUDED.read, user_id=EXCLUDED.user_id, project_key=EXCLUDED.project_key, created_at=EXCLUDED.created_at`,
-    [
-      id,
-      job.id,
-      job.type,
-      `${job.type} ${failure ? 'failed' : 'completed'}`,
-      failure ? `The job failed (${job.error ?? 'job_failed'}).` : 'The job completed.',
-      job.status,
-      projectKey,
-      job.finishedAt ?? job.updatedAt,
-    ],
-  );
-  await client.query(INBOX_EVICT_SQL, [id]);
+  await client.query(SQL_ADD_INBOX_ITEM_INSERT_INBOX, [
+    id,
+    job.id,
+    job.type,
+    `${job.type} ${failure ? 'failed' : 'completed'}`,
+    failure ? `The job failed (${job.error ?? 'job_failed'}).` : 'The job completed.',
+    job.status,
+    projectKey,
+    job.finishedAt ?? job.updatedAt,
+  ]);
+  await client.query(SQL_EVICT_INBOX, [id]);
 }
 
 interface JobRow {

@@ -384,6 +384,11 @@
     },
     {
       "kind": "nativeIosView",
+      "id": "OnDeviceSummarySheet",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
+      "kind": "nativeIosView",
       "id": "ProductEditorScreen",
       "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
     },

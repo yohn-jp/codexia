@@ -10,7 +10,11 @@ import { readCodexiaEnvironment } from './environment.js';
 import { httpContract, httpContractHeaderName, httpContractSchemaController } from './http-contract.js';
 import { readBetterAuthMigrationConfig } from './migrate-auth.js';
 import { grantIsPending, grantMatches, installedSetupOwner, readOwnerSetup, type SetupRegistration } from './owner-setup-store.js';
+import { readQueryAsset } from './query-assets.js';
 import { provisionSetupOAuthClients } from './setup-oauth-clients.js';
+
+const SQL_PROVISION_CLIENTS_SELECT_STATEMENT = readQueryAsset('owner-setup/provision-clients-select-statement');
+const SQL_CREATE_OWNER_SETUP_APP_SELECT_OWNER_SETUP = readQueryAsset('owner-setup/create-owner-setup-app-select-owner-setup');
 
 export const OWNER_SETUP_PATH = '/api/auth/codexia/setup';
 const SETUP_TRANSACTION_HEADER = httpContractHeaderName('owner_setup_profile_post');
@@ -200,7 +204,7 @@ export function createOwnerSetupApp(
     const lock = await auth.pool.connect();
     try {
       await lock.query('BEGIN');
-      const claim = await lock.query<{ acquired: boolean }>('SELECT pg_try_advisory_xact_lock(7149924356031231) AS acquired');
+      const claim = await lock.query<{ acquired: boolean }>(SQL_PROVISION_CLIENTS_SELECT_STATEMENT);
       if (!claim.rows[0]?.acquired) throw new Error('Client provisioning is already in progress');
       if ((await installedSetupOwner(auth.pool, undefined)) !== ownerId) throw new Error('Setup owner changed');
       // Use Better Auth's server-only registration operation. The temporary session
@@ -277,7 +281,7 @@ export function createOwnerSetupApp(
         },
       },
       async () => {
-        await auth.pool.query('SELECT 1 FROM owner_setup LIMIT 1');
+        await auth.pool.query(SQL_CREATE_OWNER_SETUP_APP_SELECT_OWNER_SETUP);
         return { ok: true };
       },
     );
