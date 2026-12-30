@@ -838,8 +838,7 @@ export class NativeChangeSets {
       if (coauthor) {
         if (!snapshot) fail(409, 'snapshot_unavailable', 'A coauthor save requires a current project snapshot');
         await tx.assertProjectVersion(projectId, snapshot.projectVersion);
-      }
-      if (snapshot && (await tx.getProject(projectId))?.version !== snapshot.projectVersion) {
+      } else if (snapshot && (await tx.getProject(projectId))?.version !== snapshot.projectVersion) {
         const manifest = await this.snapshots.readStoredManifest(tx, projectId, snapshot.projectVersion);
         if (!manifest) fail(409, 'snapshot_unavailable', 'The requested immutable project snapshot is unavailable');
         if (manifest.documents.find(document => document.id === documentId)?.headRevisionId !== baseRevisionId)
