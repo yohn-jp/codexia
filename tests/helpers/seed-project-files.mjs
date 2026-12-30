@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 
 // The root has no YAML dependency of its own; resolve the one Core reads hierarchy metadata with.
-const YAML = createRequire(new URL('../../packages/core/package.json', import.meta.url))('yaml');
+// Resolved on first use: a container harness with JSON metadata has no repository layout to resolve it from.
+const parseYaml = content => createRequire(new URL('../../packages/core/package.json', import.meta.url))('yaml').parse(content);
 
 const HIERARCHY = [
   ['volume', /^plot\/volumes\/[^/]+\/volume\.yaml$/u],
@@ -15,7 +16,7 @@ const PATH_MAPPINGS = 'core.document-paths';
  * Seeds the canonical PostgreSQL records behind authored paths: hierarchy YAML becomes documents with their path mapping,
  * a mapped manuscript path updates its document, and every other path is a stored source file.
  */
-export async function seedProjectFiles(persistence, projectId, files) {
+export async function seedProjectFiles(persistence, projectId, files, parseMetadata = parseYaml) {
   const actor = { authorId: 'module-acceptance-owner', clientId: 'module-acceptance' };
   const manuscripts = new Set();
   await persistence.transaction(async tx => {
@@ -23,7 +24,7 @@ export async function seedProjectFiles(persistence, projectId, files) {
     const documentIds = new Map([...mappings.values()].map(record => [`${record.value.metadata.id}`, record.key]));
     for (const [kind, pattern] of HIERARCHY) {
       for (const [path, content] of Object.entries(files).filter(([path]) => pattern.test(path))) {
-        const metadata = YAML.parse(content);
+        const metadata = parseMetadata(content);
         const existing = mappings.get(path);
         if (existing) {
           await tx.saveHierarchyPathMapping({ projectId, documentId: existing.key, ...existing.value, metadata });

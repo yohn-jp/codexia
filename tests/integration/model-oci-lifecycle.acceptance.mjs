@@ -327,6 +327,8 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       '--volume',
       `${helperDirectory}:/app/p13-harness:ro`,
       '--volume',
+      `${join(helperDirectory, '../helpers')}:/app/helpers:ro`,
+      '--volume',
       `${join(authDirectory, 'peer/fixture.mjs')}:/fixture/fixture.mjs:ro`,
       '--volume',
       `${join(authDirectory, 'peer/tls.crt')}:/fixture/tls.crt:ro`,
