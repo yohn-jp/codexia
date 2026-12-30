@@ -75,6 +75,23 @@ export const wordmark = style({
 
 export const wordmarkMark = style({ color: themeVars.accentStrong });
 
+export const places = style({
+  display: 'flex',
+  flex: '0 0 auto',
+  alignItems: 'center',
+  gap: '12px',
+});
+
+/** A compact link that still offers a 24px pointer target. */
+export const place = style({
+  display: 'inline-flex',
+  minBlockSize: '24px',
+  alignItems: 'center',
+  color: themeVars.ink,
+  fontSize: '12px',
+  whiteSpace: 'nowrap',
+});
+
 export const breadcrumb = style({
   display: 'flex',
   minInlineSize: 0,

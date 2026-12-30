@@ -12,6 +12,7 @@ import { type AuthorApiFetch, type AuthorizeAuthor, expect, test } from './autho
 import { workspaceHeading } from './author-oauth-server';
 import {
   confirmRevisionRestore,
+  createWorkFromLibrary,
   manuscriptEditor as editor,
   expectDeviceDraft,
   expectNoUnsavedDeviceChanges,
@@ -216,30 +217,10 @@ preparedAuthorTest('scoped CSS preserves desktop pseudo elements under reduced m
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 });
 
-test('creation actions reveal and focus Outline from the Review workspace', async ({ page, authorizeAuthor }) => {
-  let createdProject = false;
-  await page.route(
-    url => url.pathname === rootPath,
-    async route => {
-      if (!createdProject && route.request().method() === 'GET') {
-        return route.fulfill({ json: { projects: [], nextCursor: null } });
-      }
-      if (route.request().method() !== 'POST') return route.continue();
-      const response = await route.fetch();
-      createdProject = response.ok();
-      await route.fulfill({ response });
-    },
-  );
+test('document creation reveals and focuses Outline from the Review workspace', async ({ page, authorizeAuthor }) => {
   await authorizeAuthor('desktop', page);
+  await createWorkFromLibrary(page, `Review creation ${randomUUID()}`);
   const outline = page.locator('[data-workspace-panel="outline"]');
-
-  await useLayoutControl(page, 'レビュー');
-  await expect(outline).toHaveCount(0);
-  await page.getByRole('button', { name: '最初の作品を作成' }).click();
-  const title = outline.getByLabel('作品名', { exact: true });
-  await expect(title).toBeFocused();
-  await title.fill(`Review creation ${randomUUID()}`);
-  await outline.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
 
   const createDocument = page.getByRole('button', { name: '最初の文書を作成' });
   await expect(createDocument).toBeVisible();
@@ -247,6 +228,7 @@ test('creation actions reveal and focus Outline from the Review workspace', asyn
   await expect(outline).toHaveCount(0);
   await createDocument.click();
   await expect(outline.getByLabel('文書名', { exact: true })).toBeFocused();
+  await useLayoutControl(page, '執筆');
 });
 
 // Each former Git lifecycle scenario below now exercises the corresponding PostgreSQL

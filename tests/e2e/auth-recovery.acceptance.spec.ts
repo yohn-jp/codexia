@@ -5,6 +5,7 @@ import { consoleLabels } from '../../app/src/console/labels.js';
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { signInLabels } from '../../app/src/sign-in-labels.js';
 import { expect, test } from './author-oauth-fixture';
+import { libraryHeading } from './author-oauth-server';
 import {
   createOAuthWritingFixture,
   fillDraft,
@@ -501,7 +502,7 @@ test('an interrupted initial project bootstrap resumes after persisted pageshow'
           await retried;
         }),
       ]);
-      await expect(resumed.getByLabel('作品', { exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(libraryHeading(resumed)).toBeVisible({ timeout: 15_000 });
       expect(requests).toBeGreaterThanOrEqual(2);
       await expect(resumed.getByRole('alert')).toHaveCount(0);
     } finally {
@@ -545,8 +546,7 @@ test('the library shows creation guidance only after a successful empty project 
   await expect(page.getByRole('alert').filter({ hasText: 'Library unavailable' })).toBeVisible();
   await expect(empty).toHaveCount(0);
   await page.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
-  await expect(page.getByLabel('作品', { exact: true })).not.toHaveValue('');
-  await expect(page.getByLabel('作品', { exact: true }).locator(`option[value="${project.id}"]`)).toHaveCount(1);
+  await expect(page.locator(`a[href="/desktop/projects/${project.id}"]`)).toBeVisible();
   await expect(empty).toHaveCount(0);
 });
 

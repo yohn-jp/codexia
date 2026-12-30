@@ -1,5 +1,4 @@
 import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
-import { useCanCreateWork } from '../../session-access';
 import { Button } from '../../ui/Button';
 import * as noticeStyle from '../PersistenceNotice.css';
 
@@ -14,10 +13,6 @@ export function EditorNotices({
   journalError,
   onRetryJournal,
   project,
-  projectId,
-  projectCount,
-  libraryPageReady,
-  libraryPageLoading,
   openDocumentMissingFromOutline,
   missingExplicitRouteDocument,
   outlineReadyProject,
@@ -32,19 +27,14 @@ export function EditorNotices({
   journalError: string;
   onRetryJournal?: (() => void) | undefined;
   project: { id: string; title: string } | null;
-  projectId: string;
-  projectCount: number;
-  libraryPageReady: boolean;
-  libraryPageLoading: boolean;
   openDocumentMissingFromOutline: boolean;
   missingExplicitRouteDocument: boolean;
   outlineReadyProject: string;
   documents: readonly PersistenceDocument[];
   hasActiveDocument: boolean;
   canCreateDocument: boolean;
-  openCreation: (kind: 'project' | 'document') => void;
+  openCreation: () => void;
 }) {
-  const canCreateWork = useCanCreateWork();
   return (
     <>
       {Boolean(pageError || libraryError) && (
@@ -69,17 +59,6 @@ export function EditorNotices({
           ) : null}
         </div>
       )}
-      {!project && !projectId && libraryPageReady && !libraryPageLoading && projectCount === 0 && !pageError && !libraryError && (
-        <section className={`pg-empty ${noticeStyle.empty}`}>
-          <h2 className={noticeStyle.emptyHeading}>最初の作品を作成してください</h2>
-          <p className={noticeStyle.emptyText}>作品、原稿の版、知識、根拠は保存先へ保存されます。</p>
-          {Boolean(canCreateWork) && (
-            <Button tone="outline" size="control" type="button" onClick={() => openCreation('project')}>
-              最初の作品を作成
-            </Button>
-          )}
-        </section>
-      )}
       {Boolean(openDocumentMissingFromOutline) && (
         <section className={`pg-empty ${noticeStyle.empty}`} role="status">
           <h2 className={noticeStyle.emptyHeading}>開いている文書が目次からなくなりました</h2>
@@ -98,7 +77,7 @@ export function EditorNotices({
         <section className={`pg-empty ${noticeStyle.empty}`}>
           <h2 className={noticeStyle.emptyHeading}>{project.title}</h2>
           <p className={noticeStyle.emptyText}>編集を始める文書を作成してください。</p>
-          <Button tone="outline" size="control" type="button" disabled={!canCreateDocument} onClick={() => openCreation('document')}>
+          <Button tone="outline" size="control" type="button" disabled={!canCreateDocument} onClick={openCreation}>
             最初の文書を作成
           </Button>
         </section>

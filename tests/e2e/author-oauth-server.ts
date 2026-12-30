@@ -6,12 +6,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, expect, type Locator, type Page } from '@playwright/test';
+import { parseDesktopView } from '../../app/src/application/navigation.js';
 import { type BetterAuthFixture, startBetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
 import type { SchemaRoleOptions } from '../../packages/persistence-postgres/src/schema.js';
 import { browserServerProfile, hasRestoredBrowserProfile } from './browser-server-profile';
 
 export function workspaceHeading(page: Page): Locator {
   return page.getByRole('heading', { level: 1, name: '作品ワークスペース', exact: true });
+}
+
+export function libraryHeading(page: Page): Locator {
+  return page.getByRole('heading', { level: 1, name: 'マイライブラリ', exact: true });
+}
+
+/** What a signed-in author sees at an address: the manuscript workspace of a work, or the library. */
+export function authorView(page: Page, destination: URL): Locator {
+  return parseDesktopView(destination.href).view === 'library' ? libraryHeading(page) : workspaceHeading(page);
 }
 
 export type Shell = 'desktop';
@@ -310,7 +320,7 @@ export async function signInAuthorBrowser(
   page.on('requestfinished', observe);
   try {
     phases.navigation = now();
-    const expectedView = navigation.expectedView ?? workspaceHeading(page);
+    const expectedView = navigation.expectedView ?? authorView(page, destination);
     const sessionResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/session' && response.ok());
     if (navigation.continueCurrentPage) await page.reload();
     else await page.goto(destination.href);

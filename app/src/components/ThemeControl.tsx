@@ -1,6 +1,24 @@
-import type { ThemeMode } from '../theme';
+import { useState } from 'react';
+import { applyThemeMode, loadThemeMode, persistThemeMode, type ThemeMode } from '../theme';
 import { fieldStyle } from '../ui/field.css';
 import { themeControl, themeError } from './ThemeControl.css';
+
+/** The appearance setting of this browser, shared by the Desktop screens. */
+export function useThemeSetting() {
+  const [theme, setTheme] = useState(loadThemeMode);
+  const [themeError, setThemeError] = useState('');
+  const changeTheme = (next: ThemeMode) => {
+    setTheme(next);
+    applyThemeMode(next);
+    try {
+      persistThemeMode(next);
+      setThemeError('');
+    } catch {
+      setThemeError('外観設定をこのブラウザーへ保存できませんでした。');
+    }
+  };
+  return { theme, themeError, changeTheme };
+}
 
 export function ThemeControl({
   mode,

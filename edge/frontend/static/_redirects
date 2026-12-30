@@ -35,6 +35,10 @@
 /desktop/tools/ /desktop/index.html 200
 /desktop/settings /desktop/index.html 200
 /desktop/settings/ /desktop/index.html 200
+/desktop/help /desktop/index.html 200
+/desktop/help/ /desktop/index.html 200
+/desktop/help/:article /desktop/index.html 200
+/desktop/help/:article/ /desktop/index.html 200
 /desktop/projects/:project /desktop/index.html 200
 /desktop/projects/:project/ /desktop/index.html 200
 /desktop/projects/:project/scenes/:scene /desktop/index.html 200

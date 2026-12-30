@@ -1,32 +1,14 @@
 import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { ApiError } from '../api-error';
-import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import type { Library } from './useProjectLibrary';
 
 /**
- * Work transfer: the ZIP of the open work, the JSON snapshot of the selected work, and the import of a portable work
+ * Work transfer from the library: the ZIP and the JSON snapshot of one saved work, and the import of a portable work
  * (exchange JSON, or the manuscript and outline of a departure ZIP).
- * It owns the transfer's busy flag, its status line and the abort of the ZIP download. It reads the editor and the save
- * projection through the Coordinator and never decides a save or a transition itself: the import asks the workspace to
- * protect the manuscript (`protectTransition`) and applies the selection through the callbacks it is given.
+ * It owns the transfer's busy flag, its status line and the abort of the ZIP download. No manuscript is open on the
+ * library screen, so it takes and replaces nothing that is being written: an import only adds a work.
  */
-export interface WorkTransferScope {
-  readonly projectId: string;
-  readonly documentId: string;
-  readonly project: { readonly id: string; readonly title: string } | null;
-}
-
-export interface WorkTransferCommands {
-  readonly protectTransition: (isCurrent?: () => boolean, intent?: number) => Promise<boolean>;
-  readonly setPageError: (message: string) => void;
-  readonly upsertProject: Library['upsert'];
-  readonly closeActiveDocument: () => void;
-  readonly commitSelection: (next: { projectId: string; documentId: string }, replaceRoute: boolean) => void;
-  readonly setDocumentId: (documentId: string) => void;
-  readonly setProjectId: (projectId: string) => void;
-}
-
 export interface WorkTransfer {
   readonly busy: boolean;
   readonly status: string;
@@ -55,15 +37,13 @@ function saveWorkBlob(blob: Blob, filename: string): void {
 }
 
 export function useWorkTransfer(
-  coordinator: WorkspaceAuthoringCoordinator,
-  { projectId, documentId, project }: WorkTransferScope,
-  commands: WorkTransferCommands,
+  project: { readonly id: string; readonly title: string } | null,
+  { setPageError, upsertProject }: { setPageError: (message: string) => void; upsertProject: Library['upsert'] },
 ): WorkTransfer {
-  const { protectTransition, setPageError, upsertProject, closeActiveDocument, commitSelection, setDocumentId, setProjectId } = commands;
   const [workTransferBusy, setWorkTransferBusy] = useState(false);
   const [workTransferStatus, setWorkTransferStatus] = useState('');
   const openWorkExportAbort = useRef<AbortController | null>(null);
-  useEffect(() => () => openWorkExportAbort.current?.abort(), [projectId]);
+  useEffect(() => () => openWorkExportAbort.current?.abort(), [project?.id]);
   const attachWorkTransfer = useCallback((element: HTMLDetailsElement | null) => {
     if (element === null) openWorkExportAbort.current?.abort();
   }, []);
@@ -109,15 +89,6 @@ export function useWorkTransfer(
 
   async function exportCurrentWork(): Promise<void> {
     if (!project || workTransferBusy) return;
-    const current = coordinator.readSession();
-    const exportView = coordinator.readProjection();
-    if (
-      current?.document.projectId === project.id &&
-      (exportView.dirty || exportView.save === 'saving' || exportView.conflictRevisionId !== undefined)
-    ) {
-      setPageError('現在の原稿にPostgreSQL未保存の変更があります。保存または競合解決後にエクスポートしてください。');
-      return;
-    }
     setWorkTransferBusy(true);
     setWorkTransferStatus('');
     setPageError('');
@@ -143,19 +114,6 @@ export function useWorkTransfer(
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file || workTransferBusy) return;
-    const selectionIntent = coordinator.currentSelectionIntent();
-    const isSelectionCurrent = () => coordinator.isSelectionCurrent(selectionIntent);
-    if (!(await protectTransition(isSelectionCurrent, selectionIntent)) || !isSelectionCurrent()) return;
-    const importSelection = { ...(coordinator.selection() ?? { projectId, documentId }) };
-    const importEditor = coordinator.readSession();
-    const importEditorIdentity = importEditor
-      ? {
-          projectId: importEditor.document.projectId,
-          documentId: importEditor.document.id,
-          generation: importEditor.generation,
-          markdown: importEditor.markdown,
-        }
-      : null;
     const isZip = /\.zip$/iu.test(file.name);
     const source = isZip ? '離脱用ZIP' : 'JSON';
     const sourceFile = isZip ? source : '作品JSON';
@@ -171,47 +129,14 @@ export function useWorkTransfer(
       const imported = await api.importWorkArchive(raw);
       upsertProject(imported.project);
       const replayNotice = imported.replayed ? `この${source}は既に取り込み済みです。` : null;
-      const keptNotice = replayNotice ?? `${sourceFile}は取り込み済みです。`;
-      // Every outcome below follows a committed import, so each one reports what the import could not carry over.
+      // The import is committed, so the status reports what it could not carry over.
       const carriedNotice =
         (isZip ? ' 取り込んだのは作品名・目次・現在の原稿だけです。履歴、削除済み文書、作品設定、知識、根拠などは含まれません。' : '') +
         (imported.unresolvedAnchors
           ? ` 旧Revisionの根拠 ${imported.unresolvedAnchors} 件は記録を保持し、現在の文書には自動リンクしていません。`
           : '') +
         (imported.omittedRecords ? ` 元データで機密設定など ${imported.omittedRecords} 項目は除外済みです。` : '');
-      // The import is already committed. Only protect a transition that still owns the user's selection intent.
-      const protectedSelection = isSelectionCurrent() && (await protectTransition(isSelectionCurrent, selectionIntent));
-      const latestSelection = coordinator.selection() ?? { projectId, documentId };
-      const latestEditor = coordinator.readSession();
-      const sameSelection =
-        latestSelection.projectId === importSelection.projectId && latestSelection.documentId === importSelection.documentId;
-      const sameEditor =
-        importEditorIdentity === null
-          ? latestEditor === null
-          : latestEditor?.document.projectId === importEditorIdentity.projectId &&
-            latestEditor.document.id === importEditorIdentity.documentId;
-      if (!isSelectionCurrent() || !sameSelection || !sameEditor) {
-        setWorkTransferStatus(`${keptNotice}現在の選択を保持しました。取り込み済みの作品は一覧から開けます。${carriedNotice}`);
-        return;
-      }
-      if (!protectedSelection || !coordinator.confirmTransition()) {
-        setWorkTransferStatus(`${keptNotice}元の原稿を保持しました。取り込み済みの作品は一覧から開けます。${carriedNotice}`);
-        return;
-      }
-      const protectedInterveningInput = Boolean(
-        importEditorIdentity &&
-          latestEditor &&
-          (latestEditor.generation !== importEditorIdentity.generation || latestEditor.markdown !== importEditorIdentity.markdown),
-      );
-      closeActiveDocument();
-      commitSelection({ projectId: imported.project.id, documentId: '' }, false);
-      setDocumentId('');
-      setProjectId(imported.project.id);
-      setWorkTransferStatus(
-        (replayNotice ?? `新しい作品として${source}を取り込みました。`) +
-          (protectedInterveningInput ? ' 待機中の原稿は回復下書きに保護しました。' : '') +
-          carriedNotice,
-      );
+      setWorkTransferStatus((replayNotice ?? `新しい作品として${source}を取り込みました。`) + carriedNotice);
     } catch (error) {
       setPageError(error instanceof Error ? error.message : `${sourceFile}を取り込めませんでした。`);
     } finally {

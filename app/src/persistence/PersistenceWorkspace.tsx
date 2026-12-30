@@ -18,12 +18,12 @@ import {
 import { createPortal, flushSync } from 'react-dom';
 import { api } from '../api';
 import type { AuthoringEvent } from '../application/authoring-coordinator';
-import { parseApplicationLocation } from '../application/navigation';
+import { helpPath, LIBRARY_PATH, parseApplicationLocation } from '../application/navigation';
 import { selectPersistenceSaveProjection } from '../application/persistence-save-machine';
 import type { ActiveDocument as PersistenceActiveDocument } from '../application/persistence-save-state';
 import { shouldProtectBeforeUnload } from '../application/unload-protection';
 import { JobInbox } from '../components/JobInbox';
-import { ThemeControl } from '../components/ThemeControl';
+import { ThemeControl, useThemeSetting } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
 import { ProposalReview } from '../contributions/ProposalReview';
 import type { EvidenceRangeRequest, ManuscriptInputHandle } from '../editor/ManuscriptInput';
@@ -31,7 +31,6 @@ import { loadTypographySettings } from '../editor/typography';
 import { useWorkAccess } from '../session-access';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
 import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../styles.css';
-import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
 import { themeVars } from '../theme.css';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -95,7 +94,6 @@ import { useReadingDictionary } from './useReadingDictionary';
 import { useRevisionHistory } from './useRevisionHistory';
 import { useVocabulary, vocabularyDraft } from './useVocabulary';
 import { useWorkCreation } from './useWorkCreation';
-import { useWorkTransfer } from './useWorkTransfer';
 
 type ActiveDocument = PersistenceActiveDocument<WorkspaceEvidence>;
 
@@ -111,11 +109,14 @@ function inlineVarName(variable: `var(--${string})`): `--${string}` {
 export function PersistenceWorkspace({
   coordinator,
   onSignOut,
+  onLeaveWork,
   sessionBlocked = false,
 }: {
   /** The Authoring Coordinator of this author scope. Created and disposed by the Composition Root. */
   coordinator: WorkspaceAuthoringCoordinator;
   onSignOut: () => void;
+  /** The screen may show another address; the manuscript is already protected and closed. */
+  onLeaveWork: (workPath: string) => void;
   sessionBlocked?: boolean;
 }) {
   const uniqueElementId = useId();
@@ -125,8 +126,7 @@ export function PersistenceWorkspace({
   const pageWasHiddenRef = useRef(false);
   const [typography, setTypography] = useState(loadTypographySettings);
 
-  const [theme, setTheme] = useState(loadThemeMode);
-  const [themeError, setThemeError] = useState('');
+  const { theme, themeError, changeTheme } = useThemeSetting();
   const [explicitRouteDocumentId, setExplicitRouteDocumentId] = useState(() => {
     const route = parseApplicationLocation(window.location.href);
     return route?.mode === mode ? (route.resource?.sceneId ?? '') : '';
@@ -248,7 +248,7 @@ export function PersistenceWorkspace({
     setEvidenceJump,
     requestPanel,
   });
-  const { reflectSelection, commitSelection, selectProject } = useWorkspaceSelection({
+  const { reflectSelection, commitSelection, selectProject, navigateAway } = useWorkspaceSelection({
     mode,
     authorScope,
     coordinator,
@@ -264,7 +264,9 @@ export function PersistenceWorkspace({
     setReading,
     refreshOutline: outline.refresh,
     resetOutline: () => outline.view.reset(),
+    onLeaveWork,
   });
+  const goHome = useCallback(() => void navigateAway(LIBRARY_PATH), [navigateAway]);
   const project = projects.find(candidate => candidate.id === projectId) ?? null;
   const documentEvidence = useDocumentEvidence(
     coordinator,
@@ -361,15 +363,9 @@ export function PersistenceWorkspace({
   }, [activeDocument, documentOutline, outlineReadyProject, project]);
   const libraryHandle = useRef<LibraryPanelHandle>(null);
   const outlineHandle = useRef<OutlinePanelHandle>(null);
-  const openCreation = useCallback(
-    (kind: 'project' | 'document') => {
-      requestPanel({
-        id: 'outline',
-        getFocusTarget: () => (kind === 'project' ? libraryHandle : outlineHandle).current?.openCreation(),
-      });
-    },
-    [requestPanel],
-  );
+  const openCreation = useCallback(() => {
+    requestPanel({ id: 'outline', getFocusTarget: () => outlineHandle.current?.openCreation() });
+  }, [requestPanel]);
   // Display-only wording of the last failed save. Whether a save failed is the machine's fact.
   const [saveFailureDetail, setSaveFailureDetail] = useState<{
     identity: { projectId: string; documentId: string };
@@ -558,11 +554,6 @@ export function PersistenceWorkspace({
     [coordinator],
   );
 
-  const transfer = useWorkTransfer(
-    coordinator,
-    { projectId, documentId, project },
-    { protectTransition, setPageError, upsertProject: library.upsert, closeActiveDocument, commitSelection, setDocumentId, setProjectId },
-  );
   const creation = useWorkCreation(
     coordinator,
     { project, canCreateDocument, documents, projectIdRef },
@@ -882,12 +873,9 @@ export function PersistenceWorkspace({
     <LibraryPanel
       idPrefix={uniqueElementId}
       projectId={projectId}
-      project={project}
       library={library}
-      loading={loading}
-      creation={creation}
-      transfer={transfer}
       selectProject={selectProject}
+      openLibrary={goHome}
       handle={libraryHandle}
     >
       {project !== null && (
@@ -950,10 +938,6 @@ export function PersistenceWorkspace({
         journalError={journalError}
         onRetryJournal={journalRecoverable ? retryJournal : undefined}
         project={project}
-        projectId={projectId}
-        projectCount={projects.length}
-        libraryPageReady={library.pageReady}
-        libraryPageLoading={library.pageLoading}
         openDocumentMissingFromOutline={openDocumentMissingFromOutline}
         missingExplicitRouteDocument={missingExplicitRouteDocument}
         outlineReadyProject={outlineReadyProject}
@@ -1341,6 +1325,8 @@ export function PersistenceWorkspace({
           document.body,
         )}
       <DesktopShell
+        onHome={goHome}
+        onHelp={() => void navigateAway(helpPath())}
         header={
           <>
             <h1 className={visuallyHidden}>作品ワークスペース</h1>
@@ -1364,21 +1350,7 @@ export function PersistenceWorkspace({
               </Button>
             )}
             <JobInbox sessionBlocked={sessionBlocked} />
-            <ThemeControl
-              mode={theme}
-              placement="header"
-              error={themeError}
-              onChange={next => {
-                setTheme(next);
-                applyThemeMode(next);
-                try {
-                  persistThemeMode(next);
-                  setThemeError('');
-                } catch {
-                  setThemeError('外観設定をこのブラウザーへ保存できませんでした。');
-                }
-              }}
-            />
+            <ThemeControl mode={theme} placement="header" error={themeError} onChange={changeTheme} />
             <Button
               type="button"
               tone="chrome"

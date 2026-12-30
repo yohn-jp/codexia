@@ -2,6 +2,7 @@ import { type APIRequestContext, expect, type Locator, type Page, test } from '@
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import type { AuthorizeAuthor, AuthorSession } from './author-oauth-fixture';
+import { libraryHeading } from './author-oauth-server';
 
 export interface FixtureProject {
   id: string;
@@ -28,6 +29,24 @@ export async function useLayoutControl(page: Page, name: '執筆' | '調査' | '
   await toolbar.getByRole('button', { name, exact: true }).click();
   if (!open) await toggle.click();
 }
+
+/** Leaves the open manuscript for the library through its own guard. */
+export async function openLibrary(page: Page): Promise<void> {
+  await page.getByRole('link', { name: 'ホームへ', exact: true }).click();
+  await expect(libraryHeading(page)).toBeVisible();
+}
+
+/** Creates a work from the library, which then opens it. */
+export async function createWorkFromLibrary(page: Page, title: string): Promise<void> {
+  const creation = page.locator('.pg-library-create');
+  if (!(await creation.evaluate(element => (element as HTMLDetailsElement).open))) await creation.locator('summary').click();
+  await creation.getByLabel('作品名').fill(title);
+  await creation.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
+}
+
+/** The library's export and import disclosure. */
+export const workTransfer = (page: Page) =>
+  page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
 
 /** Shared manuscript operator; callers own the scenario and text assertions. */
 export const manuscriptEditor = (page: Page) => page.getByRole('textbox', { name: '本文', exact: true });
@@ -75,14 +94,20 @@ export async function readManuscriptMarkdown(page: Page): Promise<string> {
 
 /** Shared canonical UI operators for acceptance and performance probes. */
 export async function selectManuscriptProject(page: Page, projectId: string): Promise<void> {
-  await page.getByLabel('作品', { exact: true }).selectOption(projectId);
+  // The library opens a work by its link; an open workspace switches with the work selector.
+  const selector = page.getByRole('combobox', { name: '作品', exact: true });
+  const card = page.locator(`a[href="/desktop/projects/${projectId}"]`);
+  await expect(selector.or(card)).toBeVisible();
+  if (await card.isVisible()) await card.click();
+  else await selector.selectOption(projectId);
 }
 export async function openManuscriptScene(page: Page, scene: Pick<FixtureDocument, 'id' | 'title'>): Promise<void> {
   const button = page.locator(
     `.pg-document-list .pg-outline-item[data-document-id="${scene.id}"] > .pg-outline-row > .pg-outline-document`,
   );
   if (!(await button.isVisible())) {
-    const library = page.getByRole('button', { name: /ライブラリ/u });
+    // Not 「マイライブラリへ」, which leaves the manuscript.
+    const library = page.getByRole('button', { name: /(?<!マイ)ライブラリ/u });
     if (await library.count()) await library.first().click();
   }
   await button.click();
