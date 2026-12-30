@@ -48,7 +48,7 @@ export async function createModule(): Promise<ModuleDefinition> {
         kind: 'panel',
         contexts: ['workspace'],
         multipleInstances: false,
-        title: 'AI連携',
+        title: 'AIに依頼',
         action: 'assistant.context.preview',
       },
     ],
