@@ -579,6 +579,14 @@ raise SystemExit(75)
     'independent_restore_drill_for_latest_backup',
   ]);
   const restoreReceipt = join(restoreDirectory, 'receipt.json');
+  const resticProof = {
+    offVmMethod: 'restic',
+    repositoryId: '1'.repeat(64),
+    snapshotId: '2'.repeat(64),
+    databaseFingerprint: 'f'.repeat(64),
+    dumpSha256: 'c'.repeat(64),
+  };
+  await admin.query('UPDATE codexia_backup.runs SET evidence = $2 WHERE id = $1', [runReceipt.runId, resticProof]);
   await writeFile(restoreReceipt, JSON.stringify({ format: 'codexia-restore-receipt/v1', checksumManifestSha256: 'c'.repeat(64) }), {
     mode: 0o600,
   });
@@ -602,10 +610,22 @@ raise SystemExit(75)
   await writeFile(restoreReceipt, JSON.stringify(validReceipt));
   await control.recordRestore(runReceipt.runId, restoreReceipt);
   await control.recordRestore(runReceipt.runId, restoreReceipt);
+  const independentResticReceipt = {
+    format: 'codexia-restore-receipt/v2',
+    repositoryId: resticProof.repositoryId,
+    snapshotId: resticProof.snapshotId,
+    databaseFingerprint: resticProof.databaseFingerprint,
+    dumpSha256: resticProof.dumpSha256,
+    databaseLogicalSha256: resticProof.databaseFingerprint,
+  };
+  await writeFile(restoreReceipt, JSON.stringify({ ...independentResticReceipt, snapshotId: 'f'.repeat(64) }));
+  await assert.rejects(control.recordRestore(runReceipt.runId, restoreReceipt));
+  await writeFile(restoreReceipt, JSON.stringify(independentResticReceipt));
+  await control.recordRestore(runReceipt.runId, restoreReceipt);
   const restoreRows = await workerPool.query('SELECT api_ready FROM codexia_backup.restore_drills WHERE run_id = $1 ORDER BY api_ready', [
     runReceipt.runId,
   ]);
-  assert.deepEqual(restoreRows.rows, [{ api_ready: false }, { api_ready: true }]);
+  assert.deepEqual(restoreRows.rows, [{ api_ready: false }, { api_ready: false }, { api_ready: true }]);
   assert.equal((await (await get('/recovery')).json()).status, 'DRILL_PASSED');
 
   await fixture.expireOwnerFreshProof();

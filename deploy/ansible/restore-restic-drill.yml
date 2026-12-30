@@ -1,0 +1,197 @@
+---
+- name: Require explicit approval and a fixed Restic source
+  ansible.builtin.assert:
+    that:
+      - codexia_restore_drill_approved | default(false) | bool
+      - codexia_restore_restic_revision | int > 0
+      - codexia_restore_snapshot_id is string
+      - codexia_restore_snapshot_id is match('^[a-f0-9]{64}$')
+      - codexia_restore_restic_revision | string is match('^[1-9][0-9]*$')
+    fail_msg: Provide explicit approval, a protected Restic revision, and one exact snapshot ID.
+  delegate_to: localhost
+  become: false
+
+- name: Observe the independent recovery host identity
+  ansible.builtin.command:
+    argv: [id, -u]
+  register: codexia_restore_local_uid
+  changed_when: false
+  delegate_to: localhost
+  become: false
+
+- name: Inspect the Restic configuration on the independent recovery host
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+    follow: false
+  loop:
+    - {path: "{{ lookup('env', 'HOME') }}/.config/codexia-backup", directory: true}
+    - {path: "{{ lookup('env', 'HOME') }}/.config/codexia-backup/restic", directory: true}
+    - {path: "{{ lookup('env', 'HOME') }}/.config/codexia-backup/restic/{{ codexia_restore_restic_revision }}", directory: true}
+    - {path: "{{ lookup('env', 'HOME') }}/.config/codexia-backup/restic/{{ codexia_restore_restic_revision }}/repository", directory: false}
+    - {path: "{{ lookup('env', 'HOME') }}/.config/codexia-backup/restic/{{ codexia_restore_restic_revision }}/password", directory: false}
+    - {path: "{{ lookup('env', 'HOME') }}/.config/codexia-backup/restic/{{ codexia_restore_restic_revision }}/repository-id", directory: false}
+  register: codexia_restore_restic_files
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Require private independent Restic configuration and recovery password
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists | default(false)
+      - (item.stat.isdir | default(false)) == item.item.directory
+      - not (item.stat.islnk | default(false))
+      - item.stat.uid == codexia_restore_local_uid.stdout | int
+      - item.stat.mode == ('0700' if item.item.directory else '0600')
+    fail_msg: Independent recovery settings must be regular files and directories owned by this recovery user.
+  loop: "{{ codexia_restore_restic_files.results }}"
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Verify the independent recovery Restic binary
+  ansible.builtin.command:
+    argv: ["{{ lookup('env', 'HOME') }}/.local/bin/restic", version]
+  register: codexia_restore_restic_version
+  changed_when: false
+  delegate_to: localhost
+  become: false
+
+- name: Require the fixed Restic runtime
+  ansible.builtin.assert:
+    that: "codexia_restore_restic_version.stdout is match('^restic 0[.]20[.]0( |$)')"
+    fail_msg: "Install the approved Restic 0.20.0 binary on the independent recovery host."
+  delegate_to: localhost
+  become: false
+
+- name: Validate the optional candidate release proof inputs
+  ansible.builtin.assert:
+    that:
+      - codexia_restore_candidate_image is defined
+      - codexia_restore_candidate_image is match(codexia_image_pattern)
+      - codexia_restore_candidate_ledger is defined
+      - codexia_restore_candidate_ledger is match('^sha256:[a-f0-9]{64}$')
+  when: codexia_restore_candidate_image is defined or codexia_restore_candidate_ledger is defined
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Validate the optional candidate API readiness inputs
+  ansible.builtin.assert:
+    that:
+      - codexia_restore_candidate_settings is defined
+      - codexia_restore_candidate_settings is match('^/[^\r\n]+$')
+      - codexia_restore_candidate_introspection_secret_file is defined
+      - codexia_restore_candidate_introspection_secret_file is match('^/[^\r\n]+$')
+      - codexia_restore_candidate_auth_secret_file is defined
+      - codexia_restore_candidate_auth_secret_file is match('^/[^\r\n]+$')
+  when: codexia_restore_candidate_api_ready | default(false) | bool
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Run the isolated Restic restore drill
+  ansible.builtin.command:
+    argv: >-
+      {{ ['bash', repo_root + '/deploy/backup/backup.sh', 'restic-drill', codexia_restore_restic_revision | string,
+          codexia_restore_snapshot_id, '--approved']
+         + (['--candidate-full-image', codexia_restore_candidate_image, '--candidate-ledger', codexia_restore_candidate_ledger]
+             if codexia_restore_candidate_image is defined else [])
+         + (['--candidate-api-ready', '--candidate-runtime-settings', codexia_restore_candidate_settings,
+             '--candidate-introspection-secret-file', codexia_restore_candidate_introspection_secret_file,
+             '--candidate-auth-secret-file', codexia_restore_candidate_auth_secret_file]
+             if codexia_restore_candidate_api_ready | default(false) | bool else []) }}
+  environment:
+    CODEXIA_IMAGE_REPOSITORY: "{{ codexia_image_repository }}"
+  register: codexia_restore_drill_result
+  changed_when: true
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Select exact Restic and database evidence lines from the independent drill
+  ansible.builtin.set_fact:
+    codexia_restore_repository_lines: "{{ codexia_restore_drill_result.stdout_lines | select('match', '^Verified Restic repository ID: [a-f0-9]{64}$') | list }}"
+    codexia_restore_dump_lines: "{{ codexia_restore_drill_result.stdout_lines | select('match', '^Verified Restic dump sha256: [a-f0-9]{64}$') | list }}"
+    codexia_restore_database_lines: "{{ codexia_restore_drill_result.stdout_lines | select('match', '^Verified database logical sha256: [a-f0-9]{64}$') | list }}"
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Require exact repository, snapshot and restored database evidence
+  ansible.builtin.assert:
+    that:
+      - "'Isolated restore verified: database fingerprint matches' in codexia_restore_drill_result.stdout_lines"
+      - codexia_restore_repository_lines | length == 1
+      - codexia_restore_dump_lines | length == 1
+      - codexia_restore_database_lines | length == 1
+      - "('Verified Restic snapshot ID: ' ~ codexia_restore_snapshot_id) in codexia_restore_drill_result.stdout_lines"
+      - codexia_restore_candidate_image is not defined or not (codexia_restore_candidate_api_ready | default(false) | bool) or 'Isolated candidate API readiness verified' in codexia_restore_drill_result.stdout_lines
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Bind the observed repository identity for the recovery receipt
+  ansible.builtin.set_fact:
+    codexia_restore_repository_id: "{{ codexia_restore_repository_lines[0].split(' ') | last }}"
+    codexia_restore_dump_sha256: "{{ codexia_restore_dump_lines[0].split(' ') | last }}"
+    codexia_restore_database_sha256: "{{ codexia_restore_database_lines[0].split(' ') | last }}"
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Validate the explicitly selected restore receipt path
+  ansible.builtin.assert:
+    that:
+      - codexia_restore_receipt_output_file is string
+      - codexia_restore_receipt_output_file is match('^/[^\r\n]+$')
+  when: codexia_restore_receipt_output_file is defined
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Inspect receipt output without following links
+  ansible.builtin.stat:
+    path: "{{ codexia_restore_receipt_output_file }}"
+    follow: false
+  register: codexia_restore_receipt_stat
+  when: codexia_restore_receipt_output_file is defined
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Refuse to overwrite existing independent restore evidence
+  ansible.builtin.assert:
+    that: not codexia_restore_receipt_stat.stat.exists
+  when: codexia_restore_receipt_output_file is defined
+  delegate_to: localhost
+  become: false
+
+- name: Save the Restic restore receipt after the isolated database check succeeds
+  ansible.builtin.copy:
+    dest: "{{ codexia_restore_receipt_output_file }}"
+    content: >-
+      {{ {'format': 'codexia-restore-receipt/v2',
+          'repositoryId': codexia_restore_repository_id,
+          'snapshotId': codexia_restore_snapshot_id,
+          'databaseFingerprint': codexia_restore_database_sha256,
+          'dumpSha256': codexia_restore_dump_sha256,
+          'databaseLogicalSha256': codexia_restore_database_sha256}
+         | combine({'readyImageDigest': (codexia_restore_candidate_image.split('@') | last),
+                    'verifiedLedger': codexia_restore_candidate_ledger}
+                  if codexia_restore_candidate_api_ready | default(false) | bool else {})
+         | to_json }}
+    mode: '0600'
+    force: false
+  register: codexia_restore_receipt_written
+  when: codexia_restore_receipt_output_file is defined
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Require newly written independent restore receipt
+  ansible.builtin.assert:
+    that: codexia_restore_receipt_written.changed
+  when: codexia_restore_receipt_output_file is defined
+  delegate_to: localhost
+  become: false

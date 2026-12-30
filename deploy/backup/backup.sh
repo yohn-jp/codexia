@@ -999,11 +999,19 @@ case "${1:-}" in
       restic_require_identity
       snapshot_id="$3"
       snapshot="$(restic_command cat snapshot "$snapshot_id")" || die 'Cannot read the selected Restic snapshot'
+      restic_run_id="$(jq -er '
+        [.tags[] | select(test("^codexia-run-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"))]
+        | select(length == 1) | .[0] | sub("^codexia-run-"; "")
+      ' <<< "$snapshot")" || die 'Snapshot does not identify one Codexia backup run'
+      restic_proof="$(restic_snapshot_proof "$2" "$restic_run_id" "$snapshot_id")"
       fingerprint="$(jq -er '
         select(.paths == ["/database.dump"] and (.tags | index("codexia")))
         | [.tags[] | select(test("^database-fingerprint-[a-f0-9]{64}$"))]
         | select(length == 1) | .[0] | sub("^database-fingerprint-"; "")
       ' <<< "$snapshot")" || die 'Snapshot lacks a unique Codexia database fingerprint'
+      [[ "$(jq -er '.databaseFingerprint' <<< "$restic_proof")" == "$fingerprint" ]] ||
+        die 'Restic snapshot fingerprint and readback proof differ'
+      restic_dump_sha="$(jq -er '.dumpSha256' <<< "$restic_proof")"
       fields=(codexia-backup/v4 "$fingerprint")
     else
       backup_directory "$2" read
@@ -1137,6 +1145,7 @@ case "${1:-}" in
       [[ "$(restic_command cat snapshot "$snapshot_id")" == "$snapshot" ]] || die 'Restic snapshot changed during restore drill'
       printf 'Isolated restore verified: database fingerprint matches\n'
       printf 'Verified Restic repository ID: %s\nVerified Restic snapshot ID: %s\n' "$restic_repository_id" "$snapshot_id"
+      printf 'Verified Restic dump sha256: %s\n' "$restic_dump_sha"
     else
       [[ "$(validate_artifact "$dir")" == "$artifact_hash" ]] || die 'Backup artifact changed during the restore drill'
       printf 'Isolated restore verified: database fingerprint matches\n'

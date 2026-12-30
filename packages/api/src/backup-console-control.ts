@@ -511,13 +511,25 @@ export class BackupConsoleControl {
     if (!uuid.safeParse(runId).success || !isAbsolute(receiptPath)) throw new Error('Restore receipt input is invalid');
     const receiptBytes = await readPrivateBackupFile(receiptPath);
     const receipt = z
-      .strictObject({
-        format: z.literal('codexia-restore-receipt/v1'),
-        checksumManifestSha256: manifestSchema,
-        databaseLogicalSha256: manifestSchema.optional(),
-        readyImageDigest: imageDigestSchema.optional(),
-        verifiedLedger: imageDigestSchema.optional(),
-      })
+      .discriminatedUnion('format', [
+        z.strictObject({
+          format: z.literal('codexia-restore-receipt/v1'),
+          checksumManifestSha256: manifestSchema,
+          databaseLogicalSha256: manifestSchema.optional(),
+          readyImageDigest: imageDigestSchema.optional(),
+          verifiedLedger: imageDigestSchema.optional(),
+        }),
+        z.strictObject({
+          format: z.literal('codexia-restore-receipt/v2'),
+          repositoryId: manifestSchema,
+          snapshotId: manifestSchema,
+          databaseFingerprint: manifestSchema,
+          dumpSha256: manifestSchema,
+          databaseLogicalSha256: manifestSchema,
+          readyImageDigest: imageDigestSchema.optional(),
+          verifiedLedger: imageDigestSchema.optional(),
+        }),
+      ])
       .refine(value => Boolean(value.readyImageDigest) === Boolean(value.verifiedLedger))
       .parse(JSON.parse(receiptBytes));
     const {
@@ -527,14 +539,28 @@ export class BackupConsoleControl {
       image_digest: string | null;
       manifest_sha256: string | null;
       state: string;
+      evidence: Record<string, unknown> | null;
     }>(
-      'SELECT source_sha, COALESCE(image_digest, candidate_image_digest) AS image_digest, manifest_sha256, state FROM codexia_backup.runs WHERE id = $1',
+      'SELECT source_sha, COALESCE(image_digest, candidate_image_digest) AS image_digest, manifest_sha256, state, evidence FROM codexia_backup.runs WHERE id = $1',
       [runId],
     );
+    const resticMatches =
+      receipt.format !== 'codexia-restore-receipt/v2' ||
+      (run?.evidence?.offVmMethod === 'restic' &&
+        run.evidence.repositoryId === receipt.repositoryId &&
+        run.evidence.snapshotId === receipt.snapshotId &&
+        run.evidence.databaseFingerprint === receipt.databaseFingerprint &&
+        run.evidence.dumpSha256 === receipt.dumpSha256 &&
+        receipt.databaseLogicalSha256 === receipt.databaseFingerprint);
+    const sourceDigestMatches =
+      receipt.format === 'codexia-restore-receipt/v2'
+        ? run?.manifest_sha256 === receipt.dumpSha256
+        : run?.manifest_sha256 === receipt.checksumManifestSha256;
     if (
       !run?.source_sha ||
       !run.manifest_sha256 ||
-      run.manifest_sha256 !== receipt.checksumManifestSha256 ||
+      !sourceDigestMatches ||
+      !resticMatches ||
       run.state !== 'REMOTE_VERIFIED'
     ) {
       throw new Error('Restore receipt does not match a remotely verified source run');
@@ -546,7 +572,7 @@ export class BackupConsoleControl {
     await this.options.pool.query(
       `INSERT INTO codexia_backup.restore_drills (id, run_id, source_sha, manifest_sha256, receipt_sha256, api_ready)
        VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (run_id, receipt_sha256) DO NOTHING`,
-      [randomUUID(), runId, run.source_sha, receipt.checksumManifestSha256, receiptSha, Boolean(receipt.readyImageDigest)],
+      [randomUUID(), runId, run.source_sha, run.manifest_sha256, receiptSha, Boolean(receipt.readyImageDigest)],
     );
   }
 
