@@ -24,9 +24,14 @@ export interface NativeReviewServices {
     projectId: string,
     canWrite: boolean,
     signal: AbortSignal,
+    pages?: number,
   ): Promise<{
     changeSets: ChangeSet[];
     coreReviews: Array<Extract<AuthorReviewFeedItem, { kind: 'core-proposal' }>>;
+    /** 一覧に続きがある。 */
+    hasMore?: boolean;
+    /** 続きを読めない経路で、件数の上限に達した。 */
+    truncated?: boolean;
   }>;
   approve(projectId: string, id: string, version: number, signal: AbortSignal): Promise<{ changeSet: ChangeSet }>;
   reject(projectId: string, id: string, version: number, signal: AbortSignal): Promise<{ changeSet: ChangeSet }>;
@@ -45,15 +50,27 @@ interface NativeReviewContext {
   coreReviews: Array<Extract<AuthorReviewFeedItem, { kind: 'core-proposal' }>>;
   action: NativeReviewAction | null;
   message: string;
+  /** 読み込む一覧のページ数。再読込でも読み込み済みの範囲を保つ。 */
+  pages: number;
+  hasMore: boolean;
+  truncated: boolean;
   applyVersions: ReadonlyMap<string, number>;
   outcome: NativeReviewOutcome | null;
   outcomeSequence: number;
 }
 
 type NativeReviewEvent =
-  | { type: 'LOAD.REQUESTED'; requestedId?: string; canWrite?: boolean }
+  | { type: 'LOAD.REQUESTED'; requestedId?: string; canWrite?: boolean; more?: boolean }
   | { type: 'SELECT.REQUESTED'; id: string }
   | { type: 'ACTION'; action: NativeReviewAction };
+
+/** 最新ページの再取得で、読み込み済みの古い提案を一覧から落とさない。 */
+function mergeRefreshed(loaded: ChangeSet[] | null, latest: ChangeSet[] | undefined, settled: ChangeSet | undefined): ChangeSet[] | null {
+  if (!latest) return loaded && settled ? loaded.map(item => (item.id === settled.id ? settled : item)) : loaded;
+  const ids = new Set(latest.map(item => item.id));
+  const older = (loaded ?? []).filter(item => !ids.has(item.id));
+  return [...latest, ...older].map(item => (settled && item.id === settled.id ? settled : item));
+}
 
 function statusOf(context: NativeReviewContext): ChangeSet['status'] | null {
   return context.detail?.changeSet.status ?? null;
@@ -115,20 +132,25 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
           input,
           signal,
         }: {
-          input: { projectId: string; canWrite: boolean; requestedId: string; selectedId: string };
+          input: { projectId: string; canWrite: boolean; requestedId: string; selectedId: string; pages: number };
           signal: AbortSignal;
         }) => {
-          const { changeSets, coreReviews } = await services.load(input.projectId, input.canWrite, signal);
+          const {
+            changeSets,
+            coreReviews,
+            hasMore = false,
+            truncated = false,
+          } = await services.load(input.projectId, input.canWrite, signal, input.pages);
           if (changeSets.some(item => item.projectId !== input.projectId)) throw new Error('提案の作品スコープが一致しません。');
           if (input.requestedId && !changeSets.some(item => item.id === input.requestedId)) {
             const { changeSet } = await services.get(input.projectId, input.requestedId, signal);
             if (changeSet.projectId !== input.projectId || changeSet.id !== input.requestedId)
               throw new Error('ChangeSet詳細の識別子が一致しません。');
-            return { changeSets: [changeSet, ...changeSets], coreReviews, selectedId: changeSet.id };
+            return { changeSets: [changeSet, ...changeSets], coreReviews, hasMore, truncated, selectedId: changeSet.id };
           }
           const selectedId =
             input.requestedId || (changeSets.some(item => item.id === input.selectedId) ? input.selectedId : (changeSets[0]?.id ?? ''));
-          return { changeSets, coreReviews, selectedId };
+          return { changeSets, coreReviews, hasMore, truncated, selectedId };
         },
       ),
       inspect: fromPromise(async ({ input, signal }: { input: { projectId: string; id: string }; signal: AbortSignal }) => {
@@ -264,6 +286,7 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
         message: '',
         requestedId: event.type === 'LOAD.REQUESTED' ? (event.requestedId ?? '') : '',
         canWrite: event.type === 'LOAD.REQUESTED' ? (event.canWrite ?? context.canWrite) : context.canWrite,
+        pages: event.type === 'LOAD.REQUESTED' && event.more ? context.pages + 1 : context.pages,
       })),
       beginInspect: assign(({ event }) => (event.type === 'SELECT.REQUESTED' ? { selectedId: event.id, detail: null, message: '' } : {})),
       beginAction: assign(({ context, event }) => {
@@ -287,6 +310,9 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
       coreReviews: [],
       action: null,
       message: '',
+      pages: 1,
+      hasMore: false,
+      truncated: false,
       applyVersions: new Map(),
       outcome: null,
       outcomeSequence: 0,
@@ -350,7 +376,7 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
                 outcome,
                 outcomeSequence: context.outcomeSequence + 1,
                 detail: outcome.detail ?? context.detail,
-                changeSets: outcome.changeSets ?? context.changeSets,
+                changeSets: mergeRefreshed(context.changeSets, outcome.changeSets, outcome.detail?.changeSet),
                 message: outcome.message,
                 applyVersions,
               };
@@ -375,6 +401,7 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
             canWrite: context.canWrite,
             requestedId: context.requestedId,
             selectedId: context.selectedId,
+            pages: context.pages,
           }),
           onDone: {
             target: 'inspectLoaded',
@@ -382,11 +409,15 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
               const result = event.output as {
                 changeSets: ChangeSet[];
                 coreReviews: NativeReviewContext['coreReviews'];
+                hasMore: boolean;
+                truncated: boolean;
                 selectedId: string;
               };
               return {
                 changeSets: result.changeSets,
                 coreReviews: result.coreReviews,
+                hasMore: result.hasMore,
+                truncated: result.truncated,
                 selectedId: result.selectedId,
                 detail: null,
                 outcome: null,

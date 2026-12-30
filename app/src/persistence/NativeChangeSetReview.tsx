@@ -47,6 +47,29 @@ function coreProposalStateLabel(state: Extract<AuthorReviewFeedItem, { kind: 'co
   return { proposed: '未適用', partially_approved: '一部承認・未適用', approved: '承認済み・未適用', applied: '適用済み' }[state];
 }
 
+/** 旧記録の未適用操作。作者が内容を確認して出し直すための閲覧表示で、ここから登録や適用はしない。 */
+function UnappliedOperations({ status }: { status: Extract<AuthorReviewFeedItem, { kind: 'core-proposal' }>['status'] }) {
+  const applied = new Set(status.appliedOperationIds ?? []);
+  const operations = status.proposal.operations.filter(operation => !applied.has(operation.id));
+  if (!operations.length) return null;
+  return (
+    <details>
+      <summary>未適用の変更内容（{operations.length}件）</summary>
+      {operations.map(operation => (
+        <ReviewText key={operation.id} label={operation.message} variant="core">
+          {[
+            operation.message,
+            ...operation.writes.map(
+              write =>
+                `--- ${write.path}\n${write.content === null ? '（削除）' : write.encoding === 'base64' ? '（バイナリ内容）' : write.content}`,
+            ),
+          ].join('\n')}
+        </ReviewText>
+      ))}
+    </details>
+  );
+}
+
 export function NativeChangeSetReview({
   projectId,
   review: reviewActor,
@@ -79,6 +102,8 @@ export function NativeChangeSetReview({
   const changeSets = reviewSnapshot.context.changeSets;
   const coreReviews = reviewSnapshot.context.coreReviews;
   const selectedId = reviewSnapshot.context.selectedId;
+  const { hasMore, truncated } = reviewSnapshot.context;
+  const unresolvedCoreCount = coreReviews.filter(item => item.state !== 'applied').length;
   const detail = reviewSnapshot.context.detail;
   const feedback = message || reviewSnapshot.context.message;
   const confirmedFeedback = Boolean(feedback) && !message && reviewSnapshot.matches('confirmed');
@@ -91,11 +116,11 @@ export function NativeChangeSetReview({
   const loadedRequest = useRef(requestedChangeSetId);
   const loadedSequence = useRef(requestSequence);
   const load = useCallback(
-    (requestedId?: string) => {
+    (requestedId?: string, more?: boolean) => {
       cancelSourceInspection();
       setMessage('');
       setSourceQuote(null);
-      reviewActor.send({ type: 'LOAD.REQUESTED', requestedId, canWrite });
+      reviewActor.send({ type: 'LOAD.REQUESTED', requestedId, canWrite, more });
     },
     [cancelSourceInspection, canWrite, reviewActor],
   );
@@ -211,6 +236,15 @@ export function NativeChangeSetReview({
           {...(onOpenDocument ? { onOpenDocument } : {})}
         />
       )}
+      {Boolean(hasMore) && (
+        <div>
+          <p className={styles.coreNote}>さらに古い提案と過去の記録があります。表示中の件数は全件ではありません。</p>
+          <Button tone="outline" size="control" type="button" disabled={busy} onClick={() => load(undefined, true)}>
+            さらに読み込む
+          </Button>
+        </div>
+      )}
+      {Boolean(truncated) && <p className={styles.coreNote}>直近の提案だけを表示しています。これより古い提案はこの一覧に含まれません。</p>}
       {coreReviews.length > 0 && (
         <section className={styles.coreFeed} aria-label="Core提案の承認と適用状況">
           <div className={styles.queueHeading}>
@@ -218,6 +252,12 @@ export function NativeChangeSetReview({
             <span className={styles.queueCount}>{coreReviews.length}件</span>
           </div>
           <p className={styles.coreFeedIntro}>以前の方式で保存した提案の状態と適用receiptです。閲覧のみで、承認や適用はできません。</p>
+          {unresolvedCoreCount > 0 && (
+            <p className={styles.coreNote} role="status">
+              未完了の記録が{unresolvedCoreCount}
+              件あります。未適用の変更内容を確認し、必要なものは通常の編集か新しい提案で出し直して、改めて承認してください。
+            </p>
+          )}
           <ul className={styles.coreList}>
             {coreReviews.map(item => {
               const operationCount = item.status.proposal.operations.length;
@@ -239,6 +279,7 @@ export function NativeChangeSetReview({
                         承認済みの操作だけが残っています。元の提案内容は完全ではありません。
                       </p>
                     )}
+                    {item.state !== 'applied' && <UnappliedOperations status={item.status} />}
                     <details>
                       <summary>保存済みの承認状態とreceipt</summary>
                       <ReviewText label="Core提案の承認状態とreceipt" variant="core">

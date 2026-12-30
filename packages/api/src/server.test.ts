@@ -4841,8 +4841,23 @@ it('reorders hierarchy only by approving a version-bound native ChangeSet', asyn
 
   const review = await fetch(`${instance.base + nativePath}/review-feed`, { headers: authorHeaders });
   assert.equal(review.status, 200);
-  const { items } = (await review.json()) as { items: Awaited<ReturnType<CoreStore['listAuthorReviews']>> };
+  const { items } = (await review.json()) as { items: Awaited<ReturnType<CoreStore['reviewPage']>>['items'] };
   assert.ok(items.some(item => item.kind === 'native-change-set' && item.changeSet.id === changeSet.id));
+  const paged: string[] = [];
+  let cursor = '';
+  do {
+    const page = await fetch(`${instance.base + nativePath}/review-feed?limit=1${cursor}`, { headers: authorHeaders });
+    assert.equal(page.status, 200);
+    const body = (await page.json()) as { items: { id: string }[]; nextCursor?: string };
+    paged.push(...body.items.map(item => item.id));
+    cursor = body.nextCursor ? `&cursor=${body.nextCursor}` : '';
+  } while (cursor);
+  assert.deepEqual(
+    paged,
+    items.map(item => item.id),
+  );
+  const broken = await fetch(`${instance.base + nativePath}/review-feed?cursor=broken`, { headers: authorHeaders });
+  assert.equal(broken.status, 400);
 
   const changeSetPath = `${nativePath}/changesets/${changeSet.id}`;
   const unauthorized = await post(actionPath, { input: { ...input, idempotencyKey: randomUUID() }, snapshot }, bearerHeaders);
@@ -5047,7 +5062,7 @@ it('replays native hierarchy creation and deletion through authenticated Postgre
 
   const review = await fetch(`${apiServer.base + nativePath}/review-feed`, { headers });
   assert.equal(review.status, 200);
-  const { items } = (await review.json()) as { items: Awaited<ReturnType<CoreStore['listAuthorReviews']>> };
+  const { items } = (await review.json()) as { items: Awaited<ReturnType<CoreStore['reviewPage']>>['items'] };
   assert.ok(items.some(item => item.kind === 'native-change-set' && item.changeSet.id === changeSet.id));
   assert.equal((await postDecision(changeSet.id, 'approve', changeSet.version, external)).status, 403);
   assert.equal((await postDecision(changeSet.id, 'apply', changeSet.version)).status, 409);
@@ -5158,7 +5173,7 @@ it('restores a manuscript revision only through an approved native ChangeSet and
   const changeSetPath = `${nativePath}/changesets/${changeSet.id}`;
   const review = await fetch(`${instance.base + nativePath}/review-feed`, { headers: author });
   assert.equal(review.status, 200);
-  const { items } = (await review.json()) as { items: Awaited<ReturnType<CoreStore['listAuthorReviews']>> };
+  const { items } = (await review.json()) as { items: Awaited<ReturnType<CoreStore['reviewPage']>>['items'] };
   assert.ok(items.some(item => item.kind === 'native-change-set' && item.changeSet.id === changeSet.id));
   const approvalBody = { expectedVersion: changeSet.version };
   assert.equal((await post(`${changeSetPath}/approve`, approvalBody, external)).status, 403);

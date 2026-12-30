@@ -14,6 +14,8 @@ export class CoreError extends Error {
 }
 
 export const ARTIFACTS = 'core.artifacts';
+/** Proposal records stored before Native ChangeSets; read-only history. */
+export const LEGACY_PROPOSAL_AUTHORITY = 'core.authority.proposals';
 export const RETIRED_PROJECT_SETTINGS_PATH = 'meta/project.yaml';
 export const RETIRED_KNOWLEDGE_CONTEXT_PATH = 'meta/scriptorium/knowledge-context/v1.json';
 /** Preserved in portable archives; live authoring neither projects nor writes it. */

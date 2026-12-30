@@ -16,7 +16,7 @@ import type {
   ProjectPageCursor,
   ProposalReviewQueueOptions,
 } from '@codexia/persistence-contracts';
-import { type AuthorReviewItem, ModuleProposals } from './module-proposals.js';
+import { ModuleProposals } from './module-proposals.js';
 import {
   type CreateHierarchyInput,
   type HierarchyTarget,
@@ -163,10 +163,6 @@ export class CoreStore {
     options?: ProposalReviewQueueOptions,
   ): Promise<{ unresolvedCount: number; items: Array<{ projectId: string; proposal: ProposalStatus }> }> {
     return this.proposals.reviewQueue(projectIds, options);
-  }
-
-  async listAuthorReviews(projectId: string, limit = 50, excludeSources?: readonly string[]): Promise<AuthorReviewItem[]> {
-    return this.proposals.listAuthorReviews(projectId, limit, excludeSources);
   }
 
   reviewPage(...args: Parameters<ModuleProposals['reviewPage']>): ReturnType<ModuleProposals['reviewPage']> {

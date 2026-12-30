@@ -768,8 +768,13 @@ union DesktopReviewFeedItem {
   nativeChangeSet: DesktopNativeReviewFeedItem,
 }
 
+// A cursor is base64url JSON of the last record's kind, ID and UTC microsecond timestamp.
+@minLength(1) @maxLength(512) @pattern("^[A-Za-z0-9_-]+$")
+scalar ReviewFeedCursor extends string;
+
 model DesktopReviewFeedBody {
   items: DesktopReviewFeedItem[];
+  nextCursor?: ReviewFeedCursor;
 }
 
 model PersistenceChangeSetResultBody {

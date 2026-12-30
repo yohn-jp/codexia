@@ -99,18 +99,11 @@ TITLE: 変更調整とトランザクション境界
 [TEXT]
 MID: 61cc7ee7a26c482ca820d40100000006
 STATEMENT: >>>
-CoreのModule ProposalとPersistenceのNative ChangeSetは既存の異なる契約であり、内部構造の整理によって統合・増設しない。APIの認証・認可は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]、正規のDB操作と原子性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル] およびPersistenceの既存契約が所有する。
+変更の提案・承認・適用の正本はPersistenceのNative ChangeSetだけとする。内部構造の整理で別の提案契約を増設しない。APIの認証・認可は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]、正規のDB操作と原子性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル] およびPersistenceの既存契約が所有する。
 
-Module Proposalの登録、承認、適用は公開入口を維持し、それぞれの永続状態の読取・照合・更新を同じ所有領域に置く。適用処理では、次の順序と境界を保つ。
+承認と適用はChangeSet全体を単位とする。適用はProjectの変更を直列化したトランザクション内で、承認状態、Project Version、Read Set、Knowledge・EvidenceのRevisionを照合し、全操作、Project Version、Receiptを一括して確定する。適用済みの再実行は既存Receiptを返し、拒否時に部分的な書込やReceiptを残さない。
 
-1. 入力契約とProject Scopeを確認する。
-2. PersistenceTransactionでProjectの変更を直列化し、正確なOperation Digestと承認状態を照合する。
-3. 適用済みの同一操作は既存Receiptを返す。複数の正確な承認済みコピーに必要なReceiptを記録する。再実行によって書込やVersion更新を重複させない。
-4. 未適用なら現在のManifest、Revision、Knowledge・EvidenceのRevision、Scope・Sibling Membership等の適用条件を確認し、永続化された承認者を確定する。
-5. 同じトランザクションで順序付けられた階層・原稿・Artifactの書込を適用し、Project Versionを確定する。
-6. 書込後の正規状態からReceiptを組み立て、承認済みProposalの状態・Receiptを保存してからコミットする。
-
-Precondition検証・書込処理・Receipt処理を内部単位へ分けても、トランザクションを分割せず、Lock・再実行判定・失敗時Rollbackの順序を変更しない。書込単位は呼出元から受け取ったトランザクション内で動作し、独自の承認・Project Version更新方針・再試行機構を持たない。拒否時に部分的な書込やReceiptを残してはならない。
+以前の方式で保存した提案記録（core.authority.proposals）は読取専用の履歴とする。状態、操作単位の承認、適用Receipt、提案主体を保持し、登録・承認・適用の入口は設けない。旧記録の識別子は新しいChangeSetの登録に再利用せず、legacy_proposal_identityとして拒否する。未完了・部分承認済みの記録はレビュー一覧に未適用の変更内容を表示し、必要なものは作者が通常の編集または新しい識別子の提案で出し直して改めて承認する。旧記録からの自動変換・自動適用は行わない。レビュー一覧は旧記録とChangeSetを新しい順にカーソルで読み、全件に到達できるようにする。
 
 Native ChangeSetの計画は既存PersistenceのChangeSet登録・承認・適用を再利用する。階層の作成・削除・並べ替え・構成更新は、同一契約のProject Fence、Idempotency照合、階層読取と論理ID解決を共有する。操作固有の親子・所属・順序・Read/Write Set・Provenance・エラー判定は各操作の所有者に残す。構成更新（改名・親移動・配置）は、作者が観測したProject Versionと対象の正規所属を前提とする。配置の位置は同じ親に属する同種の階層ノード（巻・章・場面）の中で指定する。ノート等の別種類の文書には書き込まない。配置による兄弟の順序変更は型付き操作とRead/Write Setに明示し、承認・適用時もそのProject Versionを検証する。本文Revisionを作り直さない。Replay判定より先に新規要求向けのVersion検証を行うなど、既存の再実行意味を変えてはならない。原稿復元、Publishing設定は固有の入力契約とSnapshot・Idempotency条件を維持し、共通化のための汎用Mutation Engineを作らない。
 

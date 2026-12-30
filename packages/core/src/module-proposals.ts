@@ -9,11 +9,10 @@ import {
   PUBLISHING_CHANGESET_SOURCE,
   type ReviewReference,
 } from '@codexia/persistence-contracts';
-import { fail, pid } from './core-primitives.js';
+import { fail, LEGACY_PROPOSAL_AUTHORITY, pid } from './core-primitives.js';
 import { moduleIdempotencyKey } from './native-changesets.js';
 
-const AUTHORITY = 'core.authority.proposals';
-/** The delegated project-writing boundary is shared by registration and replay. */
+const AUTHORITY = LEGACY_PROPOSAL_AUTHORITY;
 
 /** An applied proposal is history, so a later project version does not make it stale. */
 function isStale(status: ProposalStatus, projectVersion: number): boolean {
@@ -127,35 +126,15 @@ export class ModuleProposals {
     });
   }
   /**
-   * Read both review records into one author-facing feed. Core proposals are read-only history with their
+   * One keyset page of both review records, newest first. Core proposals are read-only history with their
    * per-operation approvals and receipts; native ChangeSets keep their single transactional receipt.
    */
-  async listAuthorReviews(projectId: string, limit = 50, excludeSources?: readonly string[]): Promise<AuthorReviewItem[]> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new RangeError('Author review page size must be between 1 and 200');
-    return this.persistence.read(async reader => {
-      const project = await reader.getProject(pid(projectId));
-      if (!project) fail(404, 'project_not_found', 'Project not found');
-      const [proposalQueue, changeSets] = await Promise.all([
-        reader.listProposalReviewQueue([pid(projectId)], AUTHORITY, limit),
-        reader.listChangeSets(pid(projectId), limit, excludeSources ? { excludeSources } : undefined),
-      ]);
-      const coreItems: AuthorReviewItem[] = proposalQueue.records
-        .filter(({ record }) => record.key.startsWith('proposal:'))
-        .map(({ record, projectVersion }) =>
-          coreReviewItem(projectId, record.createdAt, record.value as unknown as ProposalStatus, projectVersion),
-        );
-      const nativeItems = await Promise.all(changeSets.map(changeSet => nativeReviewItem(reader, projectId, changeSet)));
-      return [...coreItems, ...nativeItems].sort(
-        (left, right) => right.createdAt.localeCompare(left.createdAt) || left.id.localeCompare(right.id),
-      );
-    });
-  }
-  /** One current read; page keys never change when the proposal's state or receipts change. */
   async reviewPage(
     projectId: string,
     limit: number,
     privateVisible: boolean,
     after?: ReviewReference,
+    includeReceipts = false,
   ): Promise<{ items: AuthorReviewItem[]; next?: ReviewReference }> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new RangeError('Invalid review page size');
     return this.persistence.read(async reader => {
@@ -175,7 +154,7 @@ export class ModuleProposals {
           }
           const changeSet = await reader.getChangeSet(pid(projectId), reference.id as ChangeSetId);
           if (!changeSet) fail(409, 'review_reference_unavailable', 'Review record unavailable');
-          return nativeReviewItem(reader, projectId, changeSet, false);
+          return nativeReviewItem(reader, projectId, changeSet, includeReceipts);
         }),
       );
       return { items, ...(rows.length > limit ? { next: page.at(-1) } : {}) };

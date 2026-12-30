@@ -1,4 +1,4 @@
-import type { ProjectAuditCursor, ProjectId, ProjectPageCursor } from '@codexia/persistence-contracts';
+import type { ProjectAuditCursor, ProjectId, ProjectPageCursor, ReviewReference } from '@codexia/persistence-contracts';
 
 const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
@@ -60,4 +60,28 @@ export function decodeProjectAuditCursor(cursor: string | null): ProjectAuditCur
     // Invalid cursors fail closed.
   }
   throw new Error('Invalid project audit cursor');
+}
+
+export function encodeReviewFeedCursor({ kind, id, createdAt }: ReviewReference): string {
+  return Buffer.from(JSON.stringify([kind, id, createdAt]), 'utf8').toString('base64url');
+}
+
+export function decodeReviewFeedCursor(cursor: string | null): ReviewReference | undefined {
+  if (cursor === null) return undefined;
+  const value = decodeCursorJson(cursor);
+  if (Array.isArray(value) && value.length === 3) {
+    const [kind, id, createdAt] = value as unknown[];
+    if (
+      (kind === 'core-proposal' || kind === 'native-change-set') &&
+      typeof id === 'string' &&
+      id.length > 0 &&
+      id.length <= 256 &&
+      !id.includes('\0') &&
+      typeof createdAt === 'string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/u.test(createdAt) &&
+      Number.isFinite(Date.parse(createdAt))
+    )
+      return { kind, id, createdAt };
+  }
+  throw new Error('Invalid review cursor');
 }

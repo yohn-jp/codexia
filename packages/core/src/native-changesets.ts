@@ -54,7 +54,17 @@ import {
   type UpdateDocumentCommand,
 } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
-import { assertDocumentTitle, canonicalJson, fail, hash, isJsonValue, pid, rethrowHierarchyConflict, stableId } from './core-primitives.js';
+import {
+  assertDocumentTitle,
+  canonicalJson,
+  fail,
+  hash,
+  isJsonValue,
+  LEGACY_PROPOSAL_AUTHORITY,
+  pid,
+  rethrowHierarchyConflict,
+  stableId,
+} from './core-primitives.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 import type { SnapshotLifecycle } from './snapshot-lifecycle.js';
 import { snapshotFile } from './snapshot-reader.js';
@@ -1001,6 +1011,9 @@ export class NativeChangeSets {
         throw error;
       });
       if (existing) return { id: existing.id, projectId: existing.projectId };
+      // A proposal stored before this version stays read-only history; registering its identity again would reapply it.
+      if (proposalId && (await tx.getModuleRecord(projectId, LEGACY_PROPOSAL_AUTHORITY, `proposal:${proposalId}`)))
+        fail(409, 'legacy_proposal_identity', 'This identity belongs to a proposal history record; propose again with a new identity');
       await tx.assertProjectVersion(projectId, snapshot.projectVersion);
       const planned: ChangeSetOperation[] = [];
       const readSet: ChangeSetReadSetEntry[] = [];

@@ -2391,6 +2391,18 @@ test('a module ChangeSet registers typed writes against the action snapshot and 
     },
   );
   await assert.rejects(core.proposeModuleChange('nlp', snapshot, input, author), { code: 'invalid_change_set' });
+  await persistence.transaction(tx =>
+    tx.saveModuleRecord({
+      projectId: p.id,
+      moduleId: 'core.authority.proposals',
+      key: 'proposal:stored-before',
+      value: {},
+      expectedVersion: null,
+    }),
+  );
+  await assert.rejects(core.proposeModuleChange('story', snapshot, { ...input, proposalId: 'stored-before' }, author), {
+    code: 'legacy_proposal_identity',
+  });
   const proposed = await persistence.read(reader => reader.getChangeSet(p.id, reference.id as ChangeSet['id']));
   assert.equal(proposed?.status, 'proposed');
   assert.equal(proposed.provenance.source, 'native-story-change');

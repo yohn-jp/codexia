@@ -17,7 +17,6 @@ import {
   PersistenceError,
   type PersistenceReader,
   type ProjectId,
-  PUBLISHING_CHANGESET_SOURCE,
   type RevisionId,
 } from '@codexia/persistence-contracts';
 import { assertKnowledgeConfirmation, KnowledgeConfirmationError } from '@codexia/persistence-postgres';
@@ -40,7 +39,13 @@ import {
   readNativeKnowledge,
   rejectNativeChangeSet,
 } from './native-knowledge-service.js';
-import { decodeProjectAuditCursor, decodeProjectPageCursor, encodeProjectPageCursor } from './project-pagination.js';
+import {
+  decodeProjectAuditCursor,
+  decodeProjectPageCursor,
+  decodeReviewFeedCursor,
+  encodeProjectPageCursor,
+  encodeReviewFeedCursor,
+} from './project-pagination.js';
 import { canReadNativeReceipt, discloseNativeChangeSet, discloseProposalStatus } from './server/receipt-read.js';
 import { isVisibleProposal } from './server/request-input.js';
 import { exportWorkArchive, importWorkArchive, WorkArchiveError } from './work-archive.js';
@@ -317,12 +322,14 @@ const handlers: Record<string, PersistenceHandler> = {
     await input.requireAuthor();
     const limit = requestLimit(input.query.get('limit'), 50, 200);
     const visible = input.canReviewPrivateChangeSets === true;
-    const reviews = await new CoreStore({ persistence }).listAuthorReviews(
-      projectId,
-      limit,
-      visible ? undefined : [PUBLISHING_CHANGESET_SOURCE],
-    );
-    const items = reviews
+    let after: ReturnType<typeof decodeReviewFeedCursor>;
+    try {
+      after = decodeReviewFeedCursor(input.query.get('cursor'));
+    } catch {
+      failure(400, 'INVALID_CURSOR', 'Review cursor is invalid');
+    }
+    const page = await new CoreStore({ persistence }).reviewPage(projectId, limit, visible, after, true);
+    const items = page.items
       .filter(item => item.kind !== 'core-proposal' || isVisibleProposal(item.status, visible))
       .map(item => {
         if (!input.memberUserId) return item;
@@ -336,7 +343,7 @@ const handlers: Record<string, PersistenceHandler> = {
           receipt: canReadNativeReceipt(item.changeSet, false) ? item.receipt : null,
         };
       });
-    return { status: 200, body: { items } };
+    return { status: 200, body: { items, ...(page.next ? { nextCursor: encodeReviewFeedCursor(page.next) } : {}) } };
   },
   persistence_changesets_get: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
