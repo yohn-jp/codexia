@@ -18,11 +18,11 @@ catalogs:
     '@zip.js/zip.js': 2.31.0
     fastify: 5.12.10
     pg: 8.23.1
-    '@better-auth/cimd': 1.7.31
-    '@better-auth/oauth-provider': 1.7.31
-    '@better-auth/passkey': 1.7.31
-    '@better-auth/sso': 1.7.31
-    better-auth: 1.7.31
+    '@better-auth/cimd': 1.7.32
+    '@better-auth/oauth-provider': 1.7.32
+    '@better-auth/passkey': 1.7.32
+    '@better-auth/sso': 1.7.32
+    better-auth: 1.7.32
     react: ^19.3.1
     react-dom: ^19.3.1
     yaml: 2.9.1
@@ -42,4 +42,4 @@ minimumReleaseAgeExclude:
   - ws@8.23.4
 # Temporary: SSO ID token nonce binding (better-auth#12083). Remove once a release includes it.
 patchedDependencies:
-  '@better-auth/sso@1.7.31': patches/@better-auth__sso@1.7.31.patch
+  '@better-auth/sso@1.7.32': patches/@better-auth__sso@1.7.32.patch
