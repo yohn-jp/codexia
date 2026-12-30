@@ -259,6 +259,14 @@ async function openWorkspaceReviewPanel(page: Page): Promise<void> {
   await expect(page.locator('[data-workspace-panel="review"]')).toBeVisible();
 }
 
+async function readChangeSet(author: AuthorSession, projectId: string, changeSetId: string) {
+  const response = await author.fetch(
+    `/api/v1/persistence/projects/${encodeURIComponent(projectId)}/changesets/${encodeURIComponent(changeSetId)}`,
+  );
+  expect(response.ok(), await response.text()).toBe(true);
+  return ((await response.json()) as { changeSet: { status: string; operations: unknown[] } }).changeSet;
+}
+
 async function readProposalStatus(author: AuthorSession, projectId: string, proposalId: string): Promise<ProposalStatus> {
   const response = await author.fetch(`/api/projects/${encodeURIComponent(projectId)}/proposals/${encodeURIComponent(proposalId)}`);
   expect(response.ok(), await response.text()).toBe(true);
@@ -669,19 +677,14 @@ test('full profile renders Story and Speaker review queues and turns both author
     speakerRow.getByRole('button', { name: 'この話者をレビュー案として確定' }).click(),
   ]);
   expect(speakerAction.ok()).toBe(true);
-  const speakerProposalResult = (await speakerAction.json()) as ProposalActionResult;
+  const speakerProposalResult = (await speakerAction.json()) as { ok: boolean; data?: { changeSet?: { id: string } } };
   expect(speakerProposalResult.ok).toBe(true);
-  const speakerProposalId = speakerProposalResult.proposals?.[0]?.id;
-  if (!speakerProposalId) throw new Error('The speaker action returned no proposal id');
-  expect(speakerProposalId).toBeTruthy();
-  const speakerStatus = await readProposalStatus(author, project.id, speakerProposalId);
-  expect(speakerStatus.state).toBe('proposed');
-  expect(speakerStatus.approvedOperationIds).toEqual([]);
-  expect(speakerStatus.applications).toEqual([]);
-  expect(speakerStatus.appliedOperationIds).toEqual([]);
-  expect(speakerStatus.proposal.operations[0]?.writes.map(write => write.path)).toEqual(
-    expect.arrayContaining([scenePath, correctionsPath]),
-  );
+  const speakerChangeSetId = speakerProposalResult.data?.changeSet?.id;
+  if (!speakerChangeSetId) throw new Error('The speaker action returned no ChangeSet id');
+  const speakerChangeSet = await readChangeSet(author, project.id, speakerChangeSetId);
+  expect(speakerChangeSet.status).toBe('proposed');
+  expect(speakerChangeSet.operations).toHaveLength(2);
+  expect(JSON.stringify(speakerChangeSet.operations)).toContain(correctionsPath);
   // A module refresh can remount its transient status; the canonical speaker
   // attribution must remain unresolved until the Core proposal is applied.
   await expect(speakerPanel.getByRole('heading', { name: '未確定・低信頼の話者帰属' })).toBeVisible();
@@ -707,9 +710,9 @@ test('full profile renders Story and Speaker review queues and turns both author
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openWorkspaceReviewPanel(page);
   const zukanCard = page.locator('.module-proposal-card').filter({ hasText: zukanProposalId });
-  const speakerCard = page.locator('.module-proposal-card').filter({ hasText: speakerProposalId });
+  const speakerCard = page.locator('.native-changeset-select').filter({ hasText: speakerChangeSetId });
   await expect(zukanCard).toContainText('承認待ち');
-  await expect(speakerCard).toContainText('承認待ち');
+  await expect(speakerCard).toHaveAttribute('data-status', 'proposed');
   await zukanCard.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
   await expect(zukanCard).toContainText('PostgreSQL 保存済み');
   const approvedZukanStatus = await readProposalStatus(author, project.id, zukanProposalId);
@@ -723,7 +726,7 @@ test('full profile renders Story and Speaker review queues and turns both author
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openWorkspaceReviewPanel(page);
   await expect(zukanCard).toContainText('PostgreSQL 保存済み');
-  await expect(speakerCard).toContainText('承認待ち');
+  await expect(speakerCard).toHaveAttribute('data-status', 'proposed');
   const finalFiles = await readReviewFiles(project.id, [zukanPath, scenePath, correctionsPath]);
   expect(JSON.parse(finalFiles.get(zukanPath)?.trim() ?? '').status).toBe('rejected');
   expect(finalFiles.get(scenePath)).not.toMatch(/^speakerOverrides:/mu);

@@ -981,6 +981,17 @@ export class NativeChangeSets {
         manifest ??= await constructCurrentManifest(tx, snapshot.projectId);
         return snapshotFile(manifest, path);
       };
+      // One document is observed and declared once, however many of its values the proposal changes.
+      const observeDocument = (documentId: DocumentId, expectedVersion: number, expectedRevisionId?: RevisionId) => {
+        const entry = readSet.find(item => item.resource === 'document' && item.id === documentId);
+        const revision = expectedRevisionId === undefined ? {} : { expectedRevisionId };
+        if (entry) Object.assign(entry, revision);
+        else readSet.push({ resource: 'document', id: documentId, expectedVersion, ...revision });
+      };
+      const declareDocumentWrite = (documentId: DocumentId) => {
+        if (!writeSet.some(entry => entry.resource === 'document' && entry.id === documentId))
+          writeSet.push({ resource: 'document', id: documentId });
+      };
       const saveDocument = async (documentId: DocumentId, baseRevisionId: RevisionId, next: (base: string) => readonly TextChange[]) => {
         const document = await tx.getDocument(projectId, documentId);
         if (!document) fail(404, 'scene_not_found', 'Manuscript document not found');
@@ -989,8 +1000,8 @@ export class NativeChangeSets {
         if (!base) fail(404, 'revision_not_found', 'Manuscript base revision not found');
         const changes = next(base.markdown).map(change => ({ ...change }));
         const markdown = replayDocumentTextChanges(base.markdown, changes);
-        readSet.push({ resource: 'document', id: documentId, expectedVersion: document.version, expectedRevisionId: baseRevisionId });
-        writeSet.push({ resource: 'document', id: documentId });
+        observeDocument(documentId, document.version, baseRevisionId);
+        declareDocumentWrite(documentId);
         planned.push({
           type: 'document.save',
           command: {
@@ -1011,6 +1022,8 @@ export class NativeChangeSets {
         const mapping = (current?.value as Partial<HierarchyPathMapping> | undefined) ?? paths;
         if (typeof mapping?.metadataPath !== 'string')
           fail(422, 'invalid_hierarchy_metadata', 'The hierarchy document has no Story attributes');
+        // The document row owns title and order; the record keeps only Story's own attributes.
+        const { title: _title, order: _order, ...attributes } = metadata;
         planned.push({
           type: 'story.hierarchy.save',
           command: {
@@ -1018,13 +1031,15 @@ export class NativeChangeSets {
             documentId,
             metadataPath: mapping.metadataPath,
             ...(typeof mapping.manuscriptPath === 'string' ? { manuscriptPath: mapping.manuscriptPath } : {}),
-            metadata,
+            metadata: attributes,
             expectedVersion: current?.version ?? null,
           },
         });
       };
       const updateDocument = (documentId: DocumentId, expectedVersion: number, changes: { title?: string; orderKey?: string }) => {
-        planned.push({
+        // Saving text advances the document version, so the versioned update of the same document applies first.
+        const save = planned.findIndex(item => item.type === 'document.save' && item.command.documentId === documentId);
+        planned.splice(save < 0 ? planned.length : save, 0, {
           type: 'document.update',
           command: {
             projectId,
@@ -1034,8 +1049,7 @@ export class NativeChangeSets {
             ...(changes.orderKey === undefined ? {} : { orderKey: changes.orderKey }),
           },
         });
-        if (!writeSet.some(entry => entry.resource === 'document' && entry.id === documentId))
-          writeSet.push({ resource: 'document', id: documentId });
+        declareDocumentWrite(documentId);
       };
       const pending = new Map<
         string,
@@ -1095,6 +1109,7 @@ export class NativeChangeSets {
             const mappingId = JSON.stringify([PATHS, documentId]);
             writeSet.push({ resource: 'module_record', id: mappingId });
             if (attributes) {
+              const { title: _title, order: _order, ...own } = attributes as JsonObject;
               readSet.push({ resource: 'module_record', id: mappingId, expectedVersion: null });
               planned.push({
                 type: 'story.hierarchy.save',
@@ -1102,7 +1117,7 @@ export class NativeChangeSets {
                   projectId,
                   documentId,
                   ...paths,
-                  metadata: { ...(attributes as JsonObject), id: logicalId, title, order: placed },
+                  metadata: { ...own, id: logicalId },
                   expectedVersion: null,
                 },
               });
@@ -1136,13 +1151,13 @@ export class NativeChangeSets {
               if (
                 !story ||
                 (title !== undefined && (typeof title !== 'string' || !title.trim())) ||
-                (orderKey !== undefined && typeof orderKey !== 'string')
+                (orderKey !== undefined && (typeof orderKey !== 'string' || operation.effect !== 'structure'))
               )
                 fail(422, 'invalid_hierarchy_metadata', 'Hierarchy title and order require a Story change with text values');
               const document = await tx.getDocument(projectId, file.documentId as DocumentId);
               if (!document) fail(404, 'scene_not_found', 'Hierarchy document not found');
               updateDocument(document.id, document.version, { title, orderKey });
-              readSet.push({ resource: 'document', id: document.id, expectedVersion: document.version });
+              observeDocument(document.id, document.version);
             }
             await saveHierarchy(file.documentId as DocumentId, next, {
               metadataPath: operation.path,

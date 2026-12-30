@@ -3340,7 +3340,8 @@ test('a module ChangeSet creates hierarchy with its Story attributes in one indi
   const scene = (await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'scene');
   assert.ok(scene);
   const mapping = await persistence.read(reader => reader.getModuleRecord(p.id, 'core.document-paths', scene.id));
-  assert.deepEqual(mapping?.value.metadata, { pov: 'hero', id: 's1', title: 'Scene', order: scene.orderKey });
+  // The document row owns title and order, so the record keeps only Story's own attributes.
+  assert.deepEqual(mapping?.value.metadata, { pov: 'hero', id: 's1' });
 
   const reader = await core.reader(p.id);
   const stored = present(reader.nativeStoryDocuments?.find(document => document.id === 's1'));
@@ -3447,7 +3448,7 @@ test('a Story change retitles, reorders and positions hierarchy documents and re
         scene('s0', { order: orderKeyAt(1) }),
         {
           type: 'story.metadata.save',
-          effect: 'metadata',
+          effect: 'structure',
           path: first.metadataPath,
           content: YAML.stringify({ ...first.metadata, title: 'Second', order: orderKeyAt(2) }),
         },
@@ -3466,4 +3467,32 @@ test('a Story change retitles, reorders and positions hierarchy documents and re
   assert.deepEqual(await core.findModuleChange('story', p.id, 'insert', author.actorId), { reference, evidence });
   assert.equal(await core.findModuleChange('nlp', p.id, 'insert', author.actorId), undefined);
   await assert.rejects(core.findModuleChange('story', p.id, 'insert', 'author'), { code: 'idempotency_conflict' });
+});
+
+test('a module ChangeSet changes the text, title and order of one scene together', async () => {
+  const p = await hierarchy();
+  // Either order of the two operations plans one observation of the scene and applies.
+  for (const [round, textFirst] of [true, false].entries()) {
+    const reader = await core.reader(p.id);
+    const stored = present(reader.nativeStoryDocuments?.find(document => document.metadataPath.includes('/scenes/')));
+    const content = `rewritten ${round}`;
+    const save = { type: 'manuscript.save', effect: 'manuscript', path: String(stored.metadata.manuscript), content } as const;
+    const retitle = {
+      type: 'story.metadata.save',
+      effect: 'structure',
+      path: stored.metadataPath,
+      content: YAML.stringify({ ...stored.metadata, title: `Renamed ${round}`, order: orderKeyAt(5 + round) }),
+    } as const;
+    const reference = await core.proposeModuleChange(
+      'story',
+      reader.snapshot,
+      { operations: textFirst ? [save, retitle] : [retitle, save] },
+      { actorId: 'mcp:client:owner', coauthor: { clientId: 'client', subject: 'owner', grantRevision: 1, assertActive() {} } },
+    );
+    const changeSet = await persistence.read(store => store.getChangeSet(p.id, reference.id as ChangeSet['id']));
+    assert.equal(changeSet?.status, 'applied');
+    const applied = present((await core.reader(p.id)).nativeStoryDocuments?.find(document => document.id === stored.id));
+    assert.equal(applied.metadata.title, `Renamed ${round}`);
+    assert.equal((await (await core.reader(p.id)).read(String(applied.metadata.manuscript)))?.content, content);
+  }
 });

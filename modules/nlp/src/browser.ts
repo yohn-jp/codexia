@@ -1,5 +1,6 @@
 import { type BrowserModuleContext, type BrowserModuleDefinition, codePointLimitMessage } from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
+import { manuscriptTarget } from '@codexia/contracts/panel-manuscript';
 import { MAX_TEXT_LENGTH } from './limits.js';
 
 type ActionData = Record<string, unknown>;
@@ -19,20 +20,26 @@ function mountAnalyzer(root: HTMLElement, context: BrowserModuleContext, form: P
   const text = form.el('textarea', undefined, 'text');
   text.rows = 6;
   text.placeholder = '解析する日本語の本文を入力';
+  const source = manuscriptTarget(context, form, text, cleanup);
   const run = form.button('形態素解析', 'primary');
   const status = form.status();
   const result = form.el('ol', undefined, 'list');
   const onClick = async () => {
-    const excess = codePointLimitMessage(text.value, MAX_TEXT_LENGTH);
+    const analyzed = source.read();
+    if (typeof analyzed === 'string') {
+      status.textContent = analyzed;
+      return;
+    }
+    const excess = codePointLimitMessage(analyzed.text, MAX_TEXT_LENGTH);
     if (excess) {
       status.textContent = `本文は${excess}`;
       return;
     }
     run.disabled = true;
-    status.textContent = '解析しています…';
+    status.textContent = `${analyzed.label}を解析しています…`;
     result.replaceChildren();
     try {
-      const data = await invoke(context, 'nlp.analyze', { text: text.value });
+      const data = await invoke(context, 'nlp.analyze', { text: analyzed.text });
       const analysis = data.analysis as {
         tokens?: Array<{ surface: string; reading?: string; pos: string; start: number; end: number }>;
         sentences?: unknown[];
@@ -47,7 +54,7 @@ function mountAnalyzer(root: HTMLElement, context: BrowserModuleContext, form: P
       status.textContent =
         tokens.length === 0
           ? '解析できる語がありませんでした。本文を入力して再度お試しください。'
-          : `${tokens.length} 語、${analysis.sentences?.length ?? 0} 文を解析しました。位置はUTF-16単位で、先頭を0とし、終了位置は含みません。`;
+          : `${analyzed.label}：${tokens.length} 語、${analysis.sentences?.length ?? 0} 文を解析しました。位置はUTF-16単位で、先頭を0とし、終了位置は含みません。`;
     } catch (error) {
       status.textContent = `解析できませんでした。${message(error)}`;
     } finally {
@@ -56,7 +63,7 @@ function mountAnalyzer(root: HTMLElement, context: BrowserModuleContext, form: P
   };
   run.addEventListener('click', onClick);
   cleanup.push(() => run.removeEventListener('click', onClick));
-  root.append(form.stack(form.field('本文', text), form.actions(run), status, result));
+  root.append(form.stack(source.element, form.actions(run), status, result));
 }
 
 function mountCandidates(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
