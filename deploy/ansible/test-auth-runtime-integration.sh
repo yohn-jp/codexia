@@ -10,6 +10,9 @@ service_group=$(id -gn "$service_user")
 service_home=$(getent passwd "$service_user" | cut -d: -f6)
 repo_root=$(git rev-parse --show-toplevel)
 tmp=$(mktemp -d /tmp/codexia-auth-runtime.XXXXXX)
+auth_fixture_image_tag="codexia-auth-runtime-fixture-$$"
+auth_fixture_image_id=''
+auth_fixture_image_built=false
 secret_names=(codexia-auth-database-url codexia-auth-secret codexia-oauth-introspection-client-secret)
 created_secrets=()
 cleanup() {
@@ -17,6 +20,7 @@ cleanup() {
   trap - EXIT ERR
   set +e
   for name in "${created_secrets[@]}"; do podman secret rm "$name" >/dev/null 2>&1; done
+  if [[ "$auth_fixture_image_built" == true ]]; then podman image rm --force "$auth_fixture_image_tag" >/dev/null 2>&1; fi
   if [[ "$tmp" == /tmp/codexia-auth-runtime.* && -d "$tmp" && ! -L "$tmp" ]]; then rm -rf -- "$tmp"; fi
   exit "$status"
 }
@@ -53,6 +57,24 @@ SQL
 )
 test "$auth_state" = 'false|false'
 
+# Auth runtime inspection uses the current Full candidate to inspect the application catalog. Build that candidate
+# from this exact checkout and pass its immutable local image ID into the Ansible fixture.
+rc=0; podman image exists "$auth_fixture_image_tag" || rc=$?
+test "$rc" = 1
+backend_version=$(node "$repo_root/scripts/release/components/version.mjs" backend)
+producer_revision=$(git -C "$repo_root" rev-parse HEAD)
+git -C "$repo_root" archive --format=tar HEAD | podman build --pull --format docker --platform linux/amd64 \
+  --file Dockerfile.backend \
+  --build-arg PROFILE=full \
+  --build-arg "CODEXIA_RELEASE_VERSION=$backend_version" \
+  --build-arg "CODEXIA_PRODUCER_REVISION=$producer_revision" \
+  --tag "$auth_fixture_image_tag" -
+auth_fixture_image_built=true
+auth_fixture_image_id=$(podman image inspect --format '{{.Id}}' "$auth_fixture_image_tag")
+auth_fixture_image_id=${auth_fixture_image_id#sha256:}
+[[ "$auth_fixture_image_id" =~ ^[a-f0-9]{64}$ ]]
+auth_fixture_image_id="sha256:$auth_fixture_image_id"
+
 umask 077
 printf '%s' 'postgresql://codexia_auth_runtime:Auth%40fixture%3Asecret-3981@codexia-db:5432/codexia' > "$tmp/database-url"
 printf '%s' 'Auth@fixture:secret-3981' > "$tmp/runtime-password"
@@ -79,6 +101,7 @@ all:
         codexia_service_group: $service_group
         codexia_service_uid: $service_uid
         codexia_service_home: "$service_home"
+        codexia_auth_bootstrap_image: "$auth_fixture_image_id"
         codexia_auth_database_url_file: "$tmp/database-url"
         codexia_auth_secret_file: "$tmp/auth-secret"
         codexia_oauth_introspection_client_secret_file: "$tmp/introspection-secret"
@@ -141,7 +164,7 @@ for name in "${secret_names[@]}"; do podman secret exists "$name"; done
 role_state=$(admin_psql <<'SQL'
 SELECT (r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolinherit AND NOT r.rolreplication AND NOT r.rolbypassrls)::text || '|' ||
        pg_get_userbyid(n.nspowner) || '|' ||
-       has_table_privilege('codexia_auth_runtime','public.phase_b_adoption_probe','SELECT')::text || '|' ||
+       has_table_privilege('codexia_auth_runtime','public.project','SELECT')::text || '|' ||
        has_schema_privilege('codexia_auth_runtime','public','CREATE')::text
 FROM pg_roles r CROSS JOIN pg_namespace n
 WHERE r.rolname='codexia_auth_runtime' AND n.nspname='codexia_auth';
@@ -158,7 +181,7 @@ SQL
 test "$runtime_identity" = 'codexia_auth_runtime|codexia_auth'
 if runtime_psql "$tmp/runtime-password" <<'SQL' > "$tmp/denied-core.log" 2>&1
 \set VERBOSITY verbose
-SELECT * FROM public.phase_b_adoption_probe;
+SELECT * FROM public.project;
 SQL
 then
   echo 'Better Auth runtime role could read an application-owned public table' >&2
@@ -181,7 +204,7 @@ verify_permissions() {
 }
 admin_psql <<'SQL'
 GRANT USAGE ON SCHEMA public TO codexia_auth_runtime;
-GRANT SELECT(id) ON public.phase_b_adoption_probe TO codexia_auth_runtime;
+GRANT SELECT(id) ON public.project TO codexia_auth_runtime;
 SQL
 if verify_permissions > "$tmp/column-acl.log" 2>&1; then
   echo 'Auth verifier accepted an effective application column grant' >&2
@@ -189,7 +212,7 @@ if verify_permissions > "$tmp/column-acl.log" 2>&1; then
 fi
 grep -Fq 'Auth runtime role can access tables outside codexia_auth' "$tmp/column-acl.log"
 admin_psql <<'SQL'
-REVOKE SELECT(id) ON public.phase_b_adoption_probe FROM codexia_auth_runtime;
+REVOKE SELECT(id) ON public.project FROM codexia_auth_runtime;
 REVOKE USAGE ON SCHEMA public FROM codexia_auth_runtime;
 CREATE SCHEMA pgx_auth_probe;
 CREATE TABLE pgx_auth_probe.probe (id integer);
@@ -203,7 +226,7 @@ fi
 grep -Fq 'Auth runtime role can access tables outside codexia_auth' "$tmp/namespace-acl.log"
 admin_psql <<'SQL'
 DROP SCHEMA pgx_auth_probe CASCADE;
-GRANT MAINTAIN ON public.phase_b_adoption_probe TO codexia_auth_runtime;
+GRANT MAINTAIN ON public.project TO codexia_auth_runtime;
 SQL
 if verify_permissions > "$tmp/maintain-acl.log" 2>&1; then
   echo 'Auth verifier accepted application maintenance privileges' >&2
@@ -211,7 +234,7 @@ if verify_permissions > "$tmp/maintain-acl.log" 2>&1; then
 fi
 grep -Fq 'Auth runtime role can access tables outside codexia_auth' "$tmp/maintain-acl.log"
 admin_psql <<'SQL'
-REVOKE MAINTAIN ON public.phase_b_adoption_probe FROM codexia_auth_runtime;
+REVOKE MAINTAIN ON public.project FROM codexia_auth_runtime;
 GRANT SELECT(id) ON codexia_auth.acceptance_probe TO codexia;
 SQL
 if verify_permissions > "$tmp/auth-column-acl.log" 2>&1; then

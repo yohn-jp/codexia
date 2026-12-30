@@ -60,7 +60,7 @@ export async function runBetterAuthLifecycle(ctx) {
     (
       await db(
         [],
-        "BEGIN READ ONLY;\nSELECT COALESCE((SELECT (to_jsonb(r) - 'rolpassword')::text FROM pg_roles r WHERE rolname = 'codexia_auth_runtime'), 'no auth role');\nSELECT COALESCE((SELECT oid || ':' || pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'codexia_auth'), 'no auth schema');\nSELECT COALESCE(string_agg(n.nspname || '.' || c.relname || ':' || c.oid, ',' ORDER BY n.nspname, c.relname), 'no application relations')\nFROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace\nWHERE n.nspname IN ('public', 'codexia_auth');\nSELECT COALESCE(substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64})$'), 'no application schema binding');\nCOMMIT;\n",
+        "BEGIN READ ONLY;\nSELECT COALESCE((SELECT (to_jsonb(r) - 'rolpassword')::text FROM pg_roles r WHERE rolname = 'codexia_auth_runtime'), 'no auth role');\nSELECT COALESCE((SELECT oid || ':' || pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'codexia_auth'), 'no auth schema');\nSELECT COALESCE(string_agg(n.nspname || '.' || c.relname || ':' || c.oid, ',' ORDER BY n.nspname, c.relname), 'no application relations')\nFROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace\nWHERE n.nspname IN ('public', 'codexia_auth');\nCOMMIT;\n",
       )
     ).stdout.trim();
   const checksums = async (...files) => (await rootless('sha256sum', files)).stdout.trim();
@@ -215,7 +215,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
     value.replace('codexia_database_initialization_approved: true', 'codexia_database_initialization_approved: false');
   await privateFile('auth-stage.yml', stage);
   let databaseBefore = await observeDatabase();
-  assert.equal(databaseBefore, 'no auth role\nno auth schema\nno application relations\nno application schema binding');
+  assert.equal(databaseBefore, 'no auth role\nno auth schema\nno application relations');
   await inactive();
   if (scenario === 'auth') {
     await privateFile('auth-stage-unapproved.yml', withoutInitialization(runtimeStage));
@@ -285,7 +285,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   await rootless('grep', ['-Fxq', `restrict ${deployPublicKey}`, path.join(fixtureHome, '.ssh/authorized_keys')]);
   await ctx.assertManagement();
   databaseBefore = await observeDatabase();
-  assert.doesNotMatch(databaseBefore, /no auth role|no auth schema|no application schema binding/u);
+  assert.doesNotMatch(databaseBefore, /no auth role|no auth schema/u);
   await inactive();
   if (scenario !== 'auth') {
     await ctx.runApplicationLifecycle();
@@ -366,18 +366,15 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   assert.equal(await checksums(release, quadlet), prior);
   await observe('better-auth-same-digest', 'auth-primary', primary);
   await setState('better_auth_same_digest', 'PASS', 'same release, settings, auth schema and owner session');
-  await ctx.verifyPrivateBackupSocket();
-  await observeRuntime('private-backup-socket-restart', 'auth-primary');
-  await ctx.activateBackupDestination();
   token = bearer((await authFixture(['refresh', ios, owner], session)).stdout);
   assert.deepEqual(await authProof(primary), proof);
 
-  await runDeploy('auth-update', { stage: 'auth-compatible-update' });
+  await runDeploy('auth-update', { stage: 'auth-compatible-update', omitBackup: true });
   await observe('better-auth-compatible-update', 'auth-update', update);
   await setState('better_auth_compatible_update', 'PASS', 'alternate OCI digest with the same auth schema and owner session');
 
   prior = await checksums(release, quadlet);
-  const failed = await rejectDeploy('auth-failed', { stage: 'auth-failed-candidate' });
+  const failed = await rejectDeploy('auth-failed', { stage: 'auth-failed-candidate', omitBackup: true });
   assert.ok(
     Number.isInteger(failed.code) && failed.code > 0 && !failed.signal && !failed.error,
     'Deliberately failing Better Auth candidate unexpectedly deployed',

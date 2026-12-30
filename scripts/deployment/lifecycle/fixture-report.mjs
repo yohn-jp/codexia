@@ -13,10 +13,6 @@ const appStates = [
   'schema_change_failure_hold',
   'schema_change_held_resume',
   'api_epoch_upgrade',
-  'production_restore',
-  'backup_remote_filesystem',
-  'backup_host_lifecycle',
-  's3_restore_lifecycle',
 ];
 // The baseline scenario only records what happens to the oldest supported release: upgraded or refused.
 const baselineStates = ['first_activation', 'published_pair'];
@@ -153,7 +149,7 @@ export async function createFixtureReport(ctx) {
       );
     }
     await capture('Rootless container state', () => ctx.podman(['ps', '--all', '--format', '{{.Names}} {{.Status}} {{.Image}}'], opts));
-    for (const name of ['codexia-api', 'codexia-db', 'codexia-backup-sshfs', 'codexia-lifecycle-registry']) {
+    for (const name of ['codexia-api', 'codexia-db', 'codexia-lifecycle-registry']) {
       try {
         if ((await ctx.podman(['container', 'exists', name], opts)).code === 0) {
           await capture(`Container log tail: ${name}`, () => ctx.podman(['logs', '--tail', '60', name], opts));
@@ -168,11 +164,6 @@ export async function createFixtureReport(ctx) {
         ['--user', '--no-pager', '--since=5 minutes ago', '--priority=warning', '-u', 'codexia-api.service', '-u', 'codexia-db.service'],
         opts,
       ),
-    );
-    const mount = join(fixtureHome, '.local/state/codexia-backup-mount');
-    await capture('Backup mount state', () => ctx.rootless('findmnt', ['-T', mount, '-n', '-o', 'FSTYPE,SOURCE'], opts));
-    await capture('Backup mount entries', () =>
-      ctx.rootless('find', [mount, '-mindepth', '1', '-maxdepth', '2', '-printf', '%P %y\\n'], opts),
     );
     await writeFile(join(logsDir, 'runtime-failure-bounded.log'), bounded(parts.join('\n')), { mode: 0o600 });
   }
@@ -221,9 +212,6 @@ export async function createFixtureReport(ctx) {
       value.states.fixture_cleanup = cleanupExitCode
         ? { status: 'FAIL', detail: 'fixture cleanup left a resource or mount' }
         : { status: 'PASS', detail: 'fixture resources removed' };
-      if (exitCode && value.states.backup_remote_filesystem?.status === 'IN_PROGRESS') {
-        value.states.backup_remote_filesystem = { status: 'NOT_CHECKED', detail: 'deployment did not reach backup artifact creation' };
-      }
       value.logs = (await readdir(logsDir))
         .filter(file => file.endsWith('-bounded.log'))
         .sort()
@@ -240,7 +228,7 @@ export async function createFixtureReport(ctx) {
     if (!exitCode && !cleanupExitCode && !passed) console.error('Lifecycle report has unverified required transitions');
     return exitCode || cleanupExitCode || (passed ? 0 : 1);
   }
-  async function runPlaybook(varsPath, stage, { defaultsFile, overridesFile } = {}) {
+  async function runPlaybook(varsPath, stage, { defaultsFile, overridesFile, sourceDirectory = repoRoot } = {}) {
     if (!/^[a-z0-9-]+$/u.test(stage)) throw new Error('Invalid lifecycle playbook stage');
     const log = join(tmp, `${stage}.log`);
     const started = now();
@@ -249,7 +237,7 @@ export async function createFixtureReport(ctx) {
       [
         '-i',
         join(tmp, 'inventory.yml'),
-        join(repoRoot, 'deploy/ansible/site.yml'),
+        join(sourceDirectory, 'deploy/ansible/site.yml'),
         '--extra-vars',
         'codexia_lifecycle_profile_backup=true',
         ...(defaultsFile ? ['--extra-vars', `@${defaultsFile}`] : []),

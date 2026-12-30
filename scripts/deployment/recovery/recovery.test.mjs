@@ -245,7 +245,10 @@ esac
 }
 
 function runRecovery(target) {
-  return spawnSync('node', [recoveryScript.pathname, 'recover'], { encoding: 'utf8', env: target.env });
+  return spawnSync('node', [recoveryScript.pathname, 'recover', ...(target.candidateImage ? [target.candidateImage] : [])], {
+    encoding: 'utf8',
+    env: target.env,
+  });
 }
 
 test('interrupted deployment restores the exact previous unit and release before retry', () => {
@@ -285,9 +288,10 @@ case "$1" in
     [ "$CODEXIA_TEST_KILL_ON_CHECK" != true ] || kill -9 "$PPID"
     [ "$CODEXIA_TEST_DEPLOY_CHECK_FAIL" != true ] || { sabotage; exit 1; } ;;
   deploy-start) [ "$CODEXIA_TEST_DEPLOY_START_FAIL" != true ] || { sabotage; exit 1; }; printf "%s" "$2" ;;
-  deploy-backup) [ "$CODEXIA_TEST_DEPLOY_BACKUP_FAIL" != true ] || { sabotage; exit 1; }; printf "artifact\\ndigest\\n" ;;
+  deploy-backup) [ "$CODEXIA_TEST_DEPLOY_BACKUP_FAIL" != true ] || { sabotage; exit 1; }; printf '%s\\n' '${JSON.stringify({ revision: 7, repositoryId: 'a'.repeat(64), snapshotId: 'b'.repeat(64), databaseFingerprint: 'c'.repeat(64), dumpSha256: 'd'.repeat(64) })}' ;;
   apply-maintenance) [ "$CODEXIA_TEST_APPLY_FAIL" != true ] || { sabotage; exit 1; } ;;
-  schema-receipt) printf "%s\\n" "$CODEXIA_TEST_SCHEMA_RECEIPT" ;;
+  verify-clients) printf "auth %s %s\\n" "$3" "$5" >> "$CODEXIA_TEST_LOG"; [ "$CODEXIA_TEST_AUTH_PROOF" != false ] ;;
+  plan-maintenance) printf "%s\\n" "$CODEXIA_TEST_NATIVE_PLAN" ;;
 esac
 `;
 // A defective release: every operation fails except the admission of its own backup staging.
@@ -298,9 +302,14 @@ const schema = {
   planDigest: `sha256:${'3'.repeat(64)}`,
   stepsDigest: `sha256:${'4'.repeat(64)}`,
 };
-const priorReceipt = JSON.stringify({ state: 'converged', fingerprint: schema.from, physical: true });
 const backupRunId = '11111111-2222-4333-8444-555555555555';
-const identity = { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: 'c'.repeat(40) };
+const identity = {
+  format: 'codexia-backend-identity/v1',
+  profile: 'full',
+  sourceSha: 'c'.repeat(40),
+  migrationFingerprint: schema.from,
+  apiEpoch: 15,
+};
 const installedPath = (target, name) => path.join(target.root, '.local', 'bin', name);
 
 function installHelpers(target, script = helperScript('prior')) {
@@ -339,6 +348,7 @@ esac
   writeFileSync(
     path.join(target.mockBin, 'podman'),
     `#!/bin/sh
+printf "podman %s\\n" "$*" >> "$CODEXIA_TEST_LOG"
 image=$(sed -n 's/^Image=//p' "$CODEXIA_PUSH_QUADLET_DIR/codexia-api.container")
 case "$*" in
   *ImageName*State.Running*) echo "id imageid $image $CODEXIA_TEST_API_ACTIVE healthy" ;;
@@ -351,9 +361,17 @@ esac
 `,
   );
   const digest = createHash('sha256').update(source).digest('hex');
+  const schemaPlan = config.schemaChange
+    ? { steps: 1, destructive: false, ...config.schemaChange }
+    : { ...schema, target: identity.migrationFingerprint, steps: 0, destructive: false };
   return spawnSync('node', [recoveryScript.pathname, 'deploy'], {
     encoding: 'utf8',
-    env: { ...target.env, CODEXIA_TEST_API_ACTIVE: 'true', ...env },
+    env: {
+      ...target.env,
+      CODEXIA_TEST_API_ACTIVE: 'true',
+      CODEXIA_TEST_NATIVE_PLAN: JSON.stringify({ ...schemaPlan, digest: schemaPlan.planDigest }),
+      ...env,
+    },
     input: JSON.stringify({
       image: next,
       identity,
@@ -368,6 +386,7 @@ esac
       admittedUnitSha256: createHash('sha256').update(previous.unit).digest('hex'),
       admittedUnitImage: target.env.CODEXIA_TEST_PREVIOUS_IMAGE,
       ...config,
+      schemaChange: schemaPlan,
     }),
   });
 }
@@ -392,13 +411,18 @@ test('recovery restores the prior helpers without depending on the defective can
       const journal = path.join(target.stateDir, 'deploy-transaction.json');
       const pending = JSON.parse(readFileSync(journal, 'utf8'));
       if (change.schemaChange) change.schemaChange.image = target.env.CODEXIA_TEST_CANDIDATE_IMAGE;
-      writeFileSync(journal, JSON.stringify({ ...pending, ...change }), { mode: 0o600 });
-      const result = runRecovery({ ...target, env: { ...target.env, CODEXIA_TEST_SCHEMA_RECEIPT: priorReceipt } });
+      writeFileSync(journal, JSON.stringify({ ...pending, ...change, schemaChange: change.schemaChange }), { mode: 0o600 });
+      const result = runRecovery(target);
       assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /RECOVERED_PREVIOUS_RELEASE/u);
-      for (const name of runtimeHelpers) {
-        assert.equal(installed(name), helperScript('prior'));
-        assert.equal(existsSync(path.join(target.stateDir, `rollback-${name}`)), false);
+      if (change.schemaChange) {
+        assert.match(result.stdout, /HELD_SCHEMA_CHANGE/u);
+        assert.ok(existsSync(journal));
+      } else {
+        assert.match(result.stdout, /RECOVERED_PREVIOUS_RELEASE/u);
+        for (const name of runtimeHelpers) {
+          assert.equal(installed(name), helperScript('prior'));
+          assert.equal(existsSync(path.join(target.stateDir, `rollback-${name}`)), false);
+        }
       }
     } finally {
       rmSync(target.root, { recursive: true, force: true });
@@ -420,14 +444,54 @@ test('recovery restores the prior helpers without depending on the defective can
     );
     const result = runRecovery({
       ...target,
-      env: { ...target.env, CODEXIA_TEST_SCHEMA_RECEIPT: priorReceipt, CODEXIA_TEST_AUTH_PROOF: 'false' },
+      env: { ...target.env, CODEXIA_TEST_AUTH_PROOF: 'false' },
     });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /HELD_SCHEMA_CHANGE/u);
-    assert.match(readFileSync(target.logFile, 'utf8'), /verify-auth-clients.js/u);
+    assert.doesNotMatch(readFileSync(target.logFile, 'utf8'), /verify-auth-clients.js/u);
     assert.equal(existsSync(journal), true);
   } finally {
     rmSync(target.root, { recursive: true, force: true });
+  }
+  // A pre-commit rollback is still possible without an installed old verifier: the authenticated current
+  // candidate re-observes the live database plan and protected source Auth catalog.
+  const proven = fixture();
+  try {
+    installHelpers(proven, brokenHelper);
+    snapshotHelpers(proven);
+    const journal = path.join(proven.stateDir, 'deploy-transaction.json');
+    const catalog = `sha256:${'8'.repeat(64)}`;
+    const image = proven.env.CODEXIA_TEST_CANDIDATE_IMAGE;
+    writeFileSync(path.join(proven.stateDir, 'rollback-release.json'), JSON.stringify({ ...proven.previous.record, identity }), {
+      mode: 0o600,
+    });
+    writeFileSync(
+      journal,
+      JSON.stringify({ ...JSON.parse(readFileSync(journal)), backupRunId, schemaChange: { ...schema, image, authCatalogSha256: catalog } }),
+      { mode: 0o600 },
+    );
+    const mock = path.join(proven.mockBin, 'podman');
+    writeFileSync(
+      mock,
+      readFileSync(mock, 'utf8').replace(
+        '  *verify-auth-clients.js*)',
+        '  *" plan") printf "plan %s\\n" "$CODEXIA_TEST_CANDIDATE_IMAGE" >>"$CODEXIA_TEST_LOG"; printf "%s\\n" "$CODEXIA_TEST_NATIVE_PLAN" ;;\n  *verify-auth-clients.js*)',
+      ),
+    );
+    const result = runRecovery({
+      ...proven,
+      candidateImage: image,
+      env: {
+        ...proven.env,
+        CODEXIA_TEST_NATIVE_PLAN: JSON.stringify({ digest: schema.planDigest, from: schema.from, target: schema.target }),
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /RECOVERED_PREVIOUS_RELEASE/u);
+    assert.equal(existsSync(journal), false);
+    assert.equal(readFileSync(path.join(proven.quadletDir, 'codexia-api.container'), 'utf8'), proven.previous.unit);
+  } finally {
+    rmSync(proven.root, { recursive: true, force: true });
   }
 });
 
@@ -436,7 +500,7 @@ test('an update swaps the certified helpers under the host lock and a failed one
     [''],
     ['CODEXIA_TEST_DEPLOY_CHECK_FAIL'],
     ['CODEXIA_TEST_DEPLOY_BACKUP_FAIL'],
-    ['defective backup control', brokenHelper],
+    ['defective backup control', helperScript('candidate').replace('deploy-start) ', 'deploy-start) exit 1; ')],
   ]) {
     withUpdateFixture((target, installed) => {
       const deploy = runUpdate(target, { source, env: failing ? { [failing]: 'true' } : {} });
@@ -454,9 +518,11 @@ test('an update swaps the certified helpers under the host lock and a failed one
       const activeUnit = readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8');
       assert.equal(activeUnit, failing ? target.previous.unit : target.candidate.unit);
       assert.equal(existsSync(path.join(target.stateDir, 'deploy-transaction.json')), false);
-      // The committed release keeps the admitted certificate as the next update's evidence; a rollback keeps the prior record.
+      // A committed record keeps the actual image and identity, not a prior publication certificate.
       const record = JSON.parse(readFileSync(path.join(target.stateDir, 'deployed-release.json'), 'utf8'));
-      assert.deepEqual(record.certificate, failing ? undefined : { image: target.candidate.record.image, identity });
+      assert.equal(record.image, failing ? target.previous.record.image : target.candidate.record.image);
+      assert.deepEqual(record.identity, identity);
+      assert.equal(record.certificate, undefined);
     });
   }
 });
@@ -509,19 +575,25 @@ test('an unchanged image and Quadlet still converge the certified helpers', () =
   }
 });
 
-test('an approved schema repair on an unchanged image runs the maintenance transaction rather than a no-op', () => {
-  withUpdateFixture(target => {
-    const deploy = runUpdate(target, {
-      image: target.env.CODEXIA_TEST_PREVIOUS_IMAGE,
-      config: { schemaChange: { ...schema, target: schema.from } },
-      env: { CODEXIA_TEST_SCHEMA_RECEIPT: priorReceipt },
+test('an approved schema repair, including a same-image repair, uses candidate Auth verification and the maintenance transaction', () => {
+  for (const sameImage of [true, false])
+    withUpdateFixture(target => {
+      const image = sameImage ? target.env.CODEXIA_TEST_PREVIOUS_IMAGE : target.env.CODEXIA_TEST_CANDIDATE_IMAGE;
+      const catalog = `sha256:${'8'.repeat(64)}`;
+      const deploy = runUpdate(target, {
+        image,
+        config: { schemaChange: { ...schema, ...(sameImage && { target: schema.from }) }, authCatalogSha256: catalog },
+      });
+      assert.equal(deploy.status, 0, deploy.stderr);
+      const calls = readFileSync(target.logFile, 'utf8');
+      assert.deepEqual(
+        calls.split('\n').filter(line => line.startsWith('auth ')),
+        [`auth ${image} ${catalog}`, `auth ${image} current`],
+      );
+      assert.match(calls, /helper candidate codexia-auth-runtime-bootstrap apply-maintenance locked/u);
+      assert.match(calls, /sudo -n \/usr\/local\/sbin\/codexia-api-gate open/u);
+      assert.equal(existsSync(path.join(target.stateDir, 'deploy-transaction.json')), false);
     });
-    assert.equal(deploy.status, 0, deploy.stderr);
-    const calls = readFileSync(target.logFile, 'utf8');
-    assert.match(calls, /helper candidate codexia-auth-runtime-bootstrap apply-maintenance locked/u);
-    assert.match(calls, /sudo -n \/usr\/local\/sbin\/codexia-api-gate open/u);
-    assert.equal(existsSync(path.join(target.stateDir, 'deploy-transaction.json')), false);
-  });
 });
 
 // The installed runner is the only path from the long-running executor to a backup; there is no timer.
@@ -583,8 +655,8 @@ test('an existing release without all of its installed helpers is refused before
   });
 });
 
-function assertHeldClosed(target, result) {
-  assert.equal(result.status, 1, result.stderr);
+function assertHeldClosed(target, result, status = 1) {
+  assert.equal(result.status, status, result.stderr);
   assert.equal(readFileSync(target.env.CODEXIA_TEST_GATE_STATE_FILE, 'utf8'), 'closed\n');
   assert.equal(existsSync(path.join(target.stateDir, 'deploy-transaction.json')), true);
   const calls = readFileSync(target.logFile, 'utf8');
@@ -647,7 +719,6 @@ test('a held resumption replaces no helper before its admission completes', () =
         dbHealth,
         env: {
           CODEXIA_TEST_API_ACTIVE: 'false',
-          CODEXIA_TEST_SCHEMA_RECEIPT: priorReceipt,
           ...(outcome === 'unrestorable' && { CODEXIA_TEST_APPLY_FAIL: 'true', CODEXIA_TEST_SABOTAGE: 'true' }),
         },
         config: {
@@ -656,12 +727,21 @@ test('a held resumption replaces no helper before its admission completes', () =
           heldSchemaChange: { backupRunId, from: schema.from, target: schema.target, prior: env.CODEXIA_TEST_PREVIOUS_IMAGE },
         },
       });
-      // Admission reads the database and the backup run with the staged helpers, not the defective installed ones.
-      assert.match(readFileSync(target.logFile, 'utf8'), /helper candidate codexia-backup-control deploy-finished locked/u);
+      // The held journal keeps the candidate helper path protected until the approved database operation resumes.
+      const calls = readFileSync(target.logFile, 'utf8');
+      const maintenance = calls
+        .split('\n')
+        .filter(line => line.includes('helper candidate codexia-auth-runtime-bootstrap apply-maintenance locked'));
+      assert.equal(maintenance.length, outcome === 'refused' ? 0 : 1);
+      assert.match(calls, /helper candidate codexia-backup-control deploy-finished locked/u);
       if (outcome === 'unrestorable') {
         assertHeldClosed(target, deploy);
-        const retried = runRecovery({ ...target, env: { ...env, CODEXIA_TEST_SCHEMA_RECEIPT: priorReceipt } });
-        assertHeldClosed(target, retried);
+        const retried = runRecovery({
+          ...target,
+          env,
+        });
+        assertHeldClosed(target, retried, 0);
+        assert.match(retried.stdout, /HELD_SCHEMA_CHANGE/u);
       } else if (outcome === 'resumed') {
         assert.equal(deploy.status, 0, deploy.stderr);
         for (const name of runtimeHelpers) assert.equal(installed(name), helperScript('candidate'));

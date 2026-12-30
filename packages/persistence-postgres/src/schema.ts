@@ -19,12 +19,9 @@ import {
 export { packagedSchemaFingerprint } from './schema-source.js';
 
 /*
- * Declarative schema convergence. pgschema owns diffing, ordering, initialization and the proof of convergence; an
- * installed database uses the same declarative planner and explicit data transformations.
+ * Declarative schema convergence. pgschema plans directly from the installed catalog to the current declarations.
  *
- *  - The physical database is the authority. A release binding (schema comment) is a receipt written last, after
- *    a zero-diff re-plan and the privilege settlement, so a lightweight reader (API startup, preflight) can
- *    recognise a converged database. It is removed before any change and never proves physical equality.
+ *  - The physical database is the authority. No schema state marker or prior-release certification is stored in PostgreSQL.
  *  - Initialization may apply partially. An unconverged database is never published.
  *  - The approved generated DDL and explicit data transformations run in one transaction.
  */
@@ -32,14 +29,9 @@ export { packagedSchemaFingerprint } from './schema-source.js';
 const privilegeScript = fileURLToPath(new URL('../privileges/application-privileges.sql', import.meta.url));
 const pgschema = fileURLToPath(new URL('../bin/pgschema', import.meta.url));
 const roleName = /^[a-z][a-z0-9_]{0,62}$/u;
-const fingerprintPattern = /^sha256:[a-f0-9]{64}$/u;
 const lock = "SELECT pg_advisory_lock(hashtext('codexia.persistence.schema'))";
 const unlock = "SELECT pg_advisory_unlock(hashtext('codexia.persistence.schema'))";
 const run = promisify(execFile);
-const boundPrefix = 'codexia-schema:';
-// Replaces the receipt in the transaction that runs the migration steps: the only evidence that those steps committed.
-// It names every step committed so far (names and SQL), so a corrected release that appends to them can continue.
-const migratingPrefix = 'codexia-schema-migrating:';
 // Only creation of ordinary relational objects, and the non-destructive addition of a column to a declared table, is
 // ever approvable. A drop, a rewrite of an existing object or any other alter needs a new design decision.
 const approvableTypes: ReadonlySet<string> = new Set(['table', 'table.index', 'table.constraint', 'table.trigger', 'function']);
@@ -67,7 +59,7 @@ export interface SchemaRoleOptions {
   readonly ownerRole?: string;
   /** Run pgschema inside this caller-owned disposable PostgreSQL container instead of the native binary. */
   readonly pgschemaContainer?: PgschemaContainer;
-  /** When set, its privileges are reconciled before the convergence receipt is written. */
+  /** When set, its privileges are reconciled after physical convergence. */
   readonly applicationRole?: string;
 }
 
@@ -136,33 +128,17 @@ async function withSchemaSession<T>(config: PoolConfig | string, work: (client: 
   }
 }
 
-type Binding = { state: 'unbound' | 'bound' | 'migrating'; fingerprint?: string; digest?: string };
-
-async function readBinding(client: PoolClient): Promise<Binding> {
-  const result = await client.query<{ binding: string | null }>(
-    "SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding",
+/** Data-bearing object identities, excluding rebuildable indexes. */
+async function dataCatalog(client: PoolClient, scope: 'app' | 'full' = 'app'): Promise<string> {
+  const result = await client.query(
+    `SELECT n.nspname, c.relname, c.relkind, a.attname, format_type(a.atttypid, a.atttypmod) AS type
+       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+       LEFT JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+       WHERE n.nspname=ANY($1::text[]) AND c.relkind IN ('r','p','S')
+       ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C", a.attname COLLATE "C"`,
+    [scope === 'full' ? [...applicationSchemas, 'codexia_auth'] : applicationSchemas],
   );
-  const binding = result.rows[0]?.binding;
-  if (binding == null || binding === 'standard public schema') return { state: 'unbound' };
-  if (binding.startsWith(boundPrefix) && fingerprintPattern.test(binding.slice(boundPrefix.length))) {
-    return { state: 'bound', fingerprint: binding.slice(boundPrefix.length) };
-  }
-  if (binding.startsWith(migratingPrefix) && fingerprintPattern.test(binding.slice(migratingPrefix.length))) {
-    return { state: 'migrating', digest: binding.slice(migratingPrefix.length) };
-  }
-  throw new Error('Unrecognized PostgreSQL schema release binding');
-}
-
-async function setBinding(client: PoolClient, owner: string | undefined, fingerprint: string | null): Promise<void> {
-  await client.query('BEGIN');
-  try {
-    if (owner) await client.query(`SET LOCAL ROLE ${requireRoleName(owner)}`);
-    await client.query(`COMMENT ON SCHEMA public IS ${fingerprint === null ? 'NULL' : `'${boundPrefix}${fingerprint}'`}`);
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw error;
-  }
+  return sha256(result.rows);
 }
 
 /** Objects pgschema does not model, or that belong to no declared authority, are never adopted or deleted. */
@@ -191,19 +167,28 @@ async function requireNoForeignObjects(client: PoolClient, managedOnly = false):
   if (foreign.rows[0]?.present !== false) throw new Error('Initialization refuses untracked database objects');
 }
 
-/** An unconverged database never served the application: any row means it is not an interrupted initialization. */
-async function requireNoApplicationData(client: PoolClient): Promise<void> {
-  const tables = await client.query<{ statement: string }>(
-    `SELECT format('SELECT EXISTS (SELECT 1 FROM %I.%I) AS present', n.nspname, c.relname) AS statement
-     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname = ANY ($1) AND c.relkind IN ('r', 'p')`,
-    [applicationSchemas],
+/** Check actual rows without retaining release or receipt state. */
+async function hasApplicationData(client: PoolClient, schemas: readonly string[] = applicationSchemas): Promise<boolean> {
+  const relations = await client.query<{ schema: string; relation: string }>(
+    `
+    SELECT n.nspname AS schema, c.relname AS relation
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = ANY($1) AND c.relkind IN ('r','p')
+      ORDER BY n.nspname, c.relname`,
+    [schemas],
   );
-  for (const { statement } of tables.rows) {
-    if ((await client.query<{ present: boolean }>(statement)).rows[0]?.present !== false) {
-      throw new Error('An unconverged database holding application data needs an approved maintenance plan');
-    }
+  for (const { schema, relation } of relations.rows) {
+    const found = await client.query(
+      `SELECT EXISTS (SELECT 1 FROM ${escapeIdentifier(schema)}.${escapeIdentifier(relation)} LIMIT 1) AS present`,
+    );
+    if (found.rows[0]?.present === true) return true;
   }
+  return false;
+}
+
+/** Fresh initialization may resume a partial empty database; once application rows exist, updates use migration approval. */
+async function requireNoApplicationData(client: PoolClient): Promise<void> {
+  if (await hasApplicationData(client)) throw new Error('Fresh initialization refuses application data; use the approved migration path');
 }
 
 /** pgschema inspects as the owner role and cannot see objects owned by anyone else, so require a single owner. */
@@ -464,33 +449,16 @@ async function createManagedSchemas(client: PoolClient, owner: string | undefine
   }
 }
 
-/**
- * Initialize or re-prove the four application schemas of the packaged release.
- *  - converged (receipt for this release): proved by a zero-diff re-plan; physical drift is refused, never repaired.
- *  - another receipt: refused; an installed database moves only through applyPostgresMigration.
- *  - unconverged: an initialization or its interrupted rerun. Only the create plan of this release may run, and only
- *    while no application data exists and no foreign object is present.
- * The receipt is written only after a zero-diff re-plan and the privileges.
- */
+/** Apply the non-destructive native diff from the current catalog to the packaged declarations. */
 export async function convergeApplication(
   config: PoolConfig | string,
   options: SchemaRoleOptions = {},
   directory = schemaDirectory,
 ): Promise<readonly string[]> {
-  const target = await packagedSchemaFingerprint(directory);
   const owner = options.ownerRole === undefined ? undefined : requireRoleName(options.ownerRole);
   return withSchemaSession(config, async (client, temporary) => {
-    const binding = await readBinding(client);
-    const converged = binding.state === 'bound' && binding.fingerprint === target;
-    if (binding.state === 'migrating') throw new Error('A migration is waiting for certification; resume it');
-    if (binding.state === 'bound' && !converged) {
-      throw new Error('Installed schema differs from certified target; an approved migration is required');
-    }
     if (owner) await requireSingleOwner(client, owner);
-    if (!converged) {
-      await requireNoForeignObjects(client);
-      await requireNoApplicationData(client);
-    }
+    await requireNoForeignObjects(client);
     const database = await observeDatabase(client);
     return await withScratchDatabase(client, database, owner, async scratch => {
       const planner: Planner = {
@@ -501,13 +469,7 @@ export async function convergeApplication(
         ...(owner ? { owner } : {}),
         ...(options.pgschemaContainer ? { container: options.pgschemaContainer } : {}),
       };
-      if (converged) {
-        await requireZeroDiff(planner, temporary);
-        if (owner && options.applicationRole) await applyPrivileges(client, owner, options.applicationRole);
-        return [];
-      }
-      // Unmanaged content of any existing managed schema is refused before a missing namespace is created, so a
-      // refusal changes nothing.
+      // Plan existing schemas first. Missing namespaces are created only after all existing plans pass the allow-list.
       const present = new Set(
         (
           await client.query<{ nspname: string }>('SELECT nspname FROM pg_namespace WHERE nspname = ANY($1)', [applicationSchemas])
@@ -520,6 +482,7 @@ export async function convergeApplication(
       );
       requireApprovableSteps(stepsOf(observed));
       const missingSchemas = applicationSchemas.filter(schema => !present.has(schema));
+      if (stepsOf(observed).length > 0 || missingSchemas.length > 0) await requireNoApplicationData(client);
       await createManagedSchemas(
         client,
         owner,
@@ -534,11 +497,8 @@ export async function convergeApplication(
       requireApprovableSteps(stepsOf(missing));
       const changing = plans.filter(plan => plan.steps.length > 0);
       for (const plan of changing) await pgschemaCommand(planner, 'apply', plan.schema, plan.file);
-      if (changing.length) await requireZeroDiff(planner, temporary);
-      else await requireValidIndexes(client);
-      // The receipt is the last write: it is only issued once the effective privileges are settled as well.
+      await requireZeroDiff(planner, temporary);
       if (owner && options.applicationRole) await applyPrivileges(client, owner, options.applicationRole);
-      await setBinding(client, owner, target);
       return changing.map(plan => plan.schema);
     });
   });
@@ -549,6 +509,7 @@ export function initializeFreshPostgresSchema(config: PoolConfig | string, optio
 }
 
 export interface PostgresMigration {
+  /** Fingerprint of the live catalog when this plan was made. */
   readonly from: string;
   readonly target: string;
   /** The steps the database does not carry yet, in order. */
@@ -557,6 +518,7 @@ export interface PostgresMigration {
   readonly operations: readonly Pick<Step, 'schema' | 'type' | 'operation' | 'path'>[];
   /** Whether a pending step changes the Better Auth schema. */
   readonly auth: boolean;
+  /** True for declared destructive transforms or structural recreation while managed rows exist; a verified backup is required. */
   readonly destructive: boolean;
   /** What the deployment approval binds: the ordered steps that will run and the release they lead to. */
   readonly digest: string;
@@ -564,20 +526,8 @@ export interface PostgresMigration {
   readonly stepsDigest: string;
 }
 
-/** What the retained deployment journal records of an interrupted migration: its target release and all its steps. */
-export interface HeldMigration {
-  readonly fingerprint: string;
-  readonly stepsDigest: string;
-  /** The declarations and step list of that release, read from its own image. */
-  readonly directory: string;
-  /** Further proof of that release (the Better Auth catalog) while the database carries its receipt. */
-  readonly verify?: () => Promise<void>;
-}
-
 interface MigrationRelease {
-  readonly from: string;
   readonly target: string;
-  readonly installed: readonly MigrationStep[];
   readonly candidate: readonly MigrationStep[];
 }
 
@@ -585,32 +535,13 @@ function sha256(value: unknown): string {
   return `sha256:${createHash('sha256').update(JSON.stringify(value)).digest('hex')}`;
 }
 
-function stepIdentity(steps: readonly MigrationStep[]): readonly unknown[] {
-  return steps.map(step =>
-    step.epoch === undefined
-      ? [step.name, step.app ?? null, step.auth ?? null]
-      : [step.name, step.epoch, step.destructive, step.app ?? null, step.auth ?? null],
-  );
+function transformationDigest(fingerprint: string, steps: readonly MigrationStep[]): string {
+  return sha256([fingerprint, steps.map(step => [step.name, step.destructive ?? false, step.app ?? null, step.auth ?? null])]);
 }
 
-/** Bind the existing commit marker to the physical target as well as its named data transforms. */
-function receiptDigest(fingerprint: string, steps: readonly MigrationStep[], legacy = false): string {
-  return sha256(legacy ? stepIdentity(steps) : [fingerprint, stepIdentity(steps)]);
-}
-
-async function readRelease(installedDirectory: string, directory: string): Promise<MigrationRelease> {
-  const [installed, candidate] = await Promise.all([
-    releaseSchemaIdentity(directoryReader(installedDirectory)),
-    releaseSchemaIdentity(directoryReader(directory)),
-  ]);
-  if (candidate.steps.some(step => step.epoch === undefined))
-    throw new Error('Candidate semantic transformations need their canonical epoch definition');
-  return { from: installed.fingerprint, target: candidate.fingerprint, installed: installed.steps, candidate: candidate.steps };
-}
-
-function pendingTransforms(release: MigrationRelease, applied: readonly MigrationStep[]): MigrationStep[] {
-  const names = new Set(applied.map(step => step.name));
-  return release.candidate.filter(step => !names.has(step.name));
+async function readRelease(directory: string | undefined = schemaDirectory): Promise<MigrationRelease> {
+  const candidate = await releaseSchemaIdentity(directoryReader(directory ?? schemaDirectory));
+  return { target: candidate.fingerprint, candidate: candidate.steps };
 }
 
 async function provePhysical(
@@ -632,12 +563,8 @@ async function provePhysical(
 }
 
 interface MigrationOptions extends SchemaRoleOptions {
-  readonly installedDirectory: string;
-  readonly held?: HeldMigration;
   readonly authRole?: string;
-  /** Build the candidate Better Auth catalog in this run's newly created disposable database. */
   readonly materializeAuth?: (database: string, ownerSetup: boolean) => Promise<void>;
-  readonly verifyInstalled?: () => Promise<void>;
 }
 export type PostgresMigrationPlanOptions = MigrationOptions;
 export interface PostgresMigrationOptions extends MigrationOptions {
@@ -645,36 +572,63 @@ export interface PostgresMigrationOptions extends MigrationOptions {
   readonly verify?: () => Promise<void>;
 }
 
-/** The existing receipt identifies completed semantic transformations, not a position in a DDL history. */
-async function appliedTransforms(
-  binding: Binding,
-  release: MigrationRelease,
-  options: MigrationOptions,
-  prove: (declarations: string) => Promise<void>,
-): Promise<readonly MigrationStep[]> {
-  if (binding.state === 'bound' && binding.fingerprint === release.from) {
-    if (release.from !== release.target) await prove(options.installedDirectory);
-    await options.verifyInstalled?.();
-    return release.installed;
+/** Infer completed semantic work from the live catalog and rows, without release history or completion markers. */
+async function completedTransforms(client: PoolClient, release: MigrationRelease): Promise<string[]> {
+  const completed: string[] = [];
+  const known = new Set(['mcp-coauthor-mode', 'mcp-resource-identifier', 'mcp-project-delegation']);
+  if (release.candidate.some(step => !known.has(step.name)))
+    throw new Error('Unknown semantic transformation; add an actual-state completion predicate');
+  const catalog = await client.query<{ name: string; columns: string[] }>(`
+    SELECT c.relname AS name, array_agg(a.attname::text ORDER BY a.attname) AS columns
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+      WHERE n.nspname='codexia_auth' AND c.relkind IN ('r','p') AND c.relname IN ('mcp_client_grant','mcp_client_audit','member_mcp_grant')
+      GROUP BY c.relname`);
+  const shapes = catalog.rows.map(row => ({
+    coauthor: row.columns.includes('coauthor_project_ids'),
+    old: row.columns.includes('project_ids'),
+    new: row.columns.includes('delegations'),
+  }));
+  if (shapes.some(shape => (shape.old && shape.new) || (shape.new && shape.coauthor)))
+    throw new Error('Unrecognized MCP delegation data shape');
+  if (!shapes.some(shape => shape.old && !shape.coauthor)) completed.push('mcp-coauthor-mode');
+  if (!shapes.some(shape => shape.old)) completed.push('mcp-project-delegation');
+  if (shapes.some(shape => shape.new) && shapes.some(shape => shape.old)) throw new Error('Interrupted MCP delegation data shape');
+  const resourceCatalog = await client.query<{ present: boolean }>(
+    `SELECT to_regclass('codexia_auth."oauthResource"') IS NOT NULL AS present`,
+  );
+  const resourcePresent = resourceCatalog.rows[0]?.present === true;
+  const resource = resourcePresent
+    ? await client.query<{ legacy: boolean }>(`SELECT EXISTS (
+        SELECT 1 FROM codexia_auth."oauthResource" WHERE identifier LIKE 'https://%/api'
+      ) AS legacy`)
+    : undefined;
+  if (resourcePresent && resource?.rows[0]?.legacy) {
+    const links = await client.query<{ present: boolean }>(`SELECT
+      to_regclass('codexia_auth."oauthClientResource"') IS NOT NULL
+      AND to_regclass('codexia_auth."oauthClient"') IS NOT NULL AS present`);
+    if (links.rows[0]?.present !== true) throw new Error('OAuth resource rows have no client-link catalog to migrate');
+    const pending = await client.query<{ pending: boolean }>(`SELECT EXISTS (
+      SELECT 1 FROM codexia_auth."oauthResource" AS old
+      WHERE old.identifier LIKE 'https://%/api' AND NOT EXISTS (
+        SELECT 1 FROM codexia_auth."oauthResource" AS next WHERE next.identifier=regexp_replace(old.identifier, '/api$', '/mcp')
+      )
+      UNION ALL
+      SELECT 1 FROM codexia_auth."oauthClientResource" AS link
+      JOIN codexia_auth."oauthClient" AS client ON client."clientId"=link."clientId"
+      WHERE link."resourceId" LIKE 'https://%/api' AND (
+        client."clientDiscoveryId"='cimd' OR
+        (client."tokenEndpointAuthMethod"='client_secret_post' AND NOT EXISTS (
+          SELECT 1 FROM codexia_auth."oauthClientResource" AS next
+          WHERE next."clientId"=link."clientId" AND next."resourceId"=regexp_replace(link."resourceId", '/api$', '/mcp')
+        ))
+      )
+    ) AS pending`);
+    if (pending.rows[0]?.pending !== true) completed.push('mcp-resource-identifier');
+  } else {
+    completed.push('mcp-resource-identifier');
   }
-  if (binding.state === 'bound' && binding.fingerprint === release.target) return release.candidate;
-  if (options.held) {
-    const held = options.held;
-    const { fingerprint, steps, legacy } = await releaseSchemaIdentity(directoryReader(held.directory));
-    if (fingerprint !== held.fingerprint) throw new Error('The interrupted release declarations do not match the journal record');
-    if (receiptDigest(fingerprint, steps, legacy) !== held.stepsDigest)
-      throw new Error('Interrupted migration receipt does not match its release');
-    if (
-      (binding.state === 'bound' && binding.fingerprint === fingerprint) ||
-      (binding.state === 'migrating' && binding.digest === held.stepsDigest)
-    ) {
-      if (fingerprint !== release.target) await prove(held.directory);
-      await held.verify?.();
-      return steps;
-    }
-  }
-  if (binding.state === 'migrating' && binding.digest === receiptDigest(release.target, release.candidate)) return release.candidate;
-  throw new Error('The database is neither the installed release nor this migration');
+  return completed;
 }
 
 interface MigrationPart {
@@ -684,6 +638,7 @@ interface MigrationPart {
 }
 interface PlannedMigration extends PostgresMigration {
   readonly parts: readonly MigrationPart[];
+  readonly completed: readonly string[];
 }
 
 async function executeParts(client: PoolClient, parts: readonly MigrationPart[]): Promise<void> {
@@ -718,7 +673,7 @@ function dumpSchema(client: PoolClient, database: string, schema: string, direct
   return pgschemaCommand({ client, database, directory, ...(owner ? { owner } : {}) }, 'dump', schema);
 }
 
-/** Plan against the observed application catalog, and against the observed auth catalog after the approved semantic conversions. */
+/** Plan directly against the observed application and auth catalogs and current semantic state. */
 async function planMigration(
   client: PoolClient,
   database: string,
@@ -730,16 +685,10 @@ async function planMigration(
   const owner = options.ownerRole;
   if (owner) await requireSingleOwner(client, owner);
   await requireNoForeignObjects(client, true);
-  const binding = await readBinding(client);
-  const stepsDigest = receiptDigest(release.target, release.candidate);
-  const targetReceipt =
-    (binding.state === 'bound' && binding.fingerprint === release.target) ||
-    (binding.state === 'migrating' && binding.digest === stepsDigest);
-  if (targetReceipt) await requireValidIndexes(client);
-  const applied = await appliedTransforms(binding, release, options, declarations =>
-    provePhysical(client, database, owner, declarations, options.pgschemaContainer, temporary, true),
-  );
-  const pending = pendingTransforms(release, applied);
+  const stepsDigest = transformationDigest(release.target, release.candidate);
+  const from = sha256(await dataCatalog(client, 'full'));
+  const completed = await completedTransforms(client, release);
+  const pending = release.candidate.filter(step => !completed.includes(step.name));
   const semanticParts: MigrationPart[] = pending.flatMap(step => [
     ...(step.app === undefined ? [] : [{ schema: 'public', ...(owner ? { role: owner } : {}), sql: step.app }]),
     ...(step.auth === undefined
@@ -753,8 +702,7 @@ async function planMigration(
   const changed: string[] = [];
   const operations: PlannedMigration['operations'][number][] = [];
   const record = (plans: readonly SchemaStepPlan[], role?: string) => {
-    // On a certified/committed target this same native plan proves all data-bearing structures still exist.
-    if (targetReceipt) for (const plan of plans) requireRebuildableIndexes(plan);
+    // The native planner describes the live catalog's direct difference from current declarations.
     structural.push(...ddlParts(plans, role));
     changed.push(...plans.filter(plan => plan.steps.length).map(plan => plan.schema));
     operations.push(
@@ -833,16 +781,24 @@ async function planMigration(
     ...semanticParts,
     ...structural.filter(part => part.schema === 'codexia_auth'),
   ];
-  const destructive = pending.some(step => step.destructive === true);
+  // Structural plans are collected above; a create of a relation or column can be either a legitimate new
+  // declaration or a lost object. With no receipt/history those cases cannot be distinguished, even if no rows
+  // remain elsewhere. Bind every such plan as destructive so the existing approval path requires a verified backup.
+  const createsRelationOrColumn = operations.some(
+    operation => operation.operation === 'create' && ['table', 'table.column'].includes(operation.type),
+  );
+  const destructive = pending.some(step => step.destructive === true) || createsRelationOrColumn;
+  const catalog = await dataCatalog(client, options.materializeAuth ? 'full' : 'app');
   return {
-    from: release.from,
+    from,
     target: release.target,
     parts,
+    completed: [...new Set([...completed, ...pending.map(step => step.name)])],
     steps: [...pending.map(step => step.name), ...changed],
     operations,
     auth: parts.some(part => part.schema === 'codexia_auth'),
     destructive,
-    digest: sha256([release.from, release.target, observations, parts, destructive]),
+    digest: sha256([from, release.target, observations, parts, destructive, completed, catalog]),
     stepsDigest,
   };
 }
@@ -850,11 +806,16 @@ async function planMigration(
 export async function planPostgresMigration(
   config: PoolConfig | string,
   options: PostgresMigrationPlanOptions,
-  directory = schemaDirectory,
+  directory: string | undefined = schemaDirectory,
 ): Promise<PostgresMigration> {
-  const release = await readRelease(options.installedDirectory, directory);
+  const sourceDirectory = directory ?? schemaDirectory;
+  const release = await readRelease(sourceDirectory);
   return withSchemaSession(config, async (client, temporary) => {
-    const { parts: _, ...plan } = await planMigration(client, await observeDatabase(client), release, options, directory, temporary);
+    const {
+      parts: _,
+      completed: _completed,
+      ...plan
+    } = await planMigration(client, await observeDatabase(client), release, options, sourceDirectory, temporary);
     return plan;
   });
 }
@@ -862,21 +823,20 @@ export async function planPostgresMigration(
 export async function applyPostgresMigration(
   config: PoolConfig | string,
   options: PostgresMigrationOptions,
-  directory = schemaDirectory,
+  directory: string | undefined = schemaDirectory,
 ): Promise<{ readonly applied: readonly string[] }> {
-  const release = await readRelease(options.installedDirectory, directory);
+  const sourceDirectory = directory ?? schemaDirectory;
+  const release = await readRelease(sourceDirectory);
   const owner = options.ownerRole;
   return withSchemaSession(config, async (client, temporary) => {
     const database = await observeDatabase(client);
-    const migration = await planMigration(client, database, release, options, directory, temporary);
+    const migration = await planMigration(client, database, release, options, sourceDirectory, temporary);
     if (migration.digest !== options.digest) throw new Error('The migration does not match the approved digest');
     if (migration.parts.length) {
       await client.query('BEGIN');
       try {
         await client.query("SET LOCAL lock_timeout TO '30s'");
         await executeParts(client, migration.parts);
-        await client.query(owner ? `SET LOCAL ROLE ${requireRoleName(owner)}` : 'RESET ROLE');
-        await client.query(`COMMENT ON SCHEMA public IS ${escapeLiteral(`${migratingPrefix}${migration.stepsDigest}`)}`);
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK').catch(() => undefined);
@@ -885,7 +845,7 @@ export async function applyPostgresMigration(
       await client.query('RESET ROLE');
       await provePhysical(client, database, owner, directory, options.pgschemaContainer, temporary);
       if (options.materializeAuth) {
-        // Reuse the planned declaration and the native planner. A committed mark is not a physical proof.
+        // Reuse the planned declaration and compare it with the live Auth catalog.
         await withScratchDatabase(client, database, options.authRole, async scratch => {
           const plan = await planSchema(
             {
@@ -904,24 +864,17 @@ export async function applyPostgresMigration(
     }
     if (options.applicationRole && owner) await applyPrivileges(client, owner, options.applicationRole);
     await options.verify?.();
-    const binding = await readBinding(client);
-    if (binding.state !== 'bound' || binding.fingerprint !== migration.target) await setBinding(client, owner, migration.target);
     return { applied: migration.steps };
   });
 }
 
-/** Lightweight read-only check for runtime and preflight readers: the database claims to be converged to this release. */
-export async function verifyPostgresSchema(config: PoolConfig | string): Promise<string> {
-  const fingerprint = await packagedSchemaFingerprint();
+/** Read the actual data-bearing catalog without executing an installed artifact. */
+export async function observePostgresSchema(config: PoolConfig | string) {
   const pool = poolFor(config);
   try {
     const client = await pool.connect();
     try {
-      const binding = await readBinding(client);
-      if (binding.state !== 'bound' || binding.fingerprint !== fingerprint) {
-        throw new Error('Installed schema differs from certified target');
-      }
-      return fingerprint;
+      return { actualCatalog: await dataCatalog(client, 'full') };
     } finally {
       client.release();
     }
@@ -930,14 +883,10 @@ export async function verifyPostgresSchema(config: PoolConfig | string): Promise
   }
 }
 
-/** Administrator-side physical proof: a release receipt for this release and a zero pgschema diff for every schema. */
+/** Administrator-side physical proof: a zero pgschema diff from the live catalog to the current declarations. */
 export async function assertPostgresSchemaConverged(config: PoolConfig | string, directory = schemaDirectory): Promise<string> {
   const fingerprint = await packagedSchemaFingerprint(directory);
   return withSchemaSession(config, async (client, temporary) => {
-    const binding = await readBinding(client);
-    if (binding.state !== 'bound' || binding.fingerprint !== fingerprint) {
-      throw new Error('Installed schema differs from certified target');
-    }
     const database = await observeDatabase(client);
     await withScratchDatabase(client, database, undefined, async scratch => {
       await requireZeroDiff({ client, database, scratch, directory }, temporary);
@@ -948,41 +897,30 @@ export async function assertPostgresSchemaConverged(config: PoolConfig | string,
 
 export type SchemaObservation = 'pristine' | 'unconverged' | 'converged';
 
-/** Read-only physical classification for bootstrap: nothing declared yet, an interrupted run, or converged to this release. */
+/** Read-only physical classification for bootstrap against the current declarations. */
 export async function inspectPostgresSchema(config: PoolConfig | string): Promise<{ state: SchemaObservation; fingerprint: string }> {
   const fingerprint = await packagedSchemaFingerprint();
-  const pool = poolFor(config);
-  try {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN READ ONLY');
-      await client.query("SELECT pg_advisory_xact_lock(hashtext('codexia.persistence.schema'))");
-      const binding = await readBinding(client);
-      if (binding.state === 'bound') {
-        if (binding.fingerprint !== fingerprint) throw new Error('Installed schema differs from certified target');
-        await client.query('COMMIT');
-        return { state: 'converged', fingerprint };
-      }
-      const present = await client.query<{ present: boolean }>(
-        `SELECT EXISTS (
+  return withSchemaSession(config, async (client, temporary) => {
+    const present = await client.query<{ present: boolean }>(
+      `SELECT EXISTS (
            SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ANY ($1)
            UNION ALL SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = ANY ($1)
            UNION ALL SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = ANY ($1) AND t.typelem = 0
            UNION ALL SELECT 1 FROM pg_namespace WHERE nspname = ANY ($2)
          ) AS present`,
-        [applicationSchemas, applicationSchemas.slice(1)],
+      [applicationSchemas, applicationSchemas.slice(1)],
+    );
+    if (!present.rows[0]?.present) return { state: 'pristine', fingerprint };
+    const database = await observeDatabase(client);
+    try {
+      await withScratchDatabase(client, database, undefined, scratch =>
+        requireZeroDiff({ client, database, scratch, directory: schemaDirectory }, temporary),
       );
-      await client.query('COMMIT');
-      return { state: present.rows[0]?.present ? 'unconverged' : 'pristine', fingerprint };
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
+      return { state: 'converged', fingerprint };
+    } catch {
+      return { state: 'unconverged', fingerprint };
     }
-  } finally {
-    await pool.end();
-  }
+  });
 }
 
 /**
@@ -1077,16 +1015,12 @@ async function runCli(): Promise<void> {
     console.log(await packagedSchemaFingerprint());
     return;
   }
-  const flags = ['--verify-fingerprint', '--assert-converged', '--reconcile-privileges'];
+  const flags = ['--assert-converged', '--reconcile-privileges'];
   if (args.length >= 1 && (!flags.includes(args[0]) || args.length !== 1)) {
-    throw new Error('Usage: schema [--fingerprint | --verify-fingerprint | --assert-converged | --reconcile-privileges]');
+    throw new Error('Usage: schema [--fingerprint | --assert-converged | --reconcile-privileges]');
   }
   const connectionString = process.env.CODEXIA_DATABASE_URL;
   if (!connectionString) throw new Error('CODEXIA_DATABASE_URL is required');
-  if (args[0] === '--verify-fingerprint') {
-    console.log(await verifyPostgresSchema(connectionString));
-    return;
-  }
   if (args[0] === '--assert-converged') {
     console.log(await assertPostgresSchemaConverged(connectionString));
     return;

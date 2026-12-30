@@ -26,7 +26,7 @@ export function TextInput({
   ref,
   ...props
 }: Omit<ComponentPropsWithRef<'input'>, 'type'> & {
-  type?: 'text' | 'email' | 'url' | 'password' | 'search' | 'number';
+  type?: 'text' | 'email' | 'url' | 'password' | 'search' | 'number' | 'time';
   maxCodePoints?: number;
 }) {
   const field = useCodePointLimit<HTMLInputElement>(maxCodePoints, props.value, ref);

@@ -4,15 +4,8 @@ import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { backendImageName } from '../../github/repository.mjs';
-import { runApplicationLifecycle, seedDatabaseSentinel } from './fixture-app.mjs';
+import { runApplicationLifecycle, schemaBindingsForDeploy, seedDatabaseSentinel } from './fixture-app.mjs';
 import { runBetterAuthLifecycle } from './fixture-auth.mjs';
-import {
-  activateBackupDestination,
-  verifyBackupHost,
-  verifyPrivateBackupSocket,
-  verifyProductionRestore,
-  verifyS3Restore,
-} from './fixture-backup.mjs';
 import { cleanupHost, setupHost, verifyUninstall } from './fixture-host.mjs';
 import { createManagementFixture } from './fixture-management.mjs';
 import { createFixtureProcess, must } from './fixture-process.mjs';
@@ -151,12 +144,8 @@ Object.freeze(
     startManagement: management.start,
     cleanupManagement: management.cleanup,
     runApplicationLifecycle: () => runApplicationLifecycle(ctx),
+    schemaBindingsForDeploy: key => schemaBindingsForDeploy(ctx, key),
     seedDatabaseSentinel: () => seedDatabaseSentinel(ctx),
-    verifyPrivateBackupSocket: () => verifyPrivateBackupSocket(ctx),
-    activateBackupDestination: () => activateBackupDestination(ctx),
-    verifyBackupHost: (...args) => verifyBackupHost(ctx, ...args),
-    verifyS3Restore: (...args) => verifyS3Restore(ctx, ...args),
-    verifyProductionRestore: (...args) => verifyProductionRestore(ctx, ...args),
     runDeploy,
     observeRuntime,
   }),
@@ -164,7 +153,16 @@ Object.freeze(
 
 async function runDeploy(
   key,
-  { approved = false, faultPath, stage = `deploy-${key}-${randomUUID()}`, varsFile, allowFailure = false } = {},
+  {
+    approved = false,
+    omitBackup = false,
+    faultPath,
+    stage = `deploy-${key}-${randomUUID()}`,
+    varsFile,
+    allowFailure = false,
+    sourceDirectory,
+    omitSchemaPlan = false,
+  } = {},
 ) {
   assert.match(stage, /^[a-z0-9-]+$/u);
   assert.equal(typeof approved, 'boolean');
@@ -177,12 +175,21 @@ async function runDeploy(
     codexia_lifecycle_candidate_key: key,
     codexia_initial_install_approved: approved,
     codexia_database_initialization_approved: approved,
+    ...(omitBackup ? { codexia_backup_omission_approved: true } : {}),
     ...(faultPath ? { codexia_lifecycle_fault_path: faultPath } : {}),
   };
+  // Historical source is used solely to establish its own pre-existing fixture; never run its OCI through the current planner.
+  if (!omitSchemaPlan && !sourceDirectory) {
+    const api = await podman(['container', 'exists', 'codexia-api'], { allowFailure: true });
+    const journal = await rootless('test', ['-e', join(fixtureHome, '.local/state/codexia-deploy/deploy-transaction.json')], {
+      allowFailure: true,
+    });
+    if (api.code === 0 || journal.code === 0) Object.assign(values, await ctx.schemaBindingsForDeploy(key));
+  }
   const vars = join(tmp, `${stage}-input.json`);
   await writeFile(vars, `${JSON.stringify(values)}\n`, { mode: 0o600 });
   const started = report.now();
-  const execution = await report.runPlaybook(vars, stage, { overridesFile: varsFile });
+  const execution = await report.runPlaybook(vars, stage, { overridesFile: varsFile, sourceDirectory });
   await report.update(value => {
     value.timings ??= {};
     value.timings.ansible ??= [];
@@ -304,6 +311,7 @@ try {
     console.error('Lifecycle fixture cleanup did not complete');
   }
   try {
+    if (state.priorSourceDirectory) await rm(state.priorSourceDirectory, { recursive: true, force: true });
     await rm(tmp, { recursive: true, force: true });
   } catch {
     cleanupExitCode = 1;

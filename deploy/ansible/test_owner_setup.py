@@ -16,7 +16,6 @@ IMAGE = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
 OWNER = "048058ad-f594-4fe4-bf67-f5793f99f0ce"
 SCRIPT = Path(__file__).with_name("owner-setup.sh")
 AUTH_BOOTSTRAP = Path(__file__).with_name("provision-auth-database.sh")
-LEDGER = "sha256:" + "b" * 64
 BINDING = "a" * 64
 
 
@@ -169,7 +168,7 @@ esac
         return subprocess.run(["bash", str(SCRIPT), operation, IMAGE, *args], env=self.environment,
                               text=True, capture_output=True, check=False)
 
-    def test_locked_application_resume_rejects_changed_binding_or_ledger(self):
+    def test_locked_application_resume_checks_database_and_live_schema_state(self):
         self.mock_host_postgres_socket()
         self.executable("psql", r'''#!/usr/bin/env bash
 set -eu
@@ -187,9 +186,9 @@ case "$1" in
         printf '%064d\n' 1
         ;;
     run)
-        [[ "${*: -2:1}" == require-resumable && "${*: -1}" == "$LEDGER" ]] || exit 73
-        echo ledger >>"$TRACE"
-        exit "${LEDGER_STATUS:-0}"
+        [[ "${*: -1}" == require-resumable ]] || exit 73
+        echo live-schema >>"$TRACE"
+        exit "${SCHEMA_STATUS:-0}"
         ;;
     *) exit 74 ;;
 esac
@@ -197,12 +196,11 @@ esac
         (self.state / "owner-setup.installation").unlink()
         intent = self.state / "owner-setup.intent"
         self.private_file(intent, f"yohn-jp/codexia:401:502:123:456:{IMAGE}\n")
-        self.environment["LEDGER"] = LEDGER
         lock = self.state / "host.lock"
 
         def verify():
             return subprocess.run(
-                ["bash", str(AUTH_BOOTSTRAP), "verify-bootstrap-resume", str(lock), IMAGE, "123:456", LEDGER],
+                ["bash", str(AUTH_BOOTSTRAP), "verify-bootstrap-resume", str(lock), IMAGE, "123:456"],
                 env=self.environment, text=True, capture_output=True, check=False,
             )
 
@@ -216,10 +214,10 @@ esac
         self.assertIn("current database", result.stderr)
         self.assertEqual(self.trace.read_text().splitlines(), ["clean"])
         self.environment["LIVE_DATABASE"] = "123:456"
-        self.environment["LEDGER_STATUS"] = "1"
+        self.environment["SCHEMA_STATUS"] = "1"
         self.assertNotEqual(verify().returncode, 0)
-        self.assertIn("ledger", self.trace.read_text())
-        self.environment["LEDGER_STATUS"] = "0"
+        self.assertIn("live-schema", self.trace.read_text())
+        self.environment["SCHEMA_STATUS"] = "0"
         result = verify()
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -261,7 +259,7 @@ case "$1" in
         ;;
     run)
         case "${*: -1}" in
-            sha256:*) [[ "${*: -2:1}" == require-schema && "${*: -1}" == "$LEDGER" ]]; echo ledger >>"$TRACE" ;;
+            require-schema) echo live-schema >>"$TRACE" ;;
             --apply) echo migrated >>"$TRACE" ;;
             --describe) printf '%s\n' "$DESCRIPTION" ;;
             *) exit 77 ;;
@@ -274,15 +272,14 @@ esac
         marker.unlink()
         self.private_file(self.state / "owner-setup.intent", f"yohn-jp/codexia:401:502:123:456:{IMAGE}\n")
         self.private_file(self.state / "host.lock", "")
-        self.environment["LEDGER"] = LEDGER
-        rejected = self.run_setup("--initialize", "--resume-bootstrap", "123:456", LEDGER)
+        rejected = self.run_setup("--initialize", "--resume-bootstrap", "123:456")
         self.assertNotEqual(rejected.returncode, 0)
         self.assertFalse(marker.exists())
         self.assertEqual(self.trace.read_text().splitlines(), ["clean"])
         self.environment["EMPTY_AUTH_DATABASE"] = "123:456"
-        resumed = self.run_setup("--initialize", "--resume-bootstrap", "123:456", LEDGER)
+        resumed = self.run_setup("--initialize", "--resume-bootstrap", "123:456")
         self.assertEqual(resumed.returncode, 0, resumed.stderr)
-        self.assertEqual(self.trace.read_text().splitlines(), ["clean", "clean", "ledger", "migrated"])
+        self.assertEqual(self.trace.read_text().splitlines(), ["clean", "clean", "live-schema", "migrated"])
         self.assertEqual(marker.read_text(), "123\n")
 
     def test_protected_owner_operation_revalidates_observed_credentials_under_host_lock(self):

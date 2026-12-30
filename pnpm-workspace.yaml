@@ -5,6 +5,8 @@ packages:
   - profiles/*
   - scripts/ci/evidence
   - scripts/deployment/package
+syncInjectedDepsAfterScripts:
+  - build
 catalogs:
   # Types and test/build-only dependencies remain in devDependencies.
   development:

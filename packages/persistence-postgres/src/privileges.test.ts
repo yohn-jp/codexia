@@ -86,8 +86,6 @@ test('the NOLOGIN owner owns the database, schemas, tables and trigger functions
 });
 
 test('the application login performs normal reads and writes in every domain', async () => {
-  const binding = await applicationPool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding");
-  assert.match(binding.rows[0].binding, /^codexia-schema:sha256:[a-f0-9]{64}$/u);
   await applicationPool.query(
     `INSERT INTO codexia_job_history.job (id, kind, owner_key, project_key, type, status, progress, created_at, updated_at)
      VALUES ('job-1','domain',repeat('a',64),repeat('b',64),'speaker-eval','queued',0,now(),now())`,
@@ -105,7 +103,7 @@ test('the application login performs normal reads and writes in every domain', a
   await applicationPool.query("DELETE FROM codexia_job_history.job WHERE id = 'job-1'");
 });
 
-test('[TEST-DATA-002-003] [TEST-DATA-004-002] the application login cannot change structure, ownership, grants or immutable rows or schema release binding', async () => {
+test('[TEST-DATA-002-003] [TEST-DATA-004-002] the application login cannot change structure, ownership, grants or immutable rows', async () => {
   for (const sql of [
     'CREATE TABLE public.intruder (id int)',
     'CREATE TABLE codexia_job_history.intruder (id int)',

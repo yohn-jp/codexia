@@ -16,7 +16,6 @@ import {
   publishedOverrides,
   validPublicOverrides,
 } from '../../release/frontend/initial-publication.mjs';
-import { validatePushDeploymentCertificate } from '../admission/validate.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
@@ -37,9 +36,7 @@ import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import {
   authResumeCheckpoint,
   backendExpectedByHost,
-  heldChange,
-  installedBackendCertificate,
-  installedBackendMatchesCertificate,
+  installedBackend,
   interruptedEpochStep,
   planFromObservations,
   r4PublicationUnmet,
@@ -816,49 +813,54 @@ export async function buildDeps(
         onProgress,
       })
       .observe({ onProgress });
-    // A compatible update whose installed release has another schema fingerprint may carry migration steps: they are
-    // resolved and their digest joins the observed database evidence, hence the reviewed plan and its approval.
-    // A held schema change (writer stopped by an interrupted approved apply) is resolved the same way from the retained
-    // prior release and the journal's record to the candidate, which may be a corrected one; the operator reviews and
-    // approves what remains.
+    // Plan directly from the live catalog to the candidate's current declarations.
     const backend = observed.host?.backend;
-    const held = backend?.state === 'held' ? (observed.host.transaction?.schemaChange ?? null) : null;
-    const priorImage = backend?.state === 'running' ? backend.writer.image : backend?.state === 'held' ? backend.priorImage : null;
+    const writer = installedBackend(observed.host);
     const candidate = state.release?.admission?.certificate;
-    if (!skipSchemaPlan && priorImage && candidate && observed.host.database?.state === 'initialized') {
+    const database = observed.host.database;
+    if (!skipSchemaPlan && candidate && database?.state === 'initialized') {
       let schemaPlan;
+      let observedDatabase = database;
       try {
-        const certificate = installedBackendCertificate(observed.host, candidate);
-        if (!installedBackendMatchesCertificate(observed.host, certificate))
-          throw new Error('The installed Backend does not match its certification');
-        // The current candidate is already authenticated by acquireRelease. A protected prior certificate
-        // must bind the observed writer before its image may run with the database administrator credential.
-        if (certificate !== candidate) validatePushDeploymentCertificate(certificate, certificate.verifiedMainSha, target);
-        if (
-          backend.state === 'held' &&
-          (observed.host.transaction?.phase !== 'pending' || heldChange(observed.host.transaction)?.priorImage !== priorImage)
-        )
-          throw new Error('The interrupted Backend does not match its retained operation');
-        schemaPlan = await seam.planSchema({
+        const sourceAuth =
+          backend?.state === 'running' && writer?.authMode === 'better-auth'
+            ? {
+                settingsSha256: writer.settingsSha256?.slice(7),
+                catalogSha256: database.authSchemaSha256,
+              }
+            : undefined;
+        if (sourceAuth) {
+          assert.match(writer.settingsSha256 ?? '', /^sha256:[a-f0-9]{64}$/u);
+          assert.match(database.authSchemaSha256 ?? '', /^sha256:[a-f0-9]{64}$/u);
+          assert.match(writer.ownerBindingSha256 ?? '', /^sha256:[a-f0-9]{64}$/u);
+          assert.equal(database.ownerBindingSha256, writer.ownerBindingSha256);
+        }
+        const { verifiedSourceAuth: proof, ...nativePlan } = await seam.planSchema({
           context: target,
           inventory,
           scratchRoot: scratch,
           environment: process.env,
           candidateImage: candidate.image,
-          priorImage,
-          held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest, image: held.image },
+          sourceAuth,
           lockHolderPid: hostLockHeldHere() ? process.pid : null,
           onProgress,
         });
-        // No physical or receipt change: the ordinary no-op path.
-        if (!held && schemaPlan.steps === 0 && certificate.identity.migrationFingerprint === candidate.identity.migrationFingerprint)
-          return observed;
+        if (sourceAuth) {
+          assert.deepEqual(proof, sourceAuth);
+          assert.equal(nativePlan.target, candidate.identity.migrationFingerprint);
+          observedDatabase = { ...database, authState: 'ready' };
+        }
+        schemaPlan = nativePlan;
       } catch (error) {
         if (lifecycle.signal.aborted || error?.code === 'INTERRUPTED') throw error;
         // A failed DB Plan is not absence, nor a reason to discard the independent Cloudflare observation.
+        observedDatabase = database;
         schemaPlan = null;
       }
-      return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };
+      return {
+        ...observed,
+        host: { ...observed.host, database: { ...observedDatabase, ...(schemaPlan === undefined ? {} : { schemaPlan }) } },
+      };
     }
     return observed;
   };
@@ -912,10 +914,7 @@ export async function buildDeps(
     if (backend?.state === 'absent' && gate === 'closed') return false;
     if (backend?.state !== 'setup' || !['closed', 'open'].includes(gate)) return null;
     const candidate = state.release?.admission.certificate;
-    const certificate =
-      candidate?.image === database?.setupImage && candidate?.identity.migrationFingerprint === database?.schemaFingerprint
-        ? candidate
-        : null;
+    const certificate = candidate?.image === database?.setupImage && database?.schemaPlan?.steps === 0 ? candidate : null;
     const checkpoint = database?.ownerSetupCheckpoint;
     if (
       !certificate ||
@@ -1166,6 +1165,12 @@ export async function buildDeps(
             /^[a-f0-9]{64}$/u.test(binding.hostPinSha256 ?? ''),
           'probe資格修復には同一VM・管理接続・未完了操作の不存在の証明が必要です',
         );
+        const tokenId = observation.existing[PROBE_TOKEN_ADDRESS] ?? null;
+        const recorded = await readProbeRecord();
+        assert.ok(
+          tokenId !== null ? !recorded?.client_secret && recorded?.id === tokenId : observation.absent.includes(PROBE_TOKEN_ADDRESS),
+          'probe資格が欠損したStateと実Tokenの同一性を再確認できません',
+        );
         assert.ok(
           probeBackendExpectation(host.host) !== null,
           'probe資格修復でBackend/setup-onlyの認定状態を証明できません。既存setup imageの認定候補と復旧経路を確認してください',
@@ -1187,12 +1192,6 @@ export async function buildDeps(
           await observer.assertTunnelConnectors(state.selection.accountId, tunnel);
           binding.connectorId = null;
         }
-        const tokenId = observation.existing[PROBE_TOKEN_ADDRESS] ?? null;
-        const recorded = await readProbeRecord();
-        assert.ok(
-          tokenId !== null ? !recorded?.client_secret && recorded?.id === tokenId : observation.absent.includes(PROBE_TOKEN_ADDRESS),
-          'probe資格が欠損したStateと実Tokenの同一性を再確認できません',
-        );
         return {
           ...host,
           probeRepair: {
@@ -1365,6 +1364,7 @@ export async function buildDeps(
       stateDirectory,
       quadletDirectory: path.join(serviceHome, '.config/containers/systemd'),
       lifecycleScript: path.join(repositoryRoot, 'deploy/ansible/lifecycle.mjs'),
+      currentCandidate: () => state.release?.admission?.certificate.image,
       target,
       // lifecycle.mjs drives the service account's user manager, which is reached through its session bus.
       baseEnvironment: {
@@ -1400,9 +1400,8 @@ export async function buildDeps(
     progress,
     acquireRelease,
     configureTarget,
-    // Only an opted-in host has a selected executor release; the playbook decides whether it lags or is stopped.
+    // The existing playbook converges an absent or incomplete dormant runtime and follows an enabled executor.
     async followBackupRelease({ onStart }) {
-      if (!fs.lstatSync(path.join(serviceHome, '.local/share/codexia-backup/current'), { throwIfNoEntry: false })) return false;
       onStart();
       await ports.ansible.playbook('follow-backup-release.yml', { target });
       return true;
@@ -1633,20 +1632,20 @@ export async function buildDeps(
           host.database?.state === 'initialized' &&
           host.database.authState === 'pending' &&
           host.database.setupImage === state.release.admission.certificate.image &&
-          host.database.schemaFingerprint === state.release.admission.certificate.identity.migrationFingerprint &&
+          host.database.schemaPlan?.steps === 0 &&
           host.database.ownerSetupCheckpoint?.grantBindingSha256 === null;
         // Every refusal is decided before the record or the VM changes.
         const needsHost = !hostReady(fresh.host);
         assert.ok(!needsHost || !prepared, 'State を取り込んだ VM の基盤または登録状態が変わりました。書込みは行いません');
         // An interruption after the application was initialized resumes with the same evidence as the R4 path.
         const { database } = fresh.host;
-        const { image, identity } = state.release.admission.certificate;
+        const { image } = state.release.admission.certificate;
         assert.ok(
           database?.authState !== 'pending' || database.setupImage === image,
           '初期化済みデータベースの導入記録が一致しません。変更せず停止します',
         );
         const authPending = needsHost && database?.state === 'initialized' && database.authState === 'absent';
-        const resume = authPending ? authResumeCheckpoint(database, image, identity.migrationFingerprint) : null;
+        const resume = authPending ? authResumeCheckpoint(database, image) : null;
         // Without that evidence an initialized application is never treated as one still to be initialized.
         assert.ok(!authPending || resume, '初期化済みデータベースの導入記録が一致しません。変更せず停止します');
         const recordFile = prepared ? adoptionReceipt : preparingReceipt;
@@ -1699,7 +1698,6 @@ export async function buildDeps(
         // release is then replaced by those stages.
         assert.ok(['absent', 'running'].includes(verified.edge?.frontendState), 'Frontend identity を実測できません');
         const unmet = r4PublicationUnmet(verified.host, verified.edge, {
-          migrationFingerprint: state.release.admission.certificate.identity.migrationFingerprint,
           setupImage: state.release.admission.certificate.image,
           authSchemas: certifiedAuthSchemas(),
           authState: 'pending',

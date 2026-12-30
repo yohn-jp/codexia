@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CoreStore, SNAPSHOT_PROJECTION_EPOCH } from '@codexia/core';
 import type { ProjectId } from '@codexia/persistence-contracts';
-import { createPostgresPersistence, verifyPostgresSchema } from '@codexia/persistence-postgres';
+import { createPostgresPersistence } from '@codexia/persistence-postgres';
 
 function maintenanceArguments(args: string[]): { mode: '--check' | '--apply'; projectId?: ProjectId } {
   const [mode, scope, projectId] = args;
@@ -20,7 +20,6 @@ async function main(): Promise<void> {
   const { mode, projectId } = maintenanceArguments(process.argv.slice(2));
   const databaseUrl = process.env.CODEXIA_DATABASE_URL;
   if (!databaseUrl) throw new Error('CODEXIA_DATABASE_URL is required for snapshot projection maintenance');
-  await verifyPostgresSchema(databaseUrl);
   const persistence = createPostgresPersistence(databaseUrl);
   const scope = projectId === undefined ? {} : { projectId };
   try {

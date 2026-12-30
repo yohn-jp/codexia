@@ -1,23 +1,17 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { convergeBackupSchema, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import Fastify from 'fastify';
 import { Pool } from 'pg';
 import { BackupConsoleControl } from '../src/backup-console-control.js';
-import {
-  BackupConsoleExecutor,
-  backupExecutorConfigSchema,
-  protectedBackupRunner,
-  pythonBackupProbe,
-} from '../src/backup-console-executor.js';
+import { BackupConsoleExecutor } from '../src/backup-console-executor.js';
 import { type BackupPolicy, registerBackupConsole } from '../src/backup-console-routes.js';
 import { BackupConsoleStore } from '../src/backup-console-store.js';
-import { backupCredentialKeyId } from '../src/backup-credential-envelope.js';
+import { backupCredentialBinding, backupCredentialKeyId, sealBackupCredential } from '../src/backup-credential-envelope.js';
 import { httpContract, httpContractSchemaController } from '../src/http-contract.js';
 import { createServer } from '../src/server.js';
 import { assertDisposableAuthFixtureDatabaseUrl, startBetterAuthFixture } from './fixtures/better-auth-server.js';
@@ -63,7 +57,11 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     offVmPolicy: 'secondary',
     accessKeyId: 'test-fixture-access-key',
     secretAccessKey: 'test-fixture-secret-key',
+    resticPassword: 'R'.repeat(43),
   } as const;
+  const restoreDirectory = await mkdtemp(join(tmpdir(), 'codexia-restore-receipt-'));
+  t.after(() => rm(restoreDirectory, { recursive: true, force: true }));
+  const resticConfigDirectory = join(restoreDirectory, 'restic');
   const policy: BackupPolicy = {
     scheduleWindowId: 'fixture-window',
     maintenanceWindows: [
@@ -86,15 +84,12 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
       },
     ],
   };
-  const python = process.env.CODEXIA_BACKUP_TEST_PYTHON;
-  const realProbe = python
-    ? pythonBackupProbe(python, fileURLToPath(new URL('../../../deploy/backup/s3_probe_tls_fixture_adapter.py', import.meta.url)), policy)
-    : undefined;
   let probes = 0;
   const worker = new BackupConsoleExecutor({
     pool: workerPool,
     policy,
     privateKeys,
+    resticConfigDirectory,
     async run(runId) {
       await admin.query(
         "UPDATE codexia_backup.runs SET state = 'REMOTE_VERIFIED', phase = 'complete', source_sha = $2, image_digest = $3, manifest_sha256 = $4, evidence = $5, observed_at = clock_timestamp() WHERE id = $1",
@@ -102,24 +97,17 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
       );
     },
     async probe(revision, credential) {
+      assert.ok('endpoint' in revision.destination);
       assert.equal(revision.destination.endpoint, draft.endpoint);
       assert.equal(credential.accessKeyId, draft.accessKeyId);
       assert.equal(credential.secretAccessKey, revision.revision < 3 ? draft.secretAccessKey : 'test-rotated-credential');
       probes++;
-      return realProbe ? realProbe(revision, credential) : { state: 'PASSED', reason: null };
+      return { state: 'PASSED', reason: null };
     },
   });
-  const restoreDirectory = await mkdtemp(join(tmpdir(), 'codexia-restore-receipt-'));
-  t.after(() => rm(restoreDirectory, { recursive: true, force: true }));
-  const privateKey = join(restoreDirectory, 'worker.pem');
-  const transferScript = join(restoreDirectory, 'transfer.py');
   const control = new BackupConsoleControl({
     pool: workerPool,
     policy,
-    config: backupExecutorConfigSchema.parse({ privateKeyFiles: [privateKey] }),
-    python: '/usr/bin/python3',
-    transferScript,
-    receiptDirectory: restoreDirectory,
     backupScript: '/unused',
   });
   const sourceSha = 'a'.repeat(40);
@@ -127,10 +115,9 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   const candidateSha = 'c'.repeat(40);
   const candidateDigest = `sha256:${'d'.repeat(64)}`;
   await assert.rejects(control.deployStart(randomUUID(), sourceSha, sourceDigest, candidateSha, candidateDigest));
-  await writeFile(privateKey, keys.privateKey, { mode: 0o600 });
   // An interrupted host recovery must preserve the claim until the real runner reports idle.
   const orphan = randomUUID();
-  const hostRunner = join(restoreDirectory, 'runner');
+  let hostBusy = true;
   const recoveryWorker = new BackupConsoleExecutor({
     pool: workerPool,
     policy,
@@ -138,19 +125,22 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     probe: async () => {
       throw new Error('Unexpected probe during recovery');
     },
-    ...protectedBackupRunner(hostRunner),
+    run: async () => {
+      throw new Error('Unexpected run during recovery');
+    },
+    recoverRuns: async () => {
+      if (hostBusy) throw new Error('Host runner is busy');
+    },
   });
   await admin.query(
     "INSERT INTO codexia_backup.runs (id, request_id, kind, state, phase, maintenance_window_id) VALUES ($1::uuid, $2, 'manual', 'RUNNING', 'starting', 'fixture-window')",
     [orphan, orphan],
   );
-  await writeFile(hostRunner, '#!/bin/sh\nexit 75\n', { mode: 0o700 });
   await recoveryWorker.processNext();
   assert.equal((await api.run(orphan)).status, 'RUNNING');
-  await writeFile(hostRunner, '#!/bin/sh\ntest "$#" = 1 && test "$1" = recover\n');
+  hostBusy = false;
   await recoveryWorker.processNext();
   assert.equal((await api.run(orphan)).reasonCode, 'runner_not_started');
-  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [orphan]);
   await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [orphan]);
   await worker.processNext();
   const fixture = await startBetterAuthFixture({
@@ -275,7 +265,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   assert.equal(saved.headers.get('etag'), '"1"');
   assert.equal(saved.headers.get('cache-control'), 'no-store');
   const configText = await saved.text();
-  for (const value of [draft.accessKeyId, draft.secretAccessKey, draft.endpoint, draft.bucket, 'encryptedKey']) {
+  for (const value of [draft.accessKeyId, draft.secretAccessKey, draft.resticPassword, draft.endpoint, draft.bucket, 'encryptedKey']) {
     assert.ok(!configText.includes(value));
   }
   const {
@@ -295,8 +285,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   assert.equal((await (await get(`/config/probes/${probeId}`)).json()).status, 'PASSED');
   assert.equal((await (await get('/status')).json()).activeRevision, null);
 
-  const { accessKeyId: _access, secretAccessKey: _secret, ...nonSecret } = draft;
-  assert.equal((await put(nonSecret, '"1"')).status, 200);
+  assert.equal((await put(draft, '"1"')).status, 200);
   assert.equal((await post('activate', { revision: 2, probeId, confirmed: true })).status, 409);
   assert.equal((await post('probes', { revision: 1 })).status, 412);
   const current = await post('probes', { revision: 2 });
@@ -393,7 +382,11 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     assert.equal(invalid.status, 422);
     assert.deepEqual(await invalid.json(), { error: 'BACKUP_INPUT_INVALID', code: 'BACKUP_INPUT_INVALID' });
   }
-  assert.equal((await put({ ...nonSecret, offVmPolicy: 'required', retentionRequest: { days: 30 } }, '"3"')).status, 200);
+  assert.equal(
+    (await put({ ...draft, secretAccessKey: 'test-rotated-credential', offVmPolicy: 'required', retentionRequest: { days: 30 } }, '"3"'))
+      .status,
+    200,
+  );
   const retentionProbe = await post('probes', { revision: 4 });
   assert.equal(retentionProbe.status, 202);
   const { probeId: retentionProbeId } = (await retentionProbe.json()) as { probeId: string };
@@ -412,7 +405,8 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     pool: workerPool,
     policy,
     privateKeys,
-    probe: async () => ({ state: 'PASSED', reason: null, evidence: { objectLock: 'enabled', defaultRetentionDays: 30 } }),
+    resticConfigDirectory,
+    probe: async () => ({ state: 'PASSED', reason: null, evidence: { retentionPolicyDryRun: true } }),
   });
   const freshProbe = await post('probes', { revision: 4 });
   const { probeId: freshProbeId } = (await freshProbe.json()) as { probeId: string };
@@ -422,81 +416,34 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   assert.equal((await (await get('/status')).json()).activeRevision, 4);
   await worker.processNext();
 
-  await writeFile(privateKey, rotated.privateKey);
-  await writeFile(
-    transferScript,
-    `import json, pathlib, sys
-profile = json.loads(pathlib.Path(sys.argv[sys.argv.index("--profile") + 1]).read_text())
-pathlib.Path(__file__).with_suffix(".profile").write_text(json.dumps(profile))
-print('{"status":"UNKNOWN","reasonCode":"s3_unavailable"}')
-raise SystemExit(75)
-`,
-  );
-  const checksumManifest = 'backup manifest for an interrupted transfer';
-  await writeFile(join(restoreDirectory, 'SHA256SUMS'), checksumManifest);
-  const manifestSha = createHash('sha256').update(checksumManifest).digest('hex');
-  // Corrupted local key material is a definite failure before any S3 transfer begins.
-  const invalidKeyRun = randomUUID();
-  await control.deployStart(invalidKeyRun, sourceSha, sourceDigest, candidateSha, candidateDigest);
-  await writeFile(privateKey, 'not a private key');
-  await assert.rejects(control.finish(invalidKeyRun, restoreDirectory, manifestSha, 'deploy'));
-  const invalidKeyState = await workerPool.query('SELECT state, phase, reason_code FROM codexia_backup.runs WHERE id = $1', [
-    invalidKeyRun,
-  ]);
-  assert.deepEqual(invalidKeyState.rows[0], { state: 'FAILED', phase: 'failed', reason_code: 'credentials_unavailable' });
-  await writeFile(privateKey, rotated.privateKey);
-  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [invalidKeyRun]);
-
-  // If the failure result itself cannot be persisted, the run stays RUNNING and the existing interruption path recovers it.
-  const unpersistedRun = randomUUID();
-  await control.deployStart(unpersistedRun, sourceSha, sourceDigest, candidateSha, candidateDigest);
-  await writeFile(privateKey, 'not a private key');
-  await admin.query(`CREATE FUNCTION codexia_backup.reject_failed_result() RETURNS trigger LANGUAGE plpgsql AS $$
-    BEGIN RAISE EXCEPTION 'injected result persistence failure'; END $$`);
-  await admin.query(`CREATE TRIGGER reject_failed_result BEFORE UPDATE ON codexia_backup.runs
-    FOR EACH ROW WHEN (NEW.state = 'FAILED') EXECUTE FUNCTION codexia_backup.reject_failed_result()`);
-  try {
-    await assert.rejects(control.finish(unpersistedRun, restoreDirectory, manifestSha, 'deploy'), { code: 'P0001' });
-  } finally {
-    await admin.query('DROP TRIGGER reject_failed_result ON codexia_backup.runs');
-    await admin.query('DROP FUNCTION codexia_backup.reject_failed_result()');
-    await writeFile(privateKey, rotated.privateKey);
-  }
-  const unpersisted = await workerPool.query('SELECT state, phase FROM codexia_backup.runs WHERE id = $1', [unpersistedRun]);
-  assert.deepEqual(unpersisted.rows[0], { state: 'RUNNING', phase: 'transferring' }, 'the unrecorded outcome is not reported as a result');
-  await control.deployInterrupted(unpersistedRun);
-  const recoveredRun = await workerPool.query('SELECT state, phase, reason_code FROM codexia_backup.runs WHERE id = $1', [unpersistedRun]);
-  assert.deepEqual(recoveredRun.rows[0], { state: 'UNKNOWN', phase: 'recovery_required', reason_code: 'deployment_interrupted' });
-  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [unpersistedRun]);
-
+  const manifestSha = 'c'.repeat(64);
   const interruptedRun = randomUUID();
   await control.deployStart(interruptedRun, sourceSha, sourceDigest, candidateSha, candidateDigest);
-  await assert.rejects(control.finish(interruptedRun, restoreDirectory, manifestSha, 'deploy'), {
-    code: 75,
-    reasonCode: 's3_unavailable',
-  });
-  const {
-    rows: [interrupted],
-  } = await workerPool.query('SELECT state, phase, reason_code, evidence FROM codexia_backup.runs WHERE id = $1', [interruptedRun]);
-  assert.deepEqual(interrupted, { state: 'UNKNOWN', phase: 'recovery_required', reason_code: 's3_unavailable', evidence: null });
-  const transferProfile = JSON.parse(await readFile(join(restoreDirectory, 'transfer.profile'), 'utf8'));
-  assert.equal(transferProfile.retentionMode, 'BUCKET_DEFAULT');
-  assert.equal(transferProfile.retentionDays, 30);
-  // Other assertions below expect an independent run history.
+  await control.deployInterrupted(interruptedRun);
+  assert.equal((await api.run(interruptedRun)).status, 'UNKNOWN');
   await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [interruptedRun]);
 
-  const oldScheduledId = randomUUID();
   await admin.query(
-    `INSERT INTO codexia_backup.runs (id, request_id, kind, revision, maintenance_window_id, schedule_slot_key)
-     VALUES ($1, $1::uuid::text, 'scheduled', 4, 'fixture-window', 'historical-slot')`,
-    [oldScheduledId],
+    "UPDATE codexia_backup.revisions SET destination = jsonb_set(destination, '{schedule}', $1::jsonb) WHERE revision = 4",
+    ['"maintenance-window"'],
   );
-  await assert.rejects(control.manualStart(oldScheduledId, sourceSha, sourceDigest));
-  await worker.processNext();
-  assert.deepEqual((await workerPool.query("SELECT state, reason_code FROM codexia_backup.runs WHERE kind = 'scheduled'")).rows, [
-    { state: 'BLOCKED', reason_code: 'schedule_disabled' },
-  ]);
-  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [oldScheduledId]);
+  const scheduledId = randomUUID();
+  assert.equal(await control.scheduledStart(scheduledId, '4', sourceSha, sourceDigest), '4');
+  assert.equal(await control.scheduledStart(randomUUID(), '4', sourceSha, sourceDigest), 'already');
+  const scheduled = (
+    await workerPool.query('SELECT kind, state, maintenance_window_id, schedule_slot_key FROM codexia_backup.runs WHERE id = $1', [
+      scheduledId,
+    ])
+  ).rows[0];
+  assert.equal(scheduled.kind, 'scheduled');
+  assert.equal(scheduled.state, 'RUNNING');
+  assert.equal(scheduled.maintenance_window_id, 'fixture-window');
+  assert.match(scheduled.schedule_slot_key, /^codexia-schedule\/v1:fixture-window:\d{4}-\d{2}-\d{2}$/u);
+  await admin.query('DELETE FROM codexia_backup.runs WHERE id = $1', [scheduledId]);
+  await admin.query(
+    "UPDATE codexia_backup.revisions SET destination = jsonb_set(destination, '{schedule}', $1::jsonb) WHERE revision = 4",
+    ['"disabled"'],
+  );
 
   const runRequestId = randomUUID();
   const runStatusQuery = `/status?${new URLSearchParams({ requestId: runRequestId })}`;
@@ -577,20 +524,45 @@ raise SystemExit(75)
     'independent_restore_drill_for_latest_backup',
   ]);
   const restoreReceipt = join(restoreDirectory, 'receipt.json');
-  await writeFile(restoreReceipt, JSON.stringify({ format: 'codexia-restore-receipt/v1', checksumManifestSha256: 'c'.repeat(64) }), {
-    mode: 0o600,
-  });
-
+  const resticProof = {
+    offVmMethod: 'restic',
+    repositoryId: '1'.repeat(64),
+    snapshotId: '2'.repeat(64),
+    databaseFingerprint: 'f'.repeat(64),
+    dumpSha256: 'c'.repeat(64),
+  };
+  await admin.query('UPDATE codexia_backup.runs SET evidence = $2 WHERE id = $1', [runReceipt.runId, resticProof]);
+  const independentResticReceipt = {
+    format: 'codexia-restore-receipt/v2',
+    repositoryId: resticProof.repositoryId,
+    snapshotId: resticProof.snapshotId,
+    databaseFingerprint: resticProof.databaseFingerprint,
+    dumpSha256: resticProof.dumpSha256,
+    databaseLogicalSha256: resticProof.databaseFingerprint,
+  };
+  await writeFile(restoreReceipt, JSON.stringify({ ...independentResticReceipt, snapshotId: 'f'.repeat(64) }), { mode: 0o600 });
+  await assert.rejects(control.recordRestore(runReceipt.runId, restoreReceipt));
+  await writeFile(
+    restoreReceipt,
+    JSON.stringify({
+      format: 'codexia-restore-receipt/v1',
+      checksumManifestSha256: resticProof.dumpSha256,
+      databaseLogicalSha256: resticProof.databaseFingerprint,
+      readyImageDigest: `sha256:${'b'.repeat(64)}`,
+      directSchemaDiffVerified: true,
+    }),
+  );
+  await assert.rejects(control.recordRestore(runReceipt.runId, restoreReceipt));
+  assert.deepEqual((await (await get('/recovery')).json()).missingConditions, ['independent_restore_drill_for_latest_backup']);
+  await writeFile(restoreReceipt, JSON.stringify(independentResticReceipt));
   await control.recordRestore(runReceipt.runId, restoreReceipt);
   const partial = await (await get('/recovery')).json();
   assert.equal(partial.status, 'partial');
   assert.deepEqual(partial.missingConditions, ['candidate_api_readiness']);
   const readinessReceipt = {
-    format: 'codexia-restore-receipt/v1',
-    checksumManifestSha256: 'c'.repeat(64),
-    databaseLogicalSha256: 'f'.repeat(64),
+    ...independentResticReceipt,
     readyImageDigest: `sha256:${'e'.repeat(64)}`,
-    verifiedLedger: `sha256:${'d'.repeat(64)}`,
+    directSchemaDiffVerified: true,
   };
   await writeFile(restoreReceipt, JSON.stringify(readinessReceipt));
   await assert.rejects(control.recordRestore(runReceipt.runId, restoreReceipt));
@@ -608,10 +580,7 @@ raise SystemExit(75)
 
   await fixture.expireOwnerFreshProof();
   assert.equal((await get('/config')).status, 200);
-  // A non-credential draft remains writable with an ordinary owner session; secrets still require freshness.
-  const nonCredentialUpdate = await put(nonSecret, '"4"');
-  assert.equal(nonCredentialUpdate.status, 200);
-  assert.equal((await put(draft, '"5"')).status, 403);
+  assert.equal((await put(draft, '"4"')).status, 403);
   assert.equal((await post('disable', { revision: 2, confirmed: true })).status, 403);
   assert.equal((await post('activate', activation, activationRequest)).status, 403);
   assert.equal(
@@ -709,9 +678,22 @@ test('a manual backup that misses its window is blocked, a pre-admission runner 
     destinations: [{ ...scope, credentialModes: ['operator-role'] }],
     maintenanceWindows: [{ id: 'brief-window', timeZone: 'UTC', daysOfWeek: [1], start: '00:00', durationMinutes: 1 }],
   };
-  await admin.query('INSERT INTO codexia_backup.revisions (revision, destination) VALUES (1, $1)', [
-    { ...scope, addressing: 'path-style', credentialMode: 'operator-role', offVmPolicy: 'required', schedule: 'disabled' },
-  ]);
+  const keys = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+  const resticRoot = await mkdtemp(join(tmpdir(), 'codexia-manual-run-'));
+  t.after(() => rm(resticRoot, { recursive: true, force: true }));
+  const destination = {
+    ...scope,
+    addressing: 'path-style',
+    credentialMode: 'operator-role',
+    offVmPolicy: 'required',
+    schedule: 'disabled',
+  } as const;
+  const envelope = sealBackupCredential(keys.publicKey, { resticPassword: 'R'.repeat(43) }, backupCredentialBinding(destination));
+  await new BackupConsoleStore(api).saveDraft(0, destination, async () => {}, envelope);
   await admin.query("UPDATE codexia_backup.state SET active_revision = 1, active_health = 'ready'");
   const ownerAuth: Parameters<typeof registerBackupConsole>[1] = {
     checkOwnerSession: async () => ({ status: 200, ownerId: 'fixture-owner' }),
@@ -721,17 +703,14 @@ test('a manual backup that misses its window is blocked, a pre-admission runner 
   const control = new BackupConsoleControl({
     pool: worker,
     policy,
-    config: backupExecutorConfigSchema.parse({}),
-    python: '/unused',
-    transferScript: '/unused',
-    receiptDirectory: '/unused',
     backupScript: '/unused',
   });
   let outcome: 'preflight' | 'admitted' | 'closed' = 'preflight';
   const executor = new BackupConsoleExecutor({
     pool: worker,
     policy,
-    privateKeys: new Map(),
+    privateKeys: new Map([[backupCredentialKeyId(keys.publicKey), keys.privateKey]]),
+    resticConfigDirectory: join(resticRoot, 'restic'),
     operatorCredential: { origin: scope.endpoint, credential: { accessKeyId: 'fixture', secretAccessKey: 'fixture' } },
     async run(runId) {
       if (outcome === 'preflight') throw new Error('Fixture failed before any admission');

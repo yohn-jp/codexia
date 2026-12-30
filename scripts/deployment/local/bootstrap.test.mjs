@@ -484,7 +484,14 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
               ...observed.host.database,
               databaseOid: '456',
               setupImage: priorCertificate.image,
-              schemaFingerprint: priorCertificate.identity.migrationFingerprint,
+              schemaPlan: {
+                from: `sha256:${'1'.repeat(64)}`,
+                target: priorCertificate.identity.migrationFingerprint,
+                steps: 0,
+                digest: `sha256:${'2'.repeat(64)}`,
+                stepsDigest: `sha256:${'3'.repeat(64)}`,
+                destructive: false,
+              },
               authSchemaSha256: catalog,
               authoringEmpty: true,
               ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null },
@@ -497,7 +504,14 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
               ...observed.host.database,
               authState: 'pending',
               setupImage: edgeCase === 'setup-unknown-image' ? 'unknown' : cert.image,
-              schemaFingerprint: cert.identity.migrationFingerprint,
+              schemaPlan: {
+                from: `sha256:${'1'.repeat(64)}`,
+                target: cert.identity.migrationFingerprint,
+                steps: 0,
+                digest: `sha256:${'2'.repeat(64)}`,
+                stepsDigest: `sha256:${'3'.repeat(64)}`,
+                destructive: false,
+              },
               authSchemaSha256: catalog,
               ownerBindingSha256: null,
               ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: '7'.repeat(64) },
@@ -572,6 +586,20 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
           await recovery.dispose();
         }
       }
+      f.seams.planSchema = async ({ candidateImage }) => {
+        assert.equal(candidateImage, currentCertificate.image);
+        return {
+          from: `sha256:${'1'.repeat(64)}`,
+          target: currentCertificate.identity.migrationFingerprint,
+          steps: 0,
+          digest: `sha256:${'2'.repeat(64)}`,
+          stepsDigest: `sha256:${'3'.repeat(64)}`,
+          auth: false,
+          destructive: false,
+          changes: [],
+          operations: [],
+        };
+      };
       const deps = await buildDeps(parseCli(repairArgs), { ui: { notice() {} }, seams: f.seams });
       try {
         currentCertificate = (await deps.acquireRelease()).admission.certificate;
@@ -805,7 +833,14 @@ async function checkAdoption(t, deployed) {
         observed.host.database = {
           state: 'initialized',
           authState: 'pending',
-          schemaFingerprint: `sha256:${'b'.repeat(64)}`,
+          schemaPlan: {
+            from: `sha256:${'1'.repeat(64)}`,
+            target: `sha256:${'b'.repeat(64)}`,
+            steps: 0,
+            digest: `sha256:${'2'.repeat(64)}`,
+            stepsDigest: `sha256:${'3'.repeat(64)}`,
+            destructive: false,
+          },
           authSchemaSha256,
           setupImage: interruptedImage,
           clusterId: '7',
@@ -849,9 +884,25 @@ async function checkAdoption(t, deployed) {
       backend: null,
     }),
   });
+  let candidate;
+  f.seams.planSchema = async ({ candidateImage }) => {
+    assert.equal(candidateImage, candidate.image);
+    return {
+      from: `sha256:${'1'.repeat(64)}`,
+      target: candidate.identity.migrationFingerprint,
+      steps: 0,
+      digest: `sha256:${'2'.repeat(64)}`,
+      stepsDigest: `sha256:${'3'.repeat(64)}`,
+      auth: false,
+      destructive: false,
+      changes: [],
+      operations: [],
+    };
+  };
   const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
   try {
-    await deps.acquireRelease();
+    const release = await deps.acquireRelease();
+    candidate = release.admission.certificate;
     authSchemaSha256 = deps.authSchemas[0];
     await deps.cloudflare.select();
     const { adoption } = await deps.observeWorld({ inspectAdoption: true });
@@ -1715,14 +1766,14 @@ test('preliminary host observation skips native schema planning without weakenin
   const priorImage = `ghcr.io/yohn-jp/codexia-backend@sha256:${'e'.repeat(64)}`;
   let planCount = 0;
   let planUnavailable = false;
+  let missingAuthProof = false;
   let observedFingerprint = priorFingerprint;
-  let certificateMismatch = true;
   let planSteps = 1;
   let held = false;
   const holders = [];
-  const context = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
+  const sourceAuth = { settingsSha256: 'a'.repeat(64), catalogSha256: `sha256:${'b'.repeat(64)}` };
+  const ownerBindingSha256 = `sha256:${'c'.repeat(64)}`;
   const sourceSha = 'd'.repeat(40);
-  const sourceTree = 'e'.repeat(40);
   const writerIdentity = () => ({
     format: 'codexia-backend-identity/v1',
     version: '0.1.1',
@@ -1732,34 +1783,6 @@ test('preliminary host observation skips native schema planning without weakenin
     migrationFingerprint: observedFingerprint,
     persistenceFormat: 1,
     apiEpoch: 1,
-  });
-  const installedCertificate = () => ({
-    format: 'codexia-backend-deployment-certificate/v1',
-    verifiedMainSha: sourceSha,
-    verifiedMainTree: sourceTree,
-    verifyRun: { event: 'push', branch: 'main', conclusion: 'success', ...context, headSha: sourceSha, id: 100, attempt: 1 },
-    producer: {
-      event: 'workflow_run',
-      sourceSha,
-      sourceTree,
-      runId: 101,
-      attempt: 1,
-      artifactId: 102,
-      artifactDigest: `sha256:${'e'.repeat(64)}`,
-      receipt: {
-        format: 'codexia-backend-build/v1',
-        ...context,
-        event: 'workflow_run',
-        sourceSha,
-        sourceTree,
-        workflowRunId: 101,
-        workflowRunNumber: 4,
-        version: '0.1.1',
-        artifacts: { full: { id: 102, digest: `sha256:${'e'.repeat(64)}`, producerAttempt: 1, archiveSha256: 'e'.repeat(64) } },
-      },
-    },
-    image: certificateMismatch ? `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}` : priorImage,
-    identity: writerIdentity(),
   });
   f.seams.localHostObserver = () => ({
     observe: async () => ({
@@ -1782,15 +1805,32 @@ test('preliminary host observation skips native schema planning without weakenin
             }
           : null,
         topology: {},
-        database: { state: 'initialized', authState: 'ready', schemaFingerprint: observedFingerprint },
-        backend: held ? { state: 'held', priorImage } : { state: 'running', writer: { image: priorImage, identity: writerIdentity() } },
-        releaseCertificate: installedCertificate(),
+        database: {
+          state: 'initialized',
+          authState: held ? 'ready' : 'unknown',
+          settingsSha256: sourceAuth.settingsSha256,
+          ownerBindingSha256,
+          authSchemaSha256: sourceAuth.catalogSha256,
+        },
+        backend: held
+          ? { state: 'held', priorImage, identity: writerIdentity() }
+          : {
+              state: 'running',
+              writer: {
+                image: priorImage,
+                identity: writerIdentity(),
+                authMode: 'better-auth',
+                settingsSha256: `sha256:${sourceAuth.settingsSha256}`,
+                ownerBindingSha256,
+              },
+            },
       },
       hostPinSha256: 'f'.repeat(64),
       authSchemaQuery: 'select 1',
     }),
   });
-  f.seams.planSchema = async ({ lockHolderPid }) => {
+  f.seams.planSchema = async ({ lockHolderPid, sourceAuth: seenAuth }) => {
+    assert.deepEqual(seenAuth, held ? undefined : sourceAuth);
     holders.push(lockHolderPid);
     planCount += 1;
     if (planUnavailable) throw new Error('native planner unavailable');
@@ -1799,7 +1839,12 @@ test('preliminary host observation skips native schema planning without weakenin
       target: candidateFingerprint,
       steps: planSteps,
       digest: `sha256:${'c'.repeat(64)}`,
+      stepsDigest: `sha256:${'d'.repeat(64)}`,
+      auth: false,
       destructive: false,
+      changes: [],
+      operations: [],
+      ...(seenAuth && !missingAuthProof && { verifiedSourceAuth: seenAuth }),
     };
   };
   try {
@@ -1812,14 +1857,12 @@ test('preliminary host observation skips native schema planning without weakenin
       await deps.cloudflare.select();
       const preliminary = await deps.ports.observe({ skipSchemaPlan: true });
       assert.equal(preliminary.host.database.schemaPlan, undefined);
+      assert.equal(preliminary.host.database.authState, 'unknown');
       assert.equal(planCount, 0, 'preliminary observation must not execute the pgschema planner');
-      const unverified = await deps.ports.observe();
-      assert.equal(unverified.host.database.schemaPlan, null);
-      assert.equal(planCount, 0, 'an unverified prior image must never run with DB administrator credentials');
-      certificateMismatch = false;
       const reviewed = await deps.ports.observe();
       assert.equal(planCount, 1, 'full observation must invoke the native planner');
       assert.equal(reviewed.host.database.schemaPlan.steps, 1);
+      assert.equal(reviewed.host.database.authState, 'ready');
       assert.equal(reviewed.host.database.schemaPlan.digest, `sha256:${'c'.repeat(64)}`);
       // Inside an engine transaction this process owns the host lock: the planner is told to verify it, not to re-lock.
       const stateDirectory = path.join(f.home, '.local/state/codexia-deploy');
@@ -1831,15 +1874,22 @@ test('preliminary host observation skips native schema planning without weakenin
       planSteps = 0;
       const same = await deps.ports.observe();
       assert.equal(planCount, 3, 'same release still observes the physical catalog');
-      assert.equal(same.host.database.schemaPlan, undefined, 'zero diff means no schema operation');
+      assert.equal(same.host.database.schemaPlan.steps, 0, 'zero diff is still an observed direct plan');
+      assert.equal(same.host.database.authState, 'ready');
       held = true;
       const remaining = await deps.ports.observe();
-      assert.equal(remaining.host.database.schemaPlan.steps, 0, 'held residual certification must remain actionable');
+      assert.equal(remaining.host.database.schemaPlan.steps, 0, 'held transaction remains actionable after a zero residual diff');
       held = false;
+      missingAuthProof = true;
+      const unverified = await deps.ports.observe();
+      assert.equal(unverified.host.database.schemaPlan, null);
+      assert.equal(unverified.host.database.authState, 'unknown');
+      missingAuthProof = false;
       planUnavailable = true;
       const blocked = await deps.ports.observe();
       assert.equal(blocked.host.database.schemaPlan, null);
-      assert.equal(blocked.host.database.schemaFingerprint, candidateFingerprint);
+      assert.equal(blocked.host.database.authState, 'unknown');
+      assert.equal(blocked.host.database.schemaPlan, null);
       assert.ok(blocked.edge, 'independent edge observation remains available');
     } finally {
       await deps.dispose();
@@ -2098,7 +2148,6 @@ test('enable-backup runs the base stage from the verified deployment set with on
     fs.mkdirSync(state, { recursive: true });
     fs.mkdirSync(config, { recursive: true });
     fs.writeFileSync(path.join(state, 'deployed-release.json'), '{}');
-    fs.writeFileSync(path.join(config, 'age-recipient.txt'), 'age1example\n');
     fs.writeFileSync(path.join(config, 'policy.json'), '{}');
     const inventories = [];
     let expected;
@@ -2121,7 +2170,6 @@ test('enable-backup runs the base stage from the verified deployment set with on
         repository: source[1],
       },
     ]);
-    assert.equal(expected.codexia_backup_expected_age_recipient, 'age1example');
     assert.match(expected.codexia_backup_expected_policy_sha256, /^[a-f0-9]{64}$/u);
   } finally {
     f.cleanup();

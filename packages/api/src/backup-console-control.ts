@@ -1,34 +1,35 @@
+/// <reference lib="esnext.temporal" />
+
 import { execFile } from 'node:child_process';
-import { createHash, createPublicKey, randomUUID } from 'node:crypto';
-import { readFile, realpath } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { Pool, type PoolClient } from 'pg';
 import { z } from 'zod';
+import { backupExecutorLock, readPrivateBackupFile, restoredBackupUnknownReason } from './backup-console-executor.js';
 import {
-  backupExecutorConfigSchema,
-  backupExecutorLock,
-  readPrivateBackupFile,
-  restoredBackupUnknownReason,
-} from './backup-console-executor.js';
-import { allowedBackupDestination, allowedBackupMaintenanceWindow, backupPolicySchema } from './backup-console-routes.js';
-import { type BackupRevision, backupTransaction, readBackupRevision } from './backup-console-store.js';
-import {
-  type BackupCredential,
-  backupCredentialBinding,
-  backupCredentialKeyId,
-  type SealedBackupCredential,
-} from './backup-credential-envelope.js';
-import { openBackupCredential } from './backup-credential-worker.js';
+  allowedBackupDestination,
+  allowedBackupMaintenanceWindow,
+  backupPolicySchema,
+  resolveBackupMaintenanceWindow,
+} from './backup-console-routes.js';
+import { backupTransaction, readBackupRevision } from './backup-console-store.js';
 import { readCodexiaEnvironment } from './environment.js';
 
 import { readQueryAsset } from './query-assets.js';
 
+const SQL_DEPLOY_REVISION_READ_RUN = readQueryAsset('backup-console-control/deploy-revision-read-run');
+const SQL_DEPLOY_RESTIC_RECEIPT_READ_RUN = readQueryAsset('backup-console-control/deploy-restic-receipt-read-run');
+const SQL_SCHEDULED_READ_SLOT = readQueryAsset('backup-console-control/scheduled-read-slot');
+const SQL_SCHEDULED_INSERT_RUN = readQueryAsset('backup-console-control/scheduled-insert-run');
+const SQL_FINISH_RESTIC_READ_RUN = readQueryAsset('backup-console-control/finish-restic-read-run');
+const SQL_FINISH_RESTIC_WRITE_RUN = readQueryAsset('backup-console-control/finish-restic-write-run');
 const SQL_DEPLOY_START_SELECT_STATEMENT = readQueryAsset('backup-console/lock-mutation');
 const SQL_DEPLOY_START_SELECT_RUNS = readQueryAsset('backup-console-control/deploy-start-select-runs');
 const SQL_DEPLOY_START_SELECT_STATE = readQueryAsset('backup-console-control/deploy-start-select-state');
+const SQL_HAS_PENDING_RUNS = readQueryAsset('backup-console/has-pending-runs');
 const SQL_DEPLOY_START_SELECT_OPERATIONS = readQueryAsset('backup-console/has-pending-operations');
 const SQL_DEPLOY_START_CHECK_BLOCKING_RUNS = readQueryAsset('backup-console-control/deploy-start-check-blocking-runs');
 const SQL_DEPLOY_START_INSERT_RUNS = readQueryAsset('backup-console-control/deploy-start-insert-runs');
@@ -36,13 +37,7 @@ const SQL_MANUAL_START_SELECT_RUNS = readQueryAsset('backup-console-control/manu
 const SQL_MANUAL_START_UPDATE_RUNS = readQueryAsset('backup-console-control/manual-start-update-runs');
 const SQL_MANUAL_START_SELECT_STATE = readQueryAsset('backup-console-control/manual-start-select-state');
 const SQL_MANUAL_START_MARK_RUN_QUIESCING = readQueryAsset('backup-console-control/manual-start-mark-run-quiescing');
-const SQL_FINISH_UPDATE_RUNS = readQueryAsset('backup-console-control/finish-update-runs');
-const SQL_FINISH_PIN_MANIFEST_FOR_TRANSFER = readQueryAsset('backup-console-control/finish-pin-manifest-for-transfer');
-const SQL_FINISH_MARK_RUN_RECOVERY_REQUIRED = readQueryAsset('backup-console-control/finish-mark-run-recovery-required');
-const SQL_FINISH_RECORD_TRANSFER_OUTCOME = readQueryAsset('backup-console-control/finish-record-transfer-outcome');
-const SQL_FINISH_RECORD_TERMINAL_RUN_RECEIPT = readQueryAsset('backup-console-control/finish-record-terminal-run-receipt');
 const SQL_TERMINATE_UPDATE_RUNS = readQueryAsset('backup-console-control/terminate-update-runs');
-const SQL_DEPLOY_FINISHED_SELECT_RUNS = readQueryAsset('backup-console-control/deploy-finished-select-runs');
 const SQL_RECORD_RESTORE_SELECT_RUNS = readQueryAsset('backup-console-control/record-restore-select-runs');
 const SQL_RECORD_RESTORE_INSERT_RESTORE_DRILLS = readQueryAsset('backup-console-control/record-restore-insert-restore-drills');
 const SQL_RECONCILE_RESTORED_JOURNAL_SELECT_RUNS = readQueryAsset('backup-console-control/reconcile-restored-journal-select-runs');
@@ -60,18 +55,20 @@ const SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_STATE = readQueryAsset('backup-conso
 const SQL_RECONCILE_RESTORED_ABSENCE_UPDATE_RUNS = readQueryAsset('backup-console-control/reconcile-restored-absence-update-runs');
 const SQL_RECONCILE_RESTORED_ABSENCE_SELECT_RUNS = readQueryAsset('backup-console-control/reconcile-restored-absence-select-runs');
 const SQL_WITH_RESTORED_JOURNAL_SELECT_STATEMENT = readQueryAsset('backup-console-control/with-restored-journal-select-statement');
-const SQL_CREDENTIAL_SELECT_CREDENTIALS = readQueryAsset('backup-console/read-credential');
-const SQL_MAIN_SELECT_RUNS = readQueryAsset('backup-console-control/main-select-runs');
 const SQL_MAIN_SELECT_UNKNOWN_RUNS = readQueryAsset('backup-console-control/main-select-unknown-runs');
-const SQL_FINISH_MANUAL_RUN = readQueryAsset('backup-console-control/finish-manual-run');
-const SQL_FINISH_DEPLOY_RUN = readQueryAsset('backup-console-control/finish-deploy-run');
 
-const execute = promisify(execFile);
 const uuid = z.uuid();
+const execute = promisify(execFile);
 const sourceShaSchema = z.string().regex(/^[a-f0-9]{40}$/u);
 const imageDigestSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/u);
 const manifestSchema = z.string().regex(/^[a-f0-9]{64}$/u);
-const transferReceiptSchema = z.object({
+const resticReceiptSchema = z.strictObject({
+  repositoryId: manifestSchema,
+  snapshotId: manifestSchema,
+  databaseFingerprint: manifestSchema,
+  dumpSha256: manifestSchema,
+});
+const legacyTransferReceiptSchema = z.strictObject({
   format: z.literal('codexia-backup-receipt/v1'),
   backupId: uuid,
   sourceIdentity: sourceShaSchema,
@@ -85,22 +82,22 @@ const missingTransferEvidenceSchema = z.strictObject({
   executorFenceSha256: manifestSchema,
   conclusion: z.literal('no_verified_transfer'),
 });
-class RetryableControlError extends Error {
-  readonly code = 75;
-  constructor(readonly reasonCode: string) {
-    super('Backup operation requires safe retry');
+
+function scheduledBackupSlot(window: z.infer<typeof backupPolicySchema>['maintenanceWindows'][number], at: Date) {
+  const now = Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(window.timeZone);
+  for (const daysAgo of [0, 1]) {
+    const date = now.toPlainDate().subtract({ days: daysAgo });
+    if (!window.daysOfWeek.includes(date.dayOfWeek % 7)) continue;
+    const start = date.toZonedDateTime({ timeZone: window.timeZone, plainTime: window.start });
+    const elapsed = now.epochMilliseconds - start.epochMilliseconds;
+    if (elapsed >= 0 && elapsed < window.durationMinutes * 60_000) {
+      return `codexia-schedule/v1:${window.id}:${date.toString()}`;
+    }
   }
+  return null;
 }
 class TerminalControlError extends Error {
   readonly code = 1;
-}
-class S3TransferFailure extends Error {
-  constructor(
-    readonly reasonCode: string,
-    readonly retryable: boolean,
-  ) {
-    super('S3 transfer did not produce a verified receipt');
-  }
 }
 
 export class BackupConsoleControl {
@@ -108,12 +105,7 @@ export class BackupConsoleControl {
     private readonly options: {
       pool: Pool;
       policy: z.infer<typeof backupPolicySchema>;
-      config: z.infer<typeof backupExecutorConfigSchema>;
-      python: string;
-      transferScript: string;
-      receiptDirectory: string;
       backupScript: string;
-      independentMount?: string;
     },
   ) {}
 
@@ -154,9 +146,6 @@ export class BackupConsoleControl {
         throw new Error('Active off-VM backup destination is unavailable');
       if (revision.destination.offVmPolicy === 'required' && (!state.active_usable || state.active_health !== 'ready'))
         throw new Error('Required off-VM backup destination is unavailable');
-      const credential = await this.credential(client, revision);
-      if (!credential && revision.destination.offVmPolicy === 'required')
-        throw new Error('Required off-VM backup credential is unavailable');
       const { rowCount: operationCount } = await client.query(SQL_DEPLOY_START_SELECT_OPERATIONS);
       if (operationCount) throw new Error('Backup configuration operation is in progress');
       const { rowCount } = await client.query(SQL_DEPLOY_START_CHECK_BLOCKING_RUNS, [restoredBackupUnknownReason]);
@@ -180,6 +169,56 @@ export class BackupConsoleControl {
     }
   }
 
+  async activeRevisionForDeploy() {
+    const {
+      rows: [state],
+    } = await this.options.pool.query<{ active_revision: number | null; active_usable: boolean; active_health: string }>(
+      SQL_DEPLOY_START_SELECT_STATE,
+    );
+    if (!state?.active_revision || !state.active_usable || state.active_health !== 'ready') {
+      throw new Error('Active Restic backup destination is unavailable');
+    }
+    return String(state.active_revision);
+  }
+
+  async deployRevision(runId: string) {
+    if (!uuid.safeParse(runId).success) throw new Error('Deployment backup run identity is invalid');
+    const {
+      rows: [run],
+    } = await this.options.pool.query<{ revision: number | null; state: string }>(SQL_DEPLOY_REVISION_READ_RUN, [runId]);
+    const {
+      rows: [state],
+    } = await this.options.pool.query<{ active_revision: number | null }>(SQL_MANUAL_START_SELECT_STATE);
+    if (!run?.revision || run.revision !== state?.active_revision || !['RUNNING', 'REMOTE_VERIFIED'].includes(run.state)) {
+      throw new Error('Deployment backup revision is unavailable');
+    }
+    return String(run.revision);
+  }
+
+  private async readDeployResticReceipt(runId: string) {
+    if (!uuid.safeParse(runId).success) throw new Error('Deployment backup run identity is invalid');
+    const {
+      rows: [run],
+    } = await this.options.pool.query<{ revision: number | null; state: string; evidence: Record<string, unknown> | null }>(
+      SQL_DEPLOY_RESTIC_RECEIPT_READ_RUN,
+      [runId],
+    );
+    if (run?.state !== 'REMOTE_VERIFIED' || !run.revision || run.evidence?.offVmMethod !== 'restic') {
+      throw new Error('Deployment backup has no Restic verification receipt');
+    }
+    const receipt = resticReceiptSchema.parse({
+      repositoryId: run.evidence.repositoryId,
+      snapshotId: run.evidence.snapshotId,
+      databaseFingerprint: run.evidence.databaseFingerprint,
+      dumpSha256: run.evidence.dumpSha256,
+    });
+    return { revision: run.revision, ...receipt };
+  }
+
+  async deployResticReceipt(runId: string) {
+    return JSON.stringify(await this.readDeployResticReceipt(runId));
+  }
+
   async manualStart(runId: string, sourceSha: string, imageDigest: string) {
     if (
       !uuid.safeParse(runId).success ||
@@ -201,7 +240,16 @@ export class BackupConsoleControl {
           image_digest: string | null;
         }>(SQL_MANUAL_START_SELECT_RUNS, [runId]);
         if (!run || !['QUEUED', 'RUNNING'].includes(run.state)) throw new Error('Manual run is not claimable');
-        if (!allowedBackupMaintenanceWindow(this.options.policy, run.maintenance_window_id)) {
+        const revision = await readBackupRevision(client, run.revision);
+        if (
+          !revision ||
+          !allowedBackupMaintenanceWindow(
+            this.options.policy,
+            run.maintenance_window_id,
+            new Date(),
+            revision.destination.maintenanceWindow,
+          )
+        ) {
           if (run.state === 'RUNNING' && run.phase === 'starting' && run.source_sha === null) {
             await client.query(SQL_MANUAL_START_UPDATE_RUNS, [runId]);
           }
@@ -214,118 +262,64 @@ export class BackupConsoleControl {
         if (run.source_sha && (run.source_sha !== sourceSha || run.image_digest !== imageDigest))
           throw new Error('Manual run source identity changed');
         await client.query(SQL_MANUAL_START_MARK_RUN_QUIESCING, [runId, sourceSha, imageDigest]);
-        return true;
+        return run.revision;
       });
       if (!admitted) throw new TerminalControlError('Maintenance window is closed');
+      return String(admitted);
     } finally {
       client.release();
     }
   }
 
-  async finish(runId: string, artifactDirectory: string, expectedManifestSha: string, kind: 'manual' | 'scheduled' | 'deploy') {
-    if (!uuid.safeParse(runId).success || !isAbsolute(artifactDirectory) || !manifestSchema.safeParse(expectedManifestSha).success)
-      throw new Error('Backup receipt input is invalid');
+  async scheduledStart(runId: string, revisionValue: string, sourceSha: string, imageDigest: string) {
+    const revisionNumber = Number(revisionValue);
+    this.validateStart(runId, sourceSha, imageDigest);
+    if (!Number.isSafeInteger(revisionNumber) || revisionNumber < 1) throw new Error('Scheduled revision is invalid');
     const client = await this.options.pool.connect();
     try {
-      const {
-        rows: [run],
-      } = await client.query<{
-        revision: number | null;
-        state: string;
-        reason_code: string | null;
-        source_sha: string | null;
-        manifest_sha256: string | null;
-        evidence: Record<string, unknown> | null;
-      }>(kind === 'manual' || kind === 'scheduled' ? SQL_FINISH_MANUAL_RUN : SQL_FINISH_DEPLOY_RUN, [runId]);
-      if (!run?.revision || !run.source_sha) throw new Error('Backup run is not eligible to finish');
-      if (run.reason_code === restoredBackupUnknownReason) throw new Error('Restored run needs independent reconciliation');
-      if (
-        run.manifest_sha256 === expectedManifestSha &&
-        (run.state === 'REMOTE_VERIFIED' || (run.state === 'FAILED' && run.evidence?.offVmMethod === 'independent_mount'))
-      )
-        return;
-      if (run.state !== 'RUNNING' && !((kind === 'manual' || kind === 'scheduled') && run.state === 'UNKNOWN'))
-        throw new Error('Backup run is not eligible to finish');
-      const revision = await readBackupRevision(client, run.revision);
-      if (!revision || !allowedBackupDestination(revision.destination, this.options.policy))
-        throw new Error('Pinned backup destination is unavailable');
-      const sums = await readFile(join(artifactDirectory, 'SHA256SUMS'));
-      const sumsSha = createHash('sha256').update(sums).digest('hex');
-      if (sumsSha !== expectedManifestSha || (run.manifest_sha256 !== null && run.manifest_sha256 !== sumsSha)) {
-        await client.query(SQL_FINISH_UPDATE_RUNS, [runId]);
-        throw new Error('Backup manifest digest differs from the runner receipt');
-      }
-      const { rowCount: pinned } = await client.query(SQL_FINISH_PIN_MANIFEST_FOR_TRANSFER, [runId, sumsSha]);
-      if (pinned !== 1) throw new Error('Backup manifest digest could not be pinned');
-      let evidence: Record<string, unknown>;
-      let finalState: 'REMOTE_VERIFIED' | 'FAILED' = 'REMOTE_VERIFIED';
-      let reasonCode: string | null = null;
-      let transferAttempted = false;
-      try {
-        const credential = await this.credential(client, revision);
-        if (!credential) throw new S3TransferFailure('credentials_unavailable', false);
-        transferAttempted = true;
-        const transfer = await this.upload(runId, artifactDirectory, run.source_sha, sumsSha, revision, credential);
-        evidence = {
-          offVmMethod: 's3',
-          backupId: runId,
-          markerSha256: transfer.markerSha256,
-          receiptSha256: transfer.receiptSha256,
-          manifestSha256: sumsSha,
-          verifiedAt: transfer.verifiedAt,
-        };
-      } catch (error) {
-        // A retry of an UNKNOWN run can already have an unresolved remote outcome.
-        // Credential failure is definitive only before the first transfer.
-        if (run.state === 'UNKNOWN' && !transferAttempted) {
-          await client.query(SQL_FINISH_MARK_RUN_RECOVERY_REQUIRED, [runId]);
-          throw new RetryableControlError(run.reason_code ?? 'transfer_failed');
-        }
-        const s3Failure =
-          error instanceof S3TransferFailure
-            ? error
-            : new S3TransferFailure(transferAttempted ? 'transfer_failed' : 'credentials_unavailable', transferAttempted);
-        const secondaryMount = revision.destination.offVmPolicy === 'secondary' ? this.options.independentMount : undefined;
-        const independentVerified = secondaryMount && (await this.verifyIndependentArtifact(secondaryMount, artifactDirectory, sumsSha));
-        if (!independentVerified) {
-          const failedState = s3Failure.retryable ? 'UNKNOWN' : 'FAILED';
-          const reason = secondaryMount && !s3Failure.retryable ? 'independent_artifact_invalid' : s3Failure.reasonCode;
-          await client.query(SQL_FINISH_RECORD_TRANSFER_OUTCOME, [
-            runId,
-            failedState,
-            s3Failure.retryable ? 'recovery_required' : 'failed',
-            reason,
-          ]);
-          if (s3Failure.retryable) throw new RetryableControlError(reason);
-          throw new Error(
-            secondaryMount
-              ? 'S3 and independent artifact verification failed'
-              : revision.destination.offVmPolicy === 'required'
-                ? 'Required S3 ciphertext readback failed'
-                : 'S3 backup failed and no secondary protection is configured',
-          );
-        }
-        finalState = 'FAILED';
-        reasonCode = s3Failure.reasonCode;
-        evidence = {
-          offVmMethod: 'independent_mount',
-          independentArtifactSha256: sumsSha,
-          s3Status: 'failed',
-          s3ReasonCode: s3Failure.reasonCode,
-        };
-      }
       await client.query('BEGIN');
       await client.query(SQL_DEPLOY_START_SELECT_STATEMENT);
-      const { rowCount } = await client.query(SQL_FINISH_RECORD_TERMINAL_RUN_RECEIPT, [
+      const state = await client.query<{ active_revision: number | null; active_usable: boolean; active_health: string }>(
+        SQL_DEPLOY_START_SELECT_STATE,
+      );
+      if (state.rows[0]?.active_revision !== revisionNumber) throw new TerminalControlError('Active backup revision changed');
+      if (!state.rows[0]?.active_usable || state.rows[0].active_health !== 'ready') {
+        throw new TerminalControlError('Active backup destination is unavailable');
+      }
+      const revision = await readBackupRevision(client, revisionNumber);
+      if (
+        !revision ||
+        revision.destination.schedule !== 'maintenance-window' ||
+        !allowedBackupDestination(revision.destination, this.options.policy)
+      ) {
+        throw new TerminalControlError('Scheduled backup configuration is unavailable');
+      }
+      const window = resolveBackupMaintenanceWindow(this.options.policy, undefined, revision.destination.maintenanceWindow);
+      if (!window) throw new TerminalControlError('Scheduled backup window is not configured');
+      const now = new Date();
+      const slotKey = scheduledBackupSlot(window, now);
+      if (!slotKey || !allowedBackupMaintenanceWindow(this.options.policy, window.id, now, revision.destination.maintenanceWindow)) {
+        throw new TerminalControlError('Scheduled backup window is closed');
+      }
+      const existing = await client.query<{ id: string }>(SQL_SCHEDULED_READ_SLOT, [slotKey]);
+      if (existing.rowCount) {
+        await client.query('COMMIT');
+        return 'already';
+      }
+      const operation = await client.query(SQL_DEPLOY_START_SELECT_OPERATIONS);
+      const run = await client.query(SQL_HAS_PENDING_RUNS);
+      if (operation.rowCount || run.rowCount) throw new TerminalControlError('Another backup operation is in progress');
+      await client.query(SQL_SCHEDULED_INSERT_RUN, [
         runId,
-        sumsSha,
-        evidence,
-        kind,
-        finalState,
-        reasonCode,
+        `schedule:${slotKey}`,
+        revisionNumber,
+        window.id,
+        slotKey,
+        sourceSha,
+        imageDigest,
       ]);
-      if (rowCount !== 1) throw new Error('Backup receipt could not be committed');
       await client.query('COMMIT');
+      return String(revisionNumber);
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw error;
@@ -334,20 +328,85 @@ export class BackupConsoleControl {
     }
   }
 
-  private async verifyIndependentArtifact(mountPath: string, artifactDirectory: string, manifestSha: string): Promise<boolean> {
+  private async verifyResticRun(runId: string, revisionNumber: number, receipt: z.infer<typeof resticReceiptSchema>) {
+    const { stdout } = await execute(this.options.backupScript, ['restic-verify-run', String(revisionNumber), runId], {
+      timeout: 10 * 60_000,
+      maxBuffer: 4096,
+      killSignal: 'SIGKILL',
+      env: {
+        HOME: process.env.HOME ?? '/home/codexia',
+        PATH: '/home/codexia/.local/bin:/usr/local/bin:/usr/bin:/bin',
+        LANG: 'C.UTF-8',
+        XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 1000}`,
+      },
+    });
+    const observed = z
+      .union([
+        z.strictObject({ repositoryId: manifestSchema, found: z.literal(false) }),
+        resticReceiptSchema.extend({ found: z.literal(true) }),
+      ])
+      .parse(JSON.parse(stdout));
+    if (
+      !observed.found ||
+      observed.repositoryId !== receipt.repositoryId ||
+      observed.snapshotId !== receipt.snapshotId ||
+      observed.databaseFingerprint !== receipt.databaseFingerprint ||
+      observed.dumpSha256 !== receipt.dumpSha256
+    ) {
+      throw new Error('Restic backup receipt does not match the repository snapshot');
+    }
+  }
+
+  async finishRestic(
+    runId: string,
+    revisionValue: string,
+    repositoryId: string,
+    snapshotId: string,
+    databaseFingerprint: string,
+    dumpSha256: string,
+    kind: 'manual' | 'scheduled' | 'deploy',
+  ) {
+    const revisionNumber = Number(revisionValue);
+    const receipt = resticReceiptSchema.parse({ repositoryId, snapshotId, databaseFingerprint, dumpSha256 });
+    if (!uuid.safeParse(runId).success || !Number.isSafeInteger(revisionNumber) || revisionNumber < 1) {
+      throw new Error('Restic backup receipt input is invalid');
+    }
+    await this.verifyResticRun(runId, revisionNumber, receipt);
+
+    const client = await this.options.pool.connect();
     try {
-      const mount = await realpath(mountPath);
-      const artifact = await realpath(artifactDirectory);
-      if (dirname(artifact) !== mount) return false;
-      const { stdout } = await execute(this.options.backupScript, ['validate-independent-artifact', mount, artifact], {
-        timeout: 15_000,
-        maxBuffer: 1024,
-        killSignal: 'SIGKILL',
-        env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' },
-      });
-      return stdout === manifestSha || stdout === `${manifestSha}\n`;
-    } catch {
-      return false;
+      await client.query('BEGIN');
+      await client.query(SQL_DEPLOY_START_SELECT_STATEMENT);
+      const {
+        rows: [run],
+      } = await client.query<{
+        revision: number | null;
+        state: string;
+        reason_code: string | null;
+        evidence: Record<string, unknown> | null;
+      }>(SQL_FINISH_RESTIC_READ_RUN, [runId, kind]);
+      if (!run || run.revision !== revisionNumber) throw new Error('Restic receipt identifies a different backup revision');
+      if (run.reason_code === restoredBackupUnknownReason) throw new Error('Restored run needs independent reconciliation');
+      if (
+        run.state === 'REMOTE_VERIFIED' &&
+        run.evidence?.offVmMethod === 'restic' &&
+        run.evidence.repositoryId === receipt.repositoryId &&
+        run.evidence.snapshotId === receipt.snapshotId &&
+        run.evidence.dumpSha256 === receipt.dumpSha256
+      ) {
+        await client.query('COMMIT');
+        return;
+      }
+      if (run.state !== 'RUNNING' && run.state !== 'UNKNOWN') throw new Error('Backup run is not eligible to finish');
+      const evidence = { offVmMethod: 'restic', ...receipt, verifiedAt: new Date().toISOString() };
+      const { rowCount } = await client.query(SQL_FINISH_RESTIC_WRITE_RUN, [runId, receipt.dumpSha256, evidence, revisionNumber]);
+      if (rowCount !== 1) throw new Error('Restic backup receipt could not be committed');
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
     }
   }
 
@@ -366,16 +425,9 @@ export class BackupConsoleControl {
    * A resumed schema change may reuse it only while the run itself says so; it never creates or alters a run.
    */
   async deployFinished(runId: string): Promise<string> {
-    if (!uuid.safeParse(runId).success) throw new Error('Backup run input is invalid');
-    const {
-      rows: [row],
-    } = await this.options.pool.query<{ state: string; manifest_sha256: string | null; evidence: Record<string, unknown> | null }>(
-      SQL_DEPLOY_FINISHED_SELECT_RUNS,
-      [runId],
-    );
-    const verified = row?.state === 'REMOTE_VERIFIED' || (row?.state === 'FAILED' && row.evidence?.offVmMethod === 'independent_mount');
-    if (!row || !verified || !row.manifest_sha256) throw new Error('Pre-change backup has no verified durable evidence');
-    return row.manifest_sha256;
+    const { revision, ...receipt } = await this.readDeployResticReceipt(runId);
+    await this.verifyResticRun(runId, revision, receipt);
+    return receipt.dumpSha256;
   }
   async manualInterrupted(runId: string) {
     await this.terminate(runId, 'manual', 'UNKNOWN', 'manual_interrupted');
@@ -391,14 +443,26 @@ export class BackupConsoleControl {
     if (!uuid.safeParse(runId).success || !isAbsolute(receiptPath)) throw new Error('Restore receipt input is invalid');
     const receiptBytes = await readPrivateBackupFile(receiptPath);
     const receipt = z
-      .strictObject({
-        format: z.literal('codexia-restore-receipt/v1'),
-        checksumManifestSha256: manifestSchema,
-        databaseLogicalSha256: manifestSchema.optional(),
-        readyImageDigest: imageDigestSchema.optional(),
-        verifiedLedger: imageDigestSchema.optional(),
-      })
-      .refine(value => Boolean(value.readyImageDigest) === Boolean(value.verifiedLedger))
+      .discriminatedUnion('format', [
+        z.strictObject({
+          format: z.literal('codexia-restore-receipt/v1'),
+          checksumManifestSha256: manifestSchema,
+          databaseLogicalSha256: manifestSchema.optional(),
+          readyImageDigest: imageDigestSchema.optional(),
+          directSchemaDiffVerified: z.literal(true).optional(),
+        }),
+        z.strictObject({
+          format: z.literal('codexia-restore-receipt/v2'),
+          repositoryId: manifestSchema,
+          snapshotId: manifestSchema,
+          databaseFingerprint: manifestSchema,
+          dumpSha256: manifestSchema,
+          databaseLogicalSha256: manifestSchema,
+          readyImageDigest: imageDigestSchema.optional(),
+          directSchemaDiffVerified: z.literal(true).optional(),
+        }),
+      ])
+      .refine(value => Boolean(value.readyImageDigest) === Boolean(value.directSchemaDiffVerified))
       .parse(JSON.parse(receiptBytes));
     const {
       rows: [run],
@@ -407,13 +471,22 @@ export class BackupConsoleControl {
       image_digest: string | null;
       manifest_sha256: string | null;
       state: string;
+      evidence: Record<string, unknown> | null;
     }>(SQL_RECORD_RESTORE_SELECT_RUNS, [runId]);
-    if (
-      !run?.source_sha ||
-      !run.manifest_sha256 ||
-      run.manifest_sha256 !== receipt.checksumManifestSha256 ||
-      run.state !== 'REMOTE_VERIFIED'
-    ) {
+    const resticMatches =
+      receipt.format === 'codexia-restore-receipt/v1'
+        ? run?.evidence?.offVmMethod !== 'restic'
+        : run?.evidence?.offVmMethod === 'restic' &&
+          run.evidence.repositoryId === receipt.repositoryId &&
+          run.evidence.snapshotId === receipt.snapshotId &&
+          run.evidence.databaseFingerprint === receipt.databaseFingerprint &&
+          run.evidence.dumpSha256 === receipt.dumpSha256 &&
+          receipt.databaseLogicalSha256 === receipt.databaseFingerprint;
+    const sourceDigestMatches =
+      receipt.format === 'codexia-restore-receipt/v2'
+        ? run?.manifest_sha256 === receipt.dumpSha256
+        : run?.manifest_sha256 === receipt.checksumManifestSha256;
+    if (!run?.source_sha || !run.manifest_sha256 || !sourceDigestMatches || !resticMatches || run.state !== 'REMOTE_VERIFIED') {
       throw new Error('Restore receipt does not match a remotely verified source run');
     }
     if (receipt.readyImageDigest && receipt.readyImageDigest !== run.image_digest) {
@@ -424,7 +497,7 @@ export class BackupConsoleControl {
       randomUUID(),
       runId,
       run.source_sha,
-      receipt.checksumManifestSha256,
+      run.manifest_sha256,
       receiptSha,
       Boolean(receipt.readyImageDigest),
     ]);
@@ -432,7 +505,7 @@ export class BackupConsoleControl {
 
   async reconcileRestoredJournal(receiptPath: string, approvedReceiptSha: string, executorFenceSha: string): Promise<void> {
     manifestSchema.parse(executorFenceSha);
-    const receipt = transferReceiptSchema.parse(await this.readApprovedRestoreEvidence(receiptPath, approvedReceiptSha));
+    const receipt = legacyTransferReceiptSchema.parse(await this.readApprovedRestoreEvidence(receiptPath, approvedReceiptSha));
     await this.withRestoredJournal(async client => {
       const {
         rows: [selected],
@@ -525,227 +598,50 @@ export class BackupConsoleControl {
     return JSON.parse(bytes);
   }
 
-  private validateStart(runId: string, sourceSha: string, imageDigest: string, candidateSha: string, candidateDigest: string) {
+  private validateStart(runId: string, sourceSha: string, imageDigest: string, candidateSha?: string, candidateDigest?: string) {
     if (
       !uuid.safeParse(runId).success ||
       !sourceShaSchema.safeParse(sourceSha).success ||
       !imageDigestSchema.safeParse(imageDigest).success ||
-      !sourceShaSchema.safeParse(candidateSha).success ||
-      !imageDigestSchema.safeParse(candidateDigest).success
+      (candidateSha === undefined) !== (candidateDigest === undefined) ||
+      (candidateSha !== undefined && !sourceShaSchema.safeParse(candidateSha).success) ||
+      (candidateDigest !== undefined && !imageDigestSchema.safeParse(candidateDigest).success)
     )
-      throw new Error('Deployment identity is invalid');
-  }
-
-  private async credential(client: import('pg').PoolClient, revision: BackupRevision): Promise<BackupCredential | null> {
-    const { destination } = revision;
-    if (destination.credentialMode === 'operator-role') {
-      const value = this.options.config.operatorCredential;
-      return value?.origin === destination.endpoint
-        ? {
-            accessKeyId: value.accessKeyId,
-            secretAccessKey: value.secretAccessKey,
-            ...(value.sessionToken ? { sessionToken: value.sessionToken } : {}),
-          }
-        : null;
-    }
-    if (!revision.key_id || !revision.credential_id) return null;
-    const {
-      rows: [record],
-    } = await client.query<{ envelope: SealedBackupCredential }>(SQL_CREDENTIAL_SELECT_CREDENTIALS, [revision.credential_id]);
-    if (!record) return null;
-    for (const file of this.options.config.privateKeyFiles) {
-      try {
-        const pem = await readPrivateBackupFile(file);
-        if (backupCredentialKeyId(createPublicKey(pem).export({ type: 'spki', format: 'pem' }).toString()) !== revision.key_id) continue;
-        return openBackupCredential(pem, record.envelope, backupCredentialBinding(destination));
-      } catch {
-        // An unreadable or invalid key does not block a later matching key.
-      }
-    }
-    return null;
-  }
-
-  private async upload(
-    runId: string,
-    artifactDirectory: string,
-    sourceSha: string,
-    expectedManifestSha: string,
-    revision: BackupRevision,
-    credential: BackupCredential,
-  ) {
-    const { destination } = revision;
-    const origin = destination.provider === 's3-compatible' ? destination.endpoint : undefined;
-    const profile = {
-      schemaVersion: 1,
-      provider: destination.provider,
-      region: destination.region,
-      bucket: destination.bucket,
-      prefix: destination.prefix,
-      endpointUrl: origin ?? null,
-      allowedOrigins: origin ? [origin] : [],
-      addressingStyle: destination.addressing === 'path-style' ? 'path' : 'virtual',
-      ...(destination.retentionRequest?.days !== undefined && {
-        retentionMode: 'BUCKET_DEFAULT',
-        retentionDays: destination.retentionRequest.days,
-      }),
-      ...(origin && this.options.config.transportByOrigin[origin]?.caBundle
-        ? { caBundle: this.options.config.transportByOrigin[origin].caBundle }
-        : {}),
-      ...(origin && this.options.config.transportByOrigin[origin]?.allowedPrivateAddresses
-        ? { allowedPrivateAddresses: this.options.config.transportByOrigin[origin].allowedPrivateAddresses }
-        : {}),
-    };
-    const receiptPath = join(this.options.receiptDirectory, `${runId}.json`);
-    const temp = await import('node:fs/promises').then(fs => fs.mkdtemp(join(tmpdir(), 'codexia-backup-')));
-    try {
-      const fs = await import('node:fs/promises');
-      const profilePath = join(temp, 'profile.json');
-      await fs.writeFile(profilePath, JSON.stringify(profile), { mode: 0o600, flag: 'wx' });
-      const result = await new Promise<{ markerSha256: string; receiptSha256: string; verifiedAt: string }>(
-        (resolveResult, rejectResult) => {
-          const child = execFile(
-            this.options.python,
-            [
-              this.options.transferScript,
-              'upload',
-              '--profile',
-              profilePath,
-              '--artifact-dir',
-              artifactDirectory,
-              '--backup-id',
-              runId,
-              '--source-identity',
-              sourceSha,
-              '--receipt',
-              receiptPath,
-              '--credential-stdin',
-              '--machine-result',
-            ],
-            {
-              timeout: 60 * 60_000,
-              maxBuffer: 8192,
-              killSignal: 'SIGKILL',
-              env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', PYTHONDONTWRITEBYTECODE: '1' },
-            },
-            async (error, stdout) => {
-              try {
-                if (error) {
-                  const outcome = z
-                    .strictObject({
-                      status: z.enum(['FAILED', 'UNKNOWN']),
-                      reasonCode: z.enum(['credentials_unavailable', 's3_unavailable', 'transfer_failed', 'artifact_invalid']),
-                    })
-                    .safeParse(JSON.parse(stdout || '{}'));
-                  if (outcome.success) {
-                    throw new S3TransferFailure(outcome.data.reasonCode, outcome.data.status === 'UNKNOWN');
-                  }
-                  throw new S3TransferFailure('s3_unavailable', true);
-                }
-                const output = JSON.parse(stdout) as { status?: string; markerSha256?: string };
-                if (output.status !== 'VERIFIED' || typeof output.markerSha256 !== 'string')
-                  throw new Error('S3 verification receipt is missing');
-                const bytes = await readPrivateBackupFile(receiptPath);
-                const receipt = transferReceiptSchema.parse(JSON.parse(bytes));
-                if (
-                  receipt.backupId !== runId ||
-                  receipt.sourceIdentity !== sourceSha ||
-                  receipt.sha256sumsSha256 !== expectedManifestSha ||
-                  receipt.markerSha256 !== output.markerSha256
-                )
-                  throw new S3TransferFailure('artifact_invalid', false);
-                resolveResult({
-                  markerSha256: receipt.markerSha256,
-                  receiptSha256: createHash('sha256').update(bytes).digest('hex'),
-                  verifiedAt: receipt.verifiedAt,
-                });
-              } catch (failure) {
-                rejectResult(failure);
-              }
-            },
-          );
-          child.stdin?.on('error', () => undefined);
-          child.stdin?.end(JSON.stringify(credential));
-        },
-      );
-      return result;
-    } finally {
-      const fs = await import('node:fs/promises');
-      await fs.rm(temp, { recursive: true, force: true });
-    }
+      throw new Error('Backup run identity is invalid');
   }
 }
 
 async function main(argv: string[]) {
   const databaseUrl = readCodexiaEnvironment('BACKUP_EXECUTOR_DATABASE_URL');
   const policyPath = readCodexiaEnvironment('BACKUP_POLICY_FILE');
-  const configPath = readCodexiaEnvironment('BACKUP_EXECUTOR_CONFIG_FILE');
-  const python = readCodexiaEnvironment('BACKUP_PYTHON');
-  const transferScript = readCodexiaEnvironment('BACKUP_TRANSFER_SCRIPT');
-  const receiptDirectory = readCodexiaEnvironment('BACKUP_RECEIPT_DIRECTORY');
   const backupScript = readCodexiaEnvironment('BACKUP_SCRIPT') ?? '/home/codexia/.local/bin/codexia-backup';
-  const independentMount = readCodexiaEnvironment('BACKUP_SECONDARY_INDEPENDENT_MOUNT');
-  if (
-    !databaseUrl ||
-    !policyPath ||
-    !configPath ||
-    !python ||
-    !transferScript ||
-    !receiptDirectory ||
-    !isAbsolute(python) ||
-    !isAbsolute(transferScript) ||
-    !isAbsolute(receiptDirectory) ||
-    !isAbsolute(backupScript) ||
-    (independentMount && !isAbsolute(independentMount))
-  )
-    throw new Error('Backup control settings are incomplete');
+  if (!databaseUrl || !policyPath || !isAbsolute(backupScript)) throw new Error('Backup control settings are incomplete');
   const policy = backupPolicySchema.parse(JSON.parse(await readFile(policyPath, 'utf8')));
-  const config = backupExecutorConfigSchema.parse(JSON.parse(await readPrivateBackupFile(configPath)));
   const pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 5_000, statement_timeout: 8_000 });
   const control = new BackupConsoleControl({
     pool,
     policy,
-    config,
-    python,
-    transferScript,
-    receiptDirectory,
     backupScript,
-    ...(independentMount ? { independentMount } : {}),
   });
   try {
     const [command, ...args] = argv;
     // Each branch below checks the exact argument count before using these.
-    const [arg0 = '', arg1 = '', arg2 = '', arg3 = '', arg4 = ''] = args;
+    const [arg0 = '', arg1 = '', arg2 = '', arg3 = '', arg4 = '', arg5 = ''] = args;
     let output = '';
     if (command === 'deploy-start' && args.length === 5) output = await control.deployStart(arg0, arg1, arg2, arg3, arg4);
-    else if (command === 'deploy-finish' && args.length === 3) await control.finish(arg0, arg1, arg2, 'deploy');
+    else if (command === 'deploy-active-revision' && args.length === 0) output = await control.activeRevisionForDeploy();
+    else if (command === 'deploy-revision' && args.length === 1) output = await control.deployRevision(arg0);
+    else if (command === 'deploy-restic-receipt' && args.length === 1) output = await control.deployResticReceipt(arg0);
+    else if (command === 'deploy-restic-finish' && args.length === 6)
+      await control.finishRestic(arg0, arg1, arg2, arg3, arg4, arg5, 'deploy');
     else if (command === 'deploy-interrupted' && args.length === 1) await control.deployInterrupted(arg0);
     else if (command === 'deploy-finished' && args.length === 1) output = await control.deployFinished(arg0);
     else if (command === 'deploy-fail' && args.length === 2) await control.deployFail(arg0, arg1);
-    else if (command === 'manual-start' && args.length === 3) await control.manualStart(arg0, arg1, arg2);
-    else if (command === 'manual-finish' && args.length === 3) {
-      try {
-        await control.finish(arg0, arg1, arg2, 'manual');
-      } catch (error) {
-        if (error instanceof RetryableControlError) throw error;
-        let current: { state: string; manifest_sha256: string | null; evidence: Record<string, unknown> | null } | undefined;
-        try {
-          const {
-            rows: [row],
-          } = await pool.query<{ state: string; manifest_sha256: string | null; evidence: Record<string, unknown> | null }>(
-            SQL_MAIN_SELECT_RUNS,
-            [arg0],
-          );
-          current = row;
-        } catch {
-          throw new RetryableControlError('manual_finish_unresolved');
-        }
-        if (current?.manifest_sha256 === arg2 && current.state === 'REMOTE_VERIFIED') return;
-        if (current?.manifest_sha256 === arg2 && current.state === 'FAILED' && current.evidence?.offVmMethod === 'independent_mount')
-          return;
-        if (current?.state === 'FAILED') throw new TerminalControlError('Backup run failed with a durable receipt');
-        throw new RetryableControlError('manual_finish_unresolved');
-      }
-    } else if (command === 'manual-interrupted' && args.length === 1) await control.manualInterrupted(arg0);
+    else if (command === 'manual-start' && args.length === 3) output = await control.manualStart(arg0, arg1, arg2);
+    else if (command === 'scheduled-start' && args.length === 4) output = await control.scheduledStart(arg0, arg1, arg2, arg3);
+    else if (command === 'manual-restic-finish' && args.length === 6)
+      await control.finishRestic(arg0, arg1, arg2, arg3, arg4, arg5, 'manual');
+    else if (command === 'manual-interrupted' && args.length === 1) await control.manualInterrupted(arg0);
     else if (command === 'manual-fail' && args.length === 2) await control.manualFail(arg0, arg1);
     else if (command === 'record-restore' && args.length === 2) await control.recordRestore(arg0, arg1);
     else if (command === 'reconcile-restored-journal' && args.length === 3) {
@@ -766,6 +662,6 @@ async function main(argv: string[]) {
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   void main(process.argv.slice(2)).catch(error => {
     process.stderr.write('Backup control operation failed.\n');
-    process.exitCode = error instanceof RetryableControlError ? error.code : error instanceof TerminalControlError ? error.code : 1;
+    process.exitCode = error instanceof TerminalControlError ? error.code : 1;
   });
 }

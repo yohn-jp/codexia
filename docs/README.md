@@ -104,7 +104,7 @@ CodexiaはPostgreSQLを基盤とする執筆環境です。最小構成のCore�
 | 調べたいこと | 参照先 |
 | --- | --- |
 | クラウド開発環境 | [クラウド開発](verification/CLOUD-DEVELOPMENT.sdoc) — 準備済み環境と検証コマンドの入口 |
-| 開発・検証コマンド | [検証リファレンス](verification/VERIFICATION-REFERENCE.sdoc) — ローカル検証、DBの受領印と物理スキーマの確認 |
+| 開発・検証コマンド | [検証リファレンス](verification/VERIFICATION-REFERENCE.sdoc) — ローカル検証、実DBから最新宣言へのスキーマ差分確認 |
 | 試験設計と証拠の置き場 | [試験アーキテクチャ](verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc) — 規範的目標 |
 | CI構成、成果物の信頼性、認定、配信条件 | [CI/CD設計](verification/CI-CD.sdoc) — 規範的目標 |
 | ブラウザーE2Eの実行と最適化 | [E2E実行](verification/E2E-EXECUTION.sdoc) — Chromiumの実行対象、移行判定条件、テスト用データと成果物の再利用、実測に基づく最適化 |

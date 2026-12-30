@@ -190,16 +190,15 @@ try {
     requireEvidence(configuredMode === undefined || configuredMode === 'token');
   }
 
-  stage = 'PostgreSQL cluster and schema release binding';
+  stage = 'PostgreSQL cluster and database identity';
   requireEvidence(systemd('ActiveState', 'codexia-db.service') === 'active');
   requireVolume('codexia-db', 'codexia-postgres', '/var/lib/postgresql');
   const databaseEvidence = JSON.parse(postgres(`SELECT json_build_object(
     'clusterId', (SELECT system_identifier::text FROM pg_control_system()),
-    'schemaFingerprint', substring(obj_description('public'::regnamespace, 'pg_namespace') from '^codexia-schema:(sha256:[a-f0-9]{64})$')
+    'databaseOid', (SELECT oid::text FROM pg_database WHERE datname=current_database())
   )`));
-  const { clusterId, schemaFingerprint } = databaseEvidence;
+  const { clusterId } = databaseEvidence;
   requireEvidence(typeof clusterId === 'string' && /^[1-9][0-9]{0,19}$/.test(clusterId));
-  requireEvidence(typeof schemaFingerprint === 'string' && digestPattern.test(schemaFingerprint) && schemaFingerprint === identity.migrationFingerprint);
 
   if (ownerBindingSha256) {
     stage = 'Better Auth owner binding';
@@ -223,7 +222,7 @@ try {
     host,
     hostId: hash(machineId),
     writer: { containerId, image, identity, authMode, quadletSha256, settingsSha256, ownerBindingSha256 },
-    database: { clusterId, schemaFingerprint },
+    database: { clusterId, databaseOid: databaseEvidence.databaseOid },
     managementConnector,
     publicationGate,
   }));

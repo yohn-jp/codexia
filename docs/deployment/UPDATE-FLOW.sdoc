@@ -18,7 +18,7 @@ STATEMENT: >>>
 
 **種別: 正本・規範的設計。** 通常互換更新R8はVMローカルを先行完成させる。運用者が認定済みmain成果物の候補を選択・承認し、共通Preflight・互換性検査・host lock・backup・公開gate・rollbackを実行する。将来のActions起動アダプターでも処理を再実装しない。
 
-R8のBackend/DB更新はConsole設定済みのVM内backup実行主体を用い、GitHubへ資格・復号鍵を渡さない。保存先が未設定と実観測できた場合に限り、その更新Planへの明示省略を承認できる。自動承認不可、host lock下で再観測し、設定済みの失敗・不明を省略へ置換しない。既存journal・配備記録に復元点なしを記録する。破壊的DB操作・API epoch更新の省略は不可。
+R8のBackend/DB更新はConsole設定済みのVM内backup実行主体を用い、GitHubへ資格・復号鍵を渡さない。保存先が未設定と実観測できた場合に限り、その更新Planへの明示省略を承認できる。自動承認不可、host lock下で再観測し、設定済みの失敗・不明を省略へ置換しない。既存journal・配備記録に復元点なしを記録する。破壊的DB操作も保存先の未設定を実観測した場合は、具体的なDB差分とデータ喪失・復元不能のリスクを提示し、既存のDB変更承認に加えて明示省略を承認できる。API epoch更新には引き続き事前保全を要求する。
 
 [LINK: DOC-VERIFICATION-CI-CD, CI/CD 規範]、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment]、[LINK: DOC-DEPLOYMENT-IAC, IaC]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] を補完し、独立した release authority を追加しない。
 <<<
@@ -52,11 +52,11 @@ MID: 8623941315bad5d9516a7f7d52b7607d
 STATEMENT: >>>
 | 変更 | 通常の自動更新 | 判定と責務 |
 | --- | --- | --- |
-| API 内部処理、Core read model、許可済み module のコード追加 | **許可** | Full digest、同一 API epoch、schema fingerprint、persistence format、auth schema 互換 |
+| API 内部処理、Core read model、許可済み module のコード追加 | **許可** | Full digest、同一 API epoch、candidate schema source identity、persistence format、auth schema 互換 |
 | 稼働中と同一 digest の再適用 | **安全な no-op** | image identity・release record・readiness を検証し、無条件の再起動を行わない |
 | 静的 UI のみの変更 | Frontendだけを更新し、Backendの切替・再起動やDB変更は行わない | 稼働 API epoch と Access / route の preflight を確認 |
-| アプリschema・認証schemaの物理差分／未済の意味変換 | **別承認の通常更新** | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, DB移行承認] |
-| 宣言的SQLの書式・コメントだけの差 | **通常更新** | 物理step・認証catalog差がないことを検証し、DDLを実行せず受領印だけを更新する |
+| 実DBから最新宣言への物理差分／実データ条件から必要と判断された意味変換 | **別承認の通常更新** | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, DB移行承認] |
+| 宣言的SQLの書式・コメントだけの差 | **通常更新** | 実DBから最新宣言へのplanが空であることを確認し、DB変更を行わない |
 | API epoch の正方向更新 | **別承認の通常更新** | [LINK: DOC-DEPLOYMENT-UPDATE-FLOW-api-epoch-step, API epochの更新] に従う。承認のない通常更新は無変更停止 |
 | 基準版より前からの更新・逆行するAPI epoch差 / persistence format の変更 | **禁止** | 無変更停止。必要な非互換移行は別途仕様・承認が必要。初回導入用の [LINK: DOC-ARCHITECTURE-API-CONTRACT-操作の追加変更廃止, API 契約是正] は既存稼働環境の更新許可ではない |
 | 再構築可能な cache/model データ | **条件付き** | 派生データとして再作成可能で、Core 執筆の妨げにならないこと |
@@ -75,9 +75,9 @@ TITLE: API epochの更新
 [TEXT]
 MID: 8a1d5e0c47b94a2f9d3e6c1b5f72a804
 STATEMENT: >>>
-基準版（API epoch 8）以降の正方向API epoch更新はR8の独立した変更軸であり、中間版の配備を要求しない。対象host・DB・Owner・同じpersistence format・旧新認定成果物・公開整合を照合し、実schemaの差分と必要な意味変換がある場合だけ [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 移行承認] を適用する。承認 `api-epoch-upgrade` は対象、旧新artifact、必要な操作を含むDeployment planへ束縛する。更新前backupは省略できない。epochだけの変更ではDDLを実行しない。
+基準版（API epoch 8）以降の正方向API epoch更新はR8の独立した変更軸であり、中間版の配備を要求しない。対象host・DB・Owner・同じpersistence format・保持された旧実稼働identity・現認定候補成果物・公開整合を照合し、実schemaの差分と必要な意味変換がある場合だけ [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 移行承認] を適用する。承認 `api-epoch-upgrade` は対象、旧実稼働identity・現認定候補artifact、必要な操作を含むDeployment planへ束縛する。更新前backupの省略は、実観測で未設定かつ復元不能リスクを含む同じplanへの明示承認がある場合に限る。設定済み失敗・不明では停止する。epochだけの変更ではDDLを実行しない。
 
-epoch変更では公開gateを閉じ、writer停止・保全・必要なDB移行後、認定候補Backendのreadinessを確認してからFrontendを公開し、整合が揃ってgateを開く。既存journalと旧認定release・backupを保持し、DB確定後または新版Frontend公開後は旧writerを起動しない。認証設定との同時epoch変更は不可。中断・再開は[LINK: DOC-DEPLOYMENT-UPDATE-FLOW-中断とロールバック, 中断とロールバック]、正規recoverの清掃後にbackup executorは確定releaseへ追従する。
+epoch変更では公開gateを閉じ、writer停止・保全・必要なDB移行後、認定候補Backendのreadinessを確認してからFrontendを公開し、整合が揃ってgateを開く。既存journalと旧releaseの保護identity・backupを保持し、DB確定後または新版Frontend公開後は旧writerを起動しない。認証設定との同時epoch変更は不可。中断・再開は[LINK: DOC-DEPLOYMENT-UPDATE-FLOW-中断とロールバック, 中断とロールバック]、正規recoverの清掃後にbackup executorは確定releaseへ追従する。
 
 更新後、旧版のブラウザは再読込、iOSアプリは対応版への更新、MCPクライアントは再接続とツールの再取得が必要になる。GitHub Actions経由の配備はepoch差を拒否する。
 <<<
@@ -96,7 +96,7 @@ STATEMENT: >>>
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/update-2.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=update-2)
 
-移行後の writer quiesce は製品公開ゲートの listener/転送 service の閉鎖と API コンテナーの停止を確認する。基盤 Tunnel は管理接続のため稼働を維持する。明示承認された省略を除き、バックアップは host lock を保持した状態で PostgreSQL と history を対象に作成し、age 暗号化後の checksum と manifest を確認する。失敗したら候補を起動しない。オフ VM への転送は内側で 60 分を上限に強制終了され、外側の待機はその終了と失敗記録に要する時間を加えた 65 分とする。外側の待機が転送より先に尽きることはなく、省略の明示承認がない場合、受領印を確認できるまで候補を適用しない。
+移行後の writer quiesce は製品公開ゲートの listener/転送 service の閉鎖と API コンテナーの停止を確認する。基盤 Tunnel は管理接続のため稼働を維持する。明示承認された省略を除き、バックアップは host lock を保持した状態で PostgreSQL と history を対象に作成し、age 暗号化後の checksum と manifest を確認する。失敗したら候補を起動しない。オフ VM への転送は内側で 60 分を上限に強制終了され、外側の待機はその終了と失敗記録に要する時間を加えた 65 分とする。外側の待機が転送より先に尽きることはなく、省略の明示承認がない場合、承認済みplanの差分が実DBへ適用され、最新宣言との再planが空になるまで公開しない。
 
 以前のQuadletを戻すだけではDB復元にならない。DB変更のrollback・収束認定・heldからの再開条件は[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, DB移行承認] が所有する。保留は閉gate・停止API・既存journal・旧release・事前backup（許容された省略記録を含む）を再観測し、通常runで残差の再planと承認（適用可能なbackup省略の再承認を含む）を行う。
 

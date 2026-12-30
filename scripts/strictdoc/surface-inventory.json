@@ -797,11 +797,10 @@
         "backupInterface"
       ],
       "ids": [
-        "deploy/backup/backup.sh",
-        "deploy/backup/s3_transfer.py"
+        "deploy/backup/backup.sh"
       ],
       "disposition": "EVIDENCE_INSUFFICIENT",
-      "rationale": "Approved backup producer entrypoint. Source presence provides no run-bound backup receipt or isolated restore result.",
+      "rationale": "Restic producer entrypoint. Source presence provides no remote repository or isolated restore result.",
       "authority": [
         "docs/architecture/BACKUP-CONSOLE-CONTRACT.sdoc",
         "docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc"

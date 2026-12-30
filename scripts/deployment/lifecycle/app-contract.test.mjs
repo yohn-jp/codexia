@@ -427,8 +427,12 @@ switch (basename(process.argv[1])) {
       if (args.includes('restart') && process.env.INJECT_KILL) process.kill(process.ppid, 'SIGKILL');
     }
     break;
+  case 'psql':
+    console.log('f');
+    break;
   case 'podman':
-    if (args[0] === 'exec') {
+    if (args[0] === 'secret' && args[1] === 'inspect') console.log('c'.repeat(64));
+    else if (args[0] === 'exec') {
       if (args.includes('/app/update-identity.json')) console.log(${JSON.stringify(JSON.stringify(identity))});
       else process.exit(existsSync(attached) ? 0 : 1);
     } else if (args[0] === 'image') console.log('b'.repeat(64));
@@ -445,7 +449,7 @@ switch (basename(process.argv[1])) {
 `,
     { mode: 0o700 },
   );
-  await Promise.all(['sudo', 'systemctl', 'podman', 'curl', 'codexia-backup-control'].map(name => symlink(fake, join(bin, name))));
+  await Promise.all(['sudo', 'systemctl', 'podman', 'psql', 'curl', 'codexia-backup-control'].map(name => symlink(fake, join(bin, name))));
   const run = (args, extra = {}) =>
     spawnSync(process.execPath, [lifecycle, ...args], {
       encoding: 'utf8',

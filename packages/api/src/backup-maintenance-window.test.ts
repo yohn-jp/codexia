@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedBackupMaintenanceWindow, backupPolicySchema } from './backup-console-routes.js';
+import { allowedBackupDestination, allowedBackupMaintenanceWindow, backupPolicySchema } from './backup-console-routes.js';
 
 const destinations = [
-  { provider: 'aws-s3', region: 'us-east-1', bucket: 'codexia-fixture', prefix: 'backup', credentialModes: ['operator-role'] },
+  {
+    provider: 's3-compatible',
+    endpoint: 'https://backup.example.test',
+    region: 'us-east-1',
+    bucket: 'codexia-fixture',
+    prefix: 'backup',
+    credentialModes: ['operator-role'],
+  },
 ];
 
 function allowed(timeZone: string, day: number, start: string, at: string): boolean {
@@ -33,4 +40,37 @@ test('a repeated start time opens only at its first occurrence', () => {
 
 test('a skipped start time moves forward by the length of the gap', () => {
   assertInterval('America/New_York', 0, '02:30', '2026-03-08T07:30:00Z', '2026-03-08T08:30:00Z');
+});
+
+test('SFTP destinations require the policy host key, account, port and prefix', () => {
+  const hostKey = 'ssh-ed25519 ' + 'A'.repeat(43) + '=';
+  const otherHostKey = 'ssh-ed25519 ' + 'B'.repeat(43) + '=';
+  const policy = backupPolicySchema.parse({
+    destinations: [
+      {
+        provider: 'sftp',
+        host: 'backup.example.test',
+        port: 2222,
+        username: 'codexia',
+        hostKey,
+        prefix: 'codexia/restic',
+        credentialModes: ['sealed-sftp-key'],
+      },
+    ],
+  });
+  const destination = {
+    provider: 'sftp',
+    host: 'backup.example.test',
+    port: 2222,
+    username: 'codexia',
+    hostKey,
+    prefix: 'codexia/restic/repository',
+    credentialMode: 'sealed-sftp-key',
+    offVmPolicy: 'required',
+    schedule: 'disabled',
+  } as const;
+  assert.equal(allowedBackupDestination(destination, policy), true);
+  assert.equal(allowedBackupDestination({ ...destination, hostKey: otherHostKey }, policy), false);
+  assert.equal(allowedBackupDestination({ ...destination, port: 22 }, policy), false);
+  assert.equal(allowedBackupDestination({ ...destination, prefix: 'outside' }, policy), false);
 });

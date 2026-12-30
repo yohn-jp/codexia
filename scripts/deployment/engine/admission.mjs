@@ -121,7 +121,6 @@ export async function admitCertifiedDeployment({
   installed,
   expectedMainSha,
   deployedUiEpoch,
-  schemaChangeApproved = false,
   apiEpochUpgradeApproved = false,
   frontendOnly = false,
   frontend,
@@ -149,7 +148,6 @@ export async function admitCertifiedDeployment({
         expectedMainSha,
         deployedUiEpoch,
         context,
-        schemaChangeApproved,
         apiEpochUpgradeApproved,
       });
   } else {

@@ -358,7 +358,7 @@ export async function discoverReverseSurfaces({ repositoryRoot = DEFAULT_ROOT, b
   surfaces.push(...platform.surfaces);
   limitations.push(...platform.limitations);
 
-  const operationalFiles = ['deploy/backup/backup.sh', 'deploy/backup/s3_transfer.py'];
+  const operationalFiles = ['deploy/backup/backup.sh'];
   for (const file of operationalFiles) {
     try {
       await readRegularFile(path.join(root, file));

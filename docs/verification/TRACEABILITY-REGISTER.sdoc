@@ -111,7 +111,7 @@ STATEMENT: >>>
 | --- | --- |
 | packages/api/src/server.ts、persistence-routes.ts、Better Auth、各module HTTP contribution | 全 method+route、入力・出力DTO、拒否、エラー |
 | modules/mcp/src/tools/、module action manifest | 全tool名、effect、scope、input/output Schema |
-| packages/persistence-postgres/schema/、認証スキーマ | 全table/column/index/FK/trigger/roleと宣言的DDL・release binding |
+| packages/persistence-postgres/schema/、認証スキーマ | 全table/column/index/FK/trigger/role、candidate schema source identity、実DBから最新宣言へのplan |
 | app/src/ | 全画面・CTRL/CTA・状態・遷移・認可 |
 | ios/**/Sources/ | Native iOS SwiftUI view型とtransport入口。source declarationは実機・挙動の受入証拠ではない |
 | deploy/cloudflare/、deploy/ansible/ | IaC resource、playbook、inventory設定。宣言と実環境適用・収束の証拠を区別 |

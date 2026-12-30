@@ -1,17 +1,14 @@
 [
   {
     "id": "mcp-coauthor-mode",
-    "epoch": 13,
     "destructive": false
   },
   {
     "id": "mcp-resource-identifier",
-    "epoch": 15,
     "destructive": true
   },
   {
     "id": "mcp-project-delegation",
-    "epoch": 17,
     "destructive": true
   }
 ]

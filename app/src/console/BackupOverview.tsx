@@ -181,12 +181,15 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
                     required
                     maxLength={64}
                     pattern="[A-Za-z0-9_\-]{1,64}"
-                    readOnly={Boolean(unresolvedRun)}
-                    defaultValue={unresolvedRun ? manual.maintenanceWindowId : ''}
+                    readOnly={Boolean(unresolvedRun || active?.maintenanceWindow)}
+                    defaultValue={unresolvedRun ? manual.maintenanceWindowId : (active?.maintenanceWindow?.id ?? '')}
                   />
                 </label>
                 <p className={styles.hint}>
-                  運用担当者が指定した ID を使用します。バックアップ中は執筆・閲覧 API と接続経路が一時停止します。
+                  {active?.maintenanceWindow
+                    ? `承認済み: ${active.maintenanceWindow.timeZone} ${active.maintenanceWindow.start} から ${active.maintenanceWindow.durationMinutes} 分。`
+                    : '運用担当者が指定した ID を使用します。'}{' '}
+                  バックアップ中は執筆・閲覧 API と接続経路が一時停止します。
                 </p>
                 <label className={styles.check}>
                   <CheckInput name="confirmed" type="checkbox" required /> 一時停止の影響を確認した

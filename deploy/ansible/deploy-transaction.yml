@@ -60,9 +60,14 @@
 - name: Recognize a held schema change as the installed release
   # The interrupted transaction stopped the writer on purpose. The regular prior Quadlet and the certified prior image it
   # retained stand in for the running container; lifecycle.mjs re-proves the journal, database and backup under the lock.
+  # Recovery can already have proved and cleaned a committed transaction; a stale held input is then not live state.
   ansible.builtin.set_fact:
-    codexia_held: "{{ codexia_expected_held_schema_change is defined }}"
-    codexia_api_present: "{{ codexia_current_container_exists.rc == 0 or codexia_expected_held_schema_change is defined }}"
+    codexia_held: "{{ codexia_held_after_recovery }}"
+    codexia_api_present: "{{ codexia_current_container_exists.rc == 0 or (codexia_held_after_recovery | bool) }}"
+  vars:
+    codexia_held_after_recovery: >-
+      {{ codexia_expected_held_schema_change is defined and
+         'CLEANED_COMMITTED_TRANSACTION' not in (codexia_deploy_recovery.stdout_lines | default([])) }}
 
 - name: Install backup entrypoints on a clean API slot
   ansible.builtin.include_tasks: backup-helpers.yml
@@ -185,6 +190,14 @@
     - codexia_api_present | bool
     - not (codexia_held | bool)
 
+- name: Require a consumed held approval to identify the already committed candidate
+  ansible.builtin.assert:
+    that:
+      - codexia_api_present | bool
+      - codexia_current_api_image_name.stdout == codexia_image
+      - codexia_expected_schema_change.steps == 0
+  when: codexia_expected_held_schema_change is defined and not (codexia_held | bool)
+
 - name: Record the retained prior image of a held schema change
   ansible.builtin.set_fact:
     codexia_current_api_image_name:
@@ -200,18 +213,45 @@
     - codexia_api_present | bool
     - not (codexia_held | bool)
 
-- name: Read the certified identity of the retained prior image of a held schema change
-  ansible.builtin.command:
-    argv: [podman, run, --rm, --pull=never, --entrypoint, cat, "{{ codexia_current_api_image_name.stdout }}", /app/update-identity.json]
-  register: codexia_held_identity_result
-  changed_when: false
+- name: Observe the protected retained release record without running its image
+  ansible.builtin.stat:
+    path: "{{ home }}/.local/state/codexia-deploy/rollback-release.json"
+    follow: false
+  register: codexia_held_release_stat
   when: codexia_held | bool
 
-- name: Use the held prior release identity as the installed identity
-  # A skipped task would overwrite a registered result, so the held read has its own name.
+- name: Require the retained release record to be private and owned by the service account
+  ansible.builtin.assert:
+    that:
+      - codexia_held_release_stat.stat.isreg | default(false)
+      - not (codexia_held_release_stat.stat.islnk | default(false))
+      - codexia_held_release_stat.stat.pw_name == 'codexia'
+      - codexia_held_release_stat.stat.mode == '0600'
+  when: codexia_held | bool
+
+- name: Read the retained release record
+  ansible.builtin.slurp:
+    src: "{{ home }}/.local/state/codexia-deploy/rollback-release.json"
+  register: codexia_held_release_file
+  no_log: true
+  when: codexia_held | bool
+
+- name: Bind the retained identity to the protected Quadlet and Auth settings
+  ansible.builtin.assert:
+    that:
+      - codexia_held_record.format == 'codexia-push-deployment/v1'
+      - codexia_held_record.image == codexia_current_api_image_name.stdout
+      - codexia_held_record.authMode == 'better-auth'
+      - codexia_current_auth_settings_digests == [codexia_held_record.authSettingsSha256]
+      - codexia_held_record.identity.profile == 'full'
+  vars:
+    codexia_held_record: "{{ codexia_held_release_file.content | b64decode | from_json }}"
+  when: codexia_held | bool
+
+- name: Use the protected retained identity in candidate admission
   ansible.builtin.set_fact:
     codexia_current_identity_result:
-      stdout: "{{ codexia_held_identity_result.stdout }}"
+      stdout: "{{ (codexia_held_release_file.content | b64decode | from_json).identity | to_json }}"
   when: codexia_held | bool
 
 - name: Resolve the immutable GHCR digest of the running API image
@@ -222,10 +262,12 @@
       - inspect
       - --format
       - "{% raw %}{{json .RepoDigests}}{% endraw %}"
-      - "{{ codexia_current_api_image_name.stdout if (codexia_held | bool) else codexia_current_api_observation.stdout.split()[1] }}"
+      - "{{ codexia_current_api_observation.stdout.split()[1] }}"
   register: codexia_current_api_repo_digests
   changed_when: false
-  when: codexia_api_present | bool
+  when:
+    - codexia_api_present | bool
+    - not (codexia_held | bool)
 
 - name: Require one canonical immutable digest for the installed API image
   ansible.builtin.assert:
@@ -236,6 +278,7 @@
     codexia_installed_image_digests: "{{ codexia_current_api_repo_digests.stdout | from_json | select('match', codexia_image_pattern) | list }}"
   when:
     - codexia_api_present | bool
+    - not (codexia_held | bool)
     - not (codexia_lifecycle_fixture | default(false) | bool)
 
 - name: Require the exact immutable running image reference in the disposable registry
@@ -246,6 +289,7 @@
     fail_msg: The disposable API image reference is not bound to its exact immutable local registry digest.
   when:
     - codexia_api_present | bool
+    - not (codexia_held | bool)
     - codexia_lifecycle_fixture | default(false) | bool
 
 - name: Bind the admitted prior Quadlet digest to the running API image
@@ -254,7 +298,7 @@
       - codexia_current_api_unit_images | length == 1
       - codexia_current_api_unit_images[0] is match(codexia_image_pattern)
       - codexia_current_api_unit_images[0] == codexia_current_api_image_name.stdout
-      - codexia_lifecycle_fixture | default(false) | bool or codexia_current_api_unit_images[0] in (codexia_current_api_repo_digests.stdout | from_json)
+      - (codexia_held | bool) or (codexia_lifecycle_fixture | default(false) | bool) or codexia_current_api_unit_images[0] in (codexia_current_api_repo_digests.stdout | from_json)
     fail_msg: A deployment must retain the exact admitted running API image in the regular prior Quadlet for rollback.
   when: codexia_api_present | bool
 
@@ -263,7 +307,9 @@
   ansible.builtin.assert:
     that:
       - (codexia_expected_prior_image == '' and not (codexia_api_present | bool)) or
-        (codexia_expected_prior_image != '' and codexia_api_present | bool and codexia_expected_prior_image in (codexia_current_api_repo_digests.stdout | from_json))
+        (codexia_expected_prior_image != '' and codexia_api_present | bool and codexia_expected_prior_image == codexia_current_api_image_name.stdout) or
+        (codexia_expected_held_schema_change is defined and not (codexia_held | bool) and
+         codexia_expected_prior_image == codexia_expected_held_schema_change.prior)
     fail_msg: The running API is not the release that the approved deployment plan observed.
   when: codexia_expected_prior_image is defined
 
@@ -272,10 +318,9 @@
     argv: >-
       {{
         ['node', repo_root + '/scripts/deployment/admission/validate.mjs', '--admit', codexia_deployment_certificate_file,
-         {'image': (codexia_current_api_repo_digests.stdout | from_json | select('match', codexia_image_pattern) | list | first),
+         {'image': codexia_current_api_unit_images[0],
           'identity': (codexia_current_identity_result.stdout | from_json)} | to_json | b64encode,
          codexia_verified_main_sha, codexia_deployed_ui_epoch | string]
-        + (['database-schema-change'] if codexia_expected_schema_change is defined else [])
         + (['api-epoch-upgrade'] if (codexia_api_epoch_upgrade_approved | default(false) | bool) else [])
       }}
   delegate_to: localhost
@@ -293,32 +338,29 @@
     - codexia_api_present | bool
     - not (codexia_lifecycle_fixture | default(false) | bool)
 
-- name: Require the approved schema plan to describe exactly this installed and candidate release
+- name: Require the approved schema plan to match the live catalog and candidate schema
   ansible.builtin.assert:
     that:
-      - codexia_expected_schema_change is mapping
+      - (codexia_expected_schema_change | default(none)) is mapping
       - codexia_expected_schema_change.steps is integer
       - codexia_expected_schema_change.destructive is boolean
-      - not (codexia_expected_schema_change.destructive and (codexia_backup_omission_approved | default(false) | bool))
-      # DDL is applied only under the explicit approval; a plan without steps is a receipt update after verification.
+      # DDL is applied only under explicit approval. A zero-step plan still binds the observed catalog.
       - (codexia_expected_schema_change.steps > 0) == (codexia_database_schema_change_approved | default(false) | bool)
       - codexia_expected_schema_change.planDigest is match('^sha256:[a-f0-9]{64}$')
       - codexia_expected_schema_change.stepsDigest is match('^sha256:[a-f0-9]{64}$')
-      - codexia_expected_schema_change.from == codexia_current_identity.migrationFingerprint
+      - codexia_expected_schema_change.from is match('^sha256:[a-f0-9]{64}$')
       - codexia_expected_schema_change.target == codexia_candidate_identity.migrationFingerprint
-      - codexia_current_identity.migrationFingerprint != codexia_candidate_identity.migrationFingerprint or codexia_expected_schema_change.steps > 0 or (codexia_held | bool)
-    fail_msg: The approved schema plan does not match the installed and candidate release.
+    fail_msg: >-
+      The approved schema plan does not match the live database and candidate schema, or the database schema changed without an approved plan.
   vars:
     codexia_candidate_identity: "{{ codexia_candidate_identity_file.content | b64decode | from_json }}"
     codexia_current_identity: "{{ codexia_current_identity_result.stdout | from_json }}"
   when:
     - codexia_api_present | bool
-    - codexia_expected_schema_change is defined
 
 - name: Refuse database or API compatibility changes during an image-only rollout
   ansible.builtin.assert:
     that:
-      - codexia_expected_schema_change is defined or codexia_candidate_identity.migrationFingerprint == codexia_current_identity.migrationFingerprint
       - >-
         codexia_candidate_identity.apiEpoch == codexia_current_identity.apiEpoch or
         ((codexia_api_epoch_upgrade_approved | default(false) | bool) and
@@ -484,7 +526,6 @@
           },
           'image': codexia_image,
           'identity': codexia_candidate_identity_file.content | b64decode | from_json,
-          'certificate': codexia_deployment_certificate_source.content | b64decode | from_json,
           'sourceSha': codexia_source_sha,
           'priorSourceSha': (codexia_current_identity_result.stdout | from_json).sourceSha if codexia_api_present | bool else codexia_source_sha,
           'production': not (codexia_lifecycle_fixture | default(false) | bool),
@@ -493,7 +534,8 @@
           'authSettingsFile': home + '/.config/codexia-auth/runtime-' + codexia_auth_settings_sha256 + '.env',
           'authSettingsDigest': codexia_auth_settings_sha256,
           'schemaChange': codexia_expected_schema_change | default(none),
-          'heldSchemaChange': codexia_expected_held_schema_change | default(none),
+          'authCatalogSha256': codexia_expected_auth_catalog_sha256 | default(none),
+          'heldSchemaChange': codexia_expected_held_schema_change if (codexia_held | bool) else none,
           'apiEpochUpgradeApproved': codexia_api_epoch_upgrade_approved | default(false) | bool,
           'deployedUiEpoch': codexia_deployed_ui_epoch,
           'backupOmissionApproved': codexia_backup_omission_approved | default(false) | bool,

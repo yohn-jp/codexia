@@ -123,6 +123,7 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       else if (blocker === 'destructive') {
         world.host.backupDestination = false;
         world.host.database.schemaPlan = {
+          ...world.host.database.schemaPlan,
           steps: 1,
           destructive: true,
           auth: true,
@@ -136,9 +137,10 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       const approvals = [];
       s.deps.ui.approve = async request => {
         approvals.push(request.id);
-        if (request.id !== 'cloudflare-r8') return false;
-        assert.ok(request.binding.deploymentPlanDigest);
-        return blocker !== 'backup';
+        if (!['public-protocol', 'r8', 'r8-without-backup'].includes(request.id)) return false;
+        if (request.id === 'public-protocol') assert.ok(request.binding.planDigest);
+        else assert.match(request.binding, /^[a-f0-9]{64}$/u);
+        return blocker !== 'backup' && (request.id !== 'r8-without-backup' || blocker === 'destructive');
       };
       s.deps.infrastructure = {
         prepare: async () => {},
@@ -160,14 +162,21 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
       };
       assert.equal(
         await runLocalBootstrap({ command: 'run', deps: s.deps }),
-        blocker === 'normal' ? EXIT.OK : EXIT.NEEDS_ACTION,
+        ['normal', 'destructive'].includes(blocker) ? EXIT.OK : EXIT.NEEDS_ACTION,
         s.notices.join('\n'),
       );
-      assert.deepEqual(approvals, blocker === 'changed' ? ['cloudflare-r8', 'r8-without-backup'] : ['cloudflare-r8']);
-      if (blocker === 'schema') assert.match(s.notices.join('\n'), /DBスキーマの変更計画を確認できません/u);
-      if (blocker === 'destructive') assert.match(s.notices.join('\n'), /破壊的DB変更には検証済みバックアップが必要/u);
+      assert.deepEqual(
+        approvals,
+        blocker === 'backup'
+          ? ['public-protocol']
+          : ['public-protocol', ['changed', 'destructive'].includes(blocker) ? 'r8-without-backup' : 'r8'],
+      );
+      if (blocker === 'destructive') {
+        assert.equal(s.calls()[0].vars.codexia_backup_omission_approved, true);
+        assert.equal(s.calls()[0].vars.codexia_database_schema_change_approved, true);
+      }
       assert.equal(s.readWorld().edge.ingressConverged, blocker !== 'backup');
-      assert.equal(s.calls().length, blocker === 'normal' ? 1 : 0);
+      assert.equal(s.calls().length, ['normal', 'destructive'].includes(blocker) ? 1 : 0);
       assert.equal(s.uploads.length, ['backup', 'changed'].includes(blocker) ? 0 : 1);
     } finally {
       s.cleanup();
@@ -324,7 +333,7 @@ for (const [steps, sameImage] of [
         fs.writeFileSync(path.join(s.state, 'deployed-release.json'), JSON.stringify({ image: candidate.image }));
       }
       const held = {
-        from: prior.identity.migrationFingerprint,
+        from: `sha256:${h('4')}`,
         target: candidate.identity.migrationFingerprint,
         image: candidate.image,
         priorImage: prior.image,
@@ -335,11 +344,10 @@ for (const [steps, sameImage] of [
       const observe = async () => {
         const world = await observeWorld();
         if (!s.calls().length) {
-          world.host.backend = { state: 'held', priorImage: prior.image };
+          world.host.backend = { state: 'held', priorImage: prior.image, identity: prior.identity };
           world.host.releaseCertificate = prior;
           world.host.transaction = { format: 'codexia-deploy-transaction/v2', phase: 'pending', sha256: h('5'), schemaChange: held };
           world.host.topology.systemUnits.gateState = 'closed';
-          if (steps === 0) world.host.database.schemaFingerprint = held.target;
           world.host.database.schemaPlan = {
             from: held.from,
             target: held.target,
@@ -350,7 +358,8 @@ for (const [steps, sameImage] of [
           };
           world.edge.backend = null;
         } else {
-          world.host.database.schemaFingerprint = held.target;
+          world.host.database.schemaPlan.from = held.target;
+          world.host.database.schemaPlan.steps = 0;
         }
         world.edge.frontend = release.admission.frontend.identity;
         world.edge.frontendArtifactDigest = release.admission.frontend.certifiedArchiveSha256;
@@ -644,7 +653,7 @@ test('R4 connector completion never advances on unknown or mismatched retained h
     [
       'wrong DB schema',
       ({ host }) => {
-        host.database.schemaFingerprint = `sha256:${'f'.repeat(64)}`;
+        host.database.schemaPlan = null;
       },
     ],
     [
@@ -805,7 +814,17 @@ for (const emptyAuthSchema of [false, true]) {
         authState: 'absent',
         clusterId: '123',
         databaseOid: '456',
-        schemaFingerprint: candidate.identity.migrationFingerprint,
+        schemaPlan: {
+          from: `sha256:${h('8')}`,
+          target: candidate.identity.migrationFingerprint,
+          steps: 0,
+          digest: `sha256:${h('7')}`,
+          stepsDigest: `sha256:${h('6')}`,
+          destructive: false,
+          auth: false,
+          changes: [],
+          operations: [],
+        },
         authoringEmpty: true,
         ...(emptyAuthSchema ? { emptyAuthSchema: true } : {}),
         bootstrapIntent: { image: candidate.image, clusterId: '123', databaseOid: '456' },
@@ -1135,7 +1154,15 @@ test('R5 only confirms the expected protected publication and the same installat
     },
     'different Auth catalog under schema plan': world => {
       world.host.database.authSchemaSha256 = `sha256:${h('f')}`;
-      world.host.database.schemaPlan = { auth: true, steps: 1 };
+      world.host.database.schemaPlan = {
+        from: `sha256:${h('1')}`,
+        target: `sha256:${h('2')}`,
+        steps: 1,
+        digest: `sha256:${h('3')}`,
+        stepsDigest: `sha256:${h('4')}`,
+        auth: true,
+        destructive: false,
+      };
     },
     'different DB OID': world => {
       world.host.database.databaseOid = '789';
@@ -2163,8 +2190,13 @@ test('public protocol: only a converged runtime may take the approved transition
   const s = scenario('r8');
   try {
     // converge the runtime first so that the plan is a no-op
+    let follows = 0;
+    s.deps.followBackupRelease = async () => {
+      follows += 1;
+    };
     s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.equal(follows, 1);
     const converge = deploy(s);
     s.deps.ui.approve = async () => assert.fail('a plan must not request approval to change the edge');
     assert.equal(await runLocalBootstrap({ command: 'plan', deps: s.deps }), EXIT.OK);
@@ -2192,10 +2224,7 @@ test('public protocol: only a converged runtime may take the approved transition
     // already enabled by observation: nothing is asked or applied again
     s.notices.length = 0;
     s.deps.ui.approve = async () => assert.fail('an enabled protocol is not re-approved');
-    let follows = 0;
-    s.deps.followBackupRelease = async () => {
-      follows += 1;
-    };
+    follows = 0;
     // A plan only reads; a converged run completes an executor switch that an interrupted rollout left behind.
     assert.equal(await runLocalBootstrap({ command: 'plan', deps: s.deps }), EXIT.OK);
     assert.equal(follows, 0);
