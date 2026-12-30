@@ -361,15 +361,16 @@ esac
 `,
   );
   const digest = createHash('sha256').update(source).digest('hex');
+  const schemaPlan = config.schemaChange
+    ? { steps: 1, destructive: false, ...config.schemaChange }
+    : { ...schema, target: identity.migrationFingerprint, steps: 0, destructive: false };
   return spawnSync('node', [recoveryScript.pathname, 'deploy'], {
     encoding: 'utf8',
     env: {
       ...target.env,
       CODEXIA_TEST_API_ACTIVE: 'true',
       CODEXIA_TEST_NATIVE_PLAN: JSON.stringify(
-        config.schemaChange
-          ? { digest: config.schemaChange.planDigest, from: config.schemaChange.from, target: config.schemaChange.target }
-          : null,
+        { ...schemaPlan, digest: schemaPlan.planDigest },
       ),
       ...env,
     },
@@ -387,6 +388,7 @@ esac
       admittedUnitSha256: createHash('sha256').update(previous.unit).digest('hex'),
       admittedUnitImage: target.env.CODEXIA_TEST_PREVIOUS_IMAGE,
       ...config,
+      schemaChange: schemaPlan,
     }),
   });
 }
@@ -475,7 +477,7 @@ test('recovery restores the prior helpers without depending on the defective can
       mock,
       readFileSync(mock, 'utf8').replace(
         '  *verify-auth-clients.js*)',
-        '  * plan) printf "plan %s\\n" "$CODEXIA_TEST_CANDIDATE_IMAGE" >>"$CODEXIA_TEST_LOG"; printf "%s\\n" "$CODEXIA_TEST_NATIVE_PLAN" ;;\n  *verify-auth-clients.js*)',
+        '  *" plan") printf "plan %s\\n" "$CODEXIA_TEST_CANDIDATE_IMAGE" >>"$CODEXIA_TEST_LOG"; printf "%s\\n" "$CODEXIA_TEST_NATIVE_PLAN" ;;\n  *verify-auth-clients.js*)',
       ),
     );
     const result = runRecovery({
@@ -483,7 +485,6 @@ test('recovery restores the prior helpers without depending on the defective can
       candidateImage: image,
       env: {
         ...proven.env,
-        CODEXIA_DISPOSABLE_HOST: 'base-integration',
         CODEXIA_TEST_NATIVE_PLAN: JSON.stringify({ digest: schema.planDigest, from: schema.from, target: schema.target }),
       },
     });
@@ -501,7 +502,7 @@ test('an update swaps the certified helpers under the host lock and a failed one
     [''],
     ['CODEXIA_TEST_DEPLOY_CHECK_FAIL'],
     ['CODEXIA_TEST_DEPLOY_BACKUP_FAIL'],
-    ['defective backup control', '#!/bin/sh\n[ "$1" = verify-clients ] || [ "$1" = deploy-check ] || exit 1\n'],
+    ['defective backup control', helperScript('candidate').replace('deploy-start) ', 'deploy-start) exit 1; ')],
   ]) {
     withUpdateFixture((target, installed) => {
       const deploy = runUpdate(target, { source, env: failing ? { [failing]: 'true' } : {} });

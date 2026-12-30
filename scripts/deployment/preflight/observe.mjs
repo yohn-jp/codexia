@@ -171,8 +171,7 @@ export function installedBackend(host) {
   if (backend?.state !== 'held' || host.transaction?.phase !== 'pending') return null;
   const held = heldChange(host.transaction);
   if (held?.priorImage !== backend.priorImage || !backend.identity) return null;
-  // The live DB plan decides remaining work, but the interrupted schema journal must still belong to this writer.
-  if (host.transaction.schemaChange && host.transaction.schemaChange.from !== backend.identity.migrationFingerprint) return null;
+  // The held journal binds the prior image; its from digest identifies the observed catalog, not the release.
   return { image: backend.priorImage, identity: backend.identity, authMode: 'better-auth' };
 }
 
@@ -585,18 +584,7 @@ export function planFromObservations({
   if (
     edge?.ingressConverged === false &&
     !changeAxes.includes('infrastructure') &&
-    !blockers.includes('unverified-bootstrap-publication') &&
-    !(
-      intent === 'update' &&
-      state.B === 'compatible' &&
-      state.F === 'compatible' &&
-      frontendAdmission === 'allowed' &&
-      changeAxes.includes('frontend') &&
-      !changeAxes.some(axis =>
-        ['api-epoch', 'auth-settings', 'oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'].includes(axis),
-      ) &&
-      blockers.includes('database-schema-plan-unverified')
-    )
+    !blockers.includes('unverified-bootstrap-publication')
   ) {
     blockers.push('unconverged-tunnel-ingress');
   }
