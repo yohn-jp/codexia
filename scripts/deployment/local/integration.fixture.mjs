@@ -18,6 +18,17 @@ export const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993,
 export const h = c => c.repeat(64);
 export const digest = c => `sha256:${c.repeat(64)}`;
 const schemaFingerprint = `sha256:${h('b')}`;
+const directSchemaPlan = {
+  from: `sha256:${h('8')}`,
+  target: schemaFingerprint,
+  steps: 0,
+  digest: `sha256:${h('7')}`,
+  stepsDigest: `sha256:${h('6')}`,
+  destructive: false,
+  auth: false,
+  changes: [],
+  operations: [],
+};
 export const schema = digest('c');
 export const installedImage = `ghcr.io/yohn-jp/codexia-backend@${digest('a')}`;
 export const identity = (sourceSha, extra = {}) => ({
@@ -67,7 +78,7 @@ if (stage === 'connector') {
 }
 if (stage === 'bootstrap') {
   world.host = { ...world.host, H: 'partial', topology: { hostReadyExceptConnector: true, ...world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } },
-    database: { ...world.host.database, state: 'initialized', clusterId: '123', schemaFingerprint, authSchemaSha256: ${JSON.stringify(schema)}, ownerBindingSha256: ${JSON.stringify(digest('d'))}, authState: 'pending' } };
+    database: { ...world.host.database, state: 'initialized', clusterId: '123', schemaPlan: ${JSON.stringify(directSchemaPlan)}, authSchemaSha256: ${JSON.stringify(schema)}, ownerBindingSha256: ${JSON.stringify(digest('d'))}, authState: 'pending' } };
   if (vars.codexia_expected_bootstrap_resume) {
     delete world.host.database.emptyAuthSchema;
     world.host.database.ownerBindingSha256 = null;
@@ -82,9 +93,9 @@ if (stage === 'deploy') {
   const certificate = JSON.parse(fs.readFileSync(vars.codexia_deployment_certificate_file, 'utf8'));
   if (world.host.database.schemaPlan && vars.codexia_database_schema_change_approved) {
     const change = vars.codexia_expected_schema_change;
-    if (change.from !== world.host.database.schemaFingerprint || change.target !== certificate.identity.migrationFingerprint) process.exit(7);
-    world.host.database.schemaFingerprint = change.target;
-    delete world.host.database.schemaPlan;
+    if (change.target !== certificate.identity.migrationFingerprint) process.exit(7);
+    world.host.database.schemaPlan = { ...world.host.database.schemaPlan,
+      from: change.target, target: change.target, steps: 0, destructive: false, auth: false };
   }
   world.host.backend = { state: 'running', writer: { image: certificate.image, identity: certificate.identity, authMode: 'better-auth' } };
   apiRuntime(true);
@@ -165,7 +176,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
   const database = {
     state: 'initialized',
     clusterId: '123',
-    schemaFingerprint,
+    schemaPlan: { ...directSchemaPlan },
     authState: 'ready',
     authSchemaSha256: schema,
     ownerBindingSha256: digest('d'),

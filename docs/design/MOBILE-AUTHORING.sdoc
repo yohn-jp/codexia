@@ -25,7 +25,7 @@ MID: 5fb78599c6cfcc2e7f54d49fa12a6bc7
 STATEMENT: >>>
 - 対応クライアントと提供範囲は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN-製品システム境界, 製品・システム境界]、執筆画面の実装は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-4-japanese-manuscript-editor, 日本語原稿のエディター]に従う。
 - ライブラリ、構成、執筆・読書、知識、提案確認、履歴、設定の間を移動するときは、[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-3-native-ui-and-navigation, ネイティブUIと画面遷移]に従う。
-- 作者・プロジェクト・文書・Revisionの識別、API認可、保存の受領確認、競合と復旧の意味はDesktopと共通にする。端末に独立したCoreやDBを置かず、端末とサーバーの分担は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-2-target-system-and-responsibilities, システム構成と責務]に従う。
+- 作者・プロジェクト・文書・Revisionの識別、API認可、保存の受領確認、競合と復旧の意味はDesktopと共通にする。端末に独立した業務Coreや確定正本を置かず、端末とサーバーの分担は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-2-target-system-and-responsibilities, システム構成と責務]に従う。
 <<<
 
 [[/SECTION]]
@@ -44,7 +44,9 @@ STATEMENT: >>>
 | 参照シートの開閉 | 原稿の編集面・下書き・取り消し履歴を維持する。別文書へ移る前にローカル下書き保護のguardを実行する |
 | 保存 | 端末内で保護するdraft、要求の送信、結果不明、競合、PostgreSQL receiptの確定を区別し、後から入力した内容を過去の成功に含めない |
 | バックグラウンド移行・強制終了 | OS終了前に送信が完了するとは仮定せず、ネイティブのjournalから復旧できるようにする |
-| 読書・組版 | Markdownの表示変更と本文への書き込みを分離する。TextKit 2の採用だけでは縦書き・ルビの品質を証明しない |
+| 読書・組版 | 縦書き・ルビを含む日本語小説の派生表示を提供し、Markdownの表示変更と本文への書き込みを分離する。TextKit 2の採用だけでは組版品質を証明しない |
+| オフライン利用 | 取得済み作品の閲覧・執筆・辞書参照・検索と、端末内で利用可能なAI支援を通信なしで行える。未取得資料と同期状態を明示する |
+| OS連携 | 執筆再開や資料取り込みなどをOS標準の操作から利用でき、原稿の保護・作者の識別を迂回しない |
 | 読書の拡大 | ピンチと操作ボタンで本文の表示倍率を変える。ダブルタップと長押しは端末標準の本文選択に残し、拡大に使わない |
 
 Dynamic Type、VoiceOver、安全領域、ソフト／ハードキーボード、ネイティブの戻る操作、IME、長文・長い構成名を実機で検証する。競合・応答喪失・401/403/409/412・アプリの強制終了は実APIと隔離DBで確認する。

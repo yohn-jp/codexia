@@ -264,7 +264,7 @@ def read_recovery_handoff(state_dir):
     require_fields(value["backup"], point)
     require_fields(value["target"], {
         "hostId": RAW_HASH, "clusterId": r"[1-9][0-9]{0,19}", "databaseOid": r"[1-9][0-9]{0,9}",
-        "ledgerSha256": RAW_HASH, "authSchemaSha256": "sha256:" + RAW_HASH,
+        "authSchemaSha256": "sha256:" + RAW_HASH,
         "ownerBindingSha256": "sha256:" + RAW_HASH, "settingsSha256": RAW_HASH, "secretSetSha256": RAW_HASH,
     })
     source, target = value["backup"], value["target"]
@@ -308,14 +308,6 @@ def sql(database, query):
 
 def json_sql(database, query):
     return json.loads(sql(database, query))
-
-
-def read_schema_fingerprint():
-    fingerprint = json_sql("codexia", """SELECT to_json(COALESCE(substring(
-        obj_description('public'::regnamespace, 'pg_namespace')
-        from '^codexia-schema:(sha256:[a-f0-9]{64})(?:;(?:app|full):sha256:[a-f0-9]{64};[a-z0-9,-]*)?$'), ''));""")
-    require(isinstance(fingerprint, str) and re.fullmatch(r"sha256:[a-f0-9]{64}", fingerprint))
-    return fingerprint
 
 
 def backup_destination_active():
@@ -365,7 +357,7 @@ def machine_identity():
 
 def assert_restored_target(record, database, host_id):
     target = record["target"]
-    require(target["hostId"] == host_id and target["ledgerSha256"] == digest(database["schemaFingerprint"]))
+    require(target["hostId"] == host_id)
     require(all(target[key] == database[key]
                 for key in ("clusterId", "databaseOid", "ownerBindingSha256", "settingsSha256")))
     require(target["authSchemaSha256"] == database["authSchemaSha256"])
@@ -419,7 +411,7 @@ def revocable_rows_query():
 
 
 def require_revocation_complete(state_dir, record, observe_live=True):
-    """Publication needs the restore evidence of this operation, database and release, and no revoked row left."""
+    """Publication needs this operation's restore evidence and no revoked row left."""
     found = read_protected_record(state_dir / f"restore-{record['operationId']}.json")
     require(found is not None)
     evidence = found[0]
@@ -431,9 +423,8 @@ def require_revocation_complete(state_dir, record, observe_live=True):
         "releaseImage": record["release"]["image"],
     }
     require(isinstance(evidence, dict) and evidence.keys() == bound.keys() |
-            {"quarantinedOid", "writerStoppedEvidenceSha256", "releaseLedger", "revoked", "retainedFingerprint"})
+            {"quarantinedOid", "writerStoppedEvidenceSha256", "revoked", "retainedFingerprint"})
     require(all(evidence[key] == value for key, value in bound.items()))
-    require(digest(evidence["releaseLedger"]) == record["target"]["ledgerSha256"])
     retained = evidence["retainedFingerprint"]
     require(isinstance(retained, str) and re.fullmatch(RAW_HASH, retained))
     if observe_live:
@@ -470,7 +461,6 @@ def verify_recovery_handoff(expected_digest, operation_id, image, source_sha, lo
     database = json_sql("codexia", """SELECT json_build_object('clusterId', system_identifier::text,
         'databaseOid', (SELECT oid::text FROM pg_database WHERE datname=current_database()))
         FROM pg_control_system();""")
-    database["schemaFingerprint"] = read_schema_fingerprint()
     database["authSchemaSha256"] = read_auth_schema_fingerprint(os.environ["CODEXIA_AUTH_SCHEMA_QUERY"])
     database.update(restored_owner_settings(home / ".config/codexia-auth"))
     assert_restored_target(record, database, machine_identity())
@@ -597,7 +587,7 @@ def authoring_empty():
 
 
 def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_query, auth_query, volume_layout,
-                     resume_clean=False, inspect_restored=False, held_from=None):
+                     resume_clean=False, inspect_restored=False):
     if not volumes["codexia-postgres"]:
         require(not containers["codexia-db"])
         return {"state": "absent", "authState": "absent"}
@@ -611,42 +601,22 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     if not cluster["appExists"]:
         return {"state": "missing", "authState": "absent", "clusterId": cluster["clusterId"]}
     db = json_sql("codexia", """SELECT json_build_object(
-        'schemaBindingExists', COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), 'standard public schema') <> 'standard public schema'
-          AND COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), '') !~ '^codexia-schema-migrating:',
         'authExists', EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_auth'),
         'managedSchemas', (SELECT count(*) FROM pg_namespace
-          WHERE nspname IN ('codexia_job_history','codexia_activity','codexia_speaker_state','codexia_backup')),
+          WHERE nspname IN ('codexia_job_history','codexia_activity','codexia_speaker_state')),
         'appRelations', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_toast' AND c.relkind IN ('r','p','v','m','f','S'))) ;""")
-    # A held schema change committed its steps without a receipt: the journal names the release it started from, and
-    # the certification of the same steps is what proves the database, not this observation.
-    interrupted = held_from is not None and not db["schemaBindingExists"] and db["appRelations"] > 0
-    if not db["schemaBindingExists"] and not interrupted:
-        require(not db["authExists"])
-        if db["appRelations"] == 0 and db["managedSchemas"] == 0:
-            pristine = {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
-            intent = state_dir / "owner-setup.intent"
-            if metadata(intent) is not None:
-                # A first installation that stopped before creating any object still binds the next one to its image.
-                image = private_text(intent).removesuffix("\n").split(":", 5)[-1]
-                require(re.fullmatch(full_image_pattern(), image))
-                pristine.update({"intentImage": image, "authoringEmpty": True})
-            return pristine
-        # An unbound database holding application objects is an interrupted first initialization, never a
-        # normal state. It is reported as such; only the recorded installation intent can resume it.
-        require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
-        result = {"state": "unconverged", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"],
-                  "authState": "absent"}
-        if (resume_clean and writer is None and not containers.get("codexia-api")
-                and all(metadata(state_dir / name) is None for name in (
-                    "owner-setup.installation", "owner-setup.promoted", "owner-setup.grant", "owner-setup.grant.pending"))):
-            intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
-            if intent is not None:
-                result["bootstrapIntent"] = intent
-        return result
-    schema_fingerprint = held_from if interrupted else read_schema_fingerprint()
+          WHERE n.nspname IN ('public','codexia_job_history','codexia_activity','codexia_speaker_state')
+            AND c.relkind IN ('r','p','v','m','f','S'))) ;""")
+    if db["appRelations"] == 0 and db["managedSchemas"] == 0 and not db["authExists"]:
+        pristine = {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
+        intent = state_dir / "owner-setup.intent"
+        if metadata(intent) is not None:
+            image = private_text(intent).removesuffix("\n").split(":", 5)[-1]
+            require(re.fullmatch(full_image_pattern(), image))
+            pristine.update({"intentImage": image, "authoringEmpty": True})
+        return pristine
     require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
-    result = {"state": "initialized", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"], "schemaFingerprint": schema_fingerprint,
+    result = {"state": "initialized", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"],
               "authState": "unknown", "authSchemaSha256": None, "ownerBindingSha256": None}
     if not db["authExists"]:
         result["authState"] = "legacy" if writer and writer.get("authMode") == "legacy" else "absent"
@@ -1000,8 +970,7 @@ def observe():
                                     resume_clean=not observe_restore and lock_handle is not None and transaction is None and
                                     backend.get("state") == "absent" and not residue and
                                     not containers["codexia-api"],
-                                    inspect_restored=observe_restore and clean_restore,
-                                    held_from=(transaction or {}).get("schemaChange", {}).get("from"))
+                                    inspect_restored=observe_restore and clean_restore)
         if setup_container is not None:
             backend = observe_setup_backend(setup_unit, setup_container, database)
         if database["state"] in ("missing", "absent"):

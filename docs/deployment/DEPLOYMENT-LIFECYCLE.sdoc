@@ -151,7 +151,7 @@ TITLE: 状態観測と入力契約
 [TEXT]
 MID: c0f0ed7fbaf09ce0cd6e5ec0ffb7ea9a
 STATEMENT: >>>
-所望状態は認定済みmainのFull Backend OCI digest・証明書・schema fingerprint・persistence format・API epoch・認証schema契約、対応するFull Frontendの検証済みarchive digest・producer/source identity・API epoch・公開OAuth設定で特定する。独立したcomponent versionの一致は互換条件ではない。既存exact-source/証拠再利用規則に従いmainとproducerを区別する。
+所望状態は認定済みmainのFull Backend OCI digest・証明書・candidate schema source identity・persistence format・API epoch・認証schema契約、対応するFull Frontendの検証済みarchive digest・producer/source identity・API epoch・公開OAuth設定で特定する。実DB状態は別途、catalogからcandidate宣言へのschema planとして観測する。独立したcomponent versionの一致は互換条件ではない。既存exact-source/証拠再利用規則に従いmainとproducerを区別する。
 
 変更前に以下の直交する軸を読取専用で観測する。各軸の状態は排他的に分類し、対象が存在しないことを確認した場合のみ未配備/未作成とする。観測不能・矛盾は不明として残す。通信失敗・Access拒否・確認済み旧形式・真の未配備を同一視しない。該当しない軸は理由を明示してN/Aとする。
 
@@ -159,7 +159,7 @@ STATEMENT: >>>
 | --- | --- | --- |
 | M 管理接続 | 未準備／到達・認証済み／異常・不明 | VM ID、OS、管理Tunnel/Access、SSH host key pin、操作者/rootless identity、必要なsudo |
 | H 基盤 | 未構築／canonicalな部分構築／canonicalで正常／drift・不明 | Podman/systemd/UID/GID、Volume/Network/Quadlet、DB container、host connector unit、公開ゲートと資格情報の一致 |
-| D データ | 未作成／新規空／既存互換／既存非互換／復旧対象が欠落／不明・破損 | DB cluster ID、logical DB、volume、role・schema binding・persistence、履歴・独立backup・復旧意図 |
+| D データ | 未作成／新規空／既存互換／既存非互換／復旧対象が欠落／不明・破損 | DB cluster ID、logical DB、volume、role・実DBから最新宣言へのschema plan・persistence、独立backup・復旧意図 |
 | A 認証 | 未構成／登録待ち／登録済みだがactivation未準備／登録済み・検証済み／確認済み旧認証方式／回復必要／不明 | Better Auth schema、owner/Passkey/client同一性、setup marker・grant状態、Secretの存在・一致 |
 | B Backend | clean未配備／setup-only／通常稼働・互換／通常稼働・非互換／停止・障害・残存状態／不明 | API container・unit・実digest・embedded identity・health、deployed-release/transaction記録 |
 | F Frontend | 未配備／稼働・互換／稼働・非互換（確認済み旧形式含む）／障害／不明 | Worker version・traffic、artifact identity・profile/epoch・公開OAuth設定、routeとAccess |
@@ -180,7 +180,7 @@ TITLE: 経路選択の優先順位
 [TEXT]
 MID: b26679332d975e86f00d8a7d95c826ab
 STATEMENT: >>>
-次の判定を上から順に適用し、最初に一致する経路を選ぶ。選択経路に必要な承認・証明が欠落する場合は無変更で停止する。中間経路の完了後は再観測して判定に戻る。新規installと既存環境の復旧意図は運用者が明示し、空に見える状態だけで選択しない。Dの「新規空」は未初期化のpristine状態を指す。schema/release binding初期化が完了したDBは原稿件数が0でも互換DBとして扱い、承認済みinstall intentとA/Tに基づき登録待ちを判定する。
+次の判定を上から順に適用し、最初に一致する経路を選ぶ。選択経路に必要な承認・証明が欠落する場合は無変更で停止する。中間経路の完了後は再観測して判定に戻る。新規installと既存環境の復旧意図は運用者が明示し、空に見える状態だけで選択しない。Dの「新規空」は未初期化のpristine状態を指す。schema planがゼロで初期化承認が記録されたDBは原稿件数が0でも初期化済みとして扱い、承認済みinstall intentとA/Tに基づき登録待ちを判定する。
 
 | 経路 | 条件（先行条件は除外済み） | 実行と遷移先 |
 | --- | --- | --- |
@@ -188,7 +188,7 @@ STATEMENT: >>>
 | R1 RESUME / RECOVER | Tに既知の未完了操作あり | 同一操作の記録・現状態を照合して再開または切戻し。未知記録はR0 |
 | R2 RESTORE | 既存環境の復旧意図があり必要な保存状態が欠落・故障 | 独立backup・外部秘密管理から復元。必要なら先に基盤構築するが初回owner発行は禁止 |
 | R3 MAINTENANCE | H drift、A回復必要、B/F障害、または R2 後の検証済み復元先（既存データ・認証の非互換はR0） | 明示的な基盤修復、通常deploy復旧、既存owner回復、または[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, Preflightで再照合した復元先の公開] |
-| R4 BOOTSTRAP | H未構築/部分構築、D未作成/新規空またはA未構成で、新規・既存採用・復旧の意図が確定。承認済みinstallでDの欠落を確認した場合は旧B/Aの残存より優先 | 必要なhost/secrets/base/auth-runtimeを収束。新規初期化を別承認。既存identity/schema binding/資格情報保持 |
+| R4 BOOTSTRAP | H未構築/部分構築、D未作成/新規空またはA未構成で、新規・既存採用・復旧の意図が確定。承認済みinstallでDの欠落を確認した場合は旧B/Aの残存より優先 | 必要なhost/secrets/base/auth-runtimeを収束。新規初期化を別承認。既存identity・実DB schema・資格情報を保持 |
 | R5 OWNER_SETUP | 承認済み新規installでA登録待ちまたはactivation未準備、あるいはB setup-only | 通常Frontendの認定済みFullアーカイブを必要時に先行配備。同じFull Backendのsetup-only APIと一回限りgrantで本人登録、client検証、保護されたactivation preparation。既存ownerを再発行しない |
 | R6 ACTIVATE | H/D/A検証済み、B clean未配備、F互換、復旧意図なし | VMローカルの共通Backend-only初回deploy。初回・DB使用・公開承認。純新規にbackup/restore不要。既存データ採用は `intent=adopt` と独立保全・同一性確認、`database-adoption`/`publication`承認、`ADOPT_EXISTING_CODEXIA_BACKEND`。DB初期化禁止 |
 | R7 廃止 | 選択禁止 | 旧番号を再利用しない。非互換または未配備Frontendで通常Admissionが成立しない場合はR0 |
@@ -241,7 +241,7 @@ MID: 5c7fa80f0d8bfa8c85f65d5540b558be
 STATEMENT: >>>
 初回配備、通常更新、独立復元後の公開では、導入済みBootstrapが選んだ最新の認定セットを配備目標とする。完了時と再実行時に、稼働中のBackendと実際に公開するFrontendがそれぞれ対象の認定成果物と一致することを確認する。互換性だけでは完了としない。以下の表は経路を選ぶために使う。
 
-候補B/Fは互いに互換であることが前提。H/D/Aの収束、承認・証明・Tの解決を先行する。setup-onlyはR5であり通常Bではない。「互換」は候補profile/API epochに対する状態で（API epochは同一、または承認の対象となる正方向更新）、DB schema binding/persistence/認証schema不一致、確認済み旧認証方式はR0で停止する。
+候補B/Fは互いに互換であることが前提。H/D/Aの収束、承認・証明・Tの解決を先行する。setup-onlyはR5であり通常Bではない。「互換」は候補profile/API epochに対する状態で（API epochは同一、または承認の対象となる正方向更新）。未承認の実DB schema差分、persistence/認証schema不一致、確認済み旧認証方式はR0で停止する。
 
 | Backend ＼ Frontend | 未配備 | 非互換・旧形式確定 | 互換 |
 | --- | --- | --- | --- |
@@ -268,7 +268,7 @@ MID: 6db3368fcec06708175627094973c024
 STATEMENT: >>>
 本番の実行系統は Bootstrap / Activation（R4・R5・R6）、Update（R8）、Recovery（R1・R2・R3）の三つとする。Preflightは共通の読取専用入口である。R7は廃止し、非互換releaseを実行する経路を持たない。
 
-API epoch、Full profile、schema fingerprint、persistence format、Better Auth schema、公開OAuth設定は独立に検証する。DBの物理差分・意味変換は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 宣言的移行と意味変換] に従いR8で承認付き収束する。正方向API epoch更新は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW-api-epoch-step, API epochの更新] に従う。逆行・永続化形式非互換の無承認更新は拒否し、専用executor、workflow、journalを追加しない。
+API epoch、Full profile、candidate schema source identity、persistence format、Better Auth schema、公開OAuth設定は独立に検証する。DBの物理差分・意味変換は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 宣言的移行と意味変換] に従いR8で承認付き収束する。正方向API epoch更新は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW-api-epoch-step, API epochの更新] に従う。逆行・永続化形式非互換の無承認更新は拒否し、専用executor、workflow、journalを追加しない。
 
 DBが真に不在で新規installが明示承認された場合はR4を利用する。DBの削除はBootstrapの責務ではなく、既存データを持つ環境の初期化・変換・復旧を暗黙に行わない。
 
@@ -322,7 +322,7 @@ STATEMENT: >>>
 
 新規owner登録は通常 `codexia-frontend` Worker、認定Full Frontend archive、canonical UI/Access/Tunnel経路のみを使う。R4後、R5の条件（新規install・owner登録待ち・通常writer不在）を確認し、ローカルから認定済みFrontendを配備・version/route/identityを検証してからsetup-only APIを限定公開する。専用setup Worker・別Frontendビルド・別Environment・別edge経路は禁止する。通常業務/OAuth/MCP APIはsetup-onlyで拒否し、public protocol bypassは通常runtime受入まで無効。Access/TLS/RP ID・登録キー・拒否経路を検証し本人へ引き渡す。登録後はprepare-activationでowner/clientを確認し、setup-onlyと公開gateを停止してclean slotに戻す。FrontendとUI経路を維持しR6は同じFull Backendを通常起動する。
 
-初回BackendはVMローカルの共通Backend handoffとAnsible deploy transactionだけで起動する。host lock、schema binding/Auth、単一writer、readiness、公開gateと外部経路を照合する。純新規には初回backup不要。既存採用は保全・同一性確認。失敗は共通復旧を使用しownerとデータを保持する。
+初回BackendはVMローカルの共通Backend handoffとAnsible deploy transactionだけで起動する。host lock、実DBから最新宣言へのschema plan/Auth、単一writer、readiness、公開gateと外部経路を照合する。純新規には初回backup不要。既存採用は保全・同一性確認。失敗は共通復旧を使用しownerとデータを保持する。
 <<<
 
 [[SECTION]]

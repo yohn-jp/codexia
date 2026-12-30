@@ -183,7 +183,19 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
         topology,
         backend,
         transaction: null,
-        database: { state: 'initialized', clusterId: installation.clusterId, schemaFingerprint, ...database },
+        database: {
+          state: 'initialized',
+          clusterId: installation.clusterId,
+          schemaPlan: {
+            from: `sha256:${'1'.repeat(64)}`,
+            target: schemaFingerprint,
+            steps: 0,
+            digest: `sha256:${'2'.repeat(64)}`,
+            stepsDigest: `sha256:${'3'.repeat(64)}`,
+            destructive: false,
+          },
+          ...database,
+        },
       },
       edge: {
         observedAt: at,
@@ -232,7 +244,7 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
   return { ...snapshots(observedAt), now, current: snapshots(now.toISOString()).plan, topology };
 }
 
-const schemaWithoutMarker = {
+const databaseWithoutAuthSchema = {
   authState: 'absent',
   authSchemaSha256: null,
   ownerBindingSha256: null,
@@ -263,10 +275,9 @@ const setupWithGrant = {
 };
 
 test('Preflight and R4 restart interrupted schema initialization only with exact installation intent and database approval', () => {
-  const input = observedSetup(schemaWithoutMarker);
+  const input = observedSetup(databaseWithoutAuthSchema);
   assert.deepEqual(input.plan.observation.bootstrapResume, {
     ...installation,
-    migrationFingerprint: schemaFingerprint,
   });
   assert.deepEqual(input.plan.requiredApprovals, ['bootstrap', 'database-initialization']);
   assert.deepEqual(input.plan.blockers, ['approval-required']);
@@ -297,11 +308,10 @@ test('Preflight and R4 restart interrupted schema initialization only with exact
 });
 
 test('R4 resumes an empty-auth checkpoint before connector installation, only if remaining host evidence is ready', () => {
-  const database = { ...schemaWithoutMarker, emptyAuthSchema: true, bootstrapIntent: installation, authSchemaSha256: schema };
+  const database = { ...databaseWithoutAuthSchema, emptyAuthSchema: true, bootstrapIntent: installation, authSchemaSha256: schema };
   const input = observedSetup(database, undefined, 'install', false, { H: 'partial', hostReadyExceptConnector: true });
   assert.deepEqual(input.plan.observation.bootstrapResume, {
     ...installation,
-    migrationFingerprint: schemaFingerprint,
     checkpoint: 'empty-auth-schema',
   });
   assert.equal(input.plan.candidateRoute, 'R4');
@@ -313,7 +323,12 @@ test('R4 resumes an empty-auth checkpoint before connector installation, only if
   });
   const incomplete = observedSetup(database, undefined, 'install', false, { H: 'partial', hostReadyExceptConnector: false });
   assert.equal(incomplete.plan.route, 'R0');
-  const dirty = observedSetup({ ...schemaWithoutMarker, emptyAuthSchema: false, authState: 'unknown', bootstrapIntent: installation });
+  const dirty = observedSetup({
+    ...databaseWithoutAuthSchema,
+    emptyAuthSchema: false,
+    authState: 'unknown',
+    bootstrapIntent: installation,
+  });
   assert.equal(dirty.plan.route, 'R0');
 });
 
@@ -324,18 +339,18 @@ test('Preflight stops at R0 when an initialized database lacks matching installa
     'different database OID': { ...installation, databaseOid: '999' },
     'different image digest': { ...installation, image: `${backendImage.slice(0, -1)}f` },
   })) {
-    const input = observedSetup({ ...schemaWithoutMarker, bootstrapIntent });
+    const input = observedSetup({ ...databaseWithoutAuthSchema, bootstrapIntent });
     assert.equal(input.plan.route, 'R0', checkpoint);
     assert.deepEqual(input.plan.blockers, ['state-or-intent-not-admitted'], checkpoint);
     assert.throws(() => admitBootstrap({ ...input, mode: 'bootstrap', initializeDatabase: true }), /does not admit/u);
   }
-  const adopting = observedSetup(schemaWithoutMarker, { state: 'absent' }, 'adopt');
+  const adopting = observedSetup(databaseWithoutAuthSchema, { state: 'absent' }, 'adopt');
   assert.equal(adopting.plan.route, 'R0');
   assert.deepEqual(adopting.plan.blockers, ['state-or-intent-not-admitted']);
-  const changedLedger = observedSetup({ ...schemaWithoutMarker, schemaFingerprint: `sha256:${'f'.repeat(64)}` });
-  assert.equal(changedLedger.plan.route, 'R0');
-  assert.ok(changedLedger.plan.blockers.includes('state-or-intent-not-admitted'));
-  assert.throws(() => admitBootstrap({ ...changedLedger, mode: 'bootstrap', initializeDatabase: true }), /does not admit/u);
+  const unplanned = observedSetup({ ...databaseWithoutAuthSchema, schemaPlan: null });
+  assert.equal(unplanned.plan.route, 'R0');
+  assert.ok(unplanned.plan.blockers.includes('database-schema-plan-unverified'));
+  assert.throws(() => admitBootstrap({ ...unplanned, mode: 'bootstrap', initializeDatabase: true }), /does not admit/u);
 });
 
 test('Preflight resumes an intact grant or staged setup API through newly approved R5 evidence', () => {

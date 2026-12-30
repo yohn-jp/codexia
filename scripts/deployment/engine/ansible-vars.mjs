@@ -59,6 +59,7 @@ export function deployAnsibleVariables({
   assert.ok(typeof priorImage === 'string', 'The approved prior release (empty for none) is required');
   const { mode, certificate } = admitted;
   assert.ok(certificateFile?.startsWith('/'), 'The certificate file must be absolute');
+  assert.ok(mode !== 'update' || schemaPlan !== null, 'Every update requires a direct live-database schema plan');
   const vars = {
     codexia_image: certificate.image,
     codexia_source_sha: certificate.producer.sourceSha,
@@ -73,8 +74,7 @@ export function deployAnsibleVariables({
     codexia_initial_install_approved: mode === 'activation' && flags.initialInstall === true,
     codexia_database_initialization_approved: mode === 'activation' && flags.databaseUse === true,
     codexia_database_adoption_approved: mode === 'adoption' && flags.databaseAdoption === true,
-    // The pending migration steps, bound by digest to the reviewed Deployment plan (updates only). Running them needs the
-    // explicit database-schema-change approval; a plan without steps only updates the receipt after verification.
+    // The pending migration steps are bound by digest to the reviewed Deployment plan.
     codexia_database_schema_change_approved: schemaPlan !== null && schemaPlan.steps > 0 && schemaChangeApproved === true,
     ...(schemaPlan === null
       ? {}
@@ -86,7 +86,6 @@ export function deployAnsibleVariables({
             steps: schemaPlan.steps,
             stepsDigest: schemaPlan.stepsDigest,
             destructive: schemaPlan.destructive,
-            receiptRequired: schemaPlan.receiptRequired === true,
           },
         }),
   };
@@ -99,9 +98,9 @@ export function deployAnsibleVariables({
     vars.codexia_api_epoch_upgrade_approved = true;
   }
   if (schemaPlan !== null) {
-    assert.equal(mode, 'update', 'Only an ordinary update applies an approved schema change');
     assert.equal(typeof schemaPlan.destructive, 'boolean', 'The schema plan destructive classification is required');
     assert.ok(Number.isSafeInteger(schemaPlan.steps) && schemaPlan.steps >= 0, 'The schema plan step count is required');
+    assert.ok(schemaPlan.steps === 0 || mode === 'update', 'Only an ordinary update applies an approved schema change');
     assert.ok(
       schemaPlan.steps === 0 || schemaChangeApproved === true,
       'A schema plan with steps needs the explicit database-schema-change approval',
@@ -115,7 +114,8 @@ export function deployAnsibleVariables({
     const sql = heldSchemaChange.from !== undefined;
     assert.ok(!sql || schemaPlan !== null, 'A held schema change resumes only with its re-planned residual change');
     assert.equal(heldSchemaChange.priorImage, priorImage, 'The held prior release must be the approved prior release');
-    if (sql) assert.equal(schemaPlan.from, heldSchemaChange.from, 'The residual plan must start from the held release');
+    // A committed migration changes the live catalog fingerprint. The held journal authenticates the interrupted
+    // operation; the newly approved plan is bound to the catalog observed now, including a corrected candidate.
     vars.codexia_expected_held_schema_change = {
       ...(sql && { from: heldSchemaChange.from, target: heldSchemaChange.target }),
       prior: heldSchemaChange.priorImage,

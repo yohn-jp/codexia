@@ -27,11 +27,10 @@ export {
   convergeBackupSchema,
   initializeFreshPostgresSchema,
   inspectPostgresSchema,
-  observePostgresSchemaReceipt,
+  observePostgresSchema,
   packagedSchemaFingerprint,
   planPostgresMigration,
   reconcilePostgresPrivileges,
-  verifyPostgresSchema,
 } from './schema.js';
 
 import type { Pool, PoolConfig } from 'pg';

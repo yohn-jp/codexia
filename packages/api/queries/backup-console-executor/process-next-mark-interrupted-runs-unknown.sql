@@ -1,0 +1,1 @@
+UPDATE codexia_backup.runs SET state = 'UNKNOWN', phase = 'recovery_required', reason_code = 'runner_recovery_unresolved', observed_at = clock_timestamp() WHERE kind IN ('manual', 'scheduled') AND state = 'RUNNING' AND phase <> 'starting'

@@ -1,0 +1,1 @@
+SELECT active_revision FROM codexia_backup.state

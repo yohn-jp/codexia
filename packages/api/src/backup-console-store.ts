@@ -1,6 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
+import { readQueryAsset } from './query-assets.js';
+
+const SQL_BACKUP_TRANSACTION_SELECT_STATEMENT = readQueryAsset('backup-console-store/backup-transaction-select-statement');
+const SQL_ENQUEUE_RUN_SELECT_OPERATIONS = readQueryAsset('backup-console/has-pending-operations');
+const SQL_ENQUEUE_RUN_SELECT_RUNS = readQueryAsset('backup-console/has-pending-runs');
+const SQL_ENQUEUE_RUN_INSERT_RUNS = readQueryAsset('backup-console-store/enqueue-run-insert-runs');
+const SQL_EXISTING_RUN_SELECT_RUNS = readQueryAsset('backup-console-store/existing-run-select-runs');
+const SQL_LIST_RUNS_SELECT_RUNS = readQueryAsset('backup-console-store/list-runs-select-runs');
+const SQL_LIST_RUNS_PAGE_AFTER_CURSOR = readQueryAsset('backup-console-store/list-runs-page-after-cursor');
+const SQL_RUN_SELECT_RUNS = readQueryAsset('backup-console-store/run-select-runs');
+const SQL_RECOVERY_SELECT_RESTORE_DRILLS = readQueryAsset('backup-console-store/recovery-select-restore-drills');
+const SQL_RECOVERY_SELECT_RUNS = readQueryAsset('backup-console-store/recovery-select-runs');
+const SQL_READ_STATE = readQueryAsset('backup-console-store/read-state');
+const SQL_READ_REVISION = readQueryAsset('backup-console-store/read-revision');
+const SQL_READ_OPERATION = readQueryAsset('backup-console-store/read-operation');
+const SQL_READ_CURRENT_PROBE = readQueryAsset('backup-console-store/read-current-probe');
+const SQL_STATUS = readQueryAsset('backup-console-store/status');
+const SQL_SAVE_CREDENTIAL = readQueryAsset('backup-console-store/save-credential');
+const SQL_SAVE_REVISION = readQueryAsset('backup-console-store/save-revision');
+const SQL_UPDATE_DRAFT_REVISION = readQueryAsset('backup-console-store/update-draft-revision');
+const SQL_INSERT_OPERATION = readQueryAsset('backup-console-store/insert-operation');
+const SQL_FIND_OPERATION_BY_REQUEST = readQueryAsset('backup-console-store/find-operation-by-request');
+
 interface BackupDestinationBase {
   prefix: string;
   offVmPolicy: 'required' | 'secondary';
@@ -98,14 +121,13 @@ export class BackupConsoleError extends Error {
 const unavailable = () => new BackupConsoleError(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
 const stale = () => new BackupConsoleError(412, 'BACKUP_REVISION_CHANGED');
 const conflict = (code: string) => new BackupConsoleError(409, code);
-const scope = 'codexia_backup.';
 const mutationLock = 66501;
 export const backupProbeLifetimeSeconds = 15 * 60;
 
 export async function backupTransaction<T>(client: PoolClient, action: () => Promise<T>): Promise<T> {
   await client.query('BEGIN');
   try {
-    await client.query('SELECT pg_advisory_xact_lock($1)', [mutationLock]);
+    await client.query(SQL_BACKUP_TRANSACTION_SELECT_STATEMENT, [mutationLock]);
     const result = await action();
     await client.query('COMMIT');
     return result;
@@ -118,10 +140,7 @@ export async function backupTransaction<T>(client: PoolClient, action: () => Pro
 export async function readBackupState(client: Pool | PoolClient): Promise<State> {
   const {
     rows: [state],
-  } = await client.query<State>(
-    `SELECT *, COALESCE(executor_seen_at > clock_timestamp() - interval '90 seconds', false) AS executor_live
-     FROM ${scope}state`,
-  );
+  } = await client.query<State>(SQL_READ_STATE);
   if (!state) throw unavailable();
   return state;
 }
@@ -130,26 +149,21 @@ export async function readBackupRevision(client: Pool | PoolClient, revision: nu
   if (revision === null) return null;
   const {
     rows: [result],
-  } = await client.query<BackupRevision>(`SELECT * FROM ${scope}revisions WHERE revision = $1`, [revision]);
+  } = await client.query<BackupRevision>(SQL_READ_REVISION, [revision]);
   return result ?? null;
 }
 
 export async function readBackupOperation(client: Pool | PoolClient, id: string) {
   const {
     rows: [result],
-  } = await client.query<BackupOperation>(`SELECT * FROM ${scope}operations WHERE id = $1`, [id]);
+  } = await client.query<BackupOperation>(SQL_READ_OPERATION, [id]);
   return result ?? null;
 }
 
 export async function readCurrentBackupProbe(client: PoolClient, id: string, revision: number) {
   const {
     rows: [operation],
-  } = await client.query<BackupOperation>(
-    `SELECT * FROM ${scope}operations
-     WHERE id = $1 AND kind = 'probe' AND state = 'PASSED' AND revision = $2
-       AND observed_at > clock_timestamp() - make_interval(secs => $3)`,
-    [id, revision, backupProbeLifetimeSeconds],
-  );
+  } = await client.query<BackupOperation>(SQL_READ_CURRENT_PROBE, [id, revision, backupProbeLifetimeSeconds]);
   return operation;
 }
 
@@ -248,24 +262,7 @@ export class BackupConsoleStore {
         last_verified_run: BackupRun | null;
         last_restore_drill: Record<string, unknown> | null;
       }
-    >(
-      `SELECT s.*, COALESCE(executor_seen_at > clock_timestamp() - interval '90 seconds', false) AS executor_live,
-         CASE WHEN o.id IS NOT NULL THEN jsonb_build_object(
-           'operationId', o.id, 'requestId', o.request_id, 'revision', o.revision, 'status', o.state,
-           'phase', o.kind, 'reasonCode', o.reason_code, 'observedAt', o.observed_at
-         ) END AS operation,
-         to_jsonb(manual_run) AS run,
-         (SELECT to_jsonb(r) FROM codexia_backup.runs r WHERE r.state = 'REMOTE_VERIFIED'
-          ORDER BY r.observed_at DESC LIMIT 1) AS last_verified_run,
-         (SELECT jsonb_build_object('runId', r.id, 'sourceSha', d.source_sha, 'manifestSha256', d.manifest_sha256,
-           'receiptSha256', d.receipt_sha256, 'observedAt', d.observed_at)
-          FROM codexia_backup.restore_drills d JOIN codexia_backup.runs r ON r.id = d.run_id
-          ORDER BY d.observed_at DESC LIMIT 1) AS last_restore_drill
-       FROM ${scope}state s
-       LEFT JOIN ${scope}operations o ON o.request_id = $1
-       LEFT JOIN ${scope}runs manual_run ON manual_run.request_id = $1 AND manual_run.kind = 'manual'`,
-      [requestId ?? null],
-    );
+    >(SQL_STATUS, [requestId ?? null]);
     if (!state) throw unavailable();
     if (requestId && !state.operation && !state.run) throw new BackupConsoleError(404, 'BACKUP_OPERATION_NOT_FOUND');
     return {
@@ -314,7 +311,7 @@ export class BackupConsoleStore {
       if (envelope) {
         credentialId = randomUUID();
         keyId = envelope.keyId;
-        await client.query(`INSERT INTO ${scope}credentials (id, envelope) VALUES ($1, $2)`, [credentialId, envelope]);
+        await client.query(SQL_SAVE_CREDENTIAL, [credentialId, envelope]);
       } else if (sameSealedTarget && previous) {
         credentialId = previous.credential_id;
         keyId = previous.key_id;
@@ -323,13 +320,8 @@ export class BackupConsoleStore {
         throw new BackupConsoleError(422, 'BACKUP_CREDENTIAL_REQUIRED');
       }
       const revision = expected + 1;
-      await client.query(`INSERT INTO ${scope}revisions (revision, destination, credential_id, key_id) VALUES ($1, $2, $3, $4)`, [
-        revision,
-        destination,
-        credentialId,
-        keyId,
-      ]);
-      await client.query(`UPDATE ${scope}state SET draft_revision = $1`, [revision]);
+      await client.query(SQL_SAVE_REVISION, [revision, destination, credentialId, keyId]);
+      await client.query(SQL_UPDATE_DRAFT_REVISION, [revision]);
       return this.config(client);
     });
   }
@@ -351,18 +343,12 @@ export class BackupConsoleStore {
       const settings = await readBackupRevision(client, state.active_revision);
       if (!settings) throw conflict('BACKUP_DESTINATION_MISSING');
       if (!state.active_usable || state.active_health !== 'ready') throw conflict('BACKUP_DESTINATION_UNAVAILABLE');
-      const { rowCount: operationCount } = await client.query(
-        "SELECT 1 FROM codexia_backup.operations WHERE state IN ('QUEUED', 'RUNNING')",
-      );
-      const { rowCount: runCount } = await client.query("SELECT 1 FROM codexia_backup.runs WHERE state IN ('QUEUED', 'RUNNING')");
+      const { rowCount: operationCount } = await client.query(SQL_ENQUEUE_RUN_SELECT_OPERATIONS);
+      const { rowCount: runCount } = await client.query(SQL_ENQUEUE_RUN_SELECT_RUNS);
       if (operationCount || runCount) throw conflict('BACKUP_OPERATION_IN_PROGRESS');
       const {
         rows: [run],
-      } = await client.query<BackupRun>(
-        `INSERT INTO codexia_backup.runs (id, request_id, kind, revision, maintenance_window_id)
-         VALUES ($1, $2, 'manual', $3, $4) RETURNING *`,
-        [randomUUID(), requestId, state.active_revision, maintenanceWindowId],
-      );
+      } = await client.query<BackupRun>(SQL_ENQUEUE_RUN_INSERT_RUNS, [randomUUID(), requestId, state.active_revision, maintenanceWindowId]);
       if (!run) throw unavailable();
       return run;
     });
@@ -371,7 +357,7 @@ export class BackupConsoleStore {
   async existingRun(requestId: string, maintenanceWindowId: string, client: Pool | PoolClient = this.pool) {
     const {
       rows: [existing],
-    } = await client.query<BackupRun>('SELECT * FROM codexia_backup.runs WHERE request_id = $1', [requestId]);
+    } = await client.query<BackupRun>(SQL_EXISTING_RUN_SELECT_RUNS, [requestId]);
     if (existing && (existing.kind !== 'manual' || existing.maintenance_window_id !== maintenanceWindowId))
       throw conflict('BACKUP_REQUEST_REUSED');
     return existing ?? null;
@@ -379,17 +365,10 @@ export class BackupConsoleStore {
 
   async listRuns(cursor?: string, limit = 50) {
     if (cursor) {
-      const { rowCount } = await this.pool.query('SELECT 1 FROM codexia_backup.runs WHERE id = $1', [cursor]);
+      const { rowCount } = await this.pool.query(SQL_LIST_RUNS_SELECT_RUNS, [cursor]);
       if (!rowCount) throw new BackupConsoleError(422, 'BACKUP_CURSOR_INVALID');
     }
-    const { rows } = await this.pool.query<BackupRun>(
-      `SELECT run.* FROM codexia_backup.runs run
-       WHERE $1::uuid IS NULL OR (run.created_at, run.id) < (
-         SELECT anchor.created_at, anchor.id FROM codexia_backup.runs anchor WHERE anchor.id = $1
-       )
-       ORDER BY run.created_at DESC, run.id DESC LIMIT $2`,
-      [cursor ?? null, limit + 1],
-    );
+    const { rows } = await this.pool.query<BackupRun>(SQL_LIST_RUNS_PAGE_AFTER_CURSOR, [cursor ?? null, limit + 1]);
     const page = rows.slice(0, limit);
     return { runs: page.map(viewRun), nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null };
   }
@@ -397,7 +376,7 @@ export class BackupConsoleStore {
   async run(id: string) {
     const {
       rows: [run],
-    } = await this.pool.query<BackupRun>('SELECT * FROM codexia_backup.runs WHERE id = $1', [id]);
+    } = await this.pool.query<BackupRun>(SQL_RUN_SELECT_RUNS, [id]);
     if (!run) throw new BackupConsoleError(404, 'BACKUP_RUN_NOT_FOUND');
     return viewRun(run);
   }
@@ -412,14 +391,11 @@ export class BackupConsoleStore {
       receipt_sha256: string;
       observed_at: Date;
       api_ready: boolean;
-    }>(
-      `SELECT run_id, source_sha, manifest_sha256, receipt_sha256, observed_at, api_ready FROM codexia_backup.restore_drills
-       ORDER BY observed_at DESC LIMIT 1`,
-    );
+    }>(SQL_RECOVERY_SELECT_RESTORE_DRILLS);
     const {
       rows: [latest],
     } = await this.pool.query<{ id: string; source_sha: string | null; manifest_sha256: string | null; observed_at: Date }>(
-      "SELECT id, source_sha, manifest_sha256, observed_at FROM codexia_backup.runs WHERE state = 'REMOTE_VERIFIED' ORDER BY observed_at DESC LIMIT 1",
+      SQL_RECOVERY_SELECT_RUNS,
     );
     const evidence = drill
       ? {
@@ -480,7 +456,7 @@ export class BackupConsoleStore {
       if (kind === 'disable' && settings.destination.offVmPolicy === 'required') {
         throw conflict('BACKUP_REQUIRED_PROTECTION');
       }
-      const { rowCount: runCount } = await client.query("SELECT 1 FROM codexia_backup.runs WHERE state IN ('QUEUED', 'RUNNING')");
+      const { rowCount: runCount } = await client.query(SQL_ENQUEUE_RUN_SELECT_RUNS);
       if (runCount) throw conflict('BACKUP_OPERATION_IN_PROGRESS');
       if (!state.executor_live) throw new BackupConsoleError(503, 'BACKUP_EXECUTOR_UNAVAILABLE');
       if (
@@ -491,15 +467,11 @@ export class BackupConsoleStore {
       ) {
         throw conflict('BACKUP_CREDENTIAL_UNAVAILABLE');
       }
-      const { rowCount } = await client.query(`SELECT 1 FROM ${scope}operations WHERE state IN ('QUEUED', 'RUNNING')`);
+      const { rowCount } = await client.query(SQL_ENQUEUE_RUN_SELECT_OPERATIONS);
       if (rowCount) throw conflict('BACKUP_OPERATION_IN_PROGRESS');
       const {
         rows: [operation],
-      } = await client.query<BackupOperation>(
-        `INSERT INTO ${scope}operations (id, request_id, kind, revision, probe_id)
-         VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-        [randomUUID(), requestId, kind, revision, probeId ?? null],
-      );
+      } = await client.query<BackupOperation>(SQL_INSERT_OPERATION, [randomUUID(), requestId, kind, revision, probeId ?? null]);
       if (!operation) throw unavailable();
       return operation;
     });
@@ -508,7 +480,7 @@ export class BackupConsoleStore {
   private async request(requestId: string, client: Pool | PoolClient = this.pool) {
     const {
       rows: [result],
-    } = await client.query<BackupOperation>(`SELECT * FROM ${scope}operations WHERE request_id = $1`, [requestId]);
+    } = await client.query<BackupOperation>(SQL_FIND_OPERATION_BY_REQUEST, [requestId]);
     return result ?? null;
   }
 

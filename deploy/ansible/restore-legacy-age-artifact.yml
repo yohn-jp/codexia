@@ -48,8 +48,6 @@
     that:
       - codexia_restore_candidate_image is string
       - codexia_restore_candidate_image is match(codexia_image_pattern)
-      - codexia_restore_candidate_ledger is string
-      - codexia_restore_candidate_ledger is match('^sha256:[a-f0-9]{64}$')
       - codexia_restore_candidate_settings is string
       - codexia_restore_candidate_settings is match('^/[^\r\n]+$')
       - codexia_restore_candidate_introspection_secret_file is string
@@ -57,7 +55,7 @@
       - codexia_restore_candidate_auth_secret_file is string
       - codexia_restore_candidate_auth_secret_file is match('^/[^\r\n]+$')
   when: >-
-    codexia_restore_candidate_image is defined or codexia_restore_candidate_ledger is defined or
+    codexia_restore_candidate_image is defined or
     codexia_restore_candidate_settings is defined or codexia_restore_candidate_introspection_secret_file is defined or
     codexia_restore_candidate_auth_secret_file is defined
   delegate_to: localhost
@@ -67,7 +65,7 @@
   ansible.builtin.command:
     argv: >-
       {{ ['bash', repo_root + '/deploy/backup/backup.sh', 'drill', codexia_backup_directory, codexia_recovery_identity_file, '--approved']
-         + (['--candidate-full-image', codexia_restore_candidate_image, '--candidate-ledger', codexia_restore_candidate_ledger,
+         + (['--candidate-full-image', codexia_restore_candidate_image,
              '--candidate-api-ready', '--candidate-runtime-settings', codexia_restore_candidate_settings,
              '--candidate-introspection-secret-file', codexia_restore_candidate_introspection_secret_file,
              '--candidate-auth-secret-file', codexia_restore_candidate_auth_secret_file]
@@ -84,9 +82,6 @@
     that:
       - "'Isolated restore verified: database fingerprint matches' in codexia_restore_drill_result.stdout_lines"
       - codexia_restore_candidate_image is not defined or 'Isolated candidate API readiness verified' in codexia_restore_drill_result.stdout_lines
-      - >-
-        codexia_restore_candidate_image is not defined or
-        ('Isolated candidate ledger verified: ' ~ codexia_restore_candidate_ledger) in codexia_restore_drill_result.stdout_lines
     fail_msg: Isolated restore verification failed; production storage was not used.
   delegate_to: localhost
   become: false
@@ -136,7 +131,7 @@
       {{ {'format': 'codexia-restore-receipt/v1', 'checksumManifestSha256': (codexia_restore_manifest_lines[0].split(' ') | last),
            'databaseLogicalSha256': (codexia_restore_database_lines[0].split(' ') | last)}
          | combine({'readyImageDigest': (codexia_restore_candidate_image.split('@') | last),
-                    'verifiedLedger': codexia_restore_candidate_ledger} if codexia_restore_candidate_image is defined else {})
+                    'directSchemaDiffVerified': true} if codexia_restore_candidate_image is defined else {})
          | to_json }}
     mode: '0600'
     force: false

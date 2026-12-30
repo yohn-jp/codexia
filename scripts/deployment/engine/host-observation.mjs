@@ -93,7 +93,7 @@ export async function observeLifecycleHost({
 
 /**
  * Read-only migration planning for a compatible update (`schema-plan.yml`). Only the digests of the pending and of all
- * steps and the two release bindings return, so the Deployment plan binds exactly what apply runs. `held` is what the
+ * steps and the transient catalog fingerprint return, so the Deployment plan binds exactly what apply runs. `held` is what the
  * retained journal records of an interrupted migration.
  */
 export async function planLifecycleSchema({
@@ -102,8 +102,6 @@ export async function planLifecycleSchema({
   scratchRoot,
   environment,
   candidateImage,
-  installed = null,
-  held = null,
   sourceAuth,
   lockHolderPid = null,
   onProgress = null,
@@ -121,9 +119,7 @@ export async function planLifecycleSchema({
       JSON.stringify({
         codexia_schema_plan_file: out,
         codexia_schema_plan_candidate_image: candidateImage,
-        codexia_schema_plan_installed: installed,
         ...(sourceAuth && { codexia_schema_plan_source_auth: sourceAuth }),
-        ...(held && { codexia_schema_plan_held: held }),
         ...(lockHolderPid ? { codexia_host_lock_holder_pid: lockHolderPid } : {}),
       }),
       { mode: 0o600, flag: 'wx' },
@@ -143,7 +139,7 @@ export async function planLifecycleSchema({
     assert.equal(typeof plan.auth, 'boolean', 'The schema plan does not say whether the auth schema changes');
     assert.match(plan.stepsDigest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The saved schema plan has no valid steps digest');
     assert.equal(typeof plan.destructive, 'boolean', 'The schema plan does not say whether it contains a destructive change');
-    assert.equal(typeof plan.receiptRequired, 'boolean', 'The schema plan must report whether its receipt needs to be committed');
+    assert.match(plan.from ?? '', /^sha256:[a-f0-9]{64}$/u, 'The live database catalog fingerprint is missing');
     assert.deepEqual(plan.verifiedSourceAuth, sourceAuth);
     assert.ok(
       Array.isArray(plan.changes) && plan.changes.every(value => typeof value === 'string') && plan.changes.length === plan.steps,
@@ -162,7 +158,6 @@ export async function planLifecycleSchema({
       auth: plan.auth,
       stepsDigest: plan.stepsDigest,
       destructive: plan.destructive,
-      receiptRequired: plan.receiptRequired,
       changes: plan.changes,
       operations: plan.operations.map(({ schema, type, operation, path }) => ({ schema, type, operation, path })),
       ...(sourceAuth && { verifiedSourceAuth: plan.verifiedSourceAuth }),

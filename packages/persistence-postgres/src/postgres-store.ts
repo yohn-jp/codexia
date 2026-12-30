@@ -1,7 +1,14 @@
+import { readFileSync } from 'node:fs';
 import type { Persistence, PersistenceReader, PersistenceTransaction, ProjectId } from '@codexia/persistence-contracts';
 import { Pool, type PoolClient, type PoolConfig } from 'pg';
 import { databaseError, databaseUnavailable, validationError } from './persistence-errors.js';
 import { PostgresTransaction } from './postgres-transaction.js';
+
+const readQuery = (path: string) => readFileSync(new URL(`../queries/${path}.sql`, import.meta.url), 'utf8');
+const HEALTH_CHECK_SQL = readQuery('store/health-check');
+const FIND_UNPROVEN_SNAPSHOT_PROJECTS_SQL = readQuery('store/find-unproven-snapshot-projects');
+const STARTUP_MODE_SQL = readQuery('store/startup-mode');
+const SET_STATEMENT_TIMEOUT_SQL = readQuery('store/set-statement-timeout');
 
 function mapDatabaseError(error: unknown): never {
   throw databaseError(error);
@@ -38,7 +45,7 @@ export class PostgresPersistence implements Persistence {
   }
 
   async checkHealth(): Promise<void> {
-    await this.pool.query('SELECT 1');
+    await this.pool.query(HEALTH_CHECK_SQL);
   }
 
   async findUnprovenCurrentSnapshotProjectIds(
@@ -49,29 +56,18 @@ export class PostgresPersistence implements Persistence {
     if (!Number.isSafeInteger(projectionEpoch) || projectionEpoch < 1 || !Number.isInteger(limit) || limit < 1 || limit > 200) {
       throw validationError('Invalid snapshot projection epoch or project page size');
     }
-    const result = await this.pool.query<{ id: ProjectId }>(
-      `SELECT p.id
-       FROM project p
-       JOIN module_record snapshot ON snapshot.project_id = p.id
-         AND snapshot.module_id = 'core.authority.snapshots'
-         AND snapshot.key = 'snapshot:' || p.version
-       WHERE ($2::uuid IS NULL OR p.id = $2)
-         AND ($3::uuid IS NULL OR p.id > $3)
-         AND NOT EXISTS (
-           SELECT 1 FROM module_record proof
-           WHERE proof.project_id = snapshot.project_id AND proof.module_id = snapshot.module_id
-             AND proof.key = 'proof:projection:' || $1::text || ':' || snapshot.key
-             AND proof.value->'snapshotRecordVersion' = to_jsonb(snapshot.version)
-         )
-       ORDER BY p.id LIMIT $4`,
-      [projectionEpoch, projectId, after, limit],
-    );
+    const result = await this.pool.query<{ id: ProjectId }>(FIND_UNPROVEN_SNAPSHOT_PROJECTS_SQL, [
+      projectionEpoch,
+      projectId,
+      after,
+      limit,
+    ]);
     return result.rows.map(row => row.id);
   }
 
   /** Recognize the existing dedicated updater reader from the actual DB session, not a client flag. */
   async snapshotStartupMode(): Promise<'transition' | 'validate'> {
-    const result = await this.pool.query("SELECT current_user AS role_name, current_setting('default_transaction_read_only') AS read_only");
+    const result = await this.pool.query(STARTUP_MODE_SQL);
     const row = result.rows[0];
     if (!row) throw new Error('PostgreSQL startup identity is unavailable');
     if (row.role_name === 'codexia_preflight') {
@@ -131,7 +127,7 @@ export class PostgresPersistence implements Persistence {
     try {
       options?.signal.throwIfAborted();
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-      if (options) await client.query("SELECT set_config('statement_timeout', $1, true)", [String(options.statementTimeoutMs)]);
+      if (options) await client.query(SET_STATEMENT_TIMEOUT_SQL, [String(options.statementTimeoutMs)]);
       const reader = new PostgresTransaction(client, true);
       const result = await work(reader);
       options?.signal.throwIfAborted();

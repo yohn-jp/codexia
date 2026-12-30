@@ -97,7 +97,7 @@ STATEMENT: >>>
 
 `sealed-access-key`はHTTPSの入力フォームからAPIへ送るが、**ブラウザー永続領域、URL、応答、監査ログ、アプリの通常DB roleに平文保存しない**。APIはoperatorが用意したバックアップexecutor公開鍵で資格情報をsealed envelopeにし、専用の制限付き運用schemaへ格納する。秘密鍵はAPIの実行identityと分離してrootless executorにのみ配布する。資格情報は**読み戻し不可**とし、更新・失効・鍵ローテーションを専用operationで扱う。schemaの設置は正式な宣言的schema収束（pgschema）とrole権限検査に従い、起動時の暗黙migrationをしない。**業務原稿のCore PostgreSQL tablesを設定ストアとして流用しない。** 同じPGクラスタ内の運用schemaを利用しても原稿の第二正本は作らない。
 
-S3互換endpointへのprobeと転送は、専用executorが行う。未承認のサービス、内部の管理入口やメタデータサービス、任意のプロキシ、別bucket/prefixへの要求を拒否する。SDKの自動retryも同じobject key・checksumに制約する。
+S3互換endpointへのprobeと転送は、Restic native S3を利用する。承認済みHTTPS OriginのTLS証明書を検証し、リダイレクト追従を許可しない。明示された資格とregion、path-styleのbucket/prefixに限定し、環境から別資格、Assume Role、メタデータ資格、プロキシを継承しない。DNSの完全性・経路制御はインフラの責務とし、IP固定は行わない。
 <<<
 
 [[/SECTION]]
@@ -214,7 +214,7 @@ STATEMENT: >>>
 | ID | 独立の検証義務 |
 | --- | --- |
 | BKC-T01 | owner/ANON/SETUP/OWNER-API/MCP/SHARE/EDGE-CIで10 operationを交差試験し、許可対象外はfail-closed。CSRF、Origin、fresh reauthをAPI側で証明 |
-| BKC-T02 | AWS S3と互換providerに対し、allowlist・TLS・redirect拒否・DNS rebinding・metadata SSRF・bucket/prefix越境を否定テスト |
+| BKC-T02 | AWS S3と互換providerに対し、allowlist・TLS本人性・別Origin redirect拒否・暗黙資格取得の禁止・bucket/prefix越境を確認 |
 | BKC-T03 | draft revision競合/古いprobe、二重activate/timeout/retryは実行を重複させず、完了結果を再取得。機密値は保存後に読み返せない |
 | BKC-T04 | OPERATORが保護設定したlocal stagingとage鍵がUI入力によって置換されない。復元秘密鍵とS3資格が公開UI、CI、ログ、MCPに露出しない |
 | BKC-T05 | backup.shのartifact一式をS3送信・照合。ETagのみで合格としない。外部独立receiptと暗号文digestが一致しないと失敗 |

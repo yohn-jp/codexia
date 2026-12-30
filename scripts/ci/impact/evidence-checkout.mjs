@@ -19,6 +19,7 @@ const exactPaths = new Set([
   'packages/persistence-postgres/scripts/install-pgschema.mjs',
   'packages/persistence-postgres/tests/db-contract/toolchain.json',
   'packages/api/src/auth-schema.ts',
+  'packages/api/queries/auth-schema/auth-schema-fingerprint-with-pg-class.sql',
 ]);
 // `patches/` is required for any frozen pnpm install of this workspace.
 const wholeTrees = ['scripts/', 'deploy/', 'profiles/', 'patches/', 'packages/persistence-postgres/schema/'];

@@ -62,7 +62,7 @@ MID: 314d5cbced87d79abeeb4a492bb58bfe
 STATEMENT: >>>
 配備候補はmainの `Verify Codexia` 成功、対応Backend発行、不変Full digestと証明書の一致を検証する。共通ローカルPreflightは認定結果を読み取り、tagからの候補再解決や第二のimage buildを禁止する。将来のActions handoffも同じ証明書とimage identityを渡す。PR検証と読取り専用handoffに本番Environmentや管理SSH資格を付与しない。
 
-通常のimage-only更新では、Ansible `deploy` はrootless `codexia` の正常稼働Full APIを要求する。初回R6は明示された例外であり、審査済みR6 plan、初回起動とDB使用の別承認、clean API slotを必須とする。認定Full imageの正確なschema release bindingを照合する。通常の自動handoffは承認変数があっても空のAPI slotを起動できない。双方とも証明書identityとimage digestを照合し、更新では稼働imageのschema fingerprint、API epoch、永続化形式を維持し、候補を配備済みUI epochに一致させる。稼働API停止前にBetter Authの実schemaのtable・column・constraint・indexを期待するPostgreSQL catalogと比較する。schema driftなら拒否する。Quadlet起動時のschema変更は禁止する。DB変更は別途審査・承認された保守とバックアップ操作を必要とし、コンテナ置換はPostgreSQLの復元・切戻しにはならない。
+通常のimage-only更新では、Ansible `deploy` はrootless `codexia` の正常稼働Full APIを要求する。初回R6は明示された例外であり、審査済みR6 plan、初回起動とDB使用の別承認、clean API slotを必須とする。candidate identityとimage digestを照合する。通常の自動handoffは承認変数があっても空のAPI slotを起動できない。image-only更新では稼働imageのcandidate schema identity、API epoch、永続化形式を維持し、候補を配備済みUI epochに一致させる。DB planは稼働API停止前に対象DBのcatalogから候補の最新宣言へ直接生成する。変更がある場合はplanとデータ変換を明示承認し、保全と排他の下で適用する。Quadlet起動時のschema変更は禁止する。コンテナ置換はPostgreSQLの復元・切戻しにはならない。
 
 通常の互換Backend更新で既存writerがある場合、AnsibleはVM内バックアップ設定と保存先を検証してからAPIを停止する。純新規R6は停止する既存workloadがないため更新前backupを省略し、host lock、認定image、DB/Auth、readinessの検査は維持する。通常バックアップの保存先はローカルfilesystemとremote mountを許可し、後者はhost identityを検証する。互換更新はhost lock下で製品公開ゲートを閉じ、APIを停止し、暗号化済みPostgreSQL単独バックアップを生成・検証し、digest固定Quadletを配置し、候補を起動してreadinessを待つ。新規R6はバックアップ手順を経ずclean slotに認定候補を起動する。バックアップ開始には両方の公開ゲートunitが閉鎖されAPIコンテナが停止済みであること、継承したhost lockを所有していることを確認する。
 
@@ -121,7 +121,7 @@ VM内の通常runtime identityで、install intentと期限付きの承認済み
 
 初回Backend起動は `codexia` として認定済み不変Full digest・対応証明書・配備済みUI epochを検証し、**初回インストールとDB使用を独立して承認**して実行する。共通入口は既存Ansibleの `codexia_initial_install_approved=true` と `codexia_database_initialization_approved=true` に対応付け、既定値はともに `false` とする。初回成功後には承認を解除する。実行中断時だけ永続transactionとDBを観測し、明示再承認を経て再試行できる。既存DBを採用する場合にもDB使用の独立承認を必須とし、旧DBやownerを勝手に初期化・置換しない。
 
-`deploy` はhost lockの下、APIを起動する前に認定済みimageを使って内部DB networkから正確なschema release bindingを確認する。bindingの欠落・未収束・不一致は起動拒否とする。正規unitのない既存API containerや、containerがないのに残るunitも拒否する。候補のhealthが確定するまで公開ゲートを閉じる。承認済みR6の実行窓は候補起動直前と公開ゲート開放直前に再確認し、期限切れならDBと登録済みownerを維持して候補を停止し、共通の初回activation復旧経路で扱う。同じdigestの再適用はhealthを検証し、imageを切り替えない。
+`deploy` はhost lockの下、APIを起動する前に候補imageを使って内部DB networkから実DB→最新宣言のschema planを生成する。planが空ならschema変更は不要であり、差分がある場合は承認済みplanに一致することを確認してから適用する。DBが最新宣言へ収束しない場合は起動を拒否する。正規unitのない既存API containerや、containerがないのに残るunitも拒否する。候補のhealthが確定するまで公開ゲートを閉じる。承認済みR6の実行窓は候補起動直前と公開ゲート開放直前に再確認し、期限切れならDBと登録済みownerを維持して候補を停止し、共通の初回activation復旧経路で扱う。同じdigestの再適用はhealthを検証し、imageを切り替えない。
 <<<
 
 [[SECTION]]
@@ -143,13 +143,13 @@ R2で [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護された復旧契約] に
 | `format`、`environment`、`operationId` | `codexia-recovery-handoff/v1`、`codexia-production`、保護された復元操作ID |
 | `repository`、`repositoryId`、`ownerId` | 承認対象の正確なrepository名と数値repository/owner ID |
 | `backup` | PostgreSQL単独artifactの`id`、UTC時刻、`sourceHostId`、`manifestSha256`、`transferReceiptSha256`、`restoreReceiptSha256`、検証済みmanifestの`databaseFingerprint`。元環境が観測済みなら`sourceClusterId`と`sourceDatabaseOid`も文字列として両方記録 |
-| `target` | Preflightで観測した`hostId`、`clusterId`、`databaseOid`。報告された`database`のschema release binding由来の`ledgerSha256`、`topology.secretHashes`の`secretSetSha256`はキー順ソート・余分な空白なしのcanonical JSONから算出するSHA-256。`authSchemaSha256`と`ownerBindingSha256`には`sha256:` prefixを維持し、非公開設定ファイルの`settingsSha256`も記録 |
+| `target` | Preflightで観測した`hostId`、`clusterId`、`databaseOid`。`database.schemaPlan`を含むDB実状態、`topology.secretHashes`、`authSchemaSha256`、`ownerBindingSha256`、非公開設定ファイルの`settingsSha256`を既存の保護証拠に結び付ける。各digestは対応するobserverが定義するcanonical JSONから算出する |
 | `release` | 認定不変Backend `image`、40文字のproducer `sourceSha`、認定済み`frontendArtifactSha256` |
 | `window` | 同じ承認窓の`id`、`notBefore`、`notAfter`。UTCのミリ秒と末尾`Z`を含むISO 8601 |
 | `writerFence` | `kind`は`decommissioned`または`write-access-revoked`。`recordSha256`は元writerが再開できない独立証拠を識別 |
 | `executorFenceSha256`、`credentialsRecordSha256`、`postBackupWritesRecordSha256` | 元executorの停止・復元先資格の確認・選択したbackup時点以降の書込みの扱いに関する独立証拠 |
 
-復旧intentと同一の承認済み実行窓（`window_id`、`window_start`、`window_end`）に基づいてVM内の共通R3 Preflightを再実行し、planを確認する。適用時はhost lockの下で証拠digest、復元先host・schema binding・owner・Auth設定・Podman資格identity・DB fingerprint・承認窓を再観測する。承認済みの `release` と認定セットが異なる場合は停止する。実Workerの成果物を確認し、既知の旧版なら公開ゲートを閉じたまま認定セットのFrontendに更新する。実Workerと `frontendArtifactSha256` の対応、候補のreadinessと証拠が再確認できるまで、host reboot後も両公開ゲートunitのmaskを維持する。失敗時は保護された証拠を残し、未公開候補を除去したうえで既存R1復旧を実行する。元writer停止の証拠は復旧作業中から公開後まで維持する。復元操作IDと証拠digestを配備release記録に関連付ける。
+復旧intentと同一の承認済み実行窓（`window_id`、`window_start`、`window_end`）に基づいてVM内の共通R3 Preflightを再実行し、planを確認する。適用時はhost lockの下で証拠digest、復元先host・実DB schema plan・owner・Auth設定・Podman資格identity・DB fingerprint・承認窓を再観測する。承認済みの `release` と認定セットが異なる場合は停止する。実Workerの成果物を確認し、既知の旧版なら公開ゲートを閉じたまま認定セットのFrontendに更新する。実Workerと `frontendArtifactSha256` の対応、候補のreadinessと証拠が再確認できるまで、host reboot後も両公開ゲートunitのmaskを維持する。失敗時は保護された証拠を残し、未公開候補を除去したうえで既存R1復旧を実行する。元writer停止の証拠は復旧作業中から公開後まで維持する。復元操作IDと証拠digestを配備release記録に関連付ける。
 
 Ansibleは候補配置前に保護された設定、Podman secrets、owner、登録済みclient、API resource、内省資格を検証する。APIも起動時にclientと資格を再確認する。稼働中Better Auth QuadletはSHA-256で識別された非公開設定ファイルを参照する。image-only更新と中断再開はrelease記録、Quadlet、設定ファイルの一致を必須とする。旧token方式の互換配備や汎用cutoverは設けず、不明な旧transactionがあればサービス・復旧ファイルに触れず停止する。
 
@@ -194,7 +194,7 @@ TITLE: 受入の順序
 [TEXT]
 MID: 834e5efe08e1b516b986b0b5c0f6d233
 STATEMENT: >>>
-保護された初回activationを要求する前に`bootstrap`を実行し、owner登録を完了する。通常のbackupと復旧を受け入れた後、導入済みAPIに限り自動更新を有効にする。この時点で対象VMには`codexia` account、rootless Podmanとuser systemd、正規database、管理connectorと公開gate、保護されたPodman secret、専用SSH鍵、pin固定host keyが備わっている。承認済み`auth-runtime` stageは構成中に空のapplication schemaを初期化する。2つの明示承認を伴う最初の`deploy` activationで、正確なschema release bindingを検証する。以後の`deploy`は互換image更新を適用する。既存の`sophia` storageはこのworkflowの対象外として維持する。
+保護された初回activationを要求する前に`bootstrap`を実行し、owner登録を完了する。通常のbackupと復旧を受け入れた後、導入済みAPIに限り自動更新を有効にする。この時点で対象VMには`codexia` account、rootless Podmanとuser systemd、正規database、管理connectorと公開gate、保護されたPodman secret、専用SSH鍵、pin固定host keyが備わっている。承認済み`auth-runtime` stageは構成中に空のapplication schemaを初期化する。2つの明示承認を伴う最初の`deploy` activationで、実DBから最新宣言へのschema planを確認する。以後の`deploy`は互換image更新を適用する。既存の`sophia` storageはこのworkflowの対象外として維持する。
 
 受入ではCI認定とVMの動作を別々の証拠で記録する。対象VMで、専用Access Service Authとpin固定管理SSH、データを保持または明示的に復元したclean `codexia` runtimeへの初回配備、同じdigestの再適用、互換更新、意図的に失敗させた候補と検証済み切戻し、host lockの競合、再起動後のservice復旧、暗号化backupと隔離復旧、Cloudflare Tunnel経由の外部application healthを検証する。
 <<<

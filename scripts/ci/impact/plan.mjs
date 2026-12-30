@@ -386,6 +386,7 @@ const DB_CONTRACT_SOURCE_PATHS = new Set([
   'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc',
   'deploy/ansible/verify-postgres-roles.sql',
   'packages/api/src/auth-schema.ts',
+  'packages/api/queries/auth-schema/auth-schema-fingerprint-with-pg-class.sql',
   'packages/api/src/migrate-auth.ts',
   'packages/persistence-postgres/src/schema.ts',
   'packages/persistence-postgres/src/schema-source.ts',

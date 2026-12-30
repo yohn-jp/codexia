@@ -372,7 +372,7 @@ export function registerBackupConsole(
           ...fields,
           region: destinationRegion,
           endpoint: aws ? `https://s3.${destinationRegion}.amazonaws.com` : (endpoint ?? invalid()),
-          addressing: aws ? 'virtual-hosted-style' : 'path-style',
+          addressing: 'path-style',
           schedule: fields.schedule ?? 'disabled',
         };
         if (fields.credentialMode === 'sealed-access-key' && (!accessKeyId || !secretAccessKey)) return invalid();

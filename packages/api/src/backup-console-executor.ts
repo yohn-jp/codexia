@@ -26,6 +26,31 @@ import {
 import { openBackupCredential } from './backup-credential-worker.js';
 import { readCodexiaEnvironment } from './environment.js';
 
+import { readQueryAsset } from './query-assets.js';
+
+const SQL_PROCESS_NEXT_SELECT_STATEMENT = readQueryAsset('backup-console-executor/process-next-select-statement');
+const SQL_PROCESS_NEXT_SELECT_RUNS = readQueryAsset('backup-console-executor/process-next-select-runs');
+const SQL_PROCESS_NEXT_UPDATE_STATE = readQueryAsset('backup-console-executor/process-next-update-state');
+const SQL_PROCESS_NEXT_UPDATE_OPERATIONS = readQueryAsset('backup-console-executor/process-next-update-operations');
+const SQL_PROCESS_NEXT_SELECT_OPERATIONS = readQueryAsset('backup-console-executor/process-next-select-operations');
+const SQL_GET_RUN_STATE = readQueryAsset('backup-console-executor/get-run-state');
+const SQL_PROCESS_NEXT_UPDATE_RUNS = readQueryAsset('backup-console-executor/process-next-update-runs');
+const SQL_PROCESS_NEXT_MARK_INTERRUPTED_RUNS_UNKNOWN = readQueryAsset('backup-console-executor/process-next-mark-interrupted-runs-unknown');
+const SQL_PROCESS_NEXT_LOCK_OLDEST_QUEUED_RUN = readQueryAsset('backup-console-executor/process-next-lock-oldest-queued-run');
+const SQL_PROCESS_NEXT_MARK_RUN_STARTING = readQueryAsset('backup-console-executor/process-next-mark-run-starting');
+const SQL_PROCESS_NEXT_REQUEUE_RUN_AFTER_HOST_LOCK_BUSY = readQueryAsset(
+  'backup-console-executor/process-next-requeue-run-after-host-lock-busy',
+);
+const SQL_PROCESS_NEXT_RECORD_RUNNER_INTERRUPTION = readQueryAsset('backup-console-executor/process-next-record-runner-interruption');
+const SQL_PROCESS_NEXT_MARK_RUN_UNKNOWN_WITHOUT_RECEIPT = readQueryAsset(
+  'backup-console-executor/process-next-mark-run-unknown-without-receipt',
+);
+const SQL_PROCESS_NEXT_RECORD_PROBE_HEALTH = readQueryAsset('backup-console-executor/process-next-record-probe-health');
+const SQL_PROCESS_NEXT_APPLY_ACTIVE_REVISION = readQueryAsset('backup-console-executor/process-next-apply-active-revision');
+const SQL_PROCESS_NEXT_RELEASE_ADVISORY_LOCK = readQueryAsset('backup-console-executor/process-next-release-advisory-lock');
+const SQL_RUN_PROBE_SELECT_CREDENTIALS = readQueryAsset('backup-console/read-credential');
+const SQL_RECORD_UPDATE_OPERATIONS = readQueryAsset('backup-console-executor/record-update-operations');
+
 interface ProbeEvidence {
   bucketVersioning?: 'enabled' | 'disabled' | 'suspended' | 'unknown';
   objectLock?: 'enabled' | 'disabled' | 'unknown';
@@ -141,7 +166,7 @@ export class BackupConsoleExecutor {
     const client = await pool.connect();
     let locked = false;
     try {
-      const { rows } = await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1) AS locked', [backupExecutorLock]);
+      const { rows } = await client.query<{ locked: boolean }>(SQL_PROCESS_NEXT_SELECT_STATEMENT, [backupExecutorLock]);
       locked = rows[0]?.locked ?? false;
       if (!locked) return false;
       if (!this.scheduleReconciled) {
@@ -155,7 +180,7 @@ export class BackupConsoleExecutor {
           return false;
         }
       }
-      const unresolved = await client.query("SELECT 1 FROM codexia_backup.runs WHERE state = 'UNKNOWN' AND reason_code = $1 LIMIT 1", [
+      const unresolved = await client.query(SQL_PROCESS_NEXT_SELECT_RUNS, [
         restoredBackupUnknownReason,
       ]);
       if (unresolved.rowCount) return false;
@@ -169,20 +194,14 @@ export class BackupConsoleExecutor {
             ? this.options.operatorCredential?.origin === active.destination.endpoint
             : Boolean(active.key_id && privateKeys.has(active.key_id)));
         await client.query(
-          `UPDATE codexia_backup.state
-           SET executor_seen_at = clock_timestamp(), executor_key_ids = $1, active_usable = $2, executor_operator_origin = $3, run_executor_enabled = $4`,
+          SQL_PROCESS_NEXT_UPDATE_STATE,
           [[...privateKeys.keys()], Boolean(usable), this.options.operatorCredential?.origin ?? null, Boolean(this.options.run)],
         );
         // A surviving RUNNING row is from an interrupted worker. Never infer success.
-        await client.query(
-          `UPDATE codexia_backup.operations SET state = 'BLOCKED', reason_code = 'executor_interrupted',
-           observed_at = clock_timestamp() WHERE state = 'RUNNING'`,
-        );
+        await client.query(SQL_PROCESS_NEXT_UPDATE_OPERATIONS);
         const {
           rows: [queued],
-        } = await client.query<BackupOperation>(
-          "SELECT * FROM codexia_backup.operations WHERE state = 'QUEUED' ORDER BY created_at, id LIMIT 1",
-        );
+        } = await client.query<BackupOperation>(SQL_PROCESS_NEXT_SELECT_OPERATIONS);
         if (queued) await this.record(client, queued.id, 'RUNNING', null);
         return queued;
       });
@@ -193,12 +212,8 @@ export class BackupConsoleExecutor {
           // The fixed host runner acquires the host lock and repairs its durable intent first.
           // Only after it reports idle can an unjournaled worker claim be retired safely.
           await backupTransaction(client, async () => {
-            await client.query(
-              "UPDATE codexia_backup.runs SET state = 'FAILED', phase = 'failed', reason_code = 'runner_not_started', observed_at = clock_timestamp() WHERE kind IN ('manual', 'scheduled') AND state = 'RUNNING' AND phase = 'starting'",
-            );
-            await client.query(
-              "UPDATE codexia_backup.runs SET state = 'UNKNOWN', phase = 'recovery_required', reason_code = 'runner_recovery_unresolved', observed_at = clock_timestamp() WHERE kind IN ('manual', 'scheduled') AND state = 'RUNNING' AND phase <> 'starting'",
-            );
+            await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS);
+            await client.query(SQL_PROCESS_NEXT_MARK_INTERRUPTED_RUNS_UNKNOWN);
           });
         } catch {
           return false;
@@ -207,11 +222,11 @@ export class BackupConsoleExecutor {
           const {
             rows: [queued],
           } = await client.query<BackupRun>(
-            "SELECT * FROM codexia_backup.runs WHERE kind = 'manual' AND state = 'QUEUED' ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
+            SQL_PROCESS_NEXT_LOCK_OLDEST_QUEUED_RUN,
           );
           if (!queued) return null;
           await client.query(
-            "UPDATE codexia_backup.runs SET state = 'RUNNING', phase = 'starting', reason_code = NULL, observed_at = clock_timestamp() WHERE id = $1",
+            SQL_PROCESS_NEXT_MARK_RUN_STARTING,
             [queued.id],
           );
           return queued;
@@ -225,35 +240,21 @@ export class BackupConsoleExecutor {
             if (code === 75 || code === '75') {
               const {
                 rows: [current],
-              } = await client.query<{ state: string }>('SELECT state FROM codexia_backup.runs WHERE id = $1', [run.id]);
-              if (current?.state === 'RUNNING')
-                await client.query(
-                  "UPDATE codexia_backup.runs SET state = 'QUEUED', phase = 'queued', reason_code = 'host_lock_busy', observed_at = clock_timestamp() WHERE id = $1 AND state = 'RUNNING'",
-                  [run.id],
-                );
+              } = await client.query<{ state: string }>(SQL_GET_RUN_STATE, [run.id]);
+              if (current?.state === 'RUNNING') await client.query(SQL_PROCESS_NEXT_REQUEUE_RUN_AFTER_HOST_LOCK_BUSY, [run.id]);
             } else {
               // manualStart leaves the 'starting' phase before any writer is quiesced, so a failure still in
               // 'starting' proves no side effect began and is a definitive failure, not an unknown outcome.
-              await client.query(
-                `UPDATE codexia_backup.runs SET observed_at = clock_timestamp(),
-                   state = CASE WHEN phase = 'starting' THEN 'FAILED' ELSE 'UNKNOWN' END,
-                   phase = CASE WHEN phase = 'starting' THEN 'failed' ELSE 'recovery_required' END,
-                   reason_code = CASE WHEN phase = 'starting' THEN 'runner_not_started' ELSE 'runner_interrupted' END
-                 WHERE id = $1 AND state = 'RUNNING'`,
-                [run.id],
-              );
+              await client.query(SQL_PROCESS_NEXT_RECORD_RUNNER_INTERRUPTION, [run.id]);
             }
           });
           return true;
         }
         const {
           rows: [result],
-        } = await client.query<{ state: string }>('SELECT state FROM codexia_backup.runs WHERE id = $1', [run.id]);
+        } = await client.query<{ state: string }>(SQL_GET_RUN_STATE, [run.id]);
         if (result?.state === 'RUNNING') {
-          await client.query(
-            "UPDATE codexia_backup.runs SET state = 'UNKNOWN', phase = 'recovery_required', reason_code = 'receipt_missing', observed_at = clock_timestamp() WHERE id = $1 AND state = 'RUNNING'",
-            [run.id],
-          );
+          await client.query(SQL_PROCESS_NEXT_MARK_RUN_UNKNOWN_WITHOUT_RECEIPT, [run.id]);
         }
         return true;
       }
@@ -297,7 +298,7 @@ export class BackupConsoleExecutor {
         const blocked = after;
         if (blocked || verdict.state !== 'PASSED' || operation.kind === 'probe') {
           if (!blocked && operation.kind === 'probe') {
-            await client.query('UPDATE codexia_backup.state SET active_health = $1 WHERE active_revision = $2', [
+            await client.query(SQL_PROCESS_NEXT_RECORD_PROBE_HEALTH, [
               verdict.state === 'PASSED' ? 'ready' : 'degraded',
               operation.revision,
             ]);
@@ -307,8 +308,7 @@ export class BackupConsoleExecutor {
         }
         // The executor owns the applied pointer. Commit the result and the pointer together.
         await client.query(
-          `UPDATE codexia_backup.state SET active_revision = $1, applied_at = clock_timestamp(),
-           active_health = $2, active_usable = ($1::integer IS NOT NULL)`,
+          SQL_PROCESS_NEXT_APPLY_ACTIVE_REVISION,
           operation.kind === 'activate' ? [operation.revision, 'ready'] : [null, 'unknown'],
         );
         await this.record(client, operation.id, 'APPLIED', null, evidence);
@@ -318,7 +318,7 @@ export class BackupConsoleExecutor {
       let discard = false;
       if (locked) {
         try {
-          await client.query('SELECT pg_advisory_unlock($1)', [backupExecutorLock]);
+          await client.query(SQL_PROCESS_NEXT_RELEASE_ADVISORY_LOCK, [backupExecutorLock]);
         } catch {
           discard = true;
         }
@@ -396,7 +396,7 @@ export class BackupConsoleExecutor {
     if (!key) return null;
     const {
       rows: [record],
-    } = await client.query<{ envelope: SealedBackupCredential }>('SELECT envelope FROM codexia_backup.credentials WHERE id = $1', [
+    } = await client.query<{ envelope: SealedBackupCredential }>(SQL_RUN_PROBE_SELECT_CREDENTIALS, [
       revision.credential_id,
     ]);
     if (!record || record.envelope.keyId !== revision.key_id) return null;
@@ -487,19 +487,16 @@ export class BackupConsoleExecutor {
     const activeOperator = this.options.operatorCredential?.origin === destination.endpoint ? this.options.operatorCredential.credential : undefined;
     const s3Credential = destination.credentialMode === 'sealed-access-key' ? sealed : activeOperator;
     if (!s3Credential?.accessKeyId || !s3Credential.secretAccessKey) throw new Error('S3 credential is unavailable');
-    const configFile = [
-      '[codexia]',
-      'type = s3',
-      `provider = ${destination.provider === 'aws-s3' ? 'AWS' : 'Other'}`,
-      `region = ${destination.region}`,
-      ...(destination.provider === 's3-compatible' ? [`endpoint = ${destination.endpoint}`] : []),
-      `access_key_id = ${s3Credential.accessKeyId}`,
-      `secret_access_key = ${s3Credential.secretAccessKey}`,
-      ...(s3Credential.sessionToken ? [`session_token = ${s3Credential.sessionToken}`] : []),
-      `force_path_style = ${destination.addressing === 'path-style'}`,
+    // Restic speaks S3 directly. The approved repository endpoint and fixed region
+    // are part of the same immutable revision as the credentials.
+    const credentials = [
+      '[default]',
+      `aws_access_key_id = ${s3Credential.accessKeyId}`,
+      `aws_secret_access_key = ${s3Credential.secretAccessKey}`,
+      ...(s3Credential.sessionToken ? [`aws_session_token = ${s3Credential.sessionToken}`] : []),
       '',
     ].join('\n');
-    await installResticFile(join(directory, 'repository'), `rclone:codexia:${destination.bucket}/${destination.prefix}`);
+    await installResticFile(join(directory, 'repository'), `s3:${destination.endpoint}/${destination.bucket}/${destination.prefix}`);
     await installResticFile(join(directory, 'password'), sealed.resticPassword);
     await installResticFile(
       join(directory, 'retention.json'),
@@ -508,7 +505,8 @@ export class BackupConsoleExecutor {
         generations: destination.retentionRequest?.generations ?? 0,
       }) + '\n',
     );
-    await installResticFile(join(directory, 'rclone.conf'), configFile);
+    await installResticFile(join(directory, 'aws-credentials'), credentials);
+    await installResticFile(join(directory, 'aws-region'), destination.region);
   }
 
   private async reconcileSystemdSchedule(next: BackupRevision | null) {
@@ -598,10 +596,7 @@ export class BackupConsoleExecutor {
   }
 
   private record(client: PoolClient, id: string, state: BackupOperation['state'], reason: string | null, evidence?: ProbeEvidence) {
-    return client.query(
-      'UPDATE codexia_backup.operations SET state = $2, reason_code = $3, evidence = $4, observed_at = clock_timestamp() WHERE id = $1',
-      [id, state, reason, evidence ?? null],
-    );
+    return client.query(SQL_RECORD_UPDATE_OPERATIONS, [id, state, reason, evidence ?? null]);
   }
 }
 
@@ -732,9 +727,9 @@ export const backupExecutorConfigSchema = z.strictObject({
   operatorCredential: z
     .strictObject({
       origin: z.string().url(),
-      accessKeyId: z.string().min(1).max(128),
-      secretAccessKey: z.string().min(1).max(256),
-      sessionToken: z.string().min(1).max(4096).optional(),
+      accessKeyId: z.string().regex(/^[\x21-\x7e]{1,128}$/u),
+      secretAccessKey: z.string().regex(/^[\x21-\x7e]{1,256}$/u),
+      sessionToken: z.string().regex(/^[\x21-\x7e]{1,4096}$/u).optional(),
     })
     .optional(),
 });

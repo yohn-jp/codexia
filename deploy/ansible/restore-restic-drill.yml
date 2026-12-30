@@ -69,9 +69,7 @@
     that:
       - codexia_restore_candidate_image is defined
       - codexia_restore_candidate_image is match(codexia_image_pattern)
-      - codexia_restore_candidate_ledger is defined
-      - codexia_restore_candidate_ledger is match('^sha256:[a-f0-9]{64}$')
-  when: codexia_restore_candidate_image is defined or codexia_restore_candidate_ledger is defined
+  when: codexia_restore_candidate_image is defined
   delegate_to: localhost
   become: false
   no_log: true
@@ -95,7 +93,7 @@
     argv: >-
       {{ ['bash', repo_root + '/deploy/backup/backup.sh', 'restic-drill', codexia_restore_restic_revision | string,
           codexia_restore_snapshot_id, '--approved']
-         + (['--candidate-full-image', codexia_restore_candidate_image, '--candidate-ledger', codexia_restore_candidate_ledger]
+         + (['--candidate-full-image', codexia_restore_candidate_image]
              if codexia_restore_candidate_image is defined else [])
          + (['--candidate-api-ready', '--candidate-runtime-settings', codexia_restore_candidate_settings,
              '--candidate-introspection-secret-file', codexia_restore_candidate_introspection_secret_file,
@@ -178,7 +176,7 @@
           'dumpSha256': codexia_restore_dump_sha256,
           'databaseLogicalSha256': codexia_restore_database_sha256}
          | combine({'readyImageDigest': (codexia_restore_candidate_image.split('@') | last),
-                    'verifiedLedger': codexia_restore_candidate_ledger}
+                    'directSchemaDiffVerified': true}
                   if codexia_restore_candidate_api_ready | default(false) | bool else {})
          | to_json }}
     mode: '0600'

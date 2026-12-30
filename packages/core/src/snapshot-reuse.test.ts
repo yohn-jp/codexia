@@ -46,6 +46,7 @@ function countSnapshotReads(base: Persistence, afterSnapshotMiss: () => Promise<
     getDocumentHeadRevisionHashes: 0,
     listModuleRecords: 0,
     snapshotMisses: 0,
+    partReadsWhilePersisting: 0,
   };
   const instrumented = new Proxy(base, {
     get(target, property, receiver) {
@@ -87,7 +88,24 @@ function countSnapshotReads(base: Persistence, afterSnapshotMiss: () => Promise<
       if (property === 'transaction') {
         return <T>(work: (transaction: PersistenceTransaction) => Promise<T>) => {
           counts.transactions = (counts.transactions ?? 0) + 1;
-          return target.transaction(work);
+          return target.transaction(transaction =>
+            work(
+              new Proxy(transaction, {
+                get(writer, key) {
+                  if (key === 'getModuleRecords') {
+                    return (...args: Parameters<PersistenceTransaction['getModuleRecords']>) => {
+                      if (args[1] === 'core.authority.snapshots') {
+                        counts.partReadsWhilePersisting = (counts.partReadsWhilePersisting ?? 0) + 1;
+                      }
+                      return writer.getModuleRecords(...args);
+                    };
+                  }
+                  const method = Reflect.get(writer, key);
+                  return typeof method === 'function' ? method.bind(writer) : method;
+                },
+              }),
+            ),
+          );
         };
       }
       const value = Reflect.get(target, property, receiver);
@@ -113,6 +131,7 @@ test('current reads reuse the durable snapshot, concurrent cold builders agree, 
   const concurrent = await Promise.all([store.readTreeSnapshot(project.id), store.readTreeSnapshot(project.id)]);
   assert.deepEqual(concurrent[0], concurrent[1]);
   assert.equal(instrumented.counts.snapshotMisses, 3);
+  assert.equal(instrumented.counts.partReadsWhilePersisting, 1);
   const durable = await persistence.read(reader =>
     reader.getModuleRecord(
       project.id as ProjectId,

@@ -6,6 +6,12 @@ import { type BetterAuthRuntimeConfig, createBetterAuthRuntime } from './better-
 import { readCodexiaEnvironment } from './environment.js';
 import { migrateOwnerSetupConstraints, ownerSetupTableExists } from './owner-setup-store.js';
 
+import { readQueryAsset } from './query-assets.js';
+
+const SQL_MIGRATE_BETTER_AUTH_SELECT_PG_TABLES = readQueryAsset('migrate-auth/migrate-better-auth-select-pg-tables');
+const SQL_CREATE_AUTH_SCHEMA = readQueryAsset('migrate-auth/create-auth-schema');
+const SQL_ASSERT_AUTH_MIGRATION_DATABASE_IDENTITY = readQueryAsset('migrate-auth/assert-auth-migration-database-identity');
+
 export const CODEXIA_AUTH_RUNTIME_ROLE = 'codexia_auth_runtime';
 
 function requiredSetting(suffix: string): string {
@@ -71,8 +77,7 @@ export function requireExplicitApply(args: readonly string[]): void {
 
 export async function assertAuthMigrationDatabaseIdentity(pool: Pool): Promise<void> {
   const result = await pool.query<{ schema_name: string | null; role_name: string; owns_schema: boolean }>(
-    'SELECT current_schema() AS schema_name, current_user AS role_name, ' +
-      '(SELECT pg_get_userbyid(nspowner) = current_user FROM pg_namespace WHERE nspname = $1) AS owns_schema',
+    SQL_ASSERT_AUTH_MIGRATION_DATABASE_IDENTITY,
     [CODEXIA_AUTH_SCHEMA],
   );
   const identity = result.rows[0];
@@ -95,7 +100,7 @@ export async function materializeBetterAuthSchema(databaseUrl: string, ownerSetu
   const pool = new Pool({ connectionString: databaseUrl });
   try {
     // This is a freshly created run-owned database, never an existing auth installation.
-    await pool.query(`CREATE SCHEMA ${CODEXIA_AUTH_SCHEMA}`);
+    await pool.query(SQL_CREATE_AUTH_SCHEMA);
   } finally {
     await pool.end();
   }
@@ -122,10 +127,7 @@ export async function migrateBetterAuth(config = readBetterAuthMigrationConfig()
   try {
     await assertAuthMigrationDatabaseIdentity(runtime.pool);
     if (config.installOwnerSetupSchema && !(await ownerSetupTableExists(runtime.pool))) {
-      const data = await runtime.pool.query<{ pristine: boolean }>(
-        'SELECT NOT EXISTS (SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname = $1) AS pristine',
-        [CODEXIA_AUTH_SCHEMA],
-      );
+      const data = await runtime.pool.query<{ pristine: boolean }>(SQL_MIGRATE_BETTER_AUTH_SELECT_PG_TABLES, [CODEXIA_AUTH_SCHEMA]);
       if (!data.rows[0]?.pristine) throw new Error('Setup-only cannot replace an existing auth installation');
     }
     await applyAuthModel(runtime, config.installOwnerSetupSchema === true);

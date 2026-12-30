@@ -40,7 +40,7 @@ push前に確認する場合は、依存関係を導入した上でrepository ro
 
 PostgreSQL persistence suiteは `pnpm test` に含まれ、`CODEXIA_TEST_DATABASE_URL` で指定する使い捨てPostgreSQL 18 databaseを必要とする。固定されたpgschemaで宣言的schemaを初期化し、永続化transactionを検査する。実行後にdatabaseを削除しない。fresh-schema回帰検査は別のランダムな使い捨てdatabaseを作成・削除する。そのため、database作成権限を持つtest roleを使い、使い捨てPostgreSQL serverで実行する。たとえばローカルの使い捨てserverを起動してから、`CODEXIA_TEST_DATABASE_URL=postgres://codexia:codexia@127.0.0.1:55440/codexia_test pnpm test` を実行する。verification workflowは専用のPostgreSQL serviceを用意する。
 
-**新規構築**では、[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-convergence, スキーマ収束の条件]を確認してから、対象の空のDBに対して `CODEXIA_DATABASE_URL='<database-url>' pnpm --filter @codexia/persistence-postgres migrate` を実行する。中断後の再開可否も同節で確認する。API起動時には受領印を照合するだけで、初期化は行わない。
+**新規構築**では、[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-convergence, スキーマ収束の条件]を確認してから、対象の空のDBに対して `CODEXIA_DATABASE_URL='<database-url>' pnpm --filter @codexia/persistence-postgres migrate` を実行する。中断後の再開可否も同節で確認する。API起動時にはschema変更を行わない。
 
 **導入済みDBの保守**は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, DB移行承認] の正規経路を用いる。
 
@@ -49,15 +49,13 @@ PostgreSQL persistence suiteは `pnpm test` に含まれ、`CODEXIA_TEST_DATABAS
 ```sh
 pnpm --filter @codexia/persistence-postgres build
 node packages/persistence-postgres/dist/schema.js --fingerprint
-CODEXIA_DATABASE_URL='<database-url>' node packages/persistence-postgres/dist/schema.js --verify-fingerprint
 CODEXIA_DATABASE_URL='<administrator-database-url>' node packages/persistence-postgres/dist/schema.js --assert-converged
 ```
 
 | 確認したいこと | オプション | 接続先と判定 |
 | --- | --- | --- |
 | パッケージのスキーマ識別値 | `--fingerprint` | DB接続は不要。宣言的SQLに対応する値を表示する。 |
-| 保存済みの受領印 | `--verify-fingerprint` | 対象DBの受領印がパッケージと一致した場合だけ識別値を表示する。物理スキーマの一致は保証しない。 |
-| 物理スキーマの収束 | `--assert-converged` | 管理者ロールで接続する。受領印の一致に加え、全スキーマでpgschemaの差分がなく、無効な索引もないことを確認する。 |
+| 実DBの物理スキーマ収束 | `--assert-converged` | 管理者ロールで接続する。実DBから最新宣言へのpgschema差分がなく、無効な索引もないことを確認する。 |
 
 不一致や接続失敗では非ゼロで終了する。検証結果だけで変更を承認してはならない。
 <<<

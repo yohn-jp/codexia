@@ -387,8 +387,7 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
         writer?.image === admitted.certificate.image &&
         state.T === 'none' &&
         authConverged &&
-        !fresh.observation.changeAxes.includes('sql-ledger') &&
-        fresh.host.database?.schemaPlan?.receiptRequired !== true
+        !fresh.observation.changeAxes.includes('database-schema')
       ) {
         return gate === 'open' && fresh.edge?.ingressConverged !== false ? 'converged' : 'unknown';
       }
@@ -404,17 +403,7 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     // Once a phase commits, preserve the full checkpoint comparison for subsequent phases.
     const fresh = await observeState({ skipSchemaPlan: checkpoint === null });
     if (checkpoint !== null && JSON.stringify({ ...fresh.observation, observedAt: null }) !== checkpoint) return 'unknown';
-    const verdict = phaseState(phase, fresh);
-    // The preliminary look deliberately skips native planning. Do not skip an approved
-    // same-image physical change: the locked preflight will regenerate its exact Plan.
-    if (
-      phase === 'backend' &&
-      checkpoint === null &&
-      verdict === 'converged' &&
-      (first.observation.changeAxes.includes('sql-ledger') || first.host.database?.schemaPlan?.receiptRequired === true)
-    )
-      return 'pending';
-    return verdict;
+    return phaseState(phase, fresh);
   };
 
   // After a change: the expected change is verified, and only then does the observation become the checkpoint.
@@ -428,7 +417,6 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
         after.observation.bootstrapResume ||
         database.clusterId !== resume.clusterId ||
         database.databaseOid !== resume.databaseOid ||
-        database.schemaFingerprint !== resume.migrationFingerprint ||
         database.setupImage !== resume.image ||
         after.state.A !== 'pending' ||
         database.ownerSetupCheckpoint?.setupMarkerPresent !== true ||
@@ -449,7 +437,7 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
       // Grant issuance and subject preparation may update their own checkpoint fields, not the installation or the enrolled owner.
       const prior = before.host.database;
       const current = after.host.database;
-      const unchanged = ['clusterId', 'databaseOid', 'schemaFingerprint', 'setupImage', 'authSchemaSha256', 'ownerBindingSha256'];
+      const unchanged = ['clusterId', 'databaseOid', 'setupImage', 'authSchemaSha256', 'ownerBindingSha256'];
       const preserveGrant = phase === 'prepare-activation' || request.ownerSetup?.resume === true;
       // A resumed preparation may already have written the owner subject, which must not be replaced.
       const preserveSettings = phase === 'owner-setup' || prior.settingsSha256 != null;

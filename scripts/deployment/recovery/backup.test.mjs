@@ -136,15 +136,19 @@ test('Restic probe initializes once, binds a recoverable repository identity, an
   const revision = path.join(config, 'restic', '7');
   const localBin = path.join(fixture.home, '.local/bin');
   await Promise.all([revision, localBin].map(directory => mkdir(directory, { recursive: true, mode: 0o700 })));
-  await writeFile(path.join(revision, 'repository'), 'rclone:codexia:codexia/backups\n', { mode: 0o600 });
+  await writeFile(path.join(revision, 'repository'), 's3:https://storage.example.test/codexia/backups\n', { mode: 0o600 });
   await writeFile(path.join(revision, 'password'), `${'p'.repeat(32)}\n`, { mode: 0o600 });
   await writeFile(path.join(revision, 'retention.json'), '{"days":30,"generations":7}\n', { mode: 0o600 });
-  await writeFile(path.join(revision, 'rclone.conf'), '[codexia]\ntype = s3\nprovider = AWS\n', { mode: 0o600 });
-  await writeFile(path.join(localBin, 'rclone'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  await writeFile(path.join(revision, 'aws-credentials'), '[default]\naws_access_key_id = fixture-key\naws_secret_access_key = fixture-secret\n', { mode: 0o600 });
+  await writeFile(path.join(revision, 'aws-region'), 'auto\n', { mode: 0o600 });
   const marker = path.join(fixture.directory, 'remote-initialized');
   const calls = path.join(fixture.directory, 'restic-calls');
   await writeFile(path.join(localBin, 'restic'), `#!/usr/bin/env bash
 set -eu
+[[ "$AWS_ACCESS_KEY_ID" == fixture-key && "$AWS_SECRET_ACCESS_KEY" == fixture-secret && "$AWS_DEFAULT_REGION" == auto ]]
+[[ -z "\${HTTPS_PROXY:-}" && -z "\${RESTIC_AWS_ASSUME_ROLE_ARN:-}" ]]
+[[ "$1 $2 $3 $4 $5" == '--no-cache -o s3.bucket-lookup=path -o s3.disable-dualstack=true' ]]
+shift 4
 printf '%s\\n' "$*" >> ${shellQuote(calls)}
 [[ "\${2:-}" != check ]] || exit 0
 [[ "\${2:-}" != forget ]] || exit 0
@@ -724,7 +728,7 @@ test('the legacy age backup writer is retired while the backup directory stays e
   await assert.rejects(stat(ageCalled));
 });
 
-test('[TEST-OPS-003-001] restore drill verifies fingerprints before success evidence or candidate-ledger proof', async () => {
+test('[TEST-OPS-003-001] restore drill verifies the logical database and direct schema diff before success evidence', async () => {
   const fixture = await createFixture();
   try {
     const archive = fixture.backupDestination;
@@ -768,7 +772,9 @@ else if (verb === 'volume' && action === 'inspect' || verb === 'inspect') {
   if (args.at(-1).startsWith('ghcr.io/')) state.images[name] = args.at(-1);
 }
 else if (verb === 'run' && args.includes('--name')) state.resources[args[args.indexOf('--name') + 1]] = id(args[args.indexOf('--label') + 1]);
-else if (verb === 'run' && (args.at(-1).includes('verifyPostgresSchema') || args.at(-1).includes('assertPostgresSchemaConverged'))) process.stdout.write(process.env.DRILL_FIXTURE_LEDGER + '\\n');
+else if (verb === 'run' && args.at(-1).includes('assertPostgresSchemaConverged')) {
+  if (process.env.DRILL_FIXTURE_FAIL_SCHEMA_DIFF) process.exit(125);
+}
 else if (verb === 'run' && args.at(-1).includes('reconcilePostgresPrivileges')) {
   if (process.env.DRILL_FIXTURE_FAIL_PRIVILEGES) process.exit(125);
 }
@@ -789,7 +795,6 @@ save();
 `,
     );
     const candidate = `ghcr.io/isolated-org/codexia-backend@sha256:${'a'.repeat(64)}`;
-    const ledger = `sha256:${'b'.repeat(64)}`;
     const run = async (
       options,
       {
@@ -798,7 +803,7 @@ save();
         failDatabaseFingerprint = false,
         failApiReadiness = false,
         failPrivileges = false,
-        ledgerResult = ledger,
+        failSchemaDiff = false,
         format = 'codexia-backup/v4',
         recorded = 'restored database',
       } = {},
@@ -822,10 +827,10 @@ save();
           PATH: `${fixture.bin}:${process.env.PATH}`,
           DRILL_FIXTURE_RESOURCES: scratch,
           DRILL_FIXTURE_COMMANDS: commands,
-          DRILL_FIXTURE_LEDGER: ledgerResult,
           DRILL_FIXTURE_BAD_RESTORE: wrongDatabase ? '1' : '',
           DRILL_FIXTURE_EMPTY_DATABASE: emptyDatabase ? '1' : '',
           DRILL_FIXTURE_FAIL_DATABASE_FINGERPRINT: failDatabaseFingerprint ? '1' : '',
+          DRILL_FIXTURE_FAIL_SCHEMA_DIFF: failSchemaDiff ? '1' : '',
           DRILL_FIXTURE_FAIL_API_READINESS: failApiReadiness ? '1' : '',
           DRILL_FIXTURE_FAIL_PRIVILEGES: failPrivileges ? '1' : '',
           DRILL_FIXTURE_API_EXITED: failApiReadiness ? '1' : '',
@@ -842,19 +847,17 @@ save();
     assert.doesNotMatch(basic.stdout, /maintenance rehearsal/u);
     assert.equal(basic.calls.filter(call => call.includes('--entrypoint') && call.includes('node')).length, 0);
 
-    const readOnlyArgs = ['--candidate-full-image', candidate, '--candidate-ledger', ledger];
-    const foreign = await run(['--candidate-full-image', candidate.replace('isolated-org', 'yohn-jp'), '--candidate-ledger', ledger]);
+    const readOnlyArgs = ['--candidate-full-image', candidate];
+    const foreign = await run(['--candidate-full-image', candidate.replace('isolated-org', 'yohn-jp')]);
     assert.equal(foreign.status, 1);
     assert.deepEqual(foreign.calls, []);
     const readOnly = await run(readOnlyArgs);
     assert.equal(readOnly.status, 0, readOnly.stderr);
-    assert.ok(readOnly.stdout.includes(`Isolated candidate ledger verified: ${ledger}`));
     assert.doesNotMatch(readOnly.stdout, /maintenance rehearsal/u);
     const candidateChecks = readOnly.calls.filter(call => call[0] === 'run' && call.includes(candidate));
-    assert.equal(candidateChecks.length, 3);
-    assert.ok(candidateChecks[1].at(-1).includes('verifyPostgresSchema'));
-    assert.ok(candidateChecks[1].some(argument => argument.includes('default_transaction_read_only')));
-    assert.ok(candidateChecks[2].at(-1).includes('assertPostgresSchemaConverged'));
+    assert.equal(candidateChecks.length, 2);
+    assert.ok(candidateChecks[1].at(-1).includes('assertPostgresSchemaConverged'));
+    assert.ok(candidateChecks[1].includes('--network'));
     assert.ok(candidateChecks.every(call => call.includes('--read-only') && call.includes('--pull=never')));
     assert.ok(candidateChecks.every(call => !call.includes('--apply') && !call.includes('--volume')));
     await writeFile(
@@ -916,14 +919,14 @@ save();
     assert.equal(unhealthyApi.status, 1);
     assert.match(unhealthyApi.stderr, /candidate API readiness/u);
     assert.doesNotMatch(unhealthyApi.stdout, /Isolated candidate API readiness verified/u);
-    const wrongLedger = await run(readOnlyArgs, { ledgerResult: `sha256:${'c'.repeat(64)}` });
-    assert.equal(wrongLedger.status, 1);
-    assert.doesNotMatch(wrongLedger.stdout, /verified/u);
+    const driftedSchema = await run(readOnlyArgs, { failSchemaDiff: true });
+    assert.equal(driftedSchema.status, 1);
+    assert.doesNotMatch(driftedSchema.stdout, /verified/u);
     const unknownMigration = await run([...readOnlyArgs, '--migration', 'arbitrary-command']);
     assert.equal(unknownMigration.status, 1);
     assert.deepEqual(unknownMigration.calls, []);
 
-    const tagged = await run(['--candidate-full-image', 'ghcr.io/yohn-jp/codexia-backend:latest', '--candidate-ledger', ledger]);
+    const tagged = await run(['--candidate-full-image', 'ghcr.io/yohn-jp/codexia-backend:latest']);
     assert.equal(tagged.status, 1);
     assert.deepEqual(tagged.calls, []);
 
@@ -946,7 +949,7 @@ save();
     assert.match(failedDatabaseRead.stderr, /database fingerprint/u);
     assert.doesNotMatch(
       failedDatabaseRead.stdout,
-      /Isolated restore verified:|Verified checksum manifest sha256:|Verified database logical sha256:|Isolated candidate ledger verified:/u,
+      /Isolated restore verified:|Verified checksum manifest sha256:|Verified database logical sha256:/u,
     );
 
     assert.ok(readOnly.stdout.includes(`Verified database logical sha256: ${digest('restored database')}`));
@@ -1014,7 +1017,6 @@ esac
         ...['--quarantine-database-oid', '16384', '--writer-stopped-evidence-sha256', 'a'.repeat(64)],
         '--discard-later-writes',
         ...['--release-image', `ghcr.io/owner/codexia-backend@sha256:${'b'.repeat(64)}`],
-        ...['--release-ledger', `sha256:${'c'.repeat(64)}`],
       ],
       {
         encoding: 'utf8',
@@ -1041,12 +1043,10 @@ esac
     sourceOid: '16384',
     targetOid: '',
     releaseImage: `ghcr.io/owner/codexia-backend@sha256:${'b'.repeat(64)}`,
-    releaseLedger: `sha256:${'c'.repeat(64)}`,
     writerStoppedEvidenceSha256: 'a'.repeat(64),
   };
   for (const change of [
     { releaseImage: `ghcr.io/owner/codexia-backend@sha256:${'e'.repeat(64)}` },
-    { releaseLedger: `sha256:${'e'.repeat(64)}` },
     { writerStoppedEvidenceSha256: 'e'.repeat(64) },
   ]) {
     const started = JSON.stringify({ ...approved, ...change });

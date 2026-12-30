@@ -55,6 +55,7 @@ test('the host observation entrypoint loads from a clean checkout without eviden
       'scripts/deployment/engine/host-observation.mjs',
       'scripts/deployment/engine/ansible-process.mjs',
       'packages/api/src/auth-schema.ts',
+      'packages/api/queries/auth-schema/auth-schema-fingerprint-with-pg-class.sql',
     ]) {
       const target = join(root, path);
       mkdirSync(dirname(target), { recursive: true });
@@ -105,7 +106,17 @@ function fixture() {
       database: {
         state: 'initialized',
         clusterId: '123',
-        schemaFingerprint,
+        schemaPlan: {
+          from: `sha256:${h('1')}`,
+          target: schemaFingerprint,
+          steps: 0,
+          digest: `sha256:${h('2')}`,
+          stepsDigest: `sha256:${h('3')}`,
+          destructive: false,
+          auth: false,
+          changes: [],
+          operations: [],
+        },
         authState: 'ready',
         authSchemaSha256: schema,
         ownerBindingSha256: `sha256:${h('d')}`,
@@ -258,13 +269,11 @@ test('observed pair: exact no-op, backend-only and frontend-only updates', () =>
   ui.candidateFrontend.identity = { ...ui.candidateFrontend.identity, version: '1.0.1' };
   assert.equal(planFromObservations(ui).plan.route, 'R8');
   assert.deepEqual(planFromObservations(ui).plan.observation.changeAxes, ['frontend']);
-  // An old application-only receipt must gain the Auth proof even when the physical schema and image are unchanged.
-  const receipt = fixture();
-  receipt.host.database.schemaPlan = { steps: 0, receiptRequired: true };
-  const pending = planFromObservations(receipt).plan;
-  assert.equal(pending.noOp, false);
-  assert.deepEqual(pending.observation.changeAxes, ['backend']);
-  assert.ok(!pending.requiredApprovals.includes('database-schema-change'));
+  // A zero-step live plan does not schedule a schema operation or create extra database state.
+  const zeroDiff = fixture();
+  const unchanged = planFromObservations(zeroDiff).plan;
+  assert.equal(unchanged.noOp, true);
+  assert.ok(!unchanged.observation.changeAxes.includes('database-schema'));
 });
 test('an unapplied Auth snapshot selects a separately approved R8 without a new image', () => {
   const f = fixture();
@@ -381,26 +390,29 @@ test('a database schema change is an approved axis of an ordinary update, never 
     verifiedMainSha: 'b'.repeat(40),
     identity: { ...f.candidateBackend.identity, version: '1.1.0', sourceSha: 'b'.repeat(40), migrationFingerprint: `sha256:${h('9')}` },
   };
+  f.host.database.schemaPlan.steps = 2;
   const plan = planFromObservations(f).plan;
   assert.equal(plan.observation.state.D, 'compatible');
   assert.equal(plan.observation.state.B, 'compatible');
   assert.equal(plan.candidateRoute, 'R8');
-  assert.ok(plan.observation.changeAxes.includes('sql-ledger'));
+  assert.ok(plan.observation.changeAxes.includes('database-schema'));
   assert.ok(plan.requiredApprovals.includes('database-schema-change'));
   assert.ok(!plan.blockers.includes('incompatible-ordinary-update'));
   assert.equal(plan.requiresPreservation, false, 'the update transaction makes and verifies the pre-change backup itself');
   assert.ok(!plan.blockers.includes('missing-preservation-evidence'));
   assert.deepEqual(plan.blockers, ['approval-required']);
-  // A source difference without a migration step (formatting or comments only) needs no DDL approval.
+  // A different candidate source with a zero live plan needs no DDL approval.
   const withoutSteps = structuredClone(f);
   withoutSteps.host.database.schemaPlan = {
     digest: `sha256:${h('7')}`,
-    from: f.host.database.schemaFingerprint,
+    from: `sha256:${h('1')}`,
     target: f.candidateBackend.identity.migrationFingerprint,
     steps: 0,
+    stepsDigest: `sha256:${h('8')}`,
+    destructive: false,
   };
   const zero = planFromObservations(withoutSteps).plan;
-  assert.ok(!zero.observation.changeAxes.includes('sql-ledger'));
+  assert.ok(!zero.observation.changeAxes.includes('database-schema'));
   assert.ok(!zero.requiredApprovals.includes('database-schema-change'));
   withoutSteps.host.database.schemaPlan.steps = 2;
   assert.ok(planFromObservations(withoutSteps).plan.requiredApprovals.includes('database-schema-change'));
@@ -414,10 +426,10 @@ test('a database schema change is an approved axis of an ordinary update, never 
   const unavailable = planFromObservations(withoutSteps).plan;
   assert.ok(unavailable.blockers.includes('database-schema-plan-unverified'));
   assert.equal(unavailable.route, 'R0');
-  // A database that is neither the installed release nor the target stays an unknown state.
-  f.host.database.schemaFingerprint = `sha256:${h('8')}`;
+  // Without a direct observation plan, compatibility is unknown.
+  f.host.database.schemaPlan = null;
   const unknown = planFromObservations(f).plan;
-  assert.equal(unknown.observation.state.D, 'incompatible');
+  assert.equal(unknown.observation.state.D, 'unknown');
   assert.equal(unknown.candidateRoute, 'R0');
   // An ordinary update with no schema change needs no schema approval.
   const same = planFromObservations(fixture()).plan;
@@ -445,7 +457,14 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
       backupRunId: '00000000-0000-4000-8000-000000000001',
     },
   };
-  f.host.database.schemaPlan = { digest: `sha256:${h('7')}`, from: schemaFingerprint, target, steps: 3 };
+  f.host.database.schemaPlan = {
+    digest: `sha256:${h('7')}`,
+    from: `sha256:${h('1')}`,
+    target,
+    steps: 3,
+    stepsDigest: `sha256:${h('8')}`,
+    destructive: false,
+  };
   const plan = planFromObservations(f).plan;
   assert.deepEqual([plan.observation.state.T, plan.observation.state.B, plan.observation.state.D], ['held', 'held', 'compatible']);
   assert.equal(plan.candidateRoute, 'R8');
@@ -455,12 +474,11 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
   const residual = structuredClone(f);
   residual.host.database.schemaPlan.digest = `sha256:${h('6')}`;
   assert.notEqual(planFromObservations(residual).planSha256, planFromObservations(f).planSha256);
-  // A corrected candidate is admitted beside the interrupted release the journal records, also when the database
-  // already carries that release's receipt; its residual plan and approval are its own.
+  // A corrected candidate is admitted beside the interrupted release; its new direct plan and approval are its own.
   const corrected = structuredClone(f);
   corrected.host.transaction.schemaChange.target = `sha256:${h('8')}`;
   corrected.host.transaction.schemaChange.image = image('8');
-  corrected.host.database.schemaFingerprint = `sha256:${h('8')}`;
+  corrected.host.database.schemaPlan = { ...corrected.host.database.schemaPlan, target: `sha256:${h('8')}`, steps: 2 };
   assert.deepEqual(planFromObservations(corrected).plan.blockers, ['approval-required']);
   assert.equal(planFromObservations(corrected).plan.candidateRoute, 'R8');
   // A held writer without a protected matching prior identity never resumes.
@@ -474,6 +492,8 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
   assert.equal(planFromObservations(uncertified).plan.route, 'R0');
   const mismatched = structuredClone(f);
   mismatched.host.transaction.schemaChange.from = `sha256:${h('4')}`;
+  assert.equal(planFromObservations(mismatched).plan.candidateRoute, 'R8');
+  mismatched.host.backend.priorImage = image('4');
   assert.ok(planFromObservations(mismatched).plan.blockers.includes('unverified-installed-backend-identity'));
   // The same journal without the held backend, or a held backend for other intents, is protected recovery, not an update.
   const running = structuredClone(f);
@@ -553,6 +573,7 @@ test('an API epoch step is an R8 update and a missing backup needs a separate ap
     );
     assert.equal(resumed.candidateRoute, 'R8', String(served));
     assert.deepEqual(resumed.requiredApprovals, ['api-epoch-upgrade']);
+    assert.ok(!resumed.observation.changeAxes.includes('database-schema'));
   }
 });
 test('noncompatible epoch, persistence and auth changes are observed but never admitted', () => {
@@ -585,16 +606,21 @@ test('noncompatible epoch, persistence and auth changes are observed but never a
   const migration = planFromObservations(legacy).plan;
   assert.equal(migration.candidateRoute, 'R0');
   assert.ok(migration.observation.changeAxes.includes('persistence-format'));
-  assert.ok(!migration.observation.changeAxes.includes('sql-ledger'));
+  assert.ok(!migration.observation.changeAxes.includes('database-schema'));
   assert.equal(migration.observation.state.D, 'incompatible');
   assert.ok(migration.observation.changeAxes.includes('auth-mode'));
   const changed = fixture();
   changed.host.database.authSchemaSha256 = `sha256:${h('6')}`;
   assert.equal(planFromObservations(changed).plan.candidateRoute, 'R0');
   assert.ok(planFromObservations(changed).plan.observation.changeAxes.includes('auth-schema'));
-  // Pending migration steps with auth SQL explain the difference; planning them proved the installed catalog.
+  // Pending auth SQL explains the observed Auth difference; the direct plan binds the changes.
   const migrating = structuredClone(changed);
-  migrating.host.database.schemaPlan = { auth: true };
+  migrating.host.database.schemaPlan = {
+    ...changed.host.database.schemaPlan,
+    auth: true,
+    steps: 1,
+    destructive: false,
+  };
   assert.ok(!planFromObservations(migrating).plan.observation.changeAxes.includes('auth-schema'));
   // The observer also reports the catalog while the owner needs recovery: an uncertified one is not recoverable (R3).
   changed.host.database.authState = 'recovery';
