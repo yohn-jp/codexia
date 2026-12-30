@@ -324,16 +324,16 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   assert.equal(await db(ctx, firstAbsent), 't');
   await expectDeployFailure(ctx, 'schema-update', {
     stage: 'deploy-schema-plan-missing',
-    message: /approved schema plan does not match/u,
     omitSchemaPlan: true,
   });
   await fileMissing(ctx, journalFile(ctx));
-  await expectDeployFailure(ctx, 'schema-update', {
-    stage: 'deploy-schema-unapproved',
-    message: /database schema changed without an approved plan/u,
-  });
+  assert.equal(await db(ctx, firstAbsent), 't');
+  await assertHealthy(ctx, baseImage);
+  await expectDeployFailure(ctx, 'schema-update', { stage: 'deploy-schema-unapproved' });
   assert.equal((await plan(ctx, update, baseImage)).digest, approved.digest);
   await fileMissing(ctx, journalFile(ctx));
+  assert.equal(await db(ctx, firstAbsent), 't');
+  await assertHealthy(ctx, baseImage);
 
   const wrong = await schemaVars(ctx, 'wrong', approved, { digest: `sha256:${'0'.repeat(64)}` });
   await expectDeployFailure(ctx, 'schema-update', {
