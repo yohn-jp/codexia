@@ -2,6 +2,7 @@ import { type APIRequestContext, expect, type Locator, type Page, test } from '@
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import type { AuthorizeAuthor, AuthorSession } from './author-oauth-fixture';
+import { libraryHeading } from './author-oauth-server';
 
 export interface FixtureProject {
   id: string;
@@ -28,6 +29,24 @@ export async function useLayoutControl(page: Page, name: '執筆' | '調査' | '
   await toolbar.getByRole('button', { name, exact: true }).click();
   if (!open) await toggle.click();
 }
+
+/** Leaves the open manuscript for the library through its own guard. */
+export async function openLibrary(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'ホームへ', exact: true }).click();
+  await expect(libraryHeading(page)).toBeVisible();
+}
+
+/** Creates a work from the library, which then opens it. */
+export async function createWorkFromLibrary(page: Page, title: string): Promise<void> {
+  const creation = page.locator('.pg-library-create');
+  if (!(await creation.evaluate(element => (element as HTMLDetailsElement).open))) await creation.locator('summary').click();
+  await creation.getByLabel('作品名').fill(title);
+  await creation.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
+}
+
+/** The library's export and import disclosure. */
+export const workTransfer = (page: Page) =>
+  page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
 
 /** Shared manuscript operator; callers own the scenario and text assertions. */
 export const manuscriptEditor = (page: Page) => page.getByRole('textbox', { name: '本文', exact: true });

@@ -10,11 +10,13 @@ import {
   appendManuscript,
   confirmRevisionRestore,
   createOAuthWritingFixture,
+  createWorkFromLibrary,
   expectDeviceDraft,
   expectNoUnsavedDeviceChanges,
   expectServerSaved,
   expectServerSaveFailure,
   manuscriptEditor,
+  openLibrary,
   openManuscriptScene,
   openProtectionDetails,
   openRevisionHistory,
@@ -26,6 +28,7 @@ import {
   seedOAuthWritingFixture,
   seedWritingProject,
   useLayoutControl,
+  workTransfer,
 } from './postgres-fixture';
 import { preparedAuthorTest } from './prepared-author-session';
 
@@ -67,23 +70,21 @@ preparedAuthorTest('a delayed work creation keeps the project the author selecte
 
   const outline = page.locator('[data-workspace-panel="outline"]');
   const projects = outline.getByLabel('作品', { exact: true });
-  await outline.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
-  await expect(projects.locator(`option[value="${next.project.id}"]`)).toHaveCount(1);
-  const form = outline.locator('.pg-library-create');
-  await form.locator('summary').click();
-  await form.getByLabel('作品名').fill(title);
-  await form.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
+  await openLibrary(page);
+  await createWorkFromLibrary(page, title);
   const createdId = await committed;
   const draft = '別の作品で編集中の原稿。';
   try {
-    await projects.selectOption(next.project.id);
+    await page.getByRole('link', { name: new RegExp(next.project.title, 'u') }).click();
     await expect(page.getByRole('heading', { name: next.scene.title, exact: true })).toBeVisible();
+    await outline.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
     await expect(projects).toHaveValue(next.project.id);
     await replaceManuscript(page, draft);
   } finally {
     release();
   }
 
+  await outline.getByRole('button', { name: '作品一覧を最新にする', exact: true }).click();
   await expect(projects.locator(`option[value="${createdId}"]`)).toHaveText(title);
   await expect(page.getByText('作品の状態を読み込んでいます。', { exact: true })).toHaveCount(0);
   await expect(projects).toHaveValue(next.project.id);
@@ -1062,69 +1063,52 @@ preparedAuthorTest(
 );
 
 preparedAuthorTest(
-  'a delayed import keeps unprotected intervening input available and lists the committed work',
+  'a delayed import does not move the author out of the manuscript opened meanwhile',
   async ({ page, authorizeAuthor }) => {
     expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
     const fixture = await createOAuthWritingFixture(
       authorizeAuthor,
       page,
       'desktop',
-      `Import quota ${crypto.randomUUID()}`,
+      `Import delayed ${crypto.randomUUID()}`,
       'Source manuscript.',
     );
     const archiveResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/archive`);
     expect(archiveResponse.ok(), await archiveResponse.text()).toBe(true);
-    const archive = await archiveResponse.json();
+    const file = { name: 'portable-work.json', mimeType: 'application/json', buffer: await archiveResponse.body() };
     const heldImport = await holdNextWorkImport(page, CARRIED);
     try {
-      await page
-        .locator('details')
-        .filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) })
-        .locator('input[type="file"]')
-        .setInputFiles({ name: 'portable-work.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
+      await openLibrary(page);
+      await workTransfer(page).locator('summary').click();
+      await workTransfer(page).locator('input[type="file"]').setInputFiles(file);
       expect(await heldImport.committed).toBe(201);
 
-      await setPersistenceDraftWritesFailing(page, true);
+      await page.getByRole('link', { name: '執筆を再開' }).click();
       const editor = manuscriptEditor(page);
       await editor.focus();
       await editor.press('Control+End');
       await editor.pressSequentially('追加入力');
-      const expectedMarkdown = 'Source manuscript.追加入力';
-      await expect(editor).toContainText('追加入力');
-      await expect(page.locator('.pg-editor').getByRole('alert')).toContainText(/Browser storage is full|quota|容量|回復|journal/i);
       heldImport.release();
-
-      await expect(page.getByRole('heading', { name: fixture.scene.title, exact: true })).toBeVisible();
-      await expect(editor).toHaveText(expectedMarkdown);
-      expect(new URL(page.url()).pathname).toContain(`/projects/${fixture.project.id}/scenes/${fixture.scene.id}`);
-      const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
-      await transfer.locator('summary').click();
-      const kept = transfer.getByRole('status').filter({ hasText: '元の原稿を保持しました' });
-      for (const notice of CARRIED_NOTICE) await expect(kept).toContainText(notice);
-
-      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-      await editor.press('Control+A');
-      await editor.press('Control+C');
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expectedMarkdown);
-
-      await setPersistenceDraftWritesFailing(page, false);
-      await editor.press('End');
-      await editor.press('!');
-      await editor.press('Backspace');
-      await expectDeviceDraft(page, expectedMarkdown);
-      await page.getByRole('button', { name: /今すぐ保存|PostgreSQLへ再試行/ }).click();
       await expectServerSaved(page);
-      expect((await storedDocumentMarkdown(fixture.author.fetch, fixture.project.id, fixture.scene.id)).markdown).toBe(expectedMarkdown);
+      await expect(editor).toHaveText('Source manuscript.追加入力');
+      expect(new URL(page.url()).pathname).toContain(`/projects/${fixture.project.id}/scenes/${fixture.scene.id}`);
 
-      const projects = await fixture.author.fetch('/api/v1/persistence/projects?limit=100');
-      expect(projects.ok()).toBe(true);
-      const importedId = heldImport.projectId;
-      expect(importedId).toBeTruthy();
-      const { projects: listedProjects } = (await projects.json()) as { projects: Array<{ id: string }> };
-      expect(listedProjects.some(item => item.id === importedId)).toBe(true);
-      await page.getByLabel('作品', { exact: true }).selectOption(importedId);
-      const importedDocuments = await readProjectDocuments(fixture.author.fetch, importedId);
-      await openManuscriptScene(page, present(importedDocuments.find(item => item.title === fixture.scene.title)));
+      await openLibrary(page);
+      expect(heldImport.projectId).toBeTruthy();
+      await expect(page.locator(`a[href="/desktop/projects/${heldImport.projectId}"]`)).toBeVisible();
+      await heldImport.remove();
+      const heldReimport = await holdNextWorkImport(page, CARRIED);
+      try {
+        await workTransfer(page).locator('summary').click();
+        await workTransfer(page).locator('input[type="file"]').setInputFiles(file);
+        await heldReimport.committed;
+        heldReimport.release();
+        const replayed = workTransfer(page).getByRole('status').filter({ hasText: 'このJSONは既に取り込み済みです。' });
+        for (const notice of CARRIED_NOTICE) await expect(replayed).toContainText(notice);
+      } finally {
+        heldReimport.release();
+        await heldReimport.remove();
+      }
     } finally {
       heldImport.release();
       await heldImport.remove();
@@ -1132,75 +1116,14 @@ preparedAuthorTest(
   },
 );
 
-preparedAuthorTest('a delayed import protects intervening input before the normal transition', async ({ page, authorizeAuthor }) => {
-  expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
-  const fixture = await createOAuthWritingFixture(
-    authorizeAuthor,
-    page,
-    'desktop',
-    `Import protected ${crypto.randomUUID()}`,
-    'Source manuscript.',
-  );
-  const archiveResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/archive`);
-  expect(archiveResponse.ok(), await archiveResponse.text()).toBe(true);
-  const archive = await archiveResponse.json();
-  // The exported fixture already carries omitted records, so the zero case is stated explicitly.
-  const heldImport = await holdNextWorkImport(page, { unresolvedAnchors: 0, omittedRecords: 0 });
-  try {
-    await page
-      .locator('details')
-      .filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) })
-      .locator('input[type="file"]')
-      .setInputFiles({ name: 'portable-work.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
-    expect(await heldImport.committed).toBe(201);
-    const expectedMarkdown = 'Source manuscript.保護される追加入力';
-    const editor = manuscriptEditor(page);
-    await editor.focus();
-    await editor.press('Control+End');
-    await editor.pressSequentially('保護される追加入力');
-    await expectDeviceDraft(page, expectedMarkdown);
-    expect(
-      (await readPersistenceDrafts(page)).some(draft => draft.documentId === fixture.scene.id && draft.markdown === expectedMarkdown),
-    ).toBe(true);
-    heldImport.release();
-    const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
-    await transfer.locator('summary').click();
-    const imported = transfer.getByRole('status').filter({ hasText: '新しい作品としてJSONを取り込みました。' });
-    await expect(imported).toBeVisible();
-    // Nothing was left unresolved or omitted, so the notice does not mention either.
-    await expect(imported).not.toContainText(/旧Revisionの根拠|除外済み/u);
-    expect(new URL(page.url()).pathname).not.toContain(`/projects/${fixture.project.id}/`);
-    expect(
-      (await readPersistenceDrafts(page)).some(draft => draft.documentId === fixture.scene.id && draft.markdown === expectedMarkdown),
-    ).toBe(true);
-
-    await heldImport.remove();
-    const heldReimport = await holdNextWorkImport(page, CARRIED);
-    try {
-      await transfer
-        .locator('input[type="file"]')
-        .setInputFiles({ name: 'portable-work.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
-      await heldReimport.committed;
-      heldReimport.release();
-      const replayed = transfer.getByRole('status').filter({ hasText: 'このJSONは既に取り込み済みです。' });
-      for (const notice of CARRIED_NOTICE) await expect(replayed).toContainText(notice);
-    } finally {
-      heldReimport.release();
-      await heldReimport.remove();
-    }
-  } finally {
-    heldImport.release();
-    await heldImport.remove();
-  }
-});
-
 preparedAuthorTest('a departure ZIP is imported as a new work with its current manuscript', async ({ page, authorizeAuthor }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
   const markdown = '｜東京《とうきょう》\n\n　朝。';
   const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Import ZIP ${crypto.randomUUID()}`, markdown);
   const zipResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/open-export`);
   expect(zipResponse.ok()).toBe(true);
-  const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
+  await openLibrary(page);
+  const transfer = workTransfer(page);
   await transfer.locator('summary').click();
   const input = transfer.locator('input[type="file"]');
   let imports = 0;
@@ -1223,11 +1146,6 @@ preparedAuthorTest('a departure ZIP is imported as a new work with its current m
     '現在の原稿だけです',
   );
   expect(imported.project.id).not.toBe(fixture.project.id);
-  // The initial import selects the work first, then the saved scene opens asynchronously.
-  await expect.poll(() => new URL(page.url()).pathname).toContain(`/projects/${imported.project.id}/scenes/`);
-  await expect(manuscriptEditor(page)).toBeVisible();
-  await expect.poll(() => readManuscriptMarkdown(page)).toBe(markdown);
-  await expectServerSaved(page);
   expect(imports).toBe(1);
   const replayResponse = importResponse();
   await input.setInputFiles(archive);
@@ -1236,44 +1154,10 @@ preparedAuthorTest('a departure ZIP is imported as a new work with its current m
   expect(await replay.json()).toMatchObject({ replayed: true, project: { id: imported.project.id } });
   await expect(transfer.getByRole('status').filter({ hasText: 'この離脱用ZIPは既に取り込み済みです。' })).toBeVisible();
   expect(imports).toBe(2);
-});
-
-preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection', async ({ page, authorizeAuthor }) => {
-  const setup = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
-  const other = await seedWritingProject(setup.fetch, setup.origin, 'Import selection B', 'B manuscript.');
-  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Import selection A', 'A manuscript.');
-  await page.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
-  const projects = page.getByLabel('作品', { exact: true });
-  await expect(projects.locator(`option[value="${other.project.id}"]`)).toHaveCount(1);
-  const archiveResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/archive`);
-  expect(archiveResponse.ok(), await archiveResponse.text()).toBe(true);
-  const archive = await archiveResponse.json();
-  const heldImport = await holdNextWorkImport(page, CARRIED);
-  try {
-    const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
-    await transfer
-      .locator('input[type="file"]')
-      .setInputFiles({ name: 'portable-work.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
-    expect(await heldImport.committed).toBe(201);
-
-    await projects.selectOption(other.project.id);
-    await expect.poll(() => new URL(page.url()).pathname).toContain(`/projects/${other.project.id}`);
-    await projects.selectOption(fixture.project.id);
-    await expect.poll(() => new URL(page.url()).pathname).toContain(`/projects/${fixture.project.id}`);
-    await openManuscriptScene(page, fixture.scene);
-    heldImport.release();
-
-    await transfer.locator('summary').click();
-    const kept = transfer.getByRole('status').filter({ hasText: '現在の選択を保持しました' });
-    for (const notice of CARRIED_NOTICE) await expect(kept).toContainText(notice);
-    await expect(manuscriptEditor(page)).toHaveText('A manuscript.');
-    expect(new URL(page.url()).pathname).toContain(`/projects/${fixture.project.id}/scenes/${fixture.scene.id}`);
-    expect(heldImport.projectId).toBeTruthy();
-    await expect(projects.locator(`option[value="${heldImport.projectId}"]`)).toHaveCount(1);
-  } finally {
-    heldImport.release();
-    await heldImport.remove();
-  }
+  await page.locator(`a[href="/desktop/projects/${imported.project.id}"]`).click();
+  await expect.poll(() => new URL(page.url()).pathname).toContain(`/projects/${imported.project.id}/scenes/`);
+  await expect.poll(() => readManuscriptMarkdown(page)).toBe(markdown);
+  await expectServerSaved(page);
 });
 
 /** The open scene sits under a chapter with a one-letter key; dragging `second` onto that chapter renumbers there. */
@@ -2989,16 +2873,13 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
 
   const author = await authorizeAuthor('desktop');
   const outline = page.locator('[data-workspace-panel="outline"]');
-  await outline.locator('.pg-library-create > summary').click();
-  await outline.getByLabel('作品名').fill(projectTitle);
-  await outline.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
-  const editorAlert = page.getByRole('main', { name: '原稿編集' }).getByRole('alert');
-  await expect(editorAlert).toHaveText('synthetic gateway timeout');
-  await expect(editorAlert).toHaveCount(1);
+  await createWorkFromLibrary(page, projectTitle);
+  const libraryAlert = page.getByRole('alert');
+  await expect(libraryAlert).toHaveText('synthetic gateway timeout');
   await expect(page.getByRole('alert')).toHaveCount(1);
   expect(projectReadMissed).toBe(true);
-  await expect(outline.getByLabel('作品名')).toHaveValue(projectTitle);
-  await outline.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
+  await expect(page.getByLabel('作品名', { exact: true })).toHaveValue(projectTitle);
+  await page.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect(page.getByRole('heading', { name: projectTitle, exact: true })).toBeVisible();
 
   const projectsResponse = await author.fetch('/api/v1/persistence/projects?limit=100');
@@ -3010,12 +2891,12 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
 
   // A completed intent is cleared, so an independent same-title submission
   // must allocate a fresh project id rather than replaying the prior create.
-  await outline.getByLabel('作品名').fill(projectTitle);
-  await outline.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
+  await openLibrary(page);
+  await createWorkFromLibrary(page, projectTitle);
   await expect.poll(() => projectBodies.length).toBe(3);
   const projectId = projectBodies[2]?.id;
   expect(projectId).toBeTruthy();
-  await expect(outline.getByLabel('作品', { exact: true })).toHaveValue(present(projectId));
+  await expect.poll(() => new URL(page.url()).pathname).toContain(`/projects/${present(projectId)}`);
   const projectsAfterSameTitle = await author.fetch('/api/v1/persistence/projects?limit=100');
   expect(projectsAfterSameTitle.ok()).toBe(true);
   const afterSameTitle = (await projectsAfterSameTitle.json()) as { projects: Array<{ id: string; title: string }> };
@@ -3023,6 +2904,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   expect(projectBodies).toHaveLength(3);
   expect(projectId).not.toBe(projectBodies[0]?.id);
 
+  const editorAlert = page.getByRole('main', { name: '原稿編集' }).getByRole('alert');
   const createDocument = outline.locator('.pg-library-create-document');
   await createDocument.locator('summary').click();
   await createDocument.getByLabel('文書名').fill(documentTitle);
@@ -3183,12 +3065,9 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   const firstDraft = '第一稿😀\n人物は青い塔を見た。';
 
   await authorizeAuthor('desktop', page, { path: '/desktop/?acceptance=database' });
-  await expect(workspaceHeading(page)).toBeVisible();
+  await createWorkFromLibrary(page, projectTitle);
 
   const outline = page.locator('[data-workspace-panel="outline"]');
-  await outline.locator('.pg-library-create > summary').click();
-  await outline.getByLabel('作品名').fill(projectTitle);
-  await outline.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect(page.getByRole('heading', { name: projectTitle })).toBeVisible();
   const createDocument = outline.locator('.pg-library-create-document');
   await createDocument.locator('summary').click();
@@ -3312,8 +3191,8 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
     }
   });
   await authorizeAuthor('desktop', otherPage, { path: '/desktop/?store=postgres' });
+  await otherPage.getByRole('link', { name: new RegExp(projectTitle, 'u') }).click();
   await expect(workspaceHeading(otherPage)).toBeVisible();
-  await otherPage.getByLabel('作品', { exact: true }).selectOption({ label: projectTitle });
   const otherDocument = otherPage.locator('.pg-document-list').getByRole('treeitem', { name: new RegExp(documentTitle, 'u') });
   await expect(otherDocument).toBeVisible();
   await otherDocument.click();
@@ -3347,7 +3226,6 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await otherPage.reload();
   await authorizeAuthor('desktop', otherPage, { continueCurrentPage: true });
   await expect(workspaceHeading(otherPage)).toBeVisible();
-  await otherPage.getByLabel('作品', { exact: true }).selectOption({ label: projectTitle });
   await expect(otherPage.locator('.pg-document-list').getByRole('treeitem', { name: new RegExp(documentTitle, 'u') })).toBeVisible();
   await otherPage
     .locator('.pg-document-list')

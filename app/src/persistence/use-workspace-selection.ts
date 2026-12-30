@@ -1,5 +1,5 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef } from 'react';
-import { parseApplicationLocation } from '../application/navigation';
+import { parseApplicationLocation, parseDesktopView } from '../application/navigation';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { navigationBlockMessage } from './saveMessages';
 import { type WorkspaceSelection, workspaceSelectionPath, writeWorkspaceSelection } from './selection';
@@ -28,6 +28,8 @@ interface WorkspaceSelectionOptions {
   setReading: Dispatch<SetStateAction<boolean>>;
   refreshOutline: () => void;
   resetOutline: () => void;
+  /** The guard allowed the address to leave this work; `workPath` returns to it. */
+  onLeaveWork: (workPath: string) => void;
 }
 
 /** Owns the workspace's URL/history bridge and the confirmed project selection. */
@@ -47,6 +49,7 @@ export function useWorkspaceSelection({
   setReading,
   refreshOutline,
   resetOutline,
+  onLeaveWork,
 }: WorkspaceSelectionOptions) {
   const confirmedEntryKey = useRef(window.navigation?.currentEntry?.key);
 
@@ -120,8 +123,37 @@ export function useWorkspaceSelection({
     ],
   );
 
+  /** Protects the manuscript, closes it and hands the screen to the address the caller puts in place. */
+  const leaveWork = useCallback(async (): Promise<boolean> => {
+    const intent = beginSelection();
+    const result = await coordinator.transitionTo({ intent, selection: null });
+    if (result.blocked) {
+      const message = navigationBlockMessage(result.blocked);
+      if (message) setPageError(message);
+    }
+    return result.transitioned && coordinator.isSelectionCurrent(intent);
+  }, [beginSelection, coordinator, setPageError]);
+
+  const workPath = workspaceSelectionPath(mode, projectId ? { projectId, documentId } : null);
+
+  const navigateAway = useCallback(
+    async (path: string): Promise<void> => {
+      if (!(await leaveWork())) return;
+      window.history.pushState(null, '', path);
+      onLeaveWork(workPath);
+    },
+    [leaveWork, onLeaveWork, workPath],
+  );
+
   useEffect(() => {
     const onPopState = () => {
+      if (parseDesktopView(window.location.href).view !== 'work') {
+        void leaveWork().then(left => {
+          if (left) onLeaveWork(workPath);
+          else restoreConfirmedEntry();
+        });
+        return;
+      }
       const route = parseApplicationLocation(window.location.href);
       const target =
         route?.mode === mode && route.resource?.projectId
@@ -185,7 +217,10 @@ export function useWorkspaceSelection({
     setProjectId,
     setReading,
     textSelectionRef,
+    leaveWork,
+    onLeaveWork,
+    workPath,
   ]);
 
-  return { reflectSelection, commitSelection, selectProject };
+  return { reflectSelection, commitSelection, selectProject, navigateAway };
 }

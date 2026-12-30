@@ -93,3 +93,25 @@ export function applicationPath(mode: UiMode, resource: ApplicationResource | nu
   const search = query.toString();
   return search ? `${path}?${search}` : path;
 }
+
+export const LIBRARY_PATH = '/desktop/';
+
+/** Which Desktop screen an address shows. An address no screen owns is `unknown`, never the library. */
+export type DesktopView = { view: 'library' } | { view: 'work' } | { view: 'help'; article: string | null } | { view: 'unknown' };
+
+/** Entry addresses served since before the library existed. They name no work, so they show the library. */
+const LIBRARY_SEGMENTS = new Set(['library', 'writing', 'reading', 'inspection', 'review', 'tools', 'settings']);
+
+export function helpPath(article?: string): string {
+  return article ? `/desktop/help/${article}` : '/desktop/help/';
+}
+
+export function parseDesktopView(href: string): DesktopView {
+  const location = parseApplicationLocation(href);
+  if (!location) return { view: 'unknown' };
+  if (location.resource?.projectId || location.resource?.sceneId) return { view: 'work' };
+  const [, screen, article, ...rest] = new URL(href, 'http://codexia.invalid').pathname.split('/').filter(Boolean);
+  if (screen === 'help' && rest.length === 0) return { view: 'help', article: article ?? null };
+  if (screen === undefined || (LIBRARY_SEGMENTS.has(screen) && article === undefined)) return { view: 'library' };
+  return { view: 'unknown' };
+}

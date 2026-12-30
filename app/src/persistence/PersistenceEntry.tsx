@@ -15,6 +15,7 @@ import {
   receiveSessionInvalidation,
   type WorkspaceAuthoringCoordinator,
 } from './authoring-composition';
+import { DesktopRouter } from './DesktopRouter';
 import { persistenceLabels } from './labels';
 import {
   brand,
@@ -28,7 +29,6 @@ import {
   navErrorText,
   workspaceFrame,
 } from './PersistenceEntry.css';
-import { PersistenceWorkspace } from './PersistenceWorkspace';
 
 type EntryState = 'checking' | 'signed-out' | 'database' | 'failed';
 type ObservedFailure = 'persistence-unavailable' | 'authority';
@@ -435,7 +435,7 @@ function AuthoringScope({
   onSignOut: () => void;
 }) {
   // The coordinator starts its actor, so it is created, registered and disposed in one effect: a render that is
-  // discarded or repeated never leaves a running actor behind. The workspace mounts once it exists.
+  // discarded or repeated never leaves a running actor behind. The screens mount once it exists.
   const [coordinator, setCoordinator] = useState<WorkspaceAuthoringCoordinator | null>(null);
   useEffect(() => {
     const created = createWorkspaceAuthoringCoordinator(authorScope);
@@ -448,7 +448,7 @@ function AuthoringScope({
     };
   }, [authorScope, registerCoordinator]);
   if (!coordinator) return null;
-  return <PersistenceWorkspace coordinator={coordinator} sessionBlocked={sessionBlocked} onSignOut={onSignOut} />;
+  return <DesktopRouter coordinator={coordinator} sessionBlocked={sessionBlocked} onSignOut={onSignOut} />;
 }
 
 function EntryBrand() {

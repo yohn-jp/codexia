@@ -29,7 +29,8 @@ export async function readWorkspaceEvidence(
   };
 }
 
-function storedSelection(authorScope: string) {
+/** The work and document the address names, completed by what this author last had open. */
+export function storedSelection(authorScope: string) {
   try {
     return readWorkspaceSelectionForLocation(window.localStorage, authorScope, 'desktop', window.location.href);
   } catch {
