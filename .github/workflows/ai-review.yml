@@ -10,6 +10,15 @@ on:
         description: 承認するPR head SHA（40桁）
         required: true
         type: string
+      issue_number:
+        description: 関連Issue番号（任意、closeを伴わない関連Issueも指定可）
+        required: false
+        type: string
+      validation_only:
+        description: 許諾済みの受入実行（COMMENT投稿なし）
+        required: false
+        type: boolean
+        default: false
 permissions: {}
 concurrency:
   group: devin-review
@@ -25,3 +34,5 @@ jobs:
     with:
       pr_number: ${{ inputs.pr_number }}
       head_sha: ${{ inputs.head_sha }}
+      issue_number: ${{ inputs.issue_number }}
+      validation_only: ${{ inputs.validation_only }}
