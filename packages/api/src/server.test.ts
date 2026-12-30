@@ -3802,6 +3802,22 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(stream.status, 200);
     assert.match(stream.headers.get('content-type') ?? '', /text\/event-stream/u);
     assert.equal((await fetch(`${apiServer.base}/api/projects/events`)).status, 401);
+    const created = await fetch(`${apiServer.base}/api/projects`, {
+      method: 'POST',
+      headers: { Authorization: owner.Authorization, Origin: apiServer.base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Event update project' }),
+    });
+    assert.equal(created.status, 201);
+    const reader = present(stream.body).getReader();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const update = await Promise.race([
+      reader.read(),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('project event was not published')), 5_000);
+      }),
+    ]).finally(() => clearTimeout(timeout));
+    assert.equal(update.done, false);
+    assert.match(new TextDecoder().decode(update.value), /event: project-changed\ndata: \{\}\n\n/u);
     for (const suffix of ['sync', 'reconcile', 'publish', 'checkpoints']) {
       const response = await fetch(`${apiServer.base}/api/projects/project-1/${suffix}`, {
         method: 'POST',
@@ -3811,7 +3827,6 @@ describe('Codexia HTTP boundary', () => {
       assert.equal(response.status, 404, `${suffix} must not retain a Git fallback`);
     }
     assert.equal(forbiddenCalls, 0);
-    const reader = present(stream.body).getReader();
     const shutdownAt = Date.now();
     await apiServer.close();
     closed = true;

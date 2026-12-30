@@ -103,7 +103,7 @@ test('standalone wire validation and serialization match the existing Fastify co
       schema: structuredClone(listDocuments.schema),
       handler: async request => {
         queryValues[index]?.push(request.query.limit);
-        return { documents: [] };
+        return { documents: [], projectVersion: 1 };
       },
     });
   }

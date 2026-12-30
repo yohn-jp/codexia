@@ -33,12 +33,14 @@ final class ProductEditorModel: ObservableObject {
     private var rejectedSnapshot: EditorState.Snapshot?
     @Published private(set) var pendingState: DraftRecord.State?
     private let prepared: PreparedProjectSession
+    private var serverProjectVersion: Int64
     private(set) var readingGeneration = 0
     var summarySourceRevisionID: String { baseRevisionID }
 
     init(route: LoadedEditorRoute, account: AccountSession) {
         let document = route.document
         prepared = route.prepared
+        serverProjectVersion = document.projectVersion
         projectID = route.prepared.projectID
         documentID = document.id
         isOfflineSnapshot = document.isOfflineSnapshot
@@ -53,7 +55,7 @@ final class ProductEditorModel: ObservableObject {
     /// It is discarded with this editor.
     func loadReadingDictionary() async {
         let generation = withdrawReadingDictionary()
-        let loaded = await account.loadReadingDictionary(prepared)
+        let loaded = await account.loadReadingDictionary(prepared, expectedProjectVersion: serverProjectVersion)
         guard generation == readingGeneration else { return }
         readingDictionary = loaded.read(generation)
     }
@@ -215,6 +217,7 @@ final class ProductEditorModel: ObservableObject {
     private func handle(_ result: SaveDisposition) async {
         switch result {
         case .saved(let receipt, let submitted):
+            if let projectVersion = receipt.projectVersion { serverProjectVersion = Int64(projectVersion) }
             guard state.isCurrent(submitted) else { return }
             guard receipt.revision.documentId == documentID,
                   receipt.revision.projectId == projectID,

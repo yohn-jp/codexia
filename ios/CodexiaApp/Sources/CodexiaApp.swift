@@ -35,6 +35,7 @@ enum DebugLaunch {
 #endif
 
 private struct LibraryView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var account = AccountSession()
     @State private var path: [String] = []
     @State private var visibleAuthorID: String?
@@ -69,6 +70,11 @@ private struct LibraryView: View {
             default:
                 break
             }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            guard case .signedIn = account.status else { return }
+            Task { await account.restoreSession() }
         }
         .task {
             await account.restoreSession()

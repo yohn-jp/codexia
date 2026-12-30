@@ -483,6 +483,12 @@ function createApiServer(
         try {
           if (mutation && !admitted.isBearer) await admitted.commit(run);
           else await run();
+          const projectMutation = mutation && contract && (
+            contract.url === '/api/projects' || contract.url.startsWith('/api/projects/')
+            || contract.url.startsWith('/api/v1/persistence/projects/')
+          );
+          if (projectMutation && reply.statusCode >= 200 && reply.statusCode < 300)
+            projectEventStreams.publish('event: project-changed\ndata: {}\n\n');
         } catch (error) {
           if (reply.raw.headersSent || reply.sent) {
             reply.raw.destroy(error instanceof Error ? error : undefined);

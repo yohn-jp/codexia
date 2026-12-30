@@ -36,7 +36,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
   const searchSnapshot = async (projectId: string, term: string, limit: number, selected: ReturnType<typeof optionalSnapshot>) => {
     if (!store.searchSnapshot) throw httpFailure(503, 'SEARCH_UNAVAILABLE', 'Snapshot search is not available in this Core version');
     const result = await store.searchSnapshot(projectId, term, limit, selected.pinned);
-    return { snapshot: result.snapshot, query: term, results: result.results };
+    return { snapshot: result.snapshot, projectVersion: result.snapshot.projectVersion, query: term, results: result.results };
   };
   const writingStatsSnapshot = async (projectId: string, selected: ReturnType<typeof optionalSnapshot>) => {
     if (!store.writingStatsSnapshot)

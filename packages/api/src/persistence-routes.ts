@@ -418,10 +418,12 @@ const handlers: Record<string, PersistenceHandler> = {
     const parentId =
       parentValue === null ? undefined : parentValue === 'root' ? null : (decoded(parentValue, 'Parent document id') as DocumentId);
     const limit = input.queryLimit ?? 500;
-    const version = selectedProjectVersion(input.query);
-    const list = (reader: PersistenceReader) => reader.listDocuments(projectId, parentId, limit);
-    const documents = await (version === undefined ? persistence.read(list) : readNativeKnowledge(persistence, projectId, version, list));
-    return { status: 200, body: { documents } };
+    const value = await nativeRead(input, persistence, projectId, async reader => {
+      const project = await reader.getProject(projectId);
+      if (!project) return undefined;
+      return { documents: await reader.listDocuments(projectId, parentId, limit), projectVersion: project.version };
+    });
+    return value ? { status: 200, body: value } : { status: 404, body: { error: 'Project was not found', code: 'PERSISTENCE_NOT_FOUND' } };
   },
   persistence_documents_post: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
@@ -515,12 +517,14 @@ const handlers: Record<string, PersistenceHandler> = {
     const documentId = input.params.documentId as DocumentId;
     const selectedRevisionId = input.query.get('revision');
     const value = await nativeRead(input, persistence, projectId, async reader => {
+      const project = await reader.getProject(projectId);
+      if (!project) return undefined;
       const document = await reader.getDocument(projectId, documentId);
       if (!document) return undefined;
       const revisionId = selectedRevisionId ? (decoded(selectedRevisionId, 'Revision id') as RevisionId) : document.headRevisionId;
       const revision = revisionId ? await reader.getRevision(projectId, documentId, revisionId) : undefined;
       if (revisionId && !revision) return undefined;
-      return { document, revision: revision ?? null };
+      return { document, revision: revision ?? null, projectVersion: project.version };
     });
     return value ? { status: 200, body: value } : { status: 404, body: { error: 'Document was not found', code: 'PERSISTENCE_NOT_FOUND' } };
   },

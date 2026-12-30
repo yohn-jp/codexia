@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import CodexiaAPI
 import CodexiaEditor
 
 /// The server-confirmed identity and API origin that own one local project area.
@@ -29,16 +30,18 @@ public struct LocalResourceSnapshot: Sendable, Equatable {
     public let kind: LocalResourceKind
     public let resourceID: String
     public let generation: Int64
+    public let serverProjectVersion: Int64?
     public let serverRevisionID: String?
     public let payload: Data
     public let searchTitle: String
     public let searchText: String
 
-    public init(kind: LocalResourceKind, resourceID: String, generation: Int64,
+    public init(kind: LocalResourceKind, resourceID: String, generation: Int64, serverProjectVersion: Int64? = nil,
                 serverRevisionID: String?, payload: Data, searchTitle: String, searchText: String) {
         self.kind = kind
         self.resourceID = resourceID
         self.generation = generation
+        self.serverProjectVersion = serverProjectVersion
         self.serverRevisionID = serverRevisionID
         self.payload = payload
         self.searchTitle = searchTitle
@@ -50,9 +53,24 @@ public struct LocalSearchResult: Sendable, Equatable {
     public let kind: LocalResourceKind
     public let resourceID: String
     public let generation: Int64
+    public let serverProjectVersion: Int64?
     public let serverRevisionID: String?
     public let searchTitle: String
     public let excerpt: String
+}
+
+public struct LocalResourceCoverage: Sendable, Equatable {
+    public let projectVersion: Int64
+    public let outlineComplete: Bool
+    public let knowledgeComplete: Bool
+    public let dictionaryComplete: Bool
+    public let outlineAvailable: Bool
+    public let documentsAvailable: Bool
+    public let knowledgeAvailable: Bool
+    public let dictionaryAvailable: Bool
+
+    public let hasCachedResources: Bool
+    public var allSearchSourcesComplete: Bool { outlineComplete && knowledgeComplete && dictionaryComplete }
 }
 
 /// Owns the protected SQLite store used by both local snapshots and the editor's draft journal.
@@ -85,29 +103,21 @@ public actor LocalPersistence {
 
     public func store(_ payload: Data, scope: LocalPersistenceScope, kind: LocalResourceKind,
                       resourceID: String, serverRevisionID: String? = nil,
+                      serverProjectVersion: Int64? = nil,
                       searchTitle: String = "", searchText: String = "") throws -> Int64 {
         try Self.validate(scope, resourceID: resourceID)
+        if Self.requiresProjectVersion(kind) {
+            guard let serverProjectVersion, serverProjectVersion > 0 else { throw LocalPersistenceError.invalidProjectVersion }
+        } else if serverProjectVersion != nil {
+            throw LocalPersistenceError.invalidProjectVersion
+        }
         return try databaseQueue.write { db in
-            let row = try Row.fetchOne(db, sql: """
-                SELECT generation FROM local_resources
-                WHERE author_id = ? AND api_origin = ? AND project_id = ? AND kind = ? AND resource_id = ?
-                """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID, kind.rawValue, resourceID])
-            let generation: Int64 = (row?["generation"] as Int64? ?? 0) + 1
-            try db.execute(sql: """
-                INSERT INTO local_resources(author_id, api_origin, project_id, kind, resource_id,
-                    generation, server_revision_id, payload, search_title, search_text)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(author_id, api_origin, project_id, kind, resource_id) DO UPDATE SET
-                    generation = excluded.generation,
-                    server_revision_id = excluded.server_revision_id,
-                    payload = excluded.payload,
-                    search_title = excluded.search_title,
-                    search_text = excluded.search_text
-                """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID, kind.rawValue,
-                    resourceID, generation, serverRevisionID, payload, searchTitle, searchText])
-            try Self.replaceSearchIndex(db, scope: scope, kind: kind, resourceID: resourceID,
-                generation: generation, title: searchTitle, text: searchText)
-            return generation
+            if let serverProjectVersion {
+                try Self.advanceProjectVersion(db, scope: scope, to: serverProjectVersion)
+            }
+            return try Self.store(db, payload, scope: scope, kind: kind, resourceID: resourceID,
+                serverRevisionID: serverRevisionID, serverProjectVersion: serverProjectVersion,
+                searchTitle: searchTitle, searchText: searchText)
         }
     }
 
@@ -116,11 +126,12 @@ public actor LocalPersistence {
         try Self.validate(scope, resourceID: resourceID)
         return try databaseQueue.read { db in
             guard let row = try Row.fetchOne(db, sql: """
-                SELECT generation, server_revision_id, payload, search_title, search_text
+                SELECT generation, server_revision_id, server_project_version, payload, search_title, search_text
                 FROM local_resources
                 WHERE author_id = ? AND api_origin = ? AND project_id = ? AND kind = ? AND resource_id = ?
                 """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID, kind.rawValue, resourceID]) else { return nil }
             return LocalResourceSnapshot(kind: kind, resourceID: resourceID, generation: row["generation"],
+                serverProjectVersion: row["server_project_version"],
                 serverRevisionID: row["server_revision_id"], payload: row["payload"],
                 searchTitle: row["search_title"], searchText: row["search_text"])
         }
@@ -130,13 +141,14 @@ public actor LocalPersistence {
         try Self.validate(scope, resourceID: "_")
         return try databaseQueue.read { db in
             let rows = try Row.fetchAll(db, sql: """
-                SELECT resource_id, generation, server_revision_id, payload, search_title, search_text
+                SELECT resource_id, generation, server_revision_id, server_project_version, payload, search_title, search_text
                 FROM local_resources
                 WHERE author_id = ? AND api_origin = ? AND project_id = ? AND kind = ?
                 ORDER BY resource_id
                 """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID, kind.rawValue])
             return rows.map { row in
                 LocalResourceSnapshot(kind: kind, resourceID: row["resource_id"], generation: row["generation"],
+                    serverProjectVersion: row["server_project_version"],
                     serverRevisionID: row["server_revision_id"], payload: row["payload"],
                     searchTitle: row["search_title"], searchText: row["search_text"])
             }
@@ -152,13 +164,115 @@ public actor LocalPersistence {
                     arguments: [scope.authorID, scope.apiOrigin, scope.projectID, kind.rawValue])
                 try db.execute(sql: "DELETE FROM local_search WHERE author_id = ? AND api_origin = ? AND project_id = ? AND kind = ?",
                     arguments: [scope.authorID, scope.apiOrigin, scope.projectID, kind.rawValue])
+                let coverageColumn: String?
+                switch kind {
+                case .outline: coverageColumn = "outline_complete"
+                case .knowledge: coverageColumn = "knowledge_complete"
+                case .dictionary: coverageColumn = "dictionary_complete"
+                case .document, .projectList, .authorization: coverageColumn = nil
+                }
+                if let coverageColumn {
+                    try db.execute(sql: "UPDATE local_project_versions SET \(coverageColumn) = 0 WHERE author_id = ? AND api_origin = ? AND project_id = ?",
+                        arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
+                }
             } else {
                 try db.execute(sql: "DELETE FROM local_resources WHERE author_id = ? AND api_origin = ? AND project_id = ?",
                     arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
                 try db.execute(sql: "DELETE FROM local_search WHERE author_id = ? AND api_origin = ? AND project_id = ?",
                     arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
+                try db.execute(sql: "UPDATE local_project_versions SET outline_complete = 0, knowledge_complete = 0, dictionary_complete = 0 WHERE author_id = ? AND api_origin = ? AND project_id = ?",
+                    arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
             }
         }
+    }
+
+    public func latestProjectVersion(scope: LocalPersistenceScope) throws -> Int64? {
+        try Self.validate(scope, resourceID: "_")
+        return try databaseQueue.read { db in
+            try Int64.fetchOne(db, sql: """
+                SELECT server_project_version FROM local_project_versions
+                WHERE author_id = ? AND api_origin = ? AND project_id = ?
+                """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
+        }
+    }
+
+    public func setCoverage(scope: LocalPersistenceScope, kind: LocalResourceKind, projectVersion: Int64,
+                            complete: Bool) throws {
+        try Self.validate(scope, resourceID: "_")
+        guard Self.requiresProjectVersion(kind), projectVersion > 0 else { throw LocalPersistenceError.invalidProjectVersion }
+        try databaseQueue.write { db in
+            try Self.advanceProjectVersion(db, scope: scope, to: projectVersion)
+            let column: String
+            switch kind {
+            case .outline: column = "outline_complete"
+            case .knowledge: column = "knowledge_complete"
+            case .dictionary: column = "dictionary_complete"
+            case .document, .projectList, .authorization: throw LocalPersistenceError.invalidProjectVersion
+            }
+            try db.execute(sql: "UPDATE local_project_versions SET \(column) = ? WHERE author_id = ? AND api_origin = ? AND project_id = ?",
+                arguments: [complete, scope.authorID, scope.apiOrigin, scope.projectID])
+        }
+    }
+
+    public func coverage(scope: LocalPersistenceScope) throws -> LocalResourceCoverage? {
+        try Self.validate(scope, resourceID: "_")
+        return try databaseQueue.read { db in
+            guard let row = try Row.fetchOne(db, sql: """
+                SELECT server_project_version, outline_complete, knowledge_complete, dictionary_complete
+                FROM local_project_versions WHERE author_id = ? AND api_origin = ? AND project_id = ?
+                """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID]) else { return nil }
+            let counts = try Row.fetchOne(db, sql: """
+                SELECT COUNT(*) FILTER (WHERE kind = 'outline') AS outlines,
+                    COUNT(*) FILTER (WHERE kind = 'document') AS documents,
+                    COUNT(*) FILTER (WHERE kind = 'knowledge') AS knowledge,
+                    COUNT(*) FILTER (WHERE kind = 'dictionary') AS dictionary
+                FROM local_resources WHERE author_id = ? AND api_origin = ? AND project_id = ?
+                """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID])!
+            let outlineComplete: Bool = row["outline_complete"]
+            let knowledgeComplete: Bool = row["knowledge_complete"]
+            let dictionaryComplete: Bool = row["dictionary_complete"]
+            let outlineCount: Int64 = counts["outlines"]
+            let documentCount: Int64 = counts["documents"]
+            let knowledgeCount: Int64 = counts["knowledge"]
+            let dictionaryCount: Int64 = counts["dictionary"]
+            let outlineAvailable = outlineComplete || outlineCount > 0
+            let documentsAvailable = documentCount > 0
+            let knowledgeAvailable = knowledgeComplete || knowledgeCount > 0
+            let dictionaryAvailable = dictionaryComplete || dictionaryCount > 0
+            return LocalResourceCoverage(projectVersion: row["server_project_version"],
+                outlineComplete: outlineComplete, knowledgeComplete: knowledgeComplete,
+                dictionaryComplete: dictionaryComplete, outlineAvailable: outlineAvailable,
+                documentsAvailable: documentsAvailable,
+                knowledgeAvailable: knowledgeAvailable, dictionaryAvailable: dictionaryAvailable,
+                hasCachedResources: documentsAvailable || knowledgeAvailable || dictionaryAvailable)
+        }
+    }
+
+    /// Applies a server receipt to the confirmed resource row in the journal's SQLite transaction.
+    /// A late receipt for an older Project Version cannot replace a newer local snapshot.
+    public static func storeConfirmedDocument(in db: Database, record: DraftRecord,
+                                              receipt: Components.Schemas.SaveDocumentResponse) throws {
+        guard let projectVersion = receipt.projectVersion else { return }
+        let scope = LocalPersistenceScope(authorID: record.authorID, apiOrigin: record.apiOrigin, projectID: record.projectID)
+        try validate(scope, resourceID: record.documentID)
+        if let current = try Int64.fetchOne(db, sql: """
+            SELECT server_project_version FROM local_project_versions
+            WHERE author_id = ? AND api_origin = ? AND project_id = ?
+            """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID]), Int64(projectVersion) < current {
+            return
+        }
+        try advanceProjectVersion(db, scope: scope, to: Int64(projectVersion))
+        let revision = Components.Schemas.PersistenceDocumentGetResponse.revisionPayload(
+            id: receipt.revision.id, projectId: receipt.revision.projectId,
+            documentId: receipt.revision.documentId,
+            parentRevisionId: receipt.revision.parentRevisionId,
+            markdown: receipt.revision.markdown, sha256: receipt.revision.sha256,
+            authorId: receipt.revision.authorId, createdAt: receipt.revision.createdAt)
+        let payload = try JSONEncoder().encode(Components.Schemas.PersistenceDocumentGetResponse(
+            document: receipt.document, revision: revision, projectVersion: projectVersion))
+        try store(db, payload, scope: scope, kind: .document, resourceID: record.documentID,
+            serverRevisionID: receipt.revision.id, serverProjectVersion: Int64(projectVersion),
+            searchTitle: receipt.document.title, searchText: receipt.revision.markdown)
     }
 
     /// SQLite FTS5 is derived data. This can recreate it from the active snapshots after corruption.
@@ -201,6 +315,19 @@ public actor LocalPersistence {
         try databaseQueue.write { db in
             try db.execute(sql: "DELETE FROM local_offline_owner WHERE api_origin = ? AND author_id = ?",
                 arguments: [apiOrigin, ownerID])
+            try db.execute(sql: "DELETE FROM local_resources WHERE api_origin = ? AND author_id = ? AND project_id = '@authorization' AND kind = 'authorization'",
+                arguments: [apiOrigin, ownerID])
+        }
+    }
+
+    /// Invalidates a previously confirmed offline owner before the current owner is known.
+    /// Only authorization markers and permission snapshots are removed; drafts remain isolated.
+    public func clearOfflineOwner(apiOrigin: String) throws {
+        guard Self.validOrigin(apiOrigin) else { throw LocalPersistenceError.invalidScope }
+        try databaseQueue.write { db in
+            try db.execute(sql: "DELETE FROM local_offline_owner WHERE api_origin = ?", arguments: [apiOrigin])
+            try db.execute(sql: "DELETE FROM local_resources WHERE api_origin = ? AND project_id = '@authorization' AND kind = 'authorization'",
+                arguments: [apiOrigin])
         }
     }
 
@@ -213,7 +340,7 @@ public actor LocalPersistence {
         do {
             return try databaseQueue.read { db in
                 let rows = try Row.fetchAll(db, sql: """
-                    SELECT s.kind, s.resource_id, s.generation, r.server_revision_id,
+                    SELECT s.kind, s.resource_id, s.generation, r.server_revision_id, r.server_project_version,
                         s.search_title AS search_title, snippet(local_search, 7, '', '', ' … ', 24) AS excerpt
                     FROM local_search AS s
                     JOIN local_resources AS r ON r.author_id = s.author_id AND r.api_origin = s.api_origin
@@ -225,14 +352,15 @@ public actor LocalPersistence {
                 return rows.compactMap { row in
                     guard let kind = LocalResourceKind(rawValue: row["kind"]) else { return nil }
                     return LocalSearchResult(kind: kind, resourceID: row["resource_id"], generation: row["generation"],
-                        serverRevisionID: row["server_revision_id"], searchTitle: row["search_title"], excerpt: row["excerpt"])
+                        serverProjectVersion: row["server_project_version"], serverRevisionID: row["server_revision_id"],
+                        searchTitle: row["search_title"], excerpt: row["excerpt"])
                 }
             }
         } catch {
             try rebuildSearchIndex(scope: scope)
             return try databaseQueue.read { db in
                 let rows = try Row.fetchAll(db, sql: """
-                    SELECT s.kind, s.resource_id, s.generation, r.server_revision_id,
+                    SELECT s.kind, s.resource_id, s.generation, r.server_revision_id, r.server_project_version,
                         s.search_title AS search_title, snippet(local_search, 7, '', '', ' … ', 24) AS excerpt
                     FROM local_search AS s
                     JOIN local_resources AS r ON r.author_id = s.author_id AND r.api_origin = s.api_origin
@@ -244,7 +372,8 @@ public actor LocalPersistence {
                 return rows.compactMap { row in
                     guard let kind = LocalResourceKind(rawValue: row["kind"]) else { return nil }
                     return LocalSearchResult(kind: kind, resourceID: row["resource_id"], generation: row["generation"],
-                        serverRevisionID: row["server_revision_id"], searchTitle: row["search_title"], excerpt: row["excerpt"])
+                        serverProjectVersion: row["server_project_version"], serverRevisionID: row["server_revision_id"],
+                        searchTitle: row["search_title"], excerpt: row["excerpt"])
                 }
             }
         }
@@ -278,7 +407,81 @@ public actor LocalPersistence {
             try db.execute(sql: "CREATE INDEX local_resources_scope ON local_resources(author_id, api_origin, project_id, kind)")
             try db.execute(sql: "CREATE TABLE local_offline_owner (api_origin TEXT PRIMARY KEY NOT NULL, author_id TEXT NOT NULL)")
         }
+        migrator.registerMigration("codexia-local-resources-v2") { db in
+            try db.execute(sql: "ALTER TABLE local_resources ADD COLUMN server_project_version INTEGER")
+            try db.execute(sql: """
+                CREATE TABLE local_project_versions (
+                    author_id TEXT NOT NULL,
+                    api_origin TEXT NOT NULL,
+                    project_id TEXT NOT NULL,
+                    server_project_version INTEGER NOT NULL CHECK (server_project_version > 0),
+                    outline_complete INTEGER NOT NULL DEFAULT 0 CHECK (outline_complete IN (0, 1)),
+                    knowledge_complete INTEGER NOT NULL DEFAULT 0 CHECK (knowledge_complete IN (0, 1)),
+                    dictionary_complete INTEGER NOT NULL DEFAULT 0 CHECK (dictionary_complete IN (0, 1)),
+                    PRIMARY KEY (author_id, api_origin, project_id)
+                )
+                """)
+        }
         try migrator.migrate(queue)
+    }
+
+    private static func store(_ db: Database, _ payload: Data, scope: LocalPersistenceScope,
+                              kind: LocalResourceKind, resourceID: String, serverRevisionID: String?,
+                              serverProjectVersion: Int64?, searchTitle: String, searchText: String) throws -> Int64 {
+        let row = try Row.fetchOne(db, sql: """
+            SELECT generation FROM local_resources
+            WHERE author_id = ? AND api_origin = ? AND project_id = ? AND kind = ? AND resource_id = ?
+            """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID, kind.rawValue, resourceID])
+        let generation: Int64 = (row?["generation"] as Int64? ?? 0) + 1
+        try db.execute(sql: """
+            INSERT INTO local_resources(author_id, api_origin, project_id, kind, resource_id,
+                generation, server_revision_id, server_project_version, payload, search_title, search_text)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(author_id, api_origin, project_id, kind, resource_id) DO UPDATE SET
+                generation = excluded.generation,
+                server_revision_id = excluded.server_revision_id,
+                server_project_version = excluded.server_project_version,
+                payload = excluded.payload,
+                search_title = excluded.search_title,
+                search_text = excluded.search_text
+            """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID, kind.rawValue,
+                resourceID, generation, serverRevisionID, serverProjectVersion, payload, searchTitle, searchText])
+        try replaceSearchIndex(db, scope: scope, kind: kind, resourceID: resourceID,
+            generation: generation, title: searchTitle, text: searchText)
+        return generation
+    }
+
+    private static func advanceProjectVersion(_ db: Database, scope: LocalPersistenceScope, to version: Int64) throws {
+        guard version > 0 else { throw LocalPersistenceError.invalidProjectVersion }
+        let current = try Int64.fetchOne(db, sql: """
+            SELECT server_project_version FROM local_project_versions
+            WHERE author_id = ? AND api_origin = ? AND project_id = ?
+            """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
+        if let current {
+            guard version >= current else { throw LocalPersistenceError.staleProjectVersion }
+            guard version > current else { return }
+            try db.execute(sql: "DELETE FROM local_resources WHERE author_id = ? AND api_origin = ? AND project_id = ?",
+                arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
+            try db.execute(sql: "DELETE FROM local_search WHERE author_id = ? AND api_origin = ? AND project_id = ?",
+                arguments: [scope.authorID, scope.apiOrigin, scope.projectID])
+            try db.execute(sql: """
+                UPDATE local_project_versions SET server_project_version = ?, outline_complete = 0,
+                    knowledge_complete = 0, dictionary_complete = 0
+                WHERE author_id = ? AND api_origin = ? AND project_id = ?
+                """, arguments: [version, scope.authorID, scope.apiOrigin, scope.projectID])
+        } else {
+            try db.execute(sql: """
+                INSERT INTO local_project_versions(author_id, api_origin, project_id, server_project_version)
+                VALUES (?, ?, ?, ?)
+                """, arguments: [scope.authorID, scope.apiOrigin, scope.projectID, version])
+        }
+    }
+
+    private static func requiresProjectVersion(_ kind: LocalResourceKind) -> Bool {
+        switch kind {
+        case .outline, .document, .knowledge, .dictionary: true
+        case .projectList, .authorization: false
+        }
     }
 
     private static func replaceSearchIndex(_ db: Database, scope: LocalPersistenceScope,
@@ -307,4 +510,6 @@ public actor LocalPersistence {
 
 public enum LocalPersistenceError: Error, Equatable {
     case invalidScope
+    case invalidProjectVersion
+    case staleProjectVersion
 }

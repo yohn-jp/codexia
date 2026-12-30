@@ -67,6 +67,12 @@ public enum SaveDisposition: Sendable {
     case atRisk
 }
 
+public typealias JournalReceiptCommitter = @Sendable (
+    Database,
+    DraftRecord,
+    Components.Schemas.SaveDocumentResponse
+) throws -> Void
+
 public enum DraftJournalError: Error, Equatable {
     case invalidScope
     case corruptRecord
@@ -440,7 +446,8 @@ public actor ProtectedDraftJournal {
     fileprivate func finish(scope: JournalScope, operationID: String, state: DraftRecord.State,
                             receipt: Components.Schemas.SaveDocumentResponse? = nil,
                             conflict: Components.Schemas.SaveConflictResponse? = nil,
-                            expectedAuthorID: String? = nil) throws -> Bool {
+                            expectedAuthorID: String? = nil,
+                            commitReceipt: JournalReceiptCommitter? = nil) throws -> Bool {
         var current = try records(scope: scope)
         guard let index = current.firstIndex(where: { $0.operationID == operationID }) else {
             throw DraftJournalError.corruptRecord
@@ -455,7 +462,7 @@ public actor ProtectedDraftJournal {
                 try write(current, scope: scope)
                 return false
             }
-            let commitReceipt = DraftCommitReceipt(
+            let committedReceipt = DraftCommitReceipt(
                 operationID: record.operationID,
                 sessionID: record.sessionID,
                 version: record.version,
@@ -466,8 +473,9 @@ public actor ProtectedDraftJournal {
             current.remove(at: index)
             guard index < current.count, current[index].state == .protected else {
                 try databaseQueue.write { db in
+                    try commitReceipt?(db, record, receipt)
                     try db.execute(sql: "INSERT INTO draft_receipts(scope_key, operation_id, payload) VALUES (?, ?, ?) ON CONFLICT(scope_key) DO UPDATE SET operation_id = excluded.operation_id, payload = excluded.payload",
-                        arguments: [Self.scopeKey(scope), commitReceipt.operationID, try encoder.encode(commitReceipt)])
+                        arguments: [Self.scopeKey(scope), committedReceipt.operationID, try encoder.encode(committedReceipt)])
                     try replace(current, scope: scope, database: db)
                 }
                 return true
@@ -482,8 +490,9 @@ public actor ProtectedDraftJournal {
             )
             current[index] = next
             try databaseQueue.write { db in
+                try commitReceipt?(db, record, receipt)
                 try db.execute(sql: "INSERT INTO draft_receipts(scope_key, operation_id, payload) VALUES (?, ?, ?) ON CONFLICT(scope_key) DO UPDATE SET operation_id = excluded.operation_id, payload = excluded.payload",
-                    arguments: [Self.scopeKey(scope), commitReceipt.operationID, try encoder.encode(commitReceipt)])
+                    arguments: [Self.scopeKey(scope), committedReceipt.operationID, try encoder.encode(committedReceipt)])
                 try replace(current, scope: scope, database: db)
             }
             return true
@@ -555,11 +564,13 @@ public actor JournalSaveCoordinator {
     private let projectID: String
     private let clientID: String
     private let expectedReceiptAuthorID: String
+    private let receiptCommitter: JournalReceiptCommitter?
     private let journal: ProtectedDraftJournal
     private let api: any APIProtocol
 
     public init(authorID: String, apiOrigin: URL, projectID: String, clientID: String, expectedReceiptAuthorID: String = "owner",
-                journal: ProtectedDraftJournal, api: any APIProtocol) throws {
+                journal: ProtectedDraftJournal, api: any APIProtocol,
+                receiptCommitter: JournalReceiptCommitter? = nil) throws {
         guard !authorID.isEmpty, !projectID.isEmpty, !clientID.isEmpty, !expectedReceiptAuthorID.isEmpty,
               let canonical = canonicalOrigin(apiOrigin.absoluteString) else {
             throw DraftJournalError.invalidScope
@@ -569,6 +580,7 @@ public actor JournalSaveCoordinator {
         self.projectID = projectID
         self.clientID = clientID
         self.expectedReceiptAuthorID = expectedReceiptAuthorID
+        self.receiptCommitter = receiptCommitter
         self.journal = journal
         self.api = api
     }
@@ -698,7 +710,8 @@ public actor JournalSaveCoordinator {
                 switch outcome {
                 case .committed(let receipt):
                     let accepted = try await journal.finish(scope: key, operationID: record.operationID,
-                        state: .committed, receipt: receipt, expectedAuthorID: record.expectedReceiptAuthorID)
+                        state: .committed, receipt: receipt, expectedAuthorID: record.expectedReceiptAuthorID,
+                        commitReceipt: receiptCommitter)
                     result = accepted ? .saved(receipt, snapshot: snapshot) : .atRisk
                 case .unknown(let uncertainty):
                     try await journal.finish(scope: key, operationID: record.operationID, state: .unknown)
