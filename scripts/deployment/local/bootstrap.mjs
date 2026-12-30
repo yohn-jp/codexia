@@ -813,10 +813,8 @@ export async function buildDeps(
         onProgress,
       })
       .observe({ onProgress });
-    // Plan directly from the live catalog to the candidate's current declarations. The held journal contributes only
-    // the candidate and operation digest needed to resume the existing approved transaction.
+    // Plan directly from the live catalog to the candidate's current declarations.
     const backend = observed.host?.backend;
-    const held = backend?.state === 'held' ? (observed.host.transaction?.schemaChange ?? null) : null;
     const writer = installedBackend(observed.host);
     const candidate = state.release?.admission?.certificate;
     const database = observed.host.database;
@@ -1642,7 +1640,7 @@ export async function buildDeps(
         assert.ok(!needsHost || !prepared, 'State を取り込んだ VM の基盤または登録状態が変わりました。書込みは行いません');
         // An interruption after the application was initialized resumes with the same evidence as the R4 path.
         const { database } = fresh.host;
-        const { image, identity } = state.release.admission.certificate;
+        const { image } = state.release.admission.certificate;
         assert.ok(
           database?.authState !== 'pending' || database.setupImage === image,
           '初期化済みデータベースの導入記録が一致しません。変更せず停止します',

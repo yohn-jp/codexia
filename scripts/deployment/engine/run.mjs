@@ -406,8 +406,7 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     const verdict = phaseState(phase, fresh);
     // The preliminary look skips native planning, and an unlocked zero-diff plan is not the final admission. The
     // same-image Backend still enters its locked transaction to regenerate and bind the exact live plan.
-    if (phase === 'backend' && verdict === 'converged' && first.host.database?.schemaPlan)
-      return 'pending';
+    if (phase === 'backend' && verdict === 'converged' && first.host.database?.schemaPlan) return 'pending';
     return verdict;
   };
 
