@@ -7,7 +7,7 @@ import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
 import { persistenceLabels } from '../labels';
 import * as editorColumn from '../PersistenceEditorColumn.css';
 import * as readingStyle from '../PersistenceReading.css';
-import { ManuscriptProposalBar, useManuscriptProposals } from '../proposals/SubjectProposals';
+import { useManuscriptProposals } from '../proposals/SubjectProposals';
 import type { ActiveStructure } from '../useAuthoringProjection';
 import type { ContinueRequest } from '../useManuscriptNavigation';
 
@@ -87,7 +87,6 @@ export function ManuscriptView({
   });
   return (
     <>
-      <ManuscriptProposalBar documentId={active.document.id} title={active.document.title} />
       <div hidden={reading || hideEditor}>
         <label id={`${idPrefix}-pg-manuscript-label`} className={editorColumn.manuscriptLabel} htmlFor="manuscript">
           本文

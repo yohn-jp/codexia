@@ -262,7 +262,6 @@ export function KnowledgeSection({
         )}
         {nodes.map(node => (
           <li className={knowledgeStyle.listItem} key={node.id}>
-            <ProposalMarker subject={{ kind: 'knowledge', id: node.id }} label={node.name} />
             <button
               type="button"
               className={`${knowledgeStyle.item} ${node.id === nodeId ? 'is-selected' : ''}`}
@@ -274,6 +273,7 @@ export function KnowledgeSection({
                 <span>{knowledgeStatusLabel(node.status)}</span>
               </small>
             </button>
+            <ProposalMarker subject={{ kind: 'knowledge', id: node.id }} label={node.name} />
             {canWrite && node.status === 'proposed' && (
               <Button
                 tone="outline"

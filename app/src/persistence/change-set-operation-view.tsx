@@ -495,7 +495,8 @@ export function OperationDiff({
               <div className={styles.fieldRow} key={field.label}>
                 <dt className={styles.fieldLabel}>{field.label}</dt>
                 <dd className={styles.fieldValue}>
-                  {typeof field.value === 'object' && field.value !== null ? (
+                  {(typeof field.value === 'object' && field.value !== null) ||
+                  (typeof field.value === 'string' && field.value.includes('\n')) ? (
                     <ReviewText label={`${field.label}の提案値`} variant="field">
                       {readableValue(field.value)}
                     </ReviewText>

@@ -70,7 +70,7 @@ import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
 import { VocabularyPanel } from './panels/VocabularyPanel';
 import { PROFILE_DESCRIPTION, profileLabel } from './profile-label';
 import { operationSubjects } from './proposals/change-set-subjects';
-import { ProposalReadStatus, type SubjectMarkerMount, SubjectProposalsProvider } from './proposals/SubjectProposals';
+import { ProposalMarker, ProposalReadStatus, type SubjectMarkerMount, SubjectProposalsProvider } from './proposals/SubjectProposals';
 import { usePendingProposals } from './proposals/usePendingProposals';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage } from './saveMessages';
@@ -993,6 +993,7 @@ export function PersistenceWorkspace({
             readingDirection={readingDirection}
             setReadingDirection={setReadingDirection}
             editorReadOnly={editorReadOnly}
+            proposalMarker={<ProposalMarker subject={{ kind: 'document', id: active.document.id }} label={active.document.title} />}
           />
           <ManuscriptView
             idPrefix={uniqueElementId}

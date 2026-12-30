@@ -8,7 +8,14 @@ import { changeActor, OperationDiff, operationIdentity, operationLabel, operatio
 import { reviewNeedsRefresh } from '../native-review-machine';
 import type { NativeReviewActor } from '../useNativeReview';
 import { ChangeSetDecision } from './ChangeSetDecision';
-import { decidableNearSubject, indexBySubject, otherOperationCount, type ProposalSubject, subjectKey } from './change-set-subjects';
+import {
+  decidableNearSubject,
+  indexBySubject,
+  operationSubjects,
+  otherOperationCount,
+  type ProposalSubject,
+  subjectKey,
+} from './change-set-subjects';
 import { manuscriptMarks } from './manuscript-marks';
 import * as styles from './SubjectProposals.css';
 import type { PendingProposals } from './usePendingProposals';
@@ -49,18 +56,6 @@ export function ProposalMarker({ subject, label, tabIndex }: { subject: Proposal
     >
       提案 {count}
     </button>
-  );
-}
-
-/** 原稿の上に置く文書単位の入口。本文の位置を照合できない提案もここから確認する。 */
-export function ManuscriptProposalBar({ documentId, title }: { documentId: string; title: string }) {
-  const context = useContext(SubjectProposalsContext);
-  if (!context || context.count({ kind: 'document', id: documentId }) === 0) return null;
-  return (
-    <div className={styles.bar}>
-      <span>この原稿への未確認の提案</span>
-      <ProposalMarker subject={{ kind: 'document', id: documentId }} label={title} />
-    </div>
   );
 }
 
@@ -335,10 +330,10 @@ function ProposalCard({
           {current.operations.map(operation => (
             <section key={operationIdentity(operation)}>
               <h4 className={styles.title}>{operationLabel(operation)}</h4>
-              {operationTarget(operation) !== target.subject.id && <p className={styles.facts}>{operationTarget(operation)}</p>}
-              {Boolean(inline) && (
-                <OperationDiff projectId={projectId} operation={operation} operations={current.operations} onVerified={markVerified} />
+              {!operationSubjects(operation).some(item => subjectKey(item) === subjectKey(target.subject)) && (
+                <p className={styles.facts}>{operationTarget(operation)}</p>
               )}
+              <OperationDiff projectId={projectId} operation={operation} operations={current.operations} onVerified={markVerified} />
             </section>
           ))}
           {inline ? (
@@ -352,7 +347,11 @@ function ProposalCard({
               onAction={action => review.send({ type: 'ACTION', action })}
             />
           ) : (
-            <p className={styles.facts}>この提案は分けて適用できません。全体を確認してから採否を決めてください。</p>
+            <p className={styles.facts}>
+              {others > 0 || current.operations.length > 1
+                ? 'この提案は分けて適用できません。全体を確認してから採否を決めてください。'
+                : '変更前の値はここで照合できません。全体を確認してから採否を決めてください。'}
+            </p>
           )}
         </>
       )}

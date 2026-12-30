@@ -334,7 +334,9 @@ export function DocumentOutlineTree({
             )}
           </div>
           {!isHeading && !renaming && (
-            <ProposalMarker subject={{ kind: 'document', id }} label={node.title} tabIndex={id === effectiveFocusedId ? 0 : -1} />
+            <div className={outline.proposal}>
+              <ProposalMarker subject={{ kind: 'document', id }} label={node.title} tabIndex={id === effectiveFocusedId ? 0 : -1} />
+            </div>
           )}
           {Boolean(hasChildren && expanded) && (
             // biome-ignore lint/a11y/useSemanticElements: The WAI-ARIA tree pattern nests treeitems in a role="group" list; a fieldset would be a form grouping.
