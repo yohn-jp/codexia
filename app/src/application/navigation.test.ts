@@ -33,4 +33,11 @@ test('desktop views separate the library, a work, the guide and unknown addresse
   assert.deepEqual(parseDesktopView('/desktop/help/writing'), { view: 'help', article: 'writing' });
   assert.deepEqual(parseDesktopView('/desktop/nothing'), { view: 'unknown' });
   assert.deepEqual(parseDesktopView('/desktop/help/writing/more'), { view: 'unknown' });
+  assert.deepEqual(parseDesktopView('/desktop/projects/p'), { view: 'work' });
+  assert.deepEqual(parseDesktopView('/desktop/?project=p&scene=s'), { view: 'work' });
+  assert.deepEqual(parseDesktopView('/desktop/writing?project=p'), { view: 'work' });
+  for (const path of ['/desktop/projects/p/unknown', '/desktop/projects/p/scenes/s/unknown', '/desktop/nothing?project=p']) {
+    assert.deepEqual(parseDesktopView(path), { view: 'unknown' }, path);
+  }
+  assert.deepEqual(parseDesktopView('/desktop/help/unknown?project=p'), { view: 'help', article: 'unknown' });
 });

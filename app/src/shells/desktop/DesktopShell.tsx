@@ -1,4 +1,4 @@
-import { LIBRARY_PATH } from '../../application/navigation';
+import { helpPath, LIBRARY_PATH } from '../../application/navigation';
 import type { ApplicationShellProps } from '../../workspace/contracts';
 import { Workspace } from '../../workspace/Workspace';
 import { AccountActions } from './AccountActions';
@@ -16,7 +16,8 @@ export function DesktopShell({
   beforeLayoutChange,
   commands,
   onHome,
-}: ApplicationShellProps & { onHome: () => void }) {
+  onHelp,
+}: ApplicationShellProps & { onHome: () => void; onHelp: () => void }) {
   return (
     <div className={`${styles.shell} st-desktop-shell st-studio-shell`}>
       <div className={styles.main}>
@@ -25,6 +26,15 @@ export function DesktopShell({
             <DesktopLink className={`${styles.wordmark} st-studio-wordmark`} href={LIBRARY_PATH} onNavigate={onHome}>
               codexia<span className={styles.wordmarkMark}>.</span>
             </DesktopLink>
+            {/* Beside the wordmark: the action row has no room for them in a narrow or zoomed window. */}
+            <nav className={styles.places} aria-label="画面の移動">
+              <DesktopLink className={styles.place} href={LIBRARY_PATH} onNavigate={onHome}>
+                ホームへ
+              </DesktopLink>
+              <DesktopLink className={styles.place} href={helpPath()} onNavigate={onHelp}>
+                ヘルプ
+              </DesktopLink>
+            </nav>
             <nav className={`${styles.breadcrumb} st-studio-breadcrumb`} aria-label="現在の原稿">
               <span className={styles.breadcrumbContext} title={documentContext || undefined}>
                 {documentContext || '作品ライブラリ'}

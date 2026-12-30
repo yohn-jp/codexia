@@ -32,7 +32,7 @@ export async function useLayoutControl(page: Page, name: '執筆' | '調査' | '
 
 /** Leaves the open manuscript for the library through its own guard. */
 export async function openLibrary(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'ホームへ', exact: true }).click();
+  await page.getByRole('link', { name: 'ホームへ', exact: true }).click();
   await expect(libraryHeading(page)).toBeVisible();
 }
 
@@ -94,14 +94,20 @@ export async function readManuscriptMarkdown(page: Page): Promise<string> {
 
 /** Shared canonical UI operators for acceptance and performance probes. */
 export async function selectManuscriptProject(page: Page, projectId: string): Promise<void> {
-  await page.getByLabel('作品', { exact: true }).selectOption(projectId);
+  // The library opens a work by its link; an open workspace switches with the work selector.
+  const selector = page.getByRole('combobox', { name: '作品', exact: true });
+  const card = page.locator(`a[href="/desktop/projects/${projectId}"]`);
+  await expect(selector.or(card)).toBeVisible();
+  if (await card.isVisible()) await card.click();
+  else await selector.selectOption(projectId);
 }
 export async function openManuscriptScene(page: Page, scene: Pick<FixtureDocument, 'id' | 'title'>): Promise<void> {
   const button = page.locator(
     `.pg-document-list .pg-outline-item[data-document-id="${scene.id}"] > .pg-outline-row > .pg-outline-document`,
   );
   if (!(await button.isVisible())) {
-    const library = page.getByRole('button', { name: /ライブラリ/u });
+    // Not 「マイライブラリへ」, which leaves the manuscript.
+    const library = page.getByRole('button', { name: /(?<!マイ)ライブラリ/u });
     if (await library.count()) await library.first().click();
   }
   await button.click();

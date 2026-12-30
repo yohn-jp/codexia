@@ -1246,6 +1246,7 @@ export function PersistenceWorkspace({
         )}
       <DesktopShell
         onHome={goHome}
+        onHelp={() => void navigateAway(helpPath())}
         header={
           <>
             <h1 className={visuallyHidden}>作品ワークスペース</h1>
@@ -1269,12 +1270,6 @@ export function PersistenceWorkspace({
               </Button>
             )}
             <JobInbox sessionBlocked={sessionBlocked} />
-            <Button type="button" tone="chrome" size="dense" onClick={goHome}>
-              ホームへ
-            </Button>
-            <Button type="button" tone="chrome" size="dense" onClick={() => void navigateAway(helpPath())}>
-              ヘルプ
-            </Button>
             <ThemeControl mode={theme} placement="header" error={themeError} onChange={changeTheme} />
             <Button
               type="button"

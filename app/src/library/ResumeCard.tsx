@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { ApiError } from '../api-error';
 import { applicationPath } from '../application/navigation';
+import { storedSelection } from '../persistence/authoring-composition';
 import { documentPlaceNames } from '../persistence/outline-projection';
-import { readWorkspaceSelection } from '../persistence/selection';
 import { DesktopLink } from '../shells/desktop/DesktopLink';
 import type { BrowserJournal } from '../storage/journal';
 import { Button } from '../ui/Button';
@@ -57,7 +57,7 @@ export function ResumeCard({
   journal: BrowserJournal | null;
   navigate: (path: string) => void;
 }) {
-  const [last] = useState(() => readWorkspaceSelection(window.localStorage, authorScope));
+  const [last] = useState(() => storedSelection(authorScope));
   const [state, setState] = useState<LastWork>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [hasDraft, setHasDraft] = useState(false);

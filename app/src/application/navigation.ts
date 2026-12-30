@@ -109,9 +109,15 @@ export function helpPath(article?: string): string {
 export function parseDesktopView(href: string): DesktopView {
   const location = parseApplicationLocation(href);
   if (!location) return { view: 'unknown' };
-  if (location.resource?.projectId || location.resource?.sceneId) return { view: 'work' };
-  const [, screen, article, ...rest] = new URL(href, 'http://codexia.invalid').pathname.split('/').filter(Boolean);
-  if (screen === 'help' && rest.length === 0) return { view: 'help', article: article ?? null };
-  if (screen === undefined || (LIBRARY_SEGMENTS.has(screen) && article === undefined)) return { view: 'library' };
-  return { view: 'unknown' };
+  // The shape of the path decides first: a query naming a work never turns an unowned path into a manuscript.
+  const segments = new URL(href, 'http://codexia.invalid').pathname.split('/').filter(Boolean);
+  const [, screen, second, scenes, scene, ...rest] = segments;
+  if (screen === 'help') return segments.length <= 3 ? { view: 'help', article: second ?? null } : { view: 'unknown' };
+  if (screen === 'projects') {
+    const canonical = segments.length === 3 || (scenes === 'scenes' && scene !== undefined && rest.length === 0);
+    return canonical && location.resource?.projectId ? { view: 'work' } : { view: 'unknown' };
+  }
+  if (segments.length > 2 || (screen !== undefined && !LIBRARY_SEGMENTS.has(screen))) return { view: 'unknown' };
+  // The entry addresses name a work only through the query.
+  return location.resource?.projectId || location.resource?.sceneId ? { view: 'work' } : { view: 'library' };
 }

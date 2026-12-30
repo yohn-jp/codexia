@@ -1829,7 +1829,7 @@ test('work completion writes only the chosen ruby base, as one undo step, and ke
   await expectMarkdown(page, completed);
 });
 
-test('[TEST-UI-001-001] the library, the guide and a manuscript keep their addresses and protect the draft', {
+test('the library, the guide and a manuscript keep their addresses and protect the draft', {
   tag: '@author-desktop',
 }, async ({ page, authorizeAuthor }) => {
   const { project, scene } = await createOAuthWritingFixture(authorizeAuthor, page);
@@ -1849,7 +1849,7 @@ test('[TEST-UI-001-001] the library, the guide and a manuscript keep their addre
   await at(scenePath);
   await expect(editor(page)).toBeVisible();
 
-  await page.getByRole('button', { name: 'ヘルプ', exact: true }).click();
+  await page.getByRole('link', { name: 'ヘルプ', exact: true }).click();
   await at('/desktop/help/');
   await expect(page.getByRole('heading', { level: 1, name: '利用ガイド' })).toBeVisible();
   for (const article of helpArticles) await expect(page.getByRole('link', { name: article.title, exact: true })).toBeVisible();
@@ -1878,7 +1878,7 @@ test('[TEST-UI-001-001] the library, the guide and a manuscript keep their addre
   });
   await editor(page).press('End');
   await editor(page).press('!');
-  await page.getByRole('button', { name: 'ホームへ', exact: true }).click();
+  await page.getByRole('link', { name: 'ホームへ', exact: true }).click();
   await expect(page.locator('.pg-editor').getByRole('alert').first()).toBeVisible();
   await at(scenePath);
   await expect(editor(page)).toContainText('!');

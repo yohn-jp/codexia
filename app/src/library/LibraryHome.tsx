@@ -215,6 +215,7 @@ export function LibraryHome({
                 </Select>
               </label>
             )}
+            {target !== null && !canPublish && <p className={styles.hint}>この作品を持ち出す権限がありません。</p>}
             <div className={styles.actions}>
               {target !== null && Boolean(canPublish) && (
                 <>
