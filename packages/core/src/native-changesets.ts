@@ -916,7 +916,7 @@ export class NativeChangeSets {
       reader.getChangeSetByIdempotencyKey(pid(projectId), moduleIdempotencyKey(moduleId, proposalId)),
     );
     if (!found) return undefined;
-    if (found.authorId !== actorId) fail(409, 'idempotency_conflict', 'Proposal identity belongs to another actor');
+    if (found.authorId !== actorId) fail(409, 'proposal_identity_conflict', 'Proposal identity belongs to another actor');
     const evidence = found.provenance.details.evidence;
     return {
       reference: { id: found.id, projectId: found.projectId },
@@ -961,7 +961,12 @@ export class NativeChangeSets {
     return this.persistence.transaction(async tx => {
       coauthor?.assertActive();
       await tx.assertProjectVersion(projectId);
-      const existing = await replayedChangeSet(tx, projectId, idempotencyKey, actorId, source, requestDigest);
+      // A module names a proposal identity, so its reuse is reported as that identity's conflict.
+      const existing = await replayedChangeSet(tx, projectId, idempotencyKey, actorId, source, requestDigest).catch(error => {
+        if (error instanceof PersistenceError && error.code === 'idempotency_conflict')
+          fail(409, 'proposal_identity_conflict', 'Proposal identity has a different actor, mode or payload');
+        throw error;
+      });
       if (existing) return { id: existing.id, projectId: existing.projectId };
       await tx.assertProjectVersion(projectId, snapshot.projectVersion);
       const planned: ChangeSetOperation[] = [];

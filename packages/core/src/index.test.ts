@@ -3466,7 +3466,7 @@ test('a Story change retitles, reorders and positions hierarchy documents and re
   );
   assert.deepEqual(await core.findModuleChange('story', p.id, 'insert', author.actorId), { reference, evidence });
   assert.equal(await core.findModuleChange('nlp', p.id, 'insert', author.actorId), undefined);
-  await assert.rejects(core.findModuleChange('story', p.id, 'insert', 'author'), { code: 'idempotency_conflict' });
+  await assert.rejects(core.findModuleChange('story', p.id, 'insert', 'author'), { code: 'proposal_identity_conflict' });
 });
 
 test('a module ChangeSet changes the text, title and order of one scene together', async () => {

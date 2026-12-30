@@ -985,8 +985,8 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     }),
     'create_scene without base_revision',
   );
-  const sceneProposalId = scene.proposals?.[0]?.id;
-  assert.ok(sceneProposalId, 'create_scene must return its proposal ID');
+  const sceneProposalId = scene.changeSets?.[0]?.id;
+  assert.ok(sceneProposalId, 'create_scene must return its ChangeSet ID');
   const sceneReplay = success(
     await http.client.callTool({
       name: 'create_scene',
@@ -994,12 +994,12 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     }),
     'create_scene retry without base_revision',
   );
-  assert.equal(sceneReplay.proposals?.[0]?.id, sceneProposalId, 'a create_scene retry must return the registered proposal');
+  assert.equal(sceneReplay.changeSets?.[0]?.id, sceneProposalId, 'a create_scene retry must return the registered ChangeSet');
   const listedProposals = await http.client.callTool({ name: 'list_change_sets', arguments: {} });
   assert.ok(listedProposals.structuredContent.change_sets.some(item => item.change_set_id === sceneProposalId));
   const sceneProposal = await http.client.callTool({ name: 'get_change_set', arguments: { change_set_id: sceneProposalId } });
-  assert.equal(sceneProposal.structuredContent.id, sceneProposalId);
-  assert.equal(sceneProposal.structuredContent.status, 'proposed');
+  assert.equal(sceneProposal.structuredContent.data.changeSet.id, sceneProposalId);
+  assert.equal(sceneProposal.structuredContent.data.changeSet.status, 'proposed');
 
   // A propose-only client registers a ChangeSet and reads back nothing but its identity, also on retry.
   const proposer = await startHttpClient(host, projectId, host.credentials.proposer);
@@ -1053,7 +1053,9 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
         await proposer.client.callTool({ name: 'submit_change_set', arguments: { change_set: changeSet } }),
         `${attempt} propose-only submit_change_set`,
       );
-      assert.deepEqual(submitted.data, { proposalIds: ['mcp-propose-only'] });
+      assert.deepEqual(submitted.data.proposalIds, ['mcp-propose-only']);
+      assert.equal(submitted.data.changeSetIds.length, 1);
+      assert.deepEqual(Object.keys(submitted.data).sort(), ['changeSetIds', 'proposalIds']);
       assert.equal(submitted.proposals, undefined);
     }
   } finally {
@@ -1091,38 +1093,31 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     });
   const sequentialFirst = success(await invokeScenarioSave('mcp-scenario-sequential'), 'first Scenario save through MCP');
   const sequentialReplay = success(await invokeScenarioSave('mcp-scenario-sequential'), 'sequential Scenario replay through MCP');
-  const sequentialProposalId = sequentialFirst.proposals?.[0]?.id;
-  assert.ok(sequentialProposalId, 'first Scenario save must return its Core proposal ID');
-  assert.equal(sequentialReplay.proposals?.[0]?.id, sequentialProposalId, 'sequential replay must return the same Core proposal ID');
+  const sequentialId = sequentialFirst.changeSets?.[0]?.id;
+  assert.ok(sequentialId, 'first Scenario save must return its ChangeSet ID');
+  assert.equal(sequentialReplay.changeSets?.[0]?.id, sequentialId, 'sequential replay must return the same ChangeSet ID');
 
   const changedReplay = await invokeScenarioSave('mcp-scenario-sequential', 'Changed payload');
   assert.equal(errorCode(changedReplay, 'changed Scenario payload under the same operation ID'), 'PROPOSAL_IDENTITY_CONFLICT');
 
   const independent = success(await invokeScenarioSave('mcp-scenario-independent'), 'independent Scenario operation through MCP');
-  const independentProposalId = independent.proposals?.[0]?.id;
-  assert.ok(independentProposalId);
-  assert.notEqual(independentProposalId, sequentialProposalId, 'a distinct operation ID must get its own proposal');
+  const independentId = independent.changeSets?.[0]?.id;
+  assert.ok(independentId);
+  assert.notEqual(independentId, sequentialId, 'a distinct operation ID must get its own ChangeSet');
 
   const concurrentResults = await Promise.all([
     invokeScenarioSave('mcp-scenario-concurrent'),
     invokeScenarioSave('mcp-scenario-concurrent'),
   ]);
-  const concurrentProposals = concurrentResults.map(
-    (result, index) => success(result, `concurrent Scenario save ${index + 1} through MCP`).proposals?.[0]?.id,
+  const concurrentIds = concurrentResults.map(
+    (result, index) => success(result, `concurrent Scenario save ${index + 1} through MCP`).changeSets?.[0]?.id,
   );
-  assert.ok(concurrentProposals[0]);
-  assert.equal(concurrentProposals[1], concurrentProposals[0], 'concurrent replay must return the same Core proposal ID');
+  assert.ok(concurrentIds[0]);
+  assert.equal(concurrentIds[1], concurrentIds[0], 'concurrent replay must return the same ChangeSet ID');
 
-  const savedScenarioProposals = (await host.store.listProposals(projectId)).filter(status =>
-    [sequentialProposalId, independentProposalId, concurrentProposals[0]].includes(status.proposal.id),
-  );
-  assert.equal(savedScenarioProposals.length, 3, 'one distinct Core proposal must persist for each operation ID');
-  for (const proposalId of [sequentialProposalId, independentProposalId, concurrentProposals[0]]) {
-    const matching = savedScenarioProposals.filter(status => status.proposal.id === proposalId);
-    assert.equal(matching.length, 1, 'replays must not duplicate persisted proposal rows');
-    assert.equal(matching[0].state, 'proposed', 'Scenario saves remain pending author review');
-    assert.deepEqual(matching[0].approvedOperationIds, [], 'MCP does not approve a Scenario proposal');
-    assert.deepEqual(matching[0].appliedOperationIds, [], 'MCP does not apply a Scenario proposal');
+  for (const changeSetId of [sequentialId, independentId, concurrentIds[0]]) {
+    const saved = await persistence.read(reader => reader.getChangeSet(projectId, changeSetId));
+    assert.equal(saved?.status, 'proposed', 'Scenario saves remain pending author review');
   }
 
   // Exercise project discovery through the real PostgreSQL-backed MCP client
@@ -1206,6 +1201,11 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   assert.equal((await apiRequest(host, `/mcp?projectId=${otherProjectId}`, { accessToken: host.credentials.mcp })).status, 404);
 
   const rejectedNode = randomUUID();
+  const changeSetIds = async id => (await persistence.read(reader => reader.listChangeSets(id, 100))).map(changeSet => changeSet.id).sort();
+  const registeredBefore = new Map([
+    [projectId, await changeSetIds(projectId)],
+    [otherProjectId, await changeSetIds(otherProjectId)],
+  ]);
   const otherOperation = {
     type: 'knowledge.node.save',
     command: {
@@ -1317,11 +1317,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     }
   }
   for (const id of [projectId, otherProjectId]) {
-    assert.deepEqual(
-      await persistence.read(reader => reader.listChangeSets(id, 100)),
-      [],
-      'denied native operations must not create ChangeSets',
-    );
+    assert.deepEqual(await changeSetIds(id), registeredBefore.get(id), 'denied native operations must not create ChangeSets');
     assert.equal(await persistence.read(reader => reader.getKnowledgeNode(id, rejectedNode)), undefined);
   }
   assert.equal((await persistence.read(reader => reader.getKnowledgeNode(projectId, sourceId))).status, 'confirmed');
