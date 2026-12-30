@@ -6,6 +6,7 @@ import {
   type SnapshotId,
 } from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
+import { type AnalysisTarget, manuscriptTarget, revealButton } from '@codexia/contracts/panel-manuscript';
 
 import type { DiagnosticIssue } from './analysis.js';
 import { MAX_TEXT_LENGTH } from './limits.js';
@@ -105,7 +106,7 @@ function renderWritingStats(form: PanelForm, stats: WritingStats, tree: WritingT
 }
 
 function mountWritingBalance(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
-  const target = form.help(`対象作品: ${context.projectId} · Snapshot ${context.snapshot.projectVersion}`);
+  const target = form.help('対象: この作品の保存済みの構成');
   const read = form.button('集計を取得', 'secondary');
   read.disabled = context.signal.aborted;
   const status = form.status();
@@ -117,11 +118,9 @@ function mountWritingBalance(root: HTMLElement, context: BrowserModuleContext, f
     const current = ++generation;
     results.replaceChildren();
     read.textContent = '再取得';
-    status.textContent = '固定Snapshotの集計を取得しています…';
-    target.textContent = `対象作品: ${context.projectId} · Snapshotを確認しています`;
+    status.textContent = '保存済みの版の集計を取得しています…';
     try {
       const readSnapshot = { ...context.snapshot };
-      target.textContent = `対象作品: ${readSnapshot.projectId} · Snapshot ${readSnapshot.projectVersion}`;
       const [statsData, treeData] = await Promise.all([
         invokeForSnapshot(context, 'core.writing-stats', readSnapshot),
         invokeForSnapshot(context, 'core.tree', readSnapshot),
@@ -160,22 +159,17 @@ function listen(node: HTMLElement, type: 'click' | 'change', handler: () => unkn
   cleanup.push(() => node.removeEventListener(type, handler));
 }
 
-function sourceRange(start: number, end: number): string {
-  return `位置 ${start}–${end}（UTF-16）`;
-}
-
-function issueList(form: PanelForm, issues: DiagnosticIssue[]): HTMLElement {
+function issueList(form: PanelForm, issues: DiagnosticIssue[], analyzed: AnalysisTarget, status: HTMLElement): HTMLElement {
   const list = form.el('ol', undefined, 'list');
   for (const issue of issues) {
     const item = form.el('li', undefined, 'item');
-    const position = [
-      ...(issue.sentenceIndex !== undefined ? [`${issue.sentenceIndex}文目`] : []),
-      ...(issue.range ? [sourceRange(issue.range.start, issue.range.end)] : []),
-    ];
+    const position = [...(issue.sentenceIndex !== undefined ? [`${issue.sentenceIndex}文目`] : [])];
     item.append(
       form.el('strong', [SEVERITIES[issue.severity] ?? issue.severity, KINDS[issue.kind] ?? '指摘', ...position].join(' · ')),
       form.el('span', issue.message),
     );
+    const reveal = issue.range && revealButton(form, analyzed, issue.range, status);
+    if (reveal) item.append(reveal);
     list.append(item);
   }
   return list;
@@ -189,21 +183,28 @@ function mountAnalysis(root: HTMLElement, context: BrowserModuleContext, form: P
   tone.placeholder = '例: 緊迫';
   const goal = form.el('textarea');
   goal.rows = 3;
+  const source = manuscriptTarget(context, form, text, cleanup);
   const run = form.button('文章を診断', 'primary');
   const status = form.status();
   const results = form.el('div', undefined, 'stack');
   const onClick = async () => {
-    const excess = codePointLimitMessage(text.value, MAX_TEXT_LENGTH);
+    const analyzed = source.read();
+    if (typeof analyzed === 'string') {
+      status.textContent = analyzed;
+      return;
+    }
+    const excess = codePointLimitMessage(analyzed.text, MAX_TEXT_LENGTH);
     if (excess) {
       status.textContent = `本文は${excess}`;
       return;
     }
     run.disabled = true;
-    status.textContent = '日本語の形態素解析と診断を実行しています…';
+    status.textContent = `${analyzed.label}の形態素解析と診断を実行しています…`;
     results.replaceChildren();
     try {
       const data = await invoke(context, 'diagnostics.analyze', {
-        text: text.value,
+        text: analyzed.text,
+        ...(analyzed.sceneId ? { sceneId: analyzed.sceneId } : {}),
         ...(tone.value ? { intendedTone: tone.value } : {}),
         ...(goal.value ? { goalConflictText: goal.value } : {}),
       });
@@ -220,9 +221,9 @@ function mountAnalysis(root: HTMLElement, context: BrowserModuleContext, form: P
           `${analysis.charCount}文字・${analysis.sentenceCount}文 · セリフ ${(prose.dialogueRatio * 100).toFixed(0)}% · 感情の平均 ${analysis.sentimentArc.mean.toFixed(2)}`,
         ),
         form.help(`頻出名詞: ${analysis.frequentNouns.map(term => `${term.term} (${term.count})`).join('、') || 'なし'}`),
-        issueList(form, issues),
+        issueList(form, issues, analyzed, status),
       );
-      status.textContent = issues.length === 0 ? '指摘はありませんでした。' : `${issues.length} 件の指摘があります。`;
+      status.textContent = `${analyzed.label}：${issues.length === 0 ? '指摘はありませんでした。' : `${issues.length} 件の指摘があります。`}`;
     } catch (error) {
       status.textContent = failure(error, '本文を確認して、もう一度診断してください。');
     } finally {
@@ -232,7 +233,7 @@ function mountAnalysis(root: HTMLElement, context: BrowserModuleContext, form: P
   listen(run, 'click', onClick, cleanup);
   root.append(
     form.stack(
-      form.field('診断する本文', text),
+      source.element,
       form.field('意図したトーン（任意）', tone),
       form.field('場面の目的と対立（任意）', goal),
       form.actions(run),
@@ -244,34 +245,34 @@ function mountAnalysis(root: HTMLElement, context: BrowserModuleContext, form: P
 }
 
 function mountSceneDiagnostics(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
-  const useSaved = form.el('input');
-  useSaved.type = 'checkbox';
-  useSaved.checked = true;
   const text = form.el('textarea');
   text.rows = 9;
-  text.disabled = true;
+  const source = manuscriptTarget(context, form, text, cleanup);
   const run = form.button('開いている場面を総合診断', 'primary');
   const status = form.status();
   const results = form.el('div', undefined, 'stack');
-  const onSavedChange = () => {
-    text.disabled = useSaved.checked;
-  };
   const onClick = async () => {
-    const sceneId = context.readCurrentEditor?.()?.sceneId;
+    const analyzed = source.read();
+    if (typeof analyzed === 'string') {
+      status.textContent = analyzed;
+      return;
+    }
+    // Pasted text is diagnosed as a draft of the open scene, so speakers and declared voices still apply.
+    const sceneId = analyzed.sceneId ?? context.readManuscript?.()?.sceneId;
     if (!sceneId) {
       status.textContent = '原稿で診断する場面を開いてから実行してください。';
       return;
     }
-    const excess = useSaved.checked ? '' : codePointLimitMessage(text.value, MAX_TEXT_LENGTH);
+    const excess = codePointLimitMessage(analyzed.text, MAX_TEXT_LENGTH);
     if (excess) {
       status.textContent = `本文は${excess}`;
       return;
     }
     run.disabled = true;
-    status.textContent = '本文・話者・文体・プロットを診断しています…';
+    status.textContent = `${analyzed.label}の本文・話者・文体・プロットを診断しています…`;
     results.replaceChildren();
     try {
-      const data = await invoke(context, 'diagnostics.scene', { sceneId, ...(!useSaved.checked ? { text: text.value } : {}) });
+      const data = await invoke(context, 'diagnostics.scene', { sceneId, text: analyzed.text });
       const analysis = data.analysis as { charCount: number; sentenceCount: number; sentimentArc: { mean: number } };
       const issues = data.issues as DiagnosticIssue[];
       const attributions = Array.isArray(data.speakerAttributions) ? data.speakerAttributions : [];
@@ -280,54 +281,53 @@ function mountSceneDiagnostics(root: HTMLElement, context: BrowserModuleContext,
         form.help(
           `${analysis.charCount}文字・${analysis.sentenceCount}文 · 感情の平均 ${analysis.sentimentArc.mean.toFixed(2)} · 話者候補のある台詞 ${assigned} / ${attributions.length} 件`,
         ),
-        issueList(form, issues),
+        issueList(form, issues, analyzed, status),
       );
-      status.textContent = issues.length === 0 ? '指摘はありませんでした。' : `${issues.length} 件の指摘があります。`;
+      status.textContent = `${analyzed.label}：${issues.length === 0 ? '指摘はありませんでした。' : `${issues.length} 件の指摘があります。`}`;
     } catch (error) {
       status.textContent = failure(error, '場面を開き直して、もう一度診断してください。');
     } finally {
       run.disabled = false;
     }
   };
-  listen(useSaved, 'change', onSavedChange, cleanup);
   listen(run, 'click', onClick, cleanup);
-  root.append(
-    form.stack(
-      form.el('h4', '保存済みの本文や下書きを診断する', 'heading'),
-      form.consent('保存済みの原稿を使う', useSaved),
-      form.field('保存前の本文を診断する場合の本文', text),
-      form.actions(run),
-      status,
-      results,
-    ),
-  );
+  root.append(form.stack(source.element, form.actions(run), status, results));
 }
 
 function mountLint(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
   const text = form.el('textarea');
   text.rows = 7;
+  const source = manuscriptTarget(context, form, text, cleanup);
   const run = form.button('ルールを確認', 'primary');
   const propose = form.button('開いている場面の整形案を作成');
   propose.dataset.requires = 'propose';
   const status = form.status();
-  const results = form.el('div', undefined, 'result');
+  const results = form.el('ol', undefined, 'list');
   const onRun = async () => {
-    const excess = codePointLimitMessage(text.value, MAX_TEXT_LENGTH);
+    const analyzed = source.read();
+    if (typeof analyzed === 'string') {
+      status.textContent = analyzed;
+      return;
+    }
+    const excess = codePointLimitMessage(analyzed.text, MAX_TEXT_LENGTH);
     if (excess) {
       status.textContent = `本文は${excess}`;
       return;
     }
     run.disabled = true;
-    status.textContent = 'ルールを確認しています…';
+    status.textContent = `${analyzed.label}のルールを確認しています…`;
+    results.replaceChildren();
     try {
-      const data = await invoke(context, 'diagnostics.lint', { text: text.value });
+      const data = await invoke(context, 'diagnostics.lint', { text: analyzed.text });
       const warnings = data.warnings as LintWarning[];
-      results.textContent = warnings
-        .map(
-          warning =>
-            `${sourceRange(warning.offset, warning.offset + warning.length)}: ${warning.message}${warning.excerpt ? `（${warning.excerpt}）` : ''}`,
-        )
-        .join('\n');
+      for (const warning of warnings) {
+        const item = form.el('li', undefined, 'item');
+        item.append(form.el('span', warning.message));
+        const reveal = revealButton(form, analyzed, { start: warning.offset, end: warning.offset + warning.length }, status);
+        if (reveal) item.append(reveal);
+        else if (warning.excerpt) item.append(form.el('span', warning.excerpt));
+        results.append(item);
+      }
       status.textContent =
         warnings.length === 0 && !data.fixed
           ? '宣言したルールに合っています。'
@@ -360,7 +360,7 @@ function mountLint(root: HTMLElement, context: BrowserModuleContext, form: Panel
   };
   listen(run, 'click', onRun, cleanup);
   listen(propose, 'click', onPropose, cleanup);
-  root.append(form.stack(form.field('確認する本文', text), form.actions(run, propose), status, results));
+  root.append(form.stack(source.element, form.actions(run, propose), status, results));
 }
 
 const CONSISTENCY_KINDS: Record<string, string> = {

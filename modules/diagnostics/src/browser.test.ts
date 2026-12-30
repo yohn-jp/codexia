@@ -85,6 +85,7 @@ async function mount(options: {
       return options.snapshot?.() ?? snapshot;
     },
     signal: options.signal ?? new AbortController().signal,
+    readManuscript: () => ({ sceneId: 's1', documentPath: 'documents/s1.md', text: '本文', selection: null }),
     invoke: options.invoke as never,
     propose: async () => ({}) as never,
     refresh: async () => undefined,
@@ -269,17 +270,14 @@ test('binds each reread label and both responses to the Snapshot current at its 
       },
     });
     const section = writingSection(panel.root);
-    const target = find(section, node => node.textContent.startsWith('対象作品:'));
     const read = find(section, node => node.tagName === 'button');
 
     read.click();
     await settle();
-    assert.match(target.textContent, /fixture-work · Snapshot 7/u);
     currentSnapshot = { ...snapshot, projectVersion: 8 };
     read.click();
     await settle();
 
-    assert.match(target.textContent, /fixture-work · Snapshot 8/u);
     assert.match(
       walk(section)
         .map(node => node.textContent)
@@ -311,7 +309,6 @@ test('rejects both responses when the Snapshot changes after a read has started'
       },
     });
     const section = writingSection(panel.root);
-    const target = find(section, node => node.textContent.startsWith('対象作品:'));
     const read = find(section, node => node.tagName === 'button');
     const status = find(section, node => node.tagName === 'output');
 
@@ -319,7 +316,6 @@ test('rejects both responses when the Snapshot changes after a read has started'
     await settle();
 
     assert.equal(calls, 2);
-    assert.match(target.textContent, /fixture-work · Snapshot 7/u);
     assert.match(status.textContent, /作品またはSnapshotが切り替わりました/u);
     assert.equal(
       walk(section).some(node => node.textContent.includes('1,250文字')),
@@ -378,6 +374,43 @@ test('a project-context abort discards an in-flight result', async () => {
     await settle();
     assert.equal(panel.root.children.length, 0);
     panel.dispose();
+  } finally {
+    if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
+
+test('diagnoses the selected manuscript range and shows a finding at its position in the whole manuscript', async () => {
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
+  try {
+    const inputs: unknown[] = [];
+    const revealed: unknown[] = [];
+    const root = new TestElement('div');
+    await browserModule.mount(
+      'diagnostics.analysis',
+      root as never,
+      {
+        projectId: snapshot.projectId,
+        snapshot,
+        signal: new AbortController().signal,
+        readManuscript: () => ({ sceneId: 's1', documentPath: 'documents/s1.md', text: '朝だ。夜だ。', selection: { start: 3, end: 6 } }),
+        revealManuscript: (range: unknown) => revealed.push(range) > 0,
+        invoke: async (_actionId: string, input: unknown) => {
+          inputs.push(input);
+          return ok({
+            analysis: { charCount: 3, sentenceCount: 1, frequentNouns: [], sentimentArc: { mean: 0 } },
+            proseBalance: { dialogueRatio: 0 },
+            issues: [{ kind: 'rhythm', severity: 'info', message: '指摘', range: { start: 0, end: 1 } }],
+          });
+        },
+      } as never,
+    );
+    find(root, node => node.tagName === 'input' && node.value === 'selection').dispatch('change');
+    find(root, node => node.tagName === 'button' && node.textContent === '文章を診断').click();
+    await settle();
+    find(root, node => node.tagName === 'button' && node.textContent === '本文で表示：夜').click();
+    assert.deepEqual(inputs, [{ text: '夜だ。', sceneId: 's1' }]);
+    assert.deepEqual(revealed, [{ documentPath: 'documents/s1.md', text: '朝だ。夜だ。', start: 3, end: 4 }]);
   } finally {
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
     else Reflect.deleteProperty(globalThis, 'document');
