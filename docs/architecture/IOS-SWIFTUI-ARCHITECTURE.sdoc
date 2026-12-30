@@ -156,7 +156,8 @@ TITLE: 端末内推論と検索
 [TEXT]
 MID: 9147aabb388a4f40a6b1d7c77b189fec
 STATEMENT: >>>
-- iOSのアプリ内AI支援は端末内推論を実行経路とする。Foundation ModelsはOS提供の生成・構造化処理、Core MLは専用モデル・埋め込み等、MLX Swiftは任意の対応LLMの実行基盤として使い分ける。個々のモデル、依存バージョン、実行可否は[LINK: DOC-ARCHITECTURE-DEPENDENCY-POLICY, 外部依存の選定・更新規約]と対象端末の能力に従う。三つの基盤をすべて常時起動することは要求しない。
+- Foundation Modelsの最初の採用用途は、現在の原稿の日本語要約とする。iOSのFoundation Models frameworkとOSが管理する既定のオンデバイスモデルを使い、モデル重みや推論サービスを同梱しない。Foundation Models frameworkの利用は[Apple Developer Program License AgreementのAI利用条件](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/)に従う。日本語対応とモデル利用可否を実行時に確認し、入力本文は最大3,000文字、生成応答は最大512 tokenに制限する。OS更新、端末、モデルvariantで変化するcontext上限は固定値とみなさず、context超過や資源不足を失敗として扱う。モデルと版はOS管理のためアプリから固定しない。
+- この用途は非構造化の読取専用要約とし、現在の作品・文書・基準Revision・端末編集versionおよび要約に渡した本文を表示する。出力は本文へ自動適用しない。Core ML専用モデル／埋め込みとMLX SwiftのLLMはこの実装sliceで採用しない。具体的なモデル・ライセンス、言語・context、端末の記憶容量・発熱・取消しを比較し、その依存を追加する前に別の採用判断を正本化する。Foundation Models、Core ML、MLX Swiftをすべて常時起動することは要求しない。
 - 文脈取得は端末にある取得済み資料・編集中の原稿を対象とし、作者・作品・文書・版、根拠、対象範囲を保持する。未同期原稿とサーバー確定版を区別する。全文検索、語彙検索、意味検索に使う索引・埋め込みは再生成可能な派生データとし、入力・保存を阻害しない。
 - 推論結果は候補または提案として扱う。モデルに任意の業務APIや書込み権限を与えず、既存の作者承認、Revision、認可、receiptの契約を経て変更を確定する。端末内実行にMCP、DesktopのBrowser Relay、Station、外部LLMサーバーを必要としない。外部MCPとサーバーの生成推論禁止は[LINK: DOC-ARCHITECTURE-MCP-FIRST, MCP-first]に従う。
 - OS・端末・言語・モデルの利用可否と資源上限を確認する。モデル取得、推論の取消し、中断、メモリ不足、発熱、処理失敗を原稿編集・永続化から分離する。利用不能なAI機能はその旨を表示し、外部サービスへの暗黙の切替えを行わない。
