@@ -1012,6 +1012,7 @@ test('AI request previews saved context and hands off without sending or applyin
   const origin = new URL(page.url()).origin;
   const prompts: string[] = [];
   let hold = false;
+  let fail = false;
   await using modelApi = createHttpServer(async (request, response) => {
     const cors = { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'content-type' };
     if (request.method === 'OPTIONS') response.writeHead(204, cors).end();
@@ -1023,7 +1024,9 @@ test('AI request previews saved context and hands off without sending or applyin
       prompts.push(body);
       response.writeHead(200, { ...cors, 'content-type': 'text/event-stream' });
       response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: '生成した続き' } }] })}\n\n`);
-      if (!hold) response.end('data: [DONE]\n\n');
+      // Ending without the terminator is a stream that failed after some text arrived.
+      if (fail) response.end();
+      else if (!hold) response.end('data: [DONE]\n\n');
     }
   });
   modelApi.listen(0, '127.0.0.1');
@@ -1075,8 +1078,28 @@ test('AI request previews saved context and hands off without sending or applyin
   await panel.getByRole('button', { name: '生成をキャンセル' }).click();
   await expect(panel.getByText('生成をキャンセルしました。', { exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: '結果をコピー' })).toBeHidden();
+  hold = false;
+  fail = true;
+  await generate.click();
+  await expect(panel.getByText('生成が完了する前に接続が切れました。', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: '結果をコピー' })).toBeHidden();
   assert.match(prompts[0] ?? '', /continuation/u);
   expect((await readPersistedDocument(author, project.id, scene.document.id)).markdown).toBe(saved.markdown);
+
+  // A passage that exists only in the unsaved draft never reaches an external request.
+  await page.route('**/api/v1/persistence/projects/*/documents/*', route =>
+    route.request().method() === 'PATCH' ? route.abort('failed') : route.continue(),
+  );
+  await replaceManuscript(page, 'まだ保存していない一文。');
+  await manuscriptEditor(page).press('ControlOrMeta+a');
+  await panel.getByRole('button', { name: '外部AI（MCP）', exact: true }).click();
+  await panel.getByRole('button', { name: '文章を推敲', exact: true }).click();
+  await panel.getByRole('button', { name: '選択範囲', exact: true }).click();
+  await panel.getByLabel('保存済みの版で依頼する').check();
+  await panel.getByLabel('依頼文に選択範囲の本文を含める').check();
+  await panel.getByRole('button', { name: '依頼文を作成' }).click();
+  await expect(panel.getByText('選択範囲が保存済みの本文にありません。', { exact: false })).toBeVisible();
+  await expect(panel.locator('pre').filter({ hasText: 'まだ保存していない一文' })).toHaveCount(0);
 });
 
 test('desktop workspace presets, arbitrary docking, panel visibility and layout persistence preserve drafts', async ({

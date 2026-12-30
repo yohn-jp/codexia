@@ -81,6 +81,8 @@ export function mountRequest(
   let target: 'scene' | 'selection' = 'scene';
   let selectedText = '';
   let generation = 0;
+  /** The whole text of the last generation that finished. A partial one is neither copied nor proposed. */
+  let generated = '';
   let direct: { controller: AbortController; streaming: boolean } | null = null;
 
   // Target
@@ -248,6 +250,7 @@ export function mountRequest(
       content.replaceChildren();
     }
     promptIncludes.textContent = '';
+    generated = '';
     replacement.value = '';
     sendStatus.textContent = '';
   };
@@ -301,8 +304,8 @@ export function mountRequest(
     localSettings.hidden = ready;
     generate.disabled = !ready || direct !== null || blocked(editor) !== null;
     cancel.disabled = direct === null;
-    copyResult.hidden = direct !== null || !inferenceResult.textContent;
-    proposal.hidden = direct !== null || !inferenceResult.textContent || target !== 'selection' || effectivePurpose() !== 'revision';
+    copyResult.hidden = !generated;
+    proposal.hidden = !generated || target !== 'selection' || effectivePurpose() !== 'revision';
   };
 
   const changed = () => {
@@ -356,13 +359,23 @@ export function mountRequest(
     sceneId,
     scope: effectiveScope(),
     ...(effectiveScope() === 'character' ? { characterId: character.value } : {}),
+    // Every action compares the passage with the saved manuscript.
+    ...(target === 'selection' ? { selectedText } : {}),
   });
+  /** The read of the current target that both the preview and the external request are bound to. */
+  const previewInput = (sceneId: string) => {
+    const current = effectivePurpose();
+    return {
+      ...contextInput(sceneId),
+      budget: promptBudget(current).budget,
+      ...(isWritingPurpose(current) ? { purpose: current } : {}),
+    };
+  };
   const promptInput = (sceneId: string) => ({
     ...contextInput(sceneId),
     purpose: effectivePurpose(),
     question: instruction.value.trim(),
     maxTokens: promptBudget(effectivePurpose()).maxTokens,
-    ...(target === 'selection' ? { selectedText } : {}),
   });
 
   /** Runs one read of the current target; a response for an earlier target or input is discarded. */
@@ -390,7 +403,12 @@ export function mountRequest(
     try {
       const response = await context.invoke(action, input(editor.sceneId));
       if (!current()) return;
-      if (!response.ok) throw new Error(response.error.message);
+      if (!response.ok)
+        throw new Error(
+          response.error.code === 'assistant_selection_stale'
+            ? '選択範囲が保存済みの本文にありません。原稿を保存してから取り込み直してください。'
+            : response.error.message,
+        );
       output.textContent = '完了しました。';
       publish(record(response.data));
     } catch (error) {
@@ -433,41 +451,31 @@ export function mountRequest(
       viewResult.append(el('p', '欠けている情報と省略', 'help'), items);
     }
   };
-  listen(view, 'click', () => {
-    const current = effectivePurpose();
-    void request(
-      view,
-      viewStatus,
-      'assistant.context.preview',
-      sceneId => ({
-        ...contextInput(sceneId),
-        budget: promptBudget(current).budget,
-        ...(isWritingPurpose(current) ? { purpose: current } : {}),
-      }),
-      showContext,
-    );
-  });
+  listen(view, 'click', () => void request(view, viewStatus, 'assistant.context.preview', previewInput, showContext));
 
   listen(compose, 'click', () => {
-    const editor = readTarget();
-    const reason =
-      blocked(editor) ??
-      (target === 'selection' && !includeSelection.checked ? '選択範囲を指定するには、依頼文に本文を含める必要があります。' : null);
-    externalStatus.textContent = reason ?? '依頼文を作成しました。まだどこにも送信していません。';
-    externalText.textContent =
-      reason || !editor
-        ? ''
-        : externalRequestText({
-            taskLabel: task.label,
-            projectId: context.projectId,
-            sceneId: editor.sceneId,
-            purpose: effectivePurpose(),
-            scope: effectiveScope(),
-            ...(effectiveScope() === 'character' ? { characterId: character.value } : {}),
-            instruction: instruction.value.trim(),
-            ...(target === 'selection' ? { selection: selectedText } : {}),
-          });
-    render();
+    externalText.textContent = '';
+    if (target === 'selection' && !includeSelection.checked) {
+      externalStatus.textContent = '選択範囲を指定するには、依頼文に本文を含める必要があります。';
+      render();
+      return;
+    }
+    // The external client reads the saved version, so the request is written only after that read accepts the target.
+    void request(compose, externalStatus, 'assistant.context.preview', previewInput, () => {
+      const editor = readEditor();
+      if (!editor) return;
+      externalStatus.textContent = '依頼文を作成しました。まだどこにも送信していません。';
+      externalText.textContent = externalRequestText({
+        taskLabel: task.label,
+        projectId: context.projectId,
+        sceneId: editor.sceneId,
+        purpose: effectivePurpose(),
+        scope: effectiveScope(),
+        ...(effectiveScope() === 'character' ? { characterId: character.value } : {}),
+        instruction: instruction.value.trim(),
+        ...(target === 'selection' ? { selection: selectedText } : {}),
+      });
+    });
   });
   const copyText = async (text: string, output: HTMLOutputElement) => {
     try {
@@ -495,6 +503,7 @@ export function mountRequest(
     if (!editor || direct || !selection || blocked(editor)) return;
     const input = promptInput(editor.sceneId);
     inferenceResult.textContent = '';
+    generated = '';
     replacement.value = '';
     sendStatus.textContent = '';
     const controller = new AbortController();
@@ -532,11 +541,15 @@ export function mountRequest(
       );
       if (current()) {
         inferenceResult.textContent = text;
+        generated = text;
         replacement.value = text;
         inferenceStatus.textContent = '生成が完了しました。';
       }
     } catch (error) {
-      if (current()) inferenceStatus.textContent = error instanceof Error ? error.message : 'ローカル推論を実行できませんでした。';
+      if (current()) {
+        inferenceResult.textContent = '';
+        inferenceStatus.textContent = error instanceof Error ? error.message : 'ローカル推論を実行できませんでした。';
+      }
     } finally {
       if (direct === attempt) direct = null;
       if (!context.signal.aborted) {
@@ -554,7 +567,7 @@ export function mountRequest(
     inferenceStatus.textContent = '生成をキャンセルしました。';
     render();
   });
-  listen(copyResult, 'click', () => void copyText(inferenceResult.textContent ?? '', inferenceStatus));
+  listen(copyResult, 'click', () => void copyText(generated, inferenceStatus));
   listen(send, 'click', () => {
     if (!replacement.value.trim()) {
       sendStatus.textContent = '提案する文章を入力してください。';
