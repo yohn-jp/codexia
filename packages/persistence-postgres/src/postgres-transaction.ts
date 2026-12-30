@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   assertProjectPath,
   isHierarchyKind,
@@ -141,6 +142,102 @@ import {
 } from './row-mappers.js';
 import { advanceTextAnchor, bodyDigest, narrowTextChanges } from './text-changes.js';
 
+const readQuery = (path: string) => readFileSync(new URL(`../queries/${path}.sql`, import.meta.url), 'utf8');
+
+const PROJECT_FINALIZE_VERSIONS_SQL = readQuery('project/finalize-versions');
+const PROJECT_RECORD_AUDIT_SQL = readQuery('project/record-audit');
+const PROJECT_GET_SQL = readQuery('project/get');
+const PROJECT_LIST_PAGE_SQL = readQuery('project/list-page');
+const DOCUMENT_GET_SQL = readQuery('document/get');
+const DOCUMENT_LIST_ALL_SQL = readQuery('document/list-all');
+const DOCUMENT_LIST_CHILDREN_SQL = readQuery('document/list-children');
+const DOCUMENT_GET_REVISION_SQL = readQuery('document/get-revision');
+const DOCUMENT_GET_REVISION_THROUGH_HEAD_SQL = readQuery('document/get-revision-through-head');
+const DOCUMENT_LIST_REVISIONS_SQL = readQuery('document/list-revisions');
+const DOCUMENT_LIST_REVISIONS_THROUGH_HEAD_SQL = readQuery('document/list-revisions-through-head');
+const KNOWLEDGE_GET_NODE_SQL = readQuery('knowledge/get-node');
+const KNOWLEDGE_LIST_NODES_SQL = readQuery('knowledge/list-nodes');
+const KNOWLEDGE_SEARCH_NODES_SQL = readQuery('knowledge/search-nodes');
+const KNOWLEDGE_LIST_ALL_NODES_SQL = readQuery('knowledge/list-all-nodes');
+const KNOWLEDGE_LIST_ASSERTIONS_SQL = readQuery('knowledge/list-assertions');
+const KNOWLEDGE_LIST_ASSERTIONS_REFERENCING_NODE_SQL = readQuery('knowledge/list-assertions-referencing-node');
+const KNOWLEDGE_LIST_ALIASES_SQL = readQuery('knowledge/list-aliases');
+const KNOWLEDGE_LIST_RELATIONS_SQL = readQuery('knowledge/list-relations');
+const ANCHOR_GET_BATCH_SQL = readQuery('anchor/get-batch');
+const KNOWLEDGE_GET_ASSERTIONS_BATCH_SQL = readQuery('knowledge/get-assertions-batch');
+const ANCHOR_GET_SQL = readQuery('anchor/get');
+const ANCHOR_LIST_DOCUMENT_IDS_SQL = readQuery('anchor/list-document-ids');
+const ANCHOR_LIST_DOCUMENT_EVIDENCE_SQL = readQuery('anchor/list-document-evidence');
+const ANCHOR_LIST_HISTORY_SQL = readQuery('anchor/list-history');
+const ANCHOR_GET_MENTION_SQL = readQuery('anchor/get-mention');
+const ANCHOR_LIST_MENTIONS_SQL = readQuery('anchor/list-mentions');
+const KNOWLEDGE_LIST_NODE_MENTIONS_SQL = readQuery('knowledge/list-node-mentions');
+const KNOWLEDGE_GET_ASSERTION_SQL = readQuery('knowledge/get-assertion');
+const KNOWLEDGE_LIST_ASSERTION_EVIDENCE_SQL = readQuery('knowledge/list-assertion-evidence');
+const KNOWLEDGE_LIST_EVIDENCE_ASSERTIONS_SQL = readQuery('knowledge/list-evidence-assertions');
+const CHANGE_SET_READ_SET_MODULE_RECORD_SQL = readQuery('change-set/read-set-module-record');
+const CHANGE_SET_GET_SQL = readQuery('change-set/get');
+const CHANGE_SET_GET_BY_IDEMPOTENCY_KEY_SQL = readQuery('change-set/get-by-idempotency-key');
+const CHANGE_SET_LIST_SQL = readQuery('change-set/list');
+const CHANGE_SET_GET_RECEIPT_SQL = readQuery('change-set/get-receipt');
+const PROJECT_CREATE_SQL = readQuery('project/create');
+const PROJECT_GRANT_OWNER_MEMBERSHIP_SQL = readQuery('project/grant-owner-membership');
+const PROJECT_UPDATE_SQL = readQuery('project/update');
+const PROJECT_LOCK_VERSION_SQL = readQuery('project/lock-version');
+const PROJECT_LOCK_SQL = readQuery('project/lock');
+const DOCUMENT_CHECK_PARENT_CYCLE_SQL = readQuery('document/check-parent-cycle');
+const DOCUMENT_UPDATE_SQL = readQuery('document/update');
+const DOCUMENT_LIST_SIBLING_IDS_SQL = readQuery('document/list-sibling-ids');
+const DOCUMENT_RENUMBER_SIBLINGS_SQL = readQuery('document/renumber-siblings');
+const DOCUMENT_HAS_CHILDREN_SQL = readQuery('document/has-children');
+const DOCUMENT_DELETE_SQL = readQuery('document/delete');
+const MODULE_GET_RECORD_SQL = readQuery('module/get-record');
+const MODULE_GET_RECORDS_SQL = readQuery('module/get-records');
+const MODULE_LIST_RECORDS_SQL = readQuery('module/list-records');
+const REVIEW_LIST_APPLICATION_CANDIDATES_SQL = readQuery('review/list-application-candidates');
+const REVIEW_LIST_REFERENCES_SQL = readQuery('review/list-references');
+const MODULE_LIST_PORTABLE_MODULES_SQL = readQuery('module/list-portable-modules');
+const MODULE_INSERT_RECORD_SQL = readQuery('module/insert-record');
+const MODULE_UPDATE_RECORD_SQL = readQuery('module/update-record');
+const DOCUMENT_LOCK_IDEMPOTENCY_KEY_SQL = readQuery('document/lock-idempotency-key');
+const DOCUMENT_GET_IDEMPOTENT_WRITE_SQL = readQuery('document/get-idempotent-write');
+const DOCUMENT_INSERT_REVISION_SQL = readQuery('document/insert-revision');
+const DOCUMENT_UPDATE_HEAD_SQL = readQuery('document/update-head');
+const DOCUMENT_RECORD_OPERATION_SQL = readQuery('document/record-operation');
+const DOCUMENT_COMPARE_ORDER_KEYS_SQL = readQuery('document/compare-order-keys');
+const DOCUMENT_COUNT_ACTIVE_SQL = readQuery('document/count-active');
+const DOCUMENT_GET_LAST_ORDER_KEY_SQL = readQuery('document/get-last-order-key');
+const DOCUMENT_CREATE_SQL = readQuery('document/create');
+const DOCUMENT_LOCK_HEAD_SQL = readQuery('document/lock-head');
+const ANCHOR_LOCK_CURRENT_REVISION_SQL = readQuery('anchor/lock-current-revision');
+const ANCHOR_PROPOSE_MENTIONS_AFTER_REVISION_SQL = readQuery('anchor/propose-mentions-after-revision');
+const KNOWLEDGE_INSERT_NODE_SQL = readQuery('knowledge/insert-node');
+const KNOWLEDGE_UPDATE_NODE_SQL = readQuery('knowledge/update-node');
+const KNOWLEDGE_INSERT_ALIAS_SQL = readQuery('knowledge/insert-alias');
+const KNOWLEDGE_INSERT_RELATION_SQL = readQuery('knowledge/insert-relation');
+const KNOWLEDGE_UPDATE_RELATION_SQL = readQuery('knowledge/update-relation');
+const KNOWLEDGE_GET_RELATION_VERSION_SQL = readQuery('knowledge/get-relation-version');
+const ANCHOR_GET_DOCUMENT_VERSION_SQL = readQuery('anchor/get-document-version');
+const ANCHOR_SAVE_MENTION_SQL = readQuery('anchor/save-mention');
+const KNOWLEDGE_INSERT_ASSERTION_SQL = readQuery('knowledge/insert-assertion');
+const KNOWLEDGE_UPDATE_ASSERTION_SQL = readQuery('knowledge/update-assertion');
+const KNOWLEDGE_GET_ASSERTION_VERSION_SQL = readQuery('knowledge/get-assertion-version');
+const KNOWLEDGE_LINK_ASSERTION_EVIDENCE_SQL = readQuery('knowledge/link-assertion-evidence');
+const CHANGE_SET_CREATE_SQL = readQuery('change-set/create');
+const CHANGE_SET_APPROVE_SQL = readQuery('change-set/approve');
+const CHANGE_SET_REJECT_SQL = readQuery('change-set/reject');
+const DOCUMENT_LIST_DELETE_SUBTREE_SQL = readQuery('document/list-delete-subtree');
+const CHANGE_SET_LOCK_SQL = readQuery('change-set/lock');
+const CHANGE_SET_APPLY_SQL = readQuery('change-set/apply');
+const CHANGE_SET_SAVE_RECEIPT_SQL = readQuery('change-set/save-receipt');
+const PROJECT_REVISION_HISTORY_SQL = readQuery('document/project-revision-history');
+const KNOWLEDGE_GRAPH_ALIASES_SQL = readQuery('knowledge/graph-aliases');
+const KNOWLEDGE_GRAPH_RELATIONS_SQL = readQuery('knowledge/graph-relations');
+const KNOWLEDGE_NODE_MENTIONS_SQL = readQuery('knowledge/node-mentions');
+const KNOWLEDGE_ANCHOR_REVISIONS_SQL = readQuery('knowledge/anchor-revisions');
+const KNOWLEDGE_EVIDENCE_MENTIONS_SQL = readQuery('knowledge/evidence-mentions');
+const KNOWLEDGE_EVIDENCE_ASSERTIONS_SQL = readQuery('knowledge/evidence-assertions');
+
 const KNOWLEDGE_PROJECTION_NODE_BATCH_SIZE = 32;
 const KNOWLEDGE_PROJECTION_EVIDENCE_BATCH_SIZE = 128;
 const KNOWLEDGE_PROJECTION_REVISION_BATCH_SIZE = 32;
@@ -184,11 +281,13 @@ interface CurrentReadSetEntry {
 /** Each query takes the project and one array per identity column, and returns the 1-based `ordinal` of each row found. */
 const versionedRows = (table: string, columns = 'target.version', condition = '') => ({
   columns: 1,
+  // biome-ignore lint/plugin/no-inline-postgres-sql: The read-set resource map supplies fixed columns, table and condition.
   statement: `SELECT wanted.ordinal, ${columns} FROM unnest($2::uuid[]) WITH ORDINALITY AS wanted(id, ordinal)
     JOIN ${table} target ON target.project_id = $1 AND target.id = wanted.id${condition} FOR UPDATE OF target`,
 });
 const linkRows = (table: string, first: string, second: string) => ({
   columns: 2,
+  // biome-ignore lint/plugin/no-inline-postgres-sql: The read-set resource map supplies fixed table and identity columns.
   statement: `SELECT wanted.ordinal, 1 AS version FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY AS wanted(first, second, ordinal)
     JOIN ${table} target ON target.project_id = $1 AND target.${first} = wanted.first AND target.${second} = wanted.second
     FOR UPDATE OF target`,
@@ -197,9 +296,7 @@ const READ_SET_QUERIES: Record<ChangeSetReadSetEntry['resource'], { columns: num
   document: versionedRows('document', 'target.version, target.head_revision_id', ' AND target.deleted_at IS NULL'),
   module_record: {
     columns: 2,
-    statement: `SELECT wanted.ordinal, target.version FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS wanted(module_id, key, ordinal)
-      JOIN module_record target ON target.project_id = $1 AND target.module_id = wanted.module_id AND target.key = wanted.key
-      FOR UPDATE OF target`,
+    statement: CHANGE_SET_READ_SET_MODULE_RECORD_SQL,
   },
   knowledge_node: versionedRows('knowledge_node'),
   knowledge_relation: versionedRows('knowledge_relation'),
@@ -265,7 +362,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       this.pendingProjectVersions.delete(id);
       this.finalizedProjectVersions.add(id);
     }
-    await this.query('UPDATE project SET version = version + 1, updated_at = clock_timestamp() WHERE id = ANY($1::uuid[])', [projects]);
+    await this.query(PROJECT_FINALIZE_VERSIONS_SQL, [projects]);
   }
 
   async *scanOpenWorkExport<K extends keyof OpenWorkExportRows>(
@@ -326,6 +423,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     const pageBytes = Math.min(maximumRowBytes ?? Infinity, 2 * 1024 * 1024);
     while (true) {
       const { rows } = await this.query(
+        // biome-ignore lint/plugin/no-inline-postgres-sql: Export sections select closed internal source and cursor definitions.
         `WITH selected AS MATERIALIZED (
            SELECT * FROM ${source.table} WHERE ${source.projectColumn ?? 'project_id'} = $1
              ${source.filter ?? ''} AND (${parameters[0]} IS NULL OR ROW(${columns}) > ROW(${cursor}))
@@ -355,24 +453,20 @@ export class PostgresTransaction implements PersistenceTransaction {
 
   async recordProjectAudit(command: RecordProjectAuditCommand): Promise<void> {
     this.ensureWritable();
-    await this.query(
-      `INSERT INTO project_operation_audit(project_id,id,actor_id,operation,targets,before_version,after_version)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)`,
-      [
-        command.projectId,
-        randomUUID(),
-        command.actorId,
-        command.operation,
-        toJson(command.targets),
-        command.beforeVersion,
-        command.afterVersion,
-      ],
-    );
+    await this.query(PROJECT_RECORD_AUDIT_SQL, [
+      command.projectId,
+      randomUUID(),
+      command.actorId,
+      command.operation,
+      toJson(command.targets),
+      command.beforeVersion,
+      command.afterVersion,
+    ]);
   }
 
   async getProject(projectId: ProjectId): Promise<Project | undefined> {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(projectId)) return undefined;
-    const result = await this.query('SELECT * FROM project WHERE id = $1', [projectId]);
+    const result = await this.query(PROJECT_GET_SQL, [projectId]);
     return result.rows[0] ? mapProject(result.rows[0]) : undefined;
   }
 
@@ -391,22 +485,12 @@ export class PostgresTransaction implements PersistenceTransaction {
       ids = ids.filter(id => uuid.test(id));
       if (ids.length === 0) return [];
     }
-    const result = await this.query(
-      `SELECT * FROM project
-       WHERE ($4::uuid[] IS NULL OR id = ANY($4::uuid[])) AND ($2::timestamptz IS NULL OR date_trunc('milliseconds',updated_at) < $2::timestamptz OR
-         (date_trunc('milliseconds',updated_at) = $2::timestamptz AND id > $3::uuid))
-       ORDER BY date_trunc('milliseconds',updated_at) DESC, id ASC
-       LIMIT $1`,
-      [limit, after?.updatedAt ?? null, after?.id ?? null, ids ?? null],
-    );
+    const result = await this.query(PROJECT_LIST_PAGE_SQL, [limit, after?.updatedAt ?? null, after?.id ?? null, ids ?? null]);
     return result.rows.map(mapProject);
   }
 
   async getDocument(projectId: ProjectId, documentId: DocumentId): Promise<Document | undefined> {
-    const result = await this.query('SELECT * FROM document WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL', [
-      projectId,
-      documentId,
-    ]);
+    const result = await this.query(DOCUMENT_GET_SQL, [projectId, documentId]);
     return result.rows[0] ? mapDocument(result.rows[0]) : undefined;
   }
 
@@ -417,14 +501,8 @@ export class PostgresTransaction implements PersistenceTransaction {
       throw validationError(`Document page size must be between 1 and ${maximum}`);
     const result =
       parentId === undefined
-        ? await this.query(
-            'SELECT * FROM document WHERE project_id = $1 AND deleted_at IS NULL ORDER BY parent_id NULLS FIRST, order_key, id LIMIT $2',
-            [projectId, limit],
-          )
-        : await this.query(
-            'SELECT * FROM document WHERE project_id = $1 AND deleted_at IS NULL AND parent_id IS NOT DISTINCT FROM $2 ORDER BY order_key, id LIMIT $3',
-            [projectId, parentId, limit],
-          );
+        ? await this.query(DOCUMENT_LIST_ALL_SQL, [projectId, limit])
+        : await this.query(DOCUMENT_LIST_CHILDREN_SQL, [projectId, parentId, limit]);
     return result.rows.map(mapDocument);
   }
 
@@ -436,22 +514,8 @@ export class PostgresTransaction implements PersistenceTransaction {
   ): Promise<DocumentRevision | undefined> {
     const result =
       throughHead === undefined
-        ? await this.query('SELECT * FROM document_revision WHERE project_id = $1 AND document_id = $2 AND id = $3', [
-            projectId,
-            documentId,
-            revisionId,
-          ])
-        : await this.query(
-            `WITH RECURSIVE ancestry(id,parent_revision_id) AS (
-          SELECT id,parent_revision_id FROM document_revision WHERE project_id=$1 AND document_id=$2 AND id=$4
-          UNION ALL
-          SELECT r.id,r.parent_revision_id FROM document_revision r JOIN ancestry a ON r.id=a.parent_revision_id
-          WHERE r.project_id=$1 AND r.document_id=$2
-        )
-        SELECT r.* FROM document_revision r JOIN ancestry a ON r.id=a.id
-        WHERE r.project_id=$1 AND r.document_id=$2 AND r.id=$3`,
-            [projectId, documentId, revisionId, throughHead],
-          );
+        ? await this.query(DOCUMENT_GET_REVISION_SQL, [projectId, documentId, revisionId])
+        : await this.query(DOCUMENT_GET_REVISION_THROUGH_HEAD_SQL, [projectId, documentId, revisionId, throughHead]);
     return result.rows[0] ? mapRevision(result.rows[0]) : undefined;
   }
 
@@ -470,6 +534,7 @@ export class PostgresTransaction implements PersistenceTransaction {
         ? 'CASE WHEN count(revision.id) = count(*) THEN sum(octet_length(revision.markdown)) END AS markdown_bytes'
         : `requested.document_id AS requested_document_id, requested.revision_id AS requested_revision_id, ${fields}`;
     const result = await this.query(
+      // biome-ignore lint/plugin/no-inline-postgres-sql: The body/hash/byte projection selects fixed internal columns and ordering.
       `SELECT ${selection}
        FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY
          AS requested(document_id, revision_id, request_order)
@@ -511,18 +576,7 @@ export class PostgresTransaction implements PersistenceTransaction {
 
   async listRevisions(projectId: ProjectId, documentId: DocumentId, limit: number, before?: string): Promise<DocumentRevisionSummaryPage> {
     assertRevisionPageSize(limit);
-    const result = await this.query(
-      `SELECT revision.id, revision.project_id, revision.document_id, revision.parent_revision_id, revision.sha256,
-         revision.author_id, revision.created_at, left(revision.markdown, 701) AS markdown
-       FROM document_revision AS revision
-       WHERE revision.project_id = $1 AND revision.document_id = $2
-         AND ($3::uuid IS NULL OR (revision.created_at, revision.id) < (
-           SELECT cursor.created_at, cursor.id FROM document_revision AS cursor
-           WHERE cursor.project_id = $1 AND cursor.document_id = $2 AND cursor.id = $3
-         ))
-       ORDER BY revision.created_at DESC, revision.id DESC LIMIT $4`,
-      [projectId, documentId, before ?? null, limit + 1],
-    );
+    const result = await this.query(DOCUMENT_LIST_REVISIONS_SQL, [projectId, documentId, before ?? null, limit + 1]);
     return revisionPage(result.rows, limit, row => {
       const { markdown, ...revision } = mapRevision(row);
       return { ...revision, preview: markdown };
@@ -538,22 +592,13 @@ export class PostgresTransaction implements PersistenceTransaction {
   ): Promise<DocumentRevisionPage> {
     assertRevisionPageSize(limit);
     // Page over the walk's own keys so that only the returned revisions are joined back to their rows.
-    const result = await this.query(
-      `WITH RECURSIVE ancestry(id,parent_revision_id,created_at) AS (
-         SELECT id,parent_revision_id,created_at FROM document_revision WHERE project_id=$1 AND document_id=$2 AND id=$5
-         UNION ALL
-         SELECT r.id,r.parent_revision_id,r.created_at FROM document_revision r JOIN ancestry a ON r.id=a.parent_revision_id
-         WHERE r.project_id=$1 AND r.document_id=$2
-       ), page AS (
-         SELECT id FROM ancestry
-         WHERE $3::uuid IS NULL OR (created_at, id) < (SELECT cursor.created_at, cursor.id FROM ancestry AS cursor WHERE cursor.id = $3)
-         ORDER BY created_at DESC, id DESC LIMIT $4
-       )
-       SELECT revision.* FROM page JOIN document_revision AS revision
-         ON revision.project_id = $1 AND revision.document_id = $2 AND revision.id = page.id
-       ORDER BY revision.created_at DESC, revision.id DESC`,
-      [projectId, documentId, before ?? null, limit + 1, throughHead],
-    );
+    const result = await this.query(DOCUMENT_LIST_REVISIONS_THROUGH_HEAD_SQL, [
+      projectId,
+      documentId,
+      before ?? null,
+      limit + 1,
+      throughHead,
+    ]);
     return revisionPage(result.rows, limit, mapRevision);
   }
 
@@ -571,20 +616,12 @@ export class PostgresTransaction implements PersistenceTransaction {
     )
       throw validationError('Invalid project revision history bounds');
     if (!heads.length) return [];
-    const result = await this.query(
-      `WITH RECURSIVE ancestry(id, document_id, parent_revision_id, created_at, position) AS (
-         SELECT r.id, r.document_id, r.parent_revision_id, r.created_at, h.position
-         FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY AS h(document_id, revision_id, position)
-         JOIN document_revision r ON r.project_id = $1 AND r.document_id = h.document_id AND r.id = h.revision_id
-         UNION ALL
-         SELECT r.id, r.document_id, r.parent_revision_id, r.created_at, a.position
-         FROM ancestry a JOIN document_revision r
-           ON r.project_id = $1 AND r.document_id = a.document_id AND r.id = a.parent_revision_id
-       )
-       SELECT id, document_id, created_at FROM ancestry
-       ORDER BY date_trunc('milliseconds', created_at) DESC, position, created_at DESC, id DESC LIMIT $4`,
-      [projectId, heads.map(head => head.documentId), heads.map(head => head.revisionId), limit],
-    );
+    const result = await this.query<{ id: string; document_id: string; created_at: Date }>(PROJECT_REVISION_HISTORY_SQL, [
+      projectId,
+      heads.map(head => head.documentId),
+      heads.map(head => head.revisionId),
+      limit,
+    ]);
     return result.rows.map(row => ({
       id: asString(row.id) as RevisionId,
       documentId: asString(row.document_id) as DocumentId,
@@ -593,56 +630,41 @@ export class PostgresTransaction implements PersistenceTransaction {
   }
 
   async getKnowledgeNode(projectId: ProjectId, nodeId: KnowledgeNodeId): Promise<KnowledgeNode | undefined> {
-    const result = await this.query('SELECT * FROM knowledge_node WHERE project_id = $1 AND id = $2', [projectId, nodeId]);
+    const result = await this.query(KNOWLEDGE_GET_NODE_SQL, [projectId, nodeId]);
     return result.rows[0] ? mapKnowledgeNode(result.rows[0]) : undefined;
   }
 
   async listKnowledgeNodes(projectId: ProjectId, limit = 100): Promise<readonly KnowledgeNode[]> {
-    const result = await this.query(
-      'SELECT * FROM knowledge_node WHERE project_id = $1 AND deleted_at IS NULL ORDER BY name, id LIMIT $2',
-      [projectId, limit],
-    );
+    const result = await this.query(KNOWLEDGE_LIST_NODES_SQL, [projectId, limit]);
     return result.rows.map(mapKnowledgeNode);
   }
 
   async searchKnowledgeNodes(projectId: ProjectId, search: KnowledgeNodeSearch): Promise<readonly KnowledgeNode[]> {
     if (!Number.isInteger(search.limit) || search.limit < 1 || search.limit > 101)
       throw validationError('Knowledge search page size must be between 1 and 101');
-    const result = await this.query(
-      `SELECT n.* FROM knowledge_node n
-       WHERE n.project_id = $1 AND (n.deleted_at IS NULL OR $4::text = 'retired')
-         AND ($2::text IS NULL OR lower(n.name) LIKE '%' || replace(replace(replace(lower($2), '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!'
-           OR EXISTS (SELECT 1 FROM knowledge_alias a WHERE a.project_id = n.project_id AND a.node_id = n.id
-             AND a.status IN ('proposed','confirmed','ambiguous')
-             AND lower(a.surface) LIKE '%' || replace(replace(replace(lower($2), '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!'))
-         AND ($3::text IS NULL OR n.type = $3)
-         AND ($4::text IS NULL OR n.status = $4)
-         AND ($5::text IS NULL OR (lower(n.name), n.id) > (lower($5), $6::uuid))
-       ORDER BY lower(n.name), n.id LIMIT $7`,
-      [
-        projectId,
-        search.query ?? null,
-        search.type ?? null,
-        search.status ?? null,
-        search.after?.name ?? null,
-        search.after?.id ?? null,
-        search.limit,
-      ],
-    );
+    const result = await this.query(KNOWLEDGE_SEARCH_NODES_SQL, [
+      projectId,
+      search.query ?? null,
+      search.type ?? null,
+      search.status ?? null,
+      search.after?.name ?? null,
+      search.after?.id ?? null,
+      search.limit,
+    ]);
     return result.rows.map(mapKnowledgeNode);
   }
 
   async listAllKnowledgeNodes(projectId: ProjectId, limit = 1000): Promise<readonly KnowledgeNode[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
       throw validationError('Archive knowledge page size must be between 1 and 1000');
-    const result = await this.query('SELECT * FROM knowledge_node WHERE project_id = $1 ORDER BY id LIMIT $2', [projectId, limit]);
+    const result = await this.query(KNOWLEDGE_LIST_ALL_NODES_SQL, [projectId, limit]);
     return result.rows.map(mapKnowledgeNode);
   }
 
   async listAssertions(projectId: ProjectId, limit = 1000): Promise<readonly Assertion[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
       throw validationError('Archive assertion page size must be between 1 and 1000');
-    const result = await this.query('SELECT * FROM assertion WHERE project_id = $1 ORDER BY id LIMIT $2', [projectId, limit]);
+    const result = await this.query(KNOWLEDGE_LIST_ASSERTIONS_SQL, [projectId, limit]);
     return result.rows.map(mapAssertion);
   }
 
@@ -655,36 +677,21 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1001)
       throw validationError('Assertion reference page size must be between 1 and 1001');
     // Exact value match at any depth (array elements included; object keys excluded). Callers still re-check each row.
-    const result = await this.query(
-      `SELECT * FROM assertion
-       WHERE project_id = $1
-         AND ($4::uuid IS NULL OR id > $4::uuid)
-         AND (perspective = $2::text
-           OR jsonb_path_exists(proposition, 'strict $.** ? (@ == $node)', jsonb_build_object('node', $2::text))
-           OR jsonb_path_exists(narrative_time, 'strict $.** ? (@ == $node)', jsonb_build_object('node', $2::text)))
-       ORDER BY id LIMIT $3`,
-      [projectId, nodeId, limit, afterId ?? null],
-    );
+    const result = await this.query(KNOWLEDGE_LIST_ASSERTIONS_REFERENCING_NODE_SQL, [projectId, nodeId, limit, afterId ?? null]);
     return result.rows.map(mapAssertion);
   }
 
   async listKnowledgeAliases(projectId: ProjectId, nodeId: KnowledgeNodeId, limit = 500): Promise<readonly KnowledgeAlias[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
       throw validationError('Knowledge alias page size must be between 1 and 1000');
-    const result = await this.query(
-      'SELECT * FROM knowledge_alias WHERE project_id = $1 AND node_id = $2 ORDER BY normalized, id LIMIT $3',
-      [projectId, nodeId, limit],
-    );
+    const result = await this.query(KNOWLEDGE_LIST_ALIASES_SQL, [projectId, nodeId, limit]);
     return result.rows.map(mapKnowledgeAlias);
   }
 
   async listKnowledgeRelations(projectId: ProjectId, nodeId: KnowledgeNodeId, limit = 500): Promise<readonly KnowledgeRelation[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
       throw validationError('Knowledge relation page size must be between 1 and 1000');
-    const result = await this.query(
-      'SELECT * FROM knowledge_relation WHERE project_id = $1 AND (source_id = $2 OR target_id = $2) ORDER BY type, id LIMIT $3',
-      [projectId, nodeId, limit],
-    );
+    const result = await this.query(KNOWLEDGE_LIST_RELATIONS_SQL, [projectId, nodeId, limit]);
     return result.rows.map(mapKnowledgeRelation);
   }
 
@@ -705,32 +712,12 @@ export class PostgresTransaction implements PersistenceTransaction {
     for (const nodeChunk of chunks([...new Set(nodeIds)], KNOWLEDGE_PROJECTION_NODE_BATCH_SIZE)) {
       const aliases: KnowledgeGraphBatch['aliases'][number][] = [];
       const relations: KnowledgeGraphBatch['relations'][number][] = [];
-      const aliasRows = await this.query(
-        `SELECT selected.node_id AS parent_node_id, alias.*
-         FROM unnest($2::uuid[]) AS selected(node_id)
-         CROSS JOIN LATERAL (
-           SELECT item.* FROM knowledge_alias AS item
-           WHERE item.project_id = $1 AND item.node_id = selected.node_id
-           ORDER BY item.normalized, item.id LIMIT $3
-         ) AS alias
-         ORDER BY selected.node_id, alias.normalized, alias.id`,
-        [projectId, nodeChunk, limits.aliasesPerNode],
-      );
+      const aliasRows = await this.query(KNOWLEDGE_GRAPH_ALIASES_SQL, [projectId, nodeChunk, limits.aliasesPerNode]);
       for (const row of aliasRows.rows) {
         aliases.push({ nodeId: asString(row.parent_node_id) as KnowledgeNodeId, alias: mapKnowledgeAlias(row) });
       }
 
-      const relationRows = await this.query(
-        `SELECT selected.node_id AS parent_node_id, relation.*
-         FROM unnest($2::uuid[]) AS selected(node_id)
-         CROSS JOIN LATERAL (
-           SELECT item.* FROM knowledge_relation AS item
-           WHERE item.project_id = $1 AND (item.source_id = selected.node_id OR item.target_id = selected.node_id)
-           ORDER BY item.type, item.id LIMIT $3
-         ) AS relation
-         ORDER BY selected.node_id, relation.type, relation.id`,
-        [projectId, nodeChunk, limits.relationsPerNode],
-      );
+      const relationRows = await this.query(KNOWLEDGE_GRAPH_RELATIONS_SQL, [projectId, nodeChunk, limits.relationsPerNode]);
       for (const row of relationRows.rows) {
         relations.push({ nodeId: asString(row.parent_node_id) as KnowledgeNodeId, relation: mapKnowledgeRelation(row) });
       }
@@ -763,27 +750,14 @@ export class PostgresTransaction implements PersistenceTransaction {
     const mentions: MentionLink[] = [];
     const uniqueNodeIds = [...new Set(nodeIds)];
     for (const nodeChunk of chunks(uniqueNodeIds, KNOWLEDGE_PROJECTION_NODE_BATCH_SIZE)) {
-      const mentionRows = await this.query(
-        `SELECT mention.*
-         FROM unnest($2::uuid[]) AS selected(node_id)
-         CROSS JOIN LATERAL (
-           SELECT item.* FROM mention_link AS item
-           WHERE item.project_id = $1 AND item.node_id = selected.node_id
-           ORDER BY item.updated_at DESC, item.evidence_id LIMIT $3
-         ) AS mention
-         ORDER BY mention.node_id, mention.updated_at DESC, mention.evidence_id`,
-        [projectId, nodeChunk, limits.mentionsPerNode],
-      );
+      const mentionRows = await this.query(KNOWLEDGE_NODE_MENTIONS_SQL, [projectId, nodeChunk, limits.mentionsPerNode]);
       mentions.push(...mentionRows.rows.map(mapMentionLink));
     }
 
     const evidenceIds = [...new Set(mentions.map(mention => mention.evidenceId))];
     const anchors: EvidenceAnchor[] = [];
     for (const evidenceChunk of chunks(evidenceIds, KNOWLEDGE_PROJECTION_EVIDENCE_BATCH_SIZE)) {
-      const anchorRows = await this.query('SELECT * FROM text_anchor WHERE project_id = $1 AND id = ANY($2::uuid[]) ORDER BY id', [
-        projectId,
-        evidenceChunk,
-      ]);
+      const anchorRows = await this.query(ANCHOR_GET_BATCH_SQL, [projectId, evidenceChunk]);
       anchors.push(...anchorRows.rows.map(mapEvidenceAnchor));
     }
 
@@ -797,13 +771,11 @@ export class PostgresTransaction implements PersistenceTransaction {
     );
     const revisions: DocumentRevision[] = [];
     for (const revisionChunk of chunks(revisionPairs, KNOWLEDGE_PROJECTION_REVISION_BATCH_SIZE)) {
-      const revisionRows = await this.query(
-        `SELECT revision.* FROM unnest($2::uuid[], $3::uuid[]) AS requested(document_id, revision_id)
-         JOIN document_revision AS revision
-           ON revision.project_id = $1 AND revision.document_id = requested.document_id AND revision.id = requested.revision_id
-         ORDER BY requested.document_id, requested.revision_id`,
-        [projectId, revisionChunk.map(pair => pair.documentId), revisionChunk.map(pair => pair.revisionId)],
-      );
+      const revisionRows = await this.query(KNOWLEDGE_ANCHOR_REVISIONS_SQL, [
+        projectId,
+        revisionChunk.map(pair => pair.documentId),
+        revisionChunk.map(pair => pair.revisionId),
+      ]);
       revisions.push(...revisionRows.rows.map(mapRevision));
     }
 
@@ -817,10 +789,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     const assertionIds = [...new Set(assertionEvidence.map(item => item.link.assertionId))].sort();
     const assertions: Assertion[] = [];
     for (const assertionChunk of chunks(assertionIds, KNOWLEDGE_PROJECTION_EVIDENCE_BATCH_SIZE)) {
-      const assertionRows = await this.query('SELECT * FROM assertion WHERE project_id = $1 AND id = ANY($2::uuid[]) ORDER BY id', [
-        projectId,
-        assertionChunk,
-      ]);
+      const assertionRows = await this.query(KNOWLEDGE_GET_ASSERTIONS_BATCH_SQL, [projectId, assertionChunk]);
       assertions.push(...assertionRows.rows.map(mapAssertion));
     }
 
@@ -828,17 +797,14 @@ export class PostgresTransaction implements PersistenceTransaction {
   }
 
   async getEvidenceAnchor(projectId: ProjectId, evidenceId: EvidenceId): Promise<EvidenceAnchor | undefined> {
-    const result = await this.query('SELECT * FROM text_anchor WHERE project_id = $1 AND id = $2', [projectId, evidenceId]);
+    const result = await this.query(ANCHOR_GET_SQL, [projectId, evidenceId]);
     return result.rows[0] ? mapEvidenceAnchor(result.rows[0]) : undefined;
   }
 
   async listEvidenceDocumentIds(projectId: ProjectId, limit = 1000): Promise<readonly DocumentId[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
       throw validationError('Evidence document page size must be between 1 and 1000');
-    const result = await this.query('SELECT DISTINCT document_id FROM text_anchor WHERE project_id = $1 ORDER BY document_id LIMIT $2', [
-      projectId,
-      limit,
-    ]);
+    const result = await this.query(ANCHOR_LIST_DOCUMENT_IDS_SQL, [projectId, limit]);
     return result.rows.map(row => asString(row.document_id) as DocumentId);
   }
 
@@ -849,23 +815,14 @@ export class PostgresTransaction implements PersistenceTransaction {
     limit = 200,
   ): Promise<readonly EvidenceAnchor[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw validationError('Evidence page size must be between 1 and 500');
-    const result = await this.query(
-      `SELECT * FROM text_anchor
-       WHERE project_id = $1 AND document_id = $2 AND ($3::uuid IS NULL OR current_revision_id = $3)
-       ORDER BY from_utf16, id LIMIT $4`,
-      [projectId, documentId, revisionId ?? null, limit],
-    );
+    const result = await this.query(ANCHOR_LIST_DOCUMENT_EVIDENCE_SQL, [projectId, documentId, revisionId ?? null, limit]);
     return result.rows.map(mapEvidenceAnchor);
   }
 
   async listEvidenceHistory(projectId: ProjectId, evidenceId: EvidenceId, limit = 500): Promise<readonly EvidenceAnchorHistory[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
       throw validationError('Evidence history page size must be between 1 and 1000');
-    const result = await this.query(
-      `SELECT evidence_id, revision_id, from_utf16, to_utf16, status, recorded_at
-       FROM anchor_history WHERE project_id = $1 AND evidence_id = $2 ORDER BY version DESC LIMIT $3`,
-      [projectId, evidenceId, limit],
-    );
+    const result = await this.query(ANCHOR_LIST_HISTORY_SQL, [projectId, evidenceId, limit]);
     return result.rows.reverse().map(row => ({
       evidenceId: asString(row.evidence_id) as EvidenceId,
       revisionId: asString(row.revision_id) as RevisionId,
@@ -877,22 +834,14 @@ export class PostgresTransaction implements PersistenceTransaction {
   }
 
   async getMentionLink(projectId: ProjectId, evidenceId: EvidenceId, nodeId: KnowledgeNodeId): Promise<MentionLink | undefined> {
-    const result = await this.query('SELECT * FROM mention_link WHERE project_id = $1 AND evidence_id = $2 AND node_id = $3', [
-      projectId,
-      evidenceId,
-      nodeId,
-    ]);
+    const result = await this.query(ANCHOR_GET_MENTION_SQL, [projectId, evidenceId, nodeId]);
     return result.rows[0] ? mapMentionLink(result.rows[0]) : undefined;
   }
 
   async listMentionLinks(projectId: ProjectId, evidenceId: EvidenceId, limit = 500): Promise<readonly MentionLink[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
       throw validationError('Evidence mention page size must be between 1 and 1000');
-    const result = await this.query('SELECT * FROM mention_link WHERE project_id = $1 AND evidence_id = $2 ORDER BY node_id LIMIT $3', [
-      projectId,
-      evidenceId,
-      limit,
-    ]);
+    const result = await this.query(ANCHOR_LIST_MENTIONS_SQL, [projectId, evidenceId, limit]);
     return result.rows.map(mapMentionLink);
   }
 
@@ -906,17 +855,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (!Number.isInteger(assertionsPerAnchor) || assertionsPerAnchor < 1 || assertionsPerAnchor > 200)
       throw validationError('Assertion evidence page size must be between 1 and 200');
     for (const evidenceChunk of chunks([...new Set(evidenceIds)], KNOWLEDGE_PROJECTION_EVIDENCE_BATCH_SIZE)) {
-      const mentions = await this.query(
-        `SELECT link.*
-         FROM unnest($2::uuid[]) AS selected(evidence_id)
-         CROSS JOIN LATERAL (
-           SELECT item.* FROM mention_link AS item
-           WHERE item.project_id = $1 AND item.evidence_id = selected.evidence_id
-           ORDER BY item.node_id LIMIT $3
-         ) AS link
-         ORDER BY link.evidence_id, link.node_id`,
-        [projectId, evidenceChunk, mentionsPerAnchor],
-      );
+      const mentions = await this.query(KNOWLEDGE_EVIDENCE_MENTIONS_SQL, [projectId, evidenceChunk, mentionsPerAnchor]);
       const pages = new Map(
         evidenceChunk.map(evidenceId => [evidenceId, { evidenceId, mentions: [] as MentionLink[], assertions: [] as AssertionEvidence[] }]),
       );
@@ -936,62 +875,42 @@ export class PostgresTransaction implements PersistenceTransaction {
     evidenceIds: readonly EvidenceId[],
     limit: number,
   ): Promise<readonly AssertionEvidence[]> {
-    const result = await this.query(
-      `SELECT link.*
-       FROM unnest($2::uuid[]) AS selected(evidence_id)
-       CROSS JOIN LATERAL (
-         SELECT item.* FROM assertion_evidence AS item
-         WHERE item.project_id = $1 AND item.evidence_id = selected.evidence_id
-         ORDER BY item.assertion_id, item.evidence_role LIMIT $3
-       ) AS link
-       ORDER BY link.evidence_id, link.assertion_id, link.evidence_role`,
-      [projectId, evidenceIds, limit],
-    );
+    const result = await this.query(KNOWLEDGE_EVIDENCE_ASSERTIONS_SQL, [projectId, evidenceIds, limit]);
     return result.rows.map(mapAssertionEvidence);
   }
 
   async listNodeMentions(projectId: ProjectId, nodeId: KnowledgeNodeId, limit = 200): Promise<readonly MentionLink[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw validationError('Mention page size must be between 1 and 500');
-    const result = await this.query(
-      `SELECT * FROM mention_link WHERE project_id = $1 AND node_id = $2
-       ORDER BY updated_at DESC, evidence_id LIMIT $3`,
-      [projectId, nodeId, limit],
-    );
+    const result = await this.query(KNOWLEDGE_LIST_NODE_MENTIONS_SQL, [projectId, nodeId, limit]);
     return result.rows.map(mapMentionLink);
   }
 
   async getAssertion(projectId: ProjectId, assertionId: AssertionId): Promise<Assertion | undefined> {
-    const result = await this.query('SELECT * FROM assertion WHERE project_id = $1 AND id = $2', [projectId, assertionId]);
+    const result = await this.query(KNOWLEDGE_GET_ASSERTION_SQL, [projectId, assertionId]);
     return result.rows[0] ? mapAssertion(result.rows[0]) : undefined;
   }
 
   async listAssertionEvidence(projectId: ProjectId, assertionId: AssertionId, limit = 500): Promise<readonly AssertionEvidence[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
       throw validationError('Assertion evidence page size must be between 1 and 1000');
-    const result = await this.query(
-      'SELECT * FROM assertion_evidence WHERE project_id = $1 AND assertion_id = $2 ORDER BY evidence_id LIMIT $3',
-      [projectId, assertionId, limit],
-    );
+    const result = await this.query(KNOWLEDGE_LIST_ASSERTION_EVIDENCE_SQL, [projectId, assertionId, limit]);
     return result.rows.map(mapAssertionEvidence);
   }
 
   async listEvidenceAssertions(projectId: ProjectId, evidenceId: EvidenceId, limit = 100): Promise<readonly AssertionEvidence[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200)
       throw validationError('Assertion evidence page size must be between 1 and 200');
-    const result = await this.query(
-      'SELECT * FROM assertion_evidence WHERE project_id = $1 AND evidence_id = $2 ORDER BY assertion_id, evidence_role LIMIT $3',
-      [projectId, evidenceId, limit],
-    );
+    const result = await this.query(KNOWLEDGE_LIST_EVIDENCE_ASSERTIONS_SQL, [projectId, evidenceId, limit]);
     return result.rows.map(mapAssertionEvidence);
   }
 
   async getChangeSet(projectId: ProjectId, changeSetId: ChangeSetId): Promise<ChangeSet | undefined> {
-    const result = await this.query('SELECT * FROM change_set WHERE project_id = $1 AND id = $2', [projectId, changeSetId]);
+    const result = await this.query(CHANGE_SET_GET_SQL, [projectId, changeSetId]);
     return result.rows[0] ? mapChangeSet(result.rows[0]) : undefined;
   }
 
   private async changeSetRowByIdempotencyKey(projectId: ProjectId, key: IdempotencyKey): Promise<DbRow | undefined> {
-    const result = await this.query('SELECT * FROM change_set WHERE project_id = $1 AND idempotency_key = $2', [projectId, key]);
+    const result = await this.query(CHANGE_SET_GET_BY_IDEMPOTENCY_KEY_SQL, [projectId, key]);
     return result.rows[0];
   }
 
@@ -1007,19 +926,12 @@ export class PostgresTransaction implements PersistenceTransaction {
   ): Promise<readonly ChangeSet[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw validationError('ChangeSet page size must be between 1 and 200');
     if (!Number.isSafeInteger(offset) || offset < 0) throw validationError('ChangeSet page offset must be a non-negative integer');
-    const result = await this.query(
-      `SELECT * FROM change_set WHERE project_id = $1 AND COALESCE(provenance->>'source', '') <> ALL($2::text[])
-       ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`,
-      [projectId, excludeSources, limit, offset],
-    );
+    const result = await this.query(CHANGE_SET_LIST_SQL, [projectId, excludeSources, limit, offset]);
     return result.rows.map(mapChangeSet);
   }
 
   async getChangeSetReceipt(projectId: ProjectId, changeSetId: ChangeSetId): Promise<ChangeSetApplicationResult | undefined> {
-    const result = await this.query('SELECT status, application_result FROM change_set WHERE project_id = $1 AND id = $2', [
-      projectId,
-      changeSetId,
-    ]);
+    const result = await this.query(CHANGE_SET_GET_RECEIPT_SQL, [projectId, changeSetId]);
     const row = result.rows[0];
     if (row?.status !== 'applied') return undefined;
     const stored = asJsonObject(row.application_result) as unknown as Omit<ChangeSetApplicationResult, 'replayed'>;
@@ -1030,20 +942,11 @@ export class PostgresTransaction implements PersistenceTransaction {
     this.ensureWritable();
     assertNonEmpty(command.title, 'Project title');
     const id = command.id ?? (randomUUID() as ProjectId);
-    const result = await this.query('INSERT INTO project(id, title, settings) VALUES ($1, $2, $3::jsonb) RETURNING *', [
-      id,
-      command.title,
-      toJson(command.settings ?? {}),
-    ]);
+    const result = await this.query(PROJECT_CREATE_SQL, [id, command.title, toJson(command.settings ?? {})]);
     const project = mapProject(firstRow(result));
     if (command.memberUserId !== undefined) {
       // The grant fails with the project if the user is no longer an active member permitted to create.
-      const granted = await this.query(
-        `INSERT INTO project_member(project_id, user_id, permissions)
-         SELECT $1, user_id, ARRAY['read', 'write', 'propose', 'approve', 'publish', 'manage']
-         FROM member WHERE user_id = $2 AND active AND create_projects FOR SHARE`,
-        [project.id, command.memberUserId],
-      );
+      const granted = await this.query(PROJECT_GRANT_OWNER_MEMBERSHIP_SQL, [project.id, command.memberUserId]);
       if (granted.rowCount !== 1) throw new PersistenceError('validation', 'Project creation is not permitted for this user');
     }
     if (this.ownerActorId)
@@ -1062,11 +965,12 @@ export class PostgresTransaction implements PersistenceTransaction {
     this.ensureWritable();
     await this.lockProject(command.projectId);
     if (command.title !== undefined) assertNonEmpty(command.title, 'Project title');
-    const result = await this.query(
-      `UPDATE project SET title = COALESCE($3, title), settings = COALESCE($4::jsonb, settings),
-       updated_at = clock_timestamp() WHERE id = $1 AND version = $2 RETURNING *`,
-      [command.projectId, command.expectedVersion, command.title ?? null, command.settings === undefined ? null : toJson(command.settings)],
-    );
+    const result = await this.query(PROJECT_UPDATE_SQL, [
+      command.projectId,
+      command.expectedVersion,
+      command.title ?? null,
+      command.settings === undefined ? null : toJson(command.settings),
+    ]);
     if (!result.rows[0])
       throw conflict('project', command.projectId, command.expectedVersion, (await this.getProject(command.projectId))?.version ?? null);
     this.markChanged(command.projectId);
@@ -1076,14 +980,14 @@ export class PostgresTransaction implements PersistenceTransaction {
 
   async assertProjectVersion(projectId: ProjectId, expectedVersion?: number): Promise<void> {
     this.ensureWritable();
-    const result = await this.query('SELECT version FROM project WHERE id = $1 FOR UPDATE', [projectId]);
+    const result = await this.query(PROJECT_LOCK_VERSION_SQL, [projectId]);
     if (!result.rows[0]) throw notFound('project', projectId);
     const actual = asNumber(result.rows[0].version);
     if (expectedVersion !== undefined && actual !== expectedVersion) throw conflict('project', projectId, expectedVersion, actual);
   }
 
   private async lockProject(projectId: ProjectId): Promise<void> {
-    const result = await this.query('SELECT id FROM project WHERE id = $1 FOR UPDATE', [projectId]);
+    const result = await this.query(PROJECT_LOCK_SQL, [projectId]);
     if (!result.rows[0]) throw notFound('project', projectId);
   }
 
@@ -1098,29 +1002,18 @@ export class PostgresTransaction implements PersistenceTransaction {
     }
     if (command.parentId !== undefined && command.parentId !== null) {
       if (!(await this.getDocument(command.projectId, command.parentId))) throw notFound('parent document', command.parentId);
-      const cycle = await this.query(
-        `WITH RECURSIVE ancestors AS (
-           SELECT id, parent_id FROM document WHERE project_id = $1 AND id = $2
-           UNION SELECT d.id, d.parent_id FROM document d JOIN ancestors a ON d.id = a.parent_id WHERE d.project_id = $1
-         ) SELECT 1 FROM ancestors WHERE id = $3`,
-        [command.projectId, command.parentId, command.documentId],
-      );
+      const cycle = await this.query(DOCUMENT_CHECK_PARENT_CYCLE_SQL, [command.projectId, command.parentId, command.documentId]);
       if (cycle.rows.length) throw validationError('Document hierarchy cannot contain a cycle');
     }
-    const result = await this.query(
-      `UPDATE document SET parent_id = CASE WHEN $4 THEN $5::uuid ELSE parent_id END,
-       title = COALESCE($6, title), order_key = COALESCE($7, order_key), version = version + 1,
-       updated_at = clock_timestamp() WHERE project_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL RETURNING *`,
-      [
-        command.projectId,
-        command.documentId,
-        command.expectedVersion,
-        command.parentId !== undefined,
-        command.parentId ?? null,
-        command.title ?? null,
-        command.orderKey ?? null,
-      ],
-    );
+    const result = await this.query(DOCUMENT_UPDATE_SQL, [
+      command.projectId,
+      command.documentId,
+      command.expectedVersion,
+      command.parentId !== undefined,
+      command.parentId ?? null,
+      command.title ?? null,
+      command.orderKey ?? null,
+    ]);
     if (!result.rows[0]) {
       const current = await this.getDocument(command.projectId, command.documentId);
       if (!current) throw notFound('document', command.documentId);
@@ -1146,23 +1039,18 @@ export class PostgresTransaction implements PersistenceTransaction {
     parentId: DocumentId | null,
     move?: { documentId: DocumentId; position: number },
   ): Promise<{ lastKey: string; advanced: NonNullable<UpdatedDocument['renumbered']> }> {
-    const siblings = await this.query(
-      `SELECT id FROM document WHERE project_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL
-       ORDER BY order_key, id`,
-      [projectId, parentId],
-    );
+    const siblings = await this.query(DOCUMENT_LIST_SIBLING_IDS_SQL, [projectId, parentId]);
     const ids = siblings.rows.map(row => asString(row.id));
     if (move) {
       ids.splice(ids.indexOf(move.documentId), 1);
       ids.splice(move.position - 1, 0, move.documentId);
     }
-    const written = await this.query(
-      `UPDATE document d SET order_key = ranked.order_key, version = d.version + (d.id IS DISTINCT FROM $4::uuid)::integer,
-       updated_at = clock_timestamp() FROM unnest($2::uuid[], $3::text[]) AS ranked(id, order_key)
-       WHERE d.project_id = $1 AND d.id = ranked.id AND d.order_key <> ranked.order_key
-       RETURNING d.id, d.version`,
-      [projectId, ids, ids.map((_, index) => orderKeyAt(index + 1)), move?.documentId ?? null],
-    );
+    const written = await this.query(DOCUMENT_RENUMBER_SIBLINGS_SQL, [
+      projectId,
+      ids,
+      ids.map((_, index) => orderKeyAt(index + 1)),
+      move?.documentId ?? null,
+    ]);
     this.markChanged(projectId);
     return {
       lastKey: orderKeyAt(ids.length),
@@ -1175,16 +1063,9 @@ export class PostgresTransaction implements PersistenceTransaction {
   async deleteDocument(command: DeleteDocumentCommand): Promise<Document> {
     this.ensureWritable();
     await this.lockProject(command.projectId);
-    const children = await this.query('SELECT 1 FROM document WHERE project_id = $1 AND parent_id = $2 AND deleted_at IS NULL LIMIT 1', [
-      command.projectId,
-      command.documentId,
-    ]);
+    const children = await this.query(DOCUMENT_HAS_CHILDREN_SQL, [command.projectId, command.documentId]);
     if (children.rows.length) throw validationError('Delete child documents before their parent');
-    const result = await this.query(
-      `UPDATE document SET deleted_at = clock_timestamp(), version = version + 1, updated_at = clock_timestamp()
-       WHERE project_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL RETURNING *`,
-      [command.projectId, command.documentId, command.expectedVersion],
-    );
+    const result = await this.query(DOCUMENT_DELETE_SQL, [command.projectId, command.documentId, command.expectedVersion]);
     if (!result.rows[0]) {
       const current = await this.getDocument(command.projectId, command.documentId);
       if (!current) throw notFound('document', command.documentId);
@@ -1195,42 +1076,24 @@ export class PostgresTransaction implements PersistenceTransaction {
   }
 
   async getModuleRecord(projectId: ProjectId, moduleId: string, key: string): Promise<ModuleRecord | undefined> {
-    const result = await this.query('SELECT * FROM module_record WHERE project_id = $1 AND module_id = $2 AND key = $3', [
-      projectId,
-      moduleId,
-      key,
-    ]);
+    const result = await this.query(MODULE_GET_RECORD_SQL, [projectId, moduleId, key]);
     return result.rows[0] ? mapModuleRecord(result.rows[0]) : undefined;
   }
 
   async getModuleRecords(projectId: ProjectId, moduleId: string, keys: readonly string[]): Promise<readonly ModuleRecord[]> {
     if (!keys.length) return [];
-    const result = await this.query('SELECT * FROM module_record WHERE project_id = $1 AND module_id = $2 AND key = ANY($3::text[])', [
-      projectId,
-      moduleId,
-      keys,
-    ]);
+    const result = await this.query(MODULE_GET_RECORDS_SQL, [projectId, moduleId, keys]);
     return result.rows.map(row => mapModuleRecord(row));
   }
 
   async listModuleRecords(projectId: ProjectId, moduleId?: string): Promise<readonly ModuleRecord[]> {
-    const result = await this.query(
-      'SELECT * FROM module_record WHERE project_id = $1 AND ($2::text IS NULL OR module_id = $2) ORDER BY module_id, key',
-      [projectId, moduleId ?? null],
-    );
+    const result = await this.query(MODULE_LIST_RECORDS_SQL, [projectId, moduleId ?? null]);
     return result.rows.map(row => mapModuleRecord(row));
   }
 
   async listProposalApplicationCandidates(projectId: ProjectId, moduleId: string, operationId: string): Promise<readonly ModuleRecord[]> {
     // Pass malformed non-array values through to Core so narrowing the SQL result cannot hide them.
-    const result = await this.query(
-      `SELECT * FROM module_record
-       WHERE project_id = $1 AND module_id = $2 AND key LIKE 'proposal:%'
-         AND (jsonb_typeof(value->'approvedOperationIds') IS DISTINCT FROM 'array'
-           OR value->'approvedOperationIds' @> jsonb_build_array($3::text))
-       ORDER BY key`,
-      [projectId, moduleId, operationId],
-    );
+    const result = await this.query(REVIEW_LIST_APPLICATION_CANDIDATES_SQL, [projectId, moduleId, operationId]);
     return result.rows.map(row => mapModuleRecord(row));
   }
 
@@ -1243,32 +1106,17 @@ export class PostgresTransaction implements PersistenceTransaction {
   ): Promise<readonly ReviewReference[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 201) throw validationError('Invalid review page size');
     // Use a microsecond timestamp for the keyset. A JavaScript Date would round away the page boundary.
-    const page = await this.query(
-      `WITH reviews AS (
-      SELECT 'core-proposal' AS kind, substring(key from 10) AS id, created_at FROM module_record
-      WHERE project_id=$1 AND module_id=$2 AND key LIKE 'proposal:%'
-        AND ($3::boolean OR NOT EXISTS (
-          SELECT 1 FROM jsonb_path_query(value, '$.proposal.operations[*].writes[*].path') AS path(value)
-          WHERE path.value #>> '{}' = ANY($4::text[])))
-      UNION ALL
-      SELECT 'native-change-set', id::text, created_at FROM change_set
-      WHERE project_id=$1 AND ($3::boolean OR COALESCE(provenance->>'source','') <> $5)
-    ) SELECT kind, id, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM reviews
-    WHERE $6::timestamptz IS NULL OR created_at < $6::timestamptz OR
-       (created_at = $6::timestamptz AND (kind COLLATE "C", id COLLATE "C") > ($7::text COLLATE "C", $8::text COLLATE "C"))
-    ORDER BY reviews.created_at DESC, kind COLLATE "C", id COLLATE "C" LIMIT $9`,
-      [
-        projectId,
-        moduleId,
-        privateVisible,
-        PRIVATE_PUBLISHING_PATHS,
-        PUBLISHING_CHANGESET_SOURCE,
-        after?.createdAt ?? null,
-        after?.kind ?? null,
-        after?.id ?? null,
-        limit,
-      ],
-    );
+    const page = await this.query(REVIEW_LIST_REFERENCES_SQL, [
+      projectId,
+      moduleId,
+      privateVisible,
+      PRIVATE_PUBLISHING_PATHS,
+      PUBLISHING_CHANGESET_SOURCE,
+      after?.createdAt ?? null,
+      after?.kind ?? null,
+      after?.id ?? null,
+      limit,
+    ]);
     return page.rows.map(row => ({
       kind: asString(row.kind) as ReviewReference['kind'],
       id: asString(row.id),
@@ -1304,9 +1152,11 @@ export class PostgresTransaction implements PersistenceTransaction {
           WHERE write_path.value #>> '{}' = ANY($3::text[])
         ))`;
     const args = [projectIds, moduleId, excludePrivateProposals ? PRIVATE_PUBLISHING_PATHS : [], privateProjectIds ?? []];
+    // biome-ignore lint/plugin/no-inline-postgres-sql: Count and page use the same proposal filtering fragment.
     const count = await this.query(`SELECT count(*) AS count ${scope}`, args);
     const unresolvedCount = asNumber(count.rows[0]?.count);
     const page = await this.query(
+      // biome-ignore lint/plugin/no-inline-postgres-sql: Count and page use the same proposal filtering fragment.
       `SELECT m.*, p.version AS project_version ${scope}
       ORDER BY scope.position, p.updated_at DESC, p.id, m.key LIMIT $5`,
       [...args, limit],
@@ -1323,10 +1173,7 @@ export class PostgresTransaction implements PersistenceTransaction {
   async listPortableModuleRecords(
     projectId: ProjectId,
   ): Promise<{ records: AsyncIterable<ModuleRecord>; omittedAuthorityModules: readonly string[] }> {
-    const omitted = await this.query(
-      "SELECT DISTINCT module_id FROM module_record WHERE project_id=$1 AND module_id LIKE 'core.authority.%' ORDER BY module_id",
-      [projectId],
-    );
+    const omitted = await this.query(MODULE_LIST_PORTABLE_MODULES_SQL, [projectId]);
     return {
       // The JSON limit applies to retained output, not the stored row including metadata or excluded records.
       records: this.scanOpenWorkExport(projectId, 'moduleRecords', null),
@@ -1360,16 +1207,14 @@ export class PostgresTransaction implements PersistenceTransaction {
     await this.assertVocabularySource(command);
     const result =
       command.expectedVersion === null
-        ? await this.query(
-            `INSERT INTO module_record(project_id, module_id, key, value) VALUES ($1, $2, $3, $4::jsonb)
-          ON CONFLICT DO NOTHING RETURNING *`,
-            [command.projectId, command.moduleId, command.key, toJson(command.value)],
-          )
-        : await this.query(
-            `UPDATE module_record SET value = $4::jsonb, version = version + 1, updated_at = clock_timestamp()
-          WHERE project_id = $1 AND module_id = $2 AND key = $3 AND version = $5 RETURNING *`,
-            [command.projectId, command.moduleId, command.key, toJson(command.value), command.expectedVersion],
-          );
+        ? await this.query(MODULE_INSERT_RECORD_SQL, [command.projectId, command.moduleId, command.key, toJson(command.value)])
+        : await this.query(MODULE_UPDATE_RECORD_SQL, [
+            command.projectId,
+            command.moduleId,
+            command.key,
+            toJson(command.value),
+            command.expectedVersion,
+          ]);
     if (!result.rows[0])
       throw conflict(
         'module_record',
@@ -1383,7 +1228,7 @@ export class PostgresTransaction implements PersistenceTransaction {
 
   /** Serialize same-project retries before checking the durable idempotency receipt. */
   private async lockIdempotencyKey(projectId: ProjectId, key: IdempotencyKey): Promise<void> {
-    await this.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [JSON.stringify([projectId, key])]);
+    await this.query(DOCUMENT_LOCK_IDEMPOTENCY_KEY_SQL, [JSON.stringify([projectId, key])]);
   }
 
   private async existingIdempotentWrite(
@@ -1391,10 +1236,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     idempotencyKey: IdempotencyKey,
     requestSha256: string,
   ): Promise<DocumentWriteResult | undefined> {
-    const result = await this.query(
-      'SELECT request_sha256, response_document, new_revision_id, document_id FROM edit_operation WHERE project_id = $1 AND idempotency_key = $2',
-      [projectId, idempotencyKey],
-    );
+    const result = await this.query(DOCUMENT_GET_IDEMPOTENT_WRITE_SQL, [projectId, idempotencyKey]);
     const row = result.rows[0];
     if (!row) return undefined;
     if (asString(row.request_sha256).trim() !== requestSha256) throw idempotencyConflict(idempotencyKey);
@@ -1419,19 +1261,15 @@ export class PostgresTransaction implements PersistenceTransaction {
     authorId: string;
   }): Promise<DocumentRevision> {
     const id = randomUUID() as RevisionId;
-    const result = await this.query(
-      `INSERT INTO document_revision(project_id, document_id, id, parent_revision_id, markdown, sha256, author_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-      [
-        command.projectId,
-        command.documentId,
-        id,
-        command.parentRevisionId,
-        command.markdown,
-        bodyDigest(command.markdown),
-        command.authorId,
-      ],
-    );
+    const result = await this.query(DOCUMENT_INSERT_REVISION_SQL, [
+      command.projectId,
+      command.documentId,
+      id,
+      command.parentRevisionId,
+      command.markdown,
+      bodyDigest(command.markdown),
+      command.authorId,
+    ]);
     return mapRevision(firstRow(result));
   }
 
@@ -1441,12 +1279,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     expectedHead: RevisionId | null,
     revisionId: RevisionId,
   ): Promise<Document> {
-    const result = await this.query(
-      `UPDATE document SET head_revision_id = $4, version = version + 1, updated_at = clock_timestamp()
-       WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL AND head_revision_id IS NOT DISTINCT FROM $3
-       RETURNING *`,
-      [projectId, documentId, expectedHead, revisionId],
-    );
+    const result = await this.query(DOCUMENT_UPDATE_HEAD_SQL, [projectId, documentId, expectedHead, revisionId]);
     if (!result.rows[0]) {
       const current = await this.getDocument(projectId, documentId);
       if (!current) throw notFound('document', documentId);
@@ -1472,34 +1305,28 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (this.ownerActorId && !auditProject) throw notFound('project', command.projectId);
     const currentVersion = auditProject?.version ?? null;
     const beforeVersion = currentVersion === null ? null : currentVersion - (this.finalizedProjectVersions.has(command.projectId) ? 1 : 0);
-    await this.query(
-      `INSERT INTO edit_operation(
-         project_id, idempotency_key, operation_type, document_id, base_revision_id, new_revision_id,
-         request_sha256, change_desc, client_id, response_document, audit_actor_id, before_project_version, after_project_version
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13)`,
-      [
-        command.projectId,
-        command.idempotencyKey,
-        command.operationType,
-        command.documentId,
-        command.baseRevisionId,
-        command.revision.id,
-        command.requestSha256,
-        toJson(command.changeDescription),
-        command.clientId,
-        toJson(command.document),
-        this.ownerActorId ?? null,
-        beforeVersion,
-        beforeVersion === null ? null : beforeVersion + 1,
-      ],
-    );
+    await this.query(DOCUMENT_RECORD_OPERATION_SQL, [
+      command.projectId,
+      command.idempotencyKey,
+      command.operationType,
+      command.documentId,
+      command.baseRevisionId,
+      command.revision.id,
+      command.requestSha256,
+      toJson(command.changeDescription),
+      command.clientId,
+      toJson(command.document),
+      this.ownerActorId ?? null,
+      beforeVersion,
+      beforeVersion === null ? null : beforeVersion + 1,
+    ]);
   }
 
   async appendOrderKey(previousKey: string | null): Promise<string | undefined> {
     const key = nextOrderKey(previousKey === null ? [] : [previousKey]);
     if (key.length > ORDER_KEY_MAX_LENGTH) return undefined;
     if (previousKey !== null) {
-      const comparison = await this.query('SELECT $1::text > $2::text AS advances', [key, previousKey]);
+      const comparison = await this.query(DOCUMENT_COMPARE_ORDER_KEYS_SQL, [key, previousKey]);
       if (comparison.rows[0]?.advances !== true) throw validationError('Append order is incompatible with the PostgreSQL collation');
     }
     return key;
@@ -1531,13 +1358,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (replay) return replay;
     if (!(await this.getProject(command.projectId))) throw notFound('project', command.projectId);
 
-    const activeDocuments = asNumber(
-      firstRow(
-        await this.query('SELECT count(*)::integer AS active_count FROM document WHERE project_id = $1 AND deleted_at IS NULL', [
-          command.projectId,
-        ]),
-      ).active_count,
-    );
+    const activeDocuments = asNumber(firstRow(await this.query(DOCUMENT_COUNT_ACTIVE_SQL, [command.projectId])).active_count);
     if (activeDocuments >= MAX_ACTIVE_DOCUMENTS_PER_PROJECT) {
       throw new PersistenceError('conflict', `Project is limited to at most ${MAX_ACTIVE_DOCUMENTS_PER_PROJECT} active documents`, {
         resource: 'document_limit',
@@ -1551,12 +1372,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (parentId && !(await this.getDocument(command.projectId, parentId))) throw notFound('parent document', parentId);
     let orderKey = command.orderKey;
     if (command.appendToEnd) {
-      const lastSibling = await this.query(
-        `SELECT order_key FROM document
-         WHERE project_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL
-         ORDER BY order_key DESC, id DESC LIMIT 1`,
-        [command.projectId, parentId],
-      );
+      const lastSibling = await this.query(DOCUMENT_GET_LAST_ORDER_KEY_SQL, [command.projectId, parentId]);
       const previousKey = lastSibling.rows[0] ? asString(lastSibling.rows[0].order_key) : null;
       // An appended key must stay portable; compact the siblings without changing their order.
       const appended =
@@ -1565,11 +1381,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       if (appended === undefined) throw validationError('Compacted sibling order exceeds the portable bound');
       orderKey = appended;
     }
-    await this.query(
-      `INSERT INTO document(project_id, id, parent_id, kind, title, order_key)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [command.projectId, documentId, parentId, command.kind, command.title, orderKey],
-    );
+    await this.query(DOCUMENT_CREATE_SQL, [command.projectId, documentId, parentId, command.kind, command.title, orderKey]);
     const revision = await this.insertRevision({
       projectId: command.projectId,
       documentId,
@@ -1594,10 +1406,7 @@ export class PostgresTransaction implements PersistenceTransaction {
   }
 
   private async lockedHead(projectId: ProjectId, documentId: DocumentId): Promise<Document> {
-    const result = await this.query('SELECT * FROM document WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE', [
-      projectId,
-      documentId,
-    ]);
+    const result = await this.query(DOCUMENT_LOCK_HEAD_SQL, [projectId, documentId]);
     if (!result.rows[0]) throw notFound('document', documentId);
     return mapDocument(result.rows[0]);
   }
@@ -1606,15 +1415,18 @@ export class PostgresTransaction implements PersistenceTransaction {
   private writeAnchorPositions(mode: 'insert' | 'update', values: readonly unknown[]) {
     const statement =
       mode === 'insert'
-        ? `INSERT INTO text_anchor(project_id, id, document_id, current_revision_id, from_utf16, to_utf16, quote_sha256, status)
+        ? // biome-ignore lint/plugin/no-inline-postgres-sql: Fixed insert arm of the shared atomic anchor/history CTE.
+          `INSERT INTO text_anchor(project_id, id, document_id, current_revision_id, from_utf16, to_utf16, quote_sha256, status)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *, true AS records_history`
-        : `UPDATE text_anchor AS anchor SET current_revision_id = $3, from_utf16 = next.from_utf16, to_utf16 = next.to_utf16,
+        : // biome-ignore lint/plugin/no-inline-postgres-sql: Fixed update arm of the shared atomic anchor/history CTE.
+          `UPDATE text_anchor AS anchor SET current_revision_id = $3, from_utf16 = next.from_utf16, to_utf16 = next.to_utf16,
            quote_sha256 = next.quote_sha256, status = next.status, version = anchor.version + 1, updated_at = clock_timestamp()
          FROM unnest($4::uuid[], $5::integer[], $6::integer[], $7::text[], $8::text[], $9::integer[], $10::boolean[])
            AS next(id, from_utf16, to_utf16, quote_sha256, status, expected_version, records_history)
          WHERE anchor.project_id = $1 AND anchor.document_id = $2 AND anchor.id = next.id AND anchor.version = next.expected_version
          RETURNING anchor.*, next.records_history`;
     return this.query(
+      // biome-ignore lint/plugin/no-inline-postgres-sql: Inserts or updates anchor rows and appends history in one statement.
       `WITH advanced AS (${statement}), history AS (
          INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
          SELECT project_id, id, document_id, version, current_revision_id, from_utf16, to_utf16, status FROM advanced WHERE records_history
@@ -1655,12 +1467,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     nextMarkdown: string,
     changes: readonly TextChange[],
   ): Promise<void> {
-    const result = await this.query(
-      `SELECT * FROM text_anchor
-       WHERE project_id = $1 AND document_id = $2 AND current_revision_id = $3
-       ORDER BY id FOR UPDATE`,
-      [projectId, documentId, base.id],
-    );
+    const result = await this.query(ANCHOR_LOCK_CURRENT_REVISION_SQL, [projectId, documentId, base.id]);
     if (result.rows.length === 0) return;
     const edits = narrowTextChanges(base.markdown, changes);
     const advanced = result.rows.map(row => ({
@@ -1672,11 +1479,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (updated.rows.length !== advanced.length) throw new Error('Locked evidence anchor batch changed during revision update');
     const unconfirmed = advanced.filter(anchor => anchor.revokesMentions).map(anchor => anchor.id);
     if (unconfirmed.length === 0) return;
-    await this.query(
-      `UPDATE mention_link SET status = 'proposed', updated_at = clock_timestamp()
-       WHERE project_id = $1 AND evidence_id = ANY($2::uuid[]) AND status = 'confirmed'`,
-      [projectId, unconfirmed],
-    );
+    await this.query(ANCHOR_PROPOSE_MENTIONS_AFTER_REVISION_SQL, [projectId, unconfirmed]);
   }
 
   /** Finalize a change to an existing head, including anchor advancement and its durable operation receipt. */
@@ -1787,22 +1590,26 @@ export class PostgresTransaction implements PersistenceTransaction {
     assertNonEmpty(command.type, 'Knowledge node type');
     assertNonEmpty(command.name, 'Knowledge node name');
     if (command.expectedVersion === null) {
-      const result = await this.query(
-        `INSERT INTO knowledge_node(project_id, id, type, name, attributes, status, deleted_at)
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6, CASE WHEN $6 = 'retired' THEN clock_timestamp() END)
-         RETURNING *`,
-        [command.projectId, command.id, command.type, command.name, toJson(command.attributes), command.status],
-      );
+      const result = await this.query(KNOWLEDGE_INSERT_NODE_SQL, [
+        command.projectId,
+        command.id,
+        command.type,
+        command.name,
+        toJson(command.attributes),
+        command.status,
+      ]);
       this.markChanged(command.projectId);
       return mapKnowledgeNode(firstRow(result));
     }
-    const result = await this.query(
-      `UPDATE knowledge_node SET type = $3, name = $4, attributes = $5::jsonb, status = $6,
-         deleted_at = CASE WHEN $6 = 'retired' THEN coalesce(deleted_at, clock_timestamp()) ELSE NULL END,
-         version = version + 1, updated_at = clock_timestamp()
-       WHERE project_id = $1 AND id = $2 AND version = $7 RETURNING *`,
-      [command.projectId, command.id, command.type, command.name, toJson(command.attributes), command.status, command.expectedVersion],
-    );
+    const result = await this.query(KNOWLEDGE_UPDATE_NODE_SQL, [
+      command.projectId,
+      command.id,
+      command.type,
+      command.name,
+      toJson(command.attributes),
+      command.status,
+      command.expectedVersion,
+    ]);
     if (!result.rows[0]) {
       const current = await this.getKnowledgeNode(command.projectId, command.id);
       if (!current) throw conflict('knowledge_node', command.id, command.expectedVersion, null);
@@ -1820,14 +1627,15 @@ export class PostgresTransaction implements PersistenceTransaction {
     const node = await this.getKnowledgeNode(command.projectId, command.nodeId);
     if (!node) throw notFound('knowledge node', command.nodeId);
     if (command.status === 'confirmed' && !options?.preserveHistory) assertLinkableKnowledgeNode(node);
-    const result = await this.query(
-      `INSERT INTO knowledge_alias(project_id, id, node_id, surface, normalized, scope, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (project_id, id) DO UPDATE SET node_id = EXCLUDED.node_id, surface = EXCLUDED.surface,
-         normalized = EXCLUDED.normalized, scope = EXCLUDED.scope, status = EXCLUDED.status, updated_at = clock_timestamp()
-       RETURNING *`,
-      [command.projectId, command.id, command.nodeId, command.surface, command.normalized, command.scope, command.status],
-    );
+    const result = await this.query(KNOWLEDGE_INSERT_ALIAS_SQL, [
+      command.projectId,
+      command.id,
+      command.nodeId,
+      command.surface,
+      command.normalized,
+      command.scope,
+      command.status,
+    ]);
     this.markChanged(command.projectId);
     return mapKnowledgeAlias(firstRow(result));
   }
@@ -1840,43 +1648,30 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (!(await this.getKnowledgeNode(command.projectId, command.targetId))) throw notFound('target knowledge node', command.targetId);
     let result: QueryResult<DbRow>;
     if (command.expectedVersion === null) {
-      result = await this.query(
-        `INSERT INTO knowledge_relation(project_id, id, source_id, target_id, type, attributes, validity, status)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8) RETURNING *`,
-        [
-          command.projectId,
-          command.id,
-          command.sourceId,
-          command.targetId,
-          command.type,
-          toJson(command.attributes),
-          toJson(command.validity),
-          command.status,
-        ],
-      );
+      result = await this.query(KNOWLEDGE_INSERT_RELATION_SQL, [
+        command.projectId,
+        command.id,
+        command.sourceId,
+        command.targetId,
+        command.type,
+        toJson(command.attributes),
+        toJson(command.validity),
+        command.status,
+      ]);
     } else {
-      result = await this.query(
-        `UPDATE knowledge_relation SET source_id = $3, target_id = $4, type = $5,
-           attributes = $6::jsonb, validity = $7::jsonb, status = $8, version = version + 1,
-           updated_at = clock_timestamp()
-         WHERE project_id = $1 AND id = $2 AND version = $9 RETURNING *`,
-        [
-          command.projectId,
-          command.id,
-          command.sourceId,
-          command.targetId,
-          command.type,
-          toJson(command.attributes),
-          toJson(command.validity),
-          command.status,
-          command.expectedVersion,
-        ],
-      );
+      result = await this.query(KNOWLEDGE_UPDATE_RELATION_SQL, [
+        command.projectId,
+        command.id,
+        command.sourceId,
+        command.targetId,
+        command.type,
+        toJson(command.attributes),
+        toJson(command.validity),
+        command.status,
+        command.expectedVersion,
+      ]);
       if (!result.rows[0]) {
-        const current = await this.query('SELECT version FROM knowledge_relation WHERE project_id = $1 AND id = $2', [
-          command.projectId,
-          command.id,
-        ]);
+        const current = await this.query(KNOWLEDGE_GET_RELATION_VERSION_SQL, [command.projectId, command.id]);
         throw conflict(
           'knowledge_relation',
           command.id,
@@ -1929,10 +1724,7 @@ export class PostgresTransaction implements PersistenceTransaction {
         { ...command, expectedVersion: command.expectedVersion, recordsHistory: true },
       ]);
       if (!result.rows[0]) {
-        const current = await this.query('SELECT document_id, version FROM text_anchor WHERE project_id = $1 AND id = $2', [
-          command.projectId,
-          command.id,
-        ]);
+        const current = await this.query(ANCHOR_GET_DOCUMENT_VERSION_SQL, [command.projectId, command.id]);
         // An existing anchor belongs to its original document. A mismatched document is not a version conflict.
         if (current.rows[0] && current.rows[0].document_id !== command.documentId) {
           throw notFound('evidence_anchor', command.id);
@@ -1963,15 +1755,15 @@ export class PostgresTransaction implements PersistenceTransaction {
           'Confirm the current Text Anchor before confirming its Knowledge link',
         );
     }
-    const result = await this.query(
-      `INSERT INTO mention_link(project_id, evidence_id, node_id, status, source, confidence, extractor_version)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (project_id, evidence_id, node_id) DO UPDATE SET status = EXCLUDED.status,
-         source = EXCLUDED.source, confidence = EXCLUDED.confidence, extractor_version = EXCLUDED.extractor_version,
-         updated_at = clock_timestamp()
-       RETURNING *`,
-      [command.projectId, command.evidenceId, command.nodeId, command.status, command.source, command.confidence, command.extractorVersion],
-    );
+    const result = await this.query(ANCHOR_SAVE_MENTION_SQL, [
+      command.projectId,
+      command.evidenceId,
+      command.nodeId,
+      command.status,
+      command.source,
+      command.confidence,
+      command.extractorVersion,
+    ]);
     this.markChanged(command.projectId);
     return mapMentionLink(firstRow(result));
   }
@@ -1984,42 +1776,30 @@ export class PostgresTransaction implements PersistenceTransaction {
     assertConfidence(command.confidence);
     let result: QueryResult<DbRow>;
     if (command.expectedVersion === null) {
-      result = await this.query(
-        `INSERT INTO assertion(project_id, id, proposition, modality, perspective, narrative_time, confidence, status)
-         VALUES ($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7, $8) RETURNING *`,
-        [
-          command.projectId,
-          command.id,
-          toJson(command.proposition),
-          command.modality,
-          command.perspective,
-          toJson(command.narrativeTime),
-          command.confidence,
-          command.status,
-        ],
-      );
+      result = await this.query(KNOWLEDGE_INSERT_ASSERTION_SQL, [
+        command.projectId,
+        command.id,
+        toJson(command.proposition),
+        command.modality,
+        command.perspective,
+        toJson(command.narrativeTime),
+        command.confidence,
+        command.status,
+      ]);
     } else {
-      result = await this.query(
-        `UPDATE assertion SET proposition = $3::jsonb, modality = $4, perspective = $5, narrative_time = $6::jsonb,
-           confidence = $7, status = $8, version = version + 1, updated_at = clock_timestamp()
-         WHERE project_id = $1 AND id = $2 AND version = $9 RETURNING *`,
-        [
-          command.projectId,
-          command.id,
-          toJson(command.proposition),
-          command.modality,
-          command.perspective,
-          toJson(command.narrativeTime),
-          command.confidence,
-          command.status,
-          command.expectedVersion,
-        ],
-      );
+      result = await this.query(KNOWLEDGE_UPDATE_ASSERTION_SQL, [
+        command.projectId,
+        command.id,
+        toJson(command.proposition),
+        command.modality,
+        command.perspective,
+        toJson(command.narrativeTime),
+        command.confidence,
+        command.status,
+        command.expectedVersion,
+      ]);
       if (!result.rows[0]) {
-        const current = await this.query('SELECT version FROM assertion WHERE project_id = $1 AND id = $2', [
-          command.projectId,
-          command.id,
-        ]);
+        const current = await this.query(KNOWLEDGE_GET_ASSERTION_VERSION_SQL, [command.projectId, command.id]);
         throw conflict('assertion', command.id, command.expectedVersion, current.rows[0] ? asNumber(current.rows[0].version) : null);
       }
     }
@@ -2032,14 +1812,13 @@ export class PostgresTransaction implements PersistenceTransaction {
     await this.lockProject(command.projectId);
     if (!(await this.getAssertion(command.projectId, command.assertionId))) throw notFound('assertion', command.assertionId);
     if (!(await this.getEvidenceAnchor(command.projectId, command.evidenceId))) throw notFound('evidence anchor', command.evidenceId);
-    const result = await this.query(
-      `INSERT INTO assertion_evidence(project_id, assertion_id, evidence_id, evidence_role)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (project_id, assertion_id, evidence_id) DO UPDATE SET evidence_role = EXCLUDED.evidence_role
-       WHERE $5::boolean OR assertion_evidence.evidence_role = EXCLUDED.evidence_role
-       RETURNING *`,
-      [command.projectId, command.assertionId, command.evidenceId, command.role, mode === 'upsert'],
-    );
+    const result = await this.query(KNOWLEDGE_LINK_ASSERTION_EVIDENCE_SQL, [
+      command.projectId,
+      command.assertionId,
+      command.evidenceId,
+      command.role,
+      mode === 'upsert',
+    ]);
     if (!result.rows.length) throw conflict('assertion_evidence', `${command.assertionId}:${command.evidenceId}`, command.role, null);
     this.markChanged(command.projectId);
     return mapAssertionEvidence(firstRow(result));
@@ -2118,21 +1897,17 @@ export class PostgresTransaction implements PersistenceTransaction {
       }
     }
     const id = command.id ?? (randomUUID() as ChangeSetId);
-    const result = await this.query(
-      `INSERT INTO change_set(project_id, id, author_id, status, operations, read_set, write_set, provenance, idempotency_key, request_sha256)
-       VALUES ($1, $2, $3, 'proposed', $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9) RETURNING *`,
-      [
-        command.projectId,
-        id,
-        command.authorId,
-        toJson(command.operations),
-        toJson(readSet),
-        toJson(command.writeSet),
-        toJson(command.provenance),
-        command.idempotencyKey,
-        requestSha256,
-      ],
-    );
+    const result = await this.query(CHANGE_SET_CREATE_SQL, [
+      command.projectId,
+      id,
+      command.authorId,
+      toJson(command.operations),
+      toJson(readSet),
+      toJson(command.writeSet),
+      toJson(command.provenance),
+      command.idempotencyKey,
+      requestSha256,
+    ]);
     return { changeSet: mapChangeSet(firstRow(result)), replayed: false };
   }
 
@@ -2283,16 +2058,8 @@ export class PostgresTransaction implements PersistenceTransaction {
 
     const result =
       command.transition === 'approve'
-        ? await this.query(
-            `UPDATE change_set SET status = 'approved', version = version + 1, approved_at = clock_timestamp(), approved_by = $4
-         WHERE project_id = $1 AND id = $2 AND version = $3 AND status = 'proposed' RETURNING *`,
-            [command.projectId, command.changeSetId, command.expectedVersion, command.actorId],
-          )
-        : await this.query(
-            `UPDATE change_set SET status = 'rejected', version = version + 1, rejected_at = clock_timestamp(), rejected_by = $4
-         WHERE project_id = $1 AND id = $2 AND version = $3 AND status = 'proposed' RETURNING *`,
-            [command.projectId, command.changeSetId, command.expectedVersion, command.actorId],
-          );
+        ? await this.query(CHANGE_SET_APPROVE_SQL, [command.projectId, command.changeSetId, command.expectedVersion, command.actorId])
+        : await this.query(CHANGE_SET_REJECT_SQL, [command.projectId, command.changeSetId, command.expectedVersion, command.actorId]);
     if (!result.rows[0]) throw conflict('change_set', current.id, command.expectedVersion, null);
     return mapChangeSet(firstRow(result));
   }
@@ -2633,15 +2400,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       throw validationError('A hierarchy deletion requires a canonical subtree and sibling set');
     }
     await this.assertHierarchySiblingScope(projectId, provenance.details, siblingIds);
-    const current = await this.query(
-      `WITH RECURSIVE subtree AS (
-        SELECT id FROM document WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
-        UNION
-        SELECT child.id FROM document child JOIN subtree parent ON child.parent_id = parent.id
-          WHERE child.project_id = $1 AND child.deleted_at IS NULL
-      ) SELECT id FROM subtree`,
-      [projectId, targetId],
-    );
+    const current = await this.query(DOCUMENT_LIST_DELETE_SUBTREE_SQL, [projectId, targetId]);
     const expected = new Set<string>(selected);
     if (current.rows.length !== expected.size || current.rows.some(row => !expected.has(asString(row.id)))) {
       throw new PersistenceError('conflict', 'The hierarchy subtree changed since it was read', {
@@ -2768,10 +2527,7 @@ export class PostgresTransaction implements PersistenceTransaction {
   }): Promise<ChangeSetApplicationResult> {
     this.ensureWritable();
     await this.lockProject(command.projectId);
-    const selected = await this.query('SELECT * FROM change_set WHERE project_id = $1 AND id = $2 FOR UPDATE', [
-      command.projectId,
-      command.changeSetId,
-    ]);
+    const selected = await this.query(CHANGE_SET_LOCK_SQL, [command.projectId, command.changeSetId]);
     const row = selected.rows[0];
     if (!row) throw notFound('change set', command.changeSetId);
     const changeSet = mapChangeSet(row);
@@ -2826,11 +2582,7 @@ export class PostgresTransaction implements PersistenceTransaction {
           previouslyKnowledgeStatement,
         );
     }
-    const updated = await this.query(
-      `UPDATE change_set SET status = 'applied', version = version + 1, applied_at = clock_timestamp(), application_result = '{}'::jsonb
-       WHERE project_id = $1 AND id = $2 AND version = $3 AND status = 'approved' RETURNING *`,
-      [command.projectId, command.changeSetId, command.expectedVersion],
-    );
+    const updated = await this.query(CHANGE_SET_APPLY_SQL, [command.projectId, command.changeSetId, command.expectedVersion]);
     if (!updated.rows[0]) throw conflict('change_set', changeSet.id, command.expectedVersion, null);
     const nextChangeSet = mapChangeSet(updated.rows[0]);
     this.markChanged(command.projectId);
@@ -2839,15 +2591,12 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (!afterProject) throw notFound('project', command.projectId);
     const afterProjectVersion = afterProject.version;
     const resultWithoutReplay = { changeSet: nextChangeSet, results, beforeProjectVersion, afterProjectVersion };
-    await this.query('UPDATE change_set SET application_result = $3::jsonb WHERE project_id = $1 AND id = $2', [
+    await this.query(CHANGE_SET_SAVE_RECEIPT_SQL, [
       command.projectId,
       command.changeSetId,
       toJson({ ...resultWithoutReplay, appliedBy: command.appliedBy ?? changeSet.approvedBy }),
     ]);
-    const finalRow = await this.query('SELECT * FROM change_set WHERE project_id = $1 AND id = $2', [
-      command.projectId,
-      command.changeSetId,
-    ]);
+    const finalRow = await this.query(CHANGE_SET_GET_SQL, [command.projectId, command.changeSetId]);
     return { changeSet: mapChangeSet(firstRow(finalRow)), results, beforeProjectVersion, afterProjectVersion, replayed: false };
   }
 }

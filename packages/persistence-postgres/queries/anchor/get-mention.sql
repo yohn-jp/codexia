@@ -1,0 +1,1 @@
+SELECT * FROM mention_link WHERE project_id = $1 AND evidence_id = $2 AND node_id = $3

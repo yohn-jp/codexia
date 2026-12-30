@@ -1,0 +1,1 @@
+SELECT id FROM project WHERE id = $1 FOR UPDATE

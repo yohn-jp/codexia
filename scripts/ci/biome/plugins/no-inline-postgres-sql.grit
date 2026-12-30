@@ -1,0 +1,18 @@
+language js
+
+// The persistence adapter sends SQL assets to PostgreSQL. Detect direct literal calls and SQL-shaped
+// literals assigned to variables or query objects. This is a structural lint, not a SQL parser.
+// Transaction boundaries stay with the caller; unavoidable closed-set identifier composition is
+// suppressed at the expression, with its reason, rather than exempting a whole file.
+
+or {
+  or { `$receiver.query($sql, $...)`, `$receiver.query<$type>($sql, $...)` } where {
+    $sql <: or { JsStringLiteralExpression(), JsTemplateExpression(), `$left + $right` },
+    $sql <: not r"(?is)^['\"`]\s*(?:begin(?:\s+isolation\s+level\s+(?:read\s+committed|repeatable\s+read|serializable))?(?:\s+read\s+(?:only|write))?|commit|rollback(?:\s+to(?:\s+savepoint)?\s+\w+)?|savepoint\s+\w+|release\s+savepoint\s+\w+)\s*;?['\"`]$"
+  },
+  or { JsStringLiteralExpression(), JsTemplateExpression() } as $sql where {
+    $sql <: r"(?is)^['\"`](?:\s|\\[nrt]|/\*.*?\*/|--[^\n\r]*[\n\r])*(?:select\s+(?:.*\sfrom\s+|[0-9*$]|[a-z_][a-z_0-9]*\s*\()|with\s+(?:recursive\s+)?[a-z_][a-z_0-9]*\s*(?:\(|as\s*)|insert\s+into\s+|update\s+\S+\s+(?:(?:as\s+)?\w+\s+)?set\s+|delete\s+from\s+|truncate\s+|merge\s+into\s+).*$"
+  }
+} where {
+  register_diagnostic(span=$sql, message="SQL must be defined in a query asset.", severity="error")
+}

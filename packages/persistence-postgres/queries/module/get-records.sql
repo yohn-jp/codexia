@@ -1,0 +1,1 @@
+SELECT * FROM module_record WHERE project_id = $1 AND module_id = $2 AND key = ANY($3::text[])

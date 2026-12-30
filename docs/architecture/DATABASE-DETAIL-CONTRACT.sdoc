@@ -363,6 +363,11 @@ STATEMENT: >>>
 - **採用済みの検証経路:** [LINK: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION, PostgreSQL契約検証] に従い、使い捨て DB に正規 SQL を適用する。pgTAP と pg_catalog で物理schemaを照合し、tbls で可視化を生成する。対象コミットの検証結果は対応する CI 証拠で確認する。
 - ERDとデータ辞書はこの規範契約とSQLを適用した実DBから生成・照合する派生物であり、新しい独立DB正本としない。
 - DBスキーマの所望状態は固定版pgschemaによる宣言的収束を原則とし、意味変換だけを既存SQLで明示する。OpenTofu、role・ACLの所有境界を維持し、独自migration engineや旧方式との二重運用を作らない。
+- 実行SQLはPostgreSQLネイティブとし、接続・実行には既存の `pg`、宣言的DDLの収束には既存の固定版pgschemaを使う。PgTyped等のSQL型生成、ORM、クエリビルダー、独自SQLパーサーや第二のSQL実行基盤は採用しない。
+- 作品・アプリケーション状態の物理DB操作は `packages/persistence-postgres` に集約し、Core・Module・APIは既存の永続化契約とtransactionを通して業務操作を実行する。同じ物理操作、CAS、Revision・監査記録の書込みを上位経路ごとに実装しない。実行側の行変換は既存の型と最小限のドメインmapperに限定する。Better Authの認証schema・専用role/poolとその認証操作、配備・バックアップ・OpenTofu Stateなど独立した管理主体のDB操作は各々の既存所有境界に残し、作品用role/transactionへ統合しない。
+- 固定の実行SQLは所有するパッケージの `queries/<domain>/<operation>.sql` 等の責務別ディレクトリを唯一の定義元とする。フラット配置や同じSQLの複製は禁止する。固定SQLをruntimeコードにインライン記述せず、配布資産として読込み、値をパラメーターとして束縛する。宣言的DDL、権限、明示的意味変換は既存の `schema/`、`privileges/`、意味変換定義の正本に残す。実行SQLの外出しでこれらを改めて定義しない。
+- 例外は、固定ファイルにできない正当な動的識別子・構文構造（値の埋込みは禁止し、識別子を検証・引用する）、pgschemaの生成SQL、既存のtransaction制御に必要な最小命令に限る。移行済み責務への固定インラインSQL再導入は禁止する。既存Lintで機械的に検出できる範囲を移行済み責務から制約し、全域移行後に広域へ適用する。検出のためだけの独自SQL解析基盤は設けない。
+- PostgreSQL上の集合演算・バルク操作、重複SQL操作や往復の統合、実行計画に基づく索引調整、不要な本文・JSON転送の削減を優先する。同一のデータ・認可・順序・上限・原子性を保ち、代表的な実DB負荷における実行計画・実行時間・往復数・転送量など必要な実測で改善を確認できる変更を採用する。SQLの外出し自体を性能改善とみなさない。
 - 物理形状、認証スキーマの権限、CRUDから実DBへの追跡はそれぞれ独立に検証する。索引の照合だけで全体の適合を認定しない。
 <<<
 

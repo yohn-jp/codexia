@@ -1,0 +1,1 @@
+SELECT status, application_result FROM change_set WHERE project_id = $1 AND id = $2

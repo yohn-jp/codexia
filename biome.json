@@ -975,6 +975,10 @@
     {
       "includes": ["app/src/**/*.{ts,tsx}", "!app/src/**/*.test.{ts,tsx}", "!app/src/**/*.css.ts"],
       "plugins": ["./scripts/ci/biome/plugins/no-render-ref-write.grit"]
+    },
+    {
+      "includes": ["packages/persistence-postgres/src/postgres-transaction.ts"],
+      "plugins": ["./scripts/ci/biome/plugins/no-inline-postgres-sql.grit"]
     }
   ]
 }

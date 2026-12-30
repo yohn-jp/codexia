@@ -1,0 +1,2 @@
+UPDATE change_set SET status = 'applied', version = version + 1, applied_at = clock_timestamp(), application_result = '{}'::jsonb
+       WHERE project_id = $1 AND id = $2 AND version = $3 AND status = 'approved' RETURNING *
