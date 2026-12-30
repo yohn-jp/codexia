@@ -91,7 +91,13 @@ export async function analyzeDiagnostics(input: DiagnosticsWorkerInput): Promise
     input.goalMorphology && input.goalConflictText
       ? detectPlotSemanticWarnings(input.goalMorphology.tokens, input.morphology.tokens, input.plotLexicon)
       : [];
-  const issues = collectDiagnosticIssues(analysis, [], [], [], plotSemanticWarnings, proseBalance, [], input.lintConfig.severity);
+  // Sentence numbers of this analysis count the morphology sentences, whose positions are in the manuscript source.
+  const issues = collectDiagnosticIssues(analysis, [], [], [], plotSemanticWarnings, proseBalance, [], input.lintConfig.severity).map(
+    issue => {
+      const sentence = issue.sentenceIndex === undefined || issue.range ? undefined : input.morphology.sentences[issue.sentenceIndex - 1];
+      return sentence ? { ...issue, range: { start: sentence.start, end: sentence.end } } : issue;
+    },
+  );
   return {
     analyzerVersion: DIAGNOSTICS_ANALYZER_VERSION,
     textHash: fnv1aHash(input.text),

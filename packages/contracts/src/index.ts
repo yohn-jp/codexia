@@ -1069,6 +1069,14 @@ export interface BrowserEditorDocument {
   baseSceneRevision: string | null;
 }
 
+/** The open manuscript as it is on screen, including input not yet saved. Offsets are UTF-16 positions in `text`. */
+export interface BrowserManuscript {
+  sceneId: string;
+  documentPath: string;
+  text: string;
+  selection: { start: number; end: number } | null;
+}
+
 /**
  * The complete set of presentation hooks a module may request for the HTML it creates.
  * A module applies each part to the named element only; the host decides the look and may return an empty class.
@@ -1112,6 +1120,10 @@ export interface BrowserModuleContext {
   readCurrentEditor?(): BrowserEditorDocument | null;
   /** Re-read the active editor when the host commits an updated editor view, without remounting the panel. */
   subscribeCurrentEditor?(listener: () => void): () => void;
+  /** Null while no manuscript is on screen or an input conversion is unfinished. */
+  readManuscript?(): BrowserManuscript | null;
+  /** Selects a range of the open manuscript. False, with nothing moved, once that manuscript is no longer exactly `text`. */
+  revealManuscript?(range: { documentPath: string; text: string; start: number; end: number }): boolean;
   invoke(actionId: string, input: unknown): Promise<ActionResult>;
   /** The shell journals the complete proposal before acknowledging it to the module UI. */
   propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string): Promise<ChangeProposal>;

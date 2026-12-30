@@ -26,6 +26,10 @@
       "types": "./dist/manuscript.d.ts",
       "import": "./dist/manuscript.js"
     },
+    "./panel-manuscript": {
+      "types": "./dist/panel-manuscript.d.ts",
+      "import": "./dist/panel-manuscript.js"
+    },
     "./panel-form": {
       "types": "./dist/panel-form.d.ts",
       "import": "./dist/panel-form.js"
