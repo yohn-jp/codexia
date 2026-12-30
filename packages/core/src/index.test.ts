@@ -3341,18 +3341,20 @@ test('a module ChangeSet creates hierarchy with its Story attributes in one indi
   const mapping = await persistence.read(reader => reader.getModuleRecord(p.id, 'core.document-paths', scene.id));
   assert.deepEqual(mapping?.value.metadata, { pov: 'hero', id: 's1', title: 'Scene', order: scene.orderKey });
 
-  const current = (await core.reader(p.id)).snapshot;
-  const update = (metadata: Record<string, unknown>) =>
+  const reader = await core.reader(p.id);
+  const metadataPath = present((await reader.list('')).find(path => path.includes('/scenes/')));
+  const projected = present(await reader.read(metadataPath)).content;
+  const update = (content: string) =>
     core.proposeModuleChange(
       'story',
-      current,
-      { operations: [{ type: 'story.hierarchy.save', effect: 'metadata', documentId: scene.id, metadata }] },
+      reader.snapshot,
+      { operations: [{ type: 'story.metadata.save', effect: 'metadata', path: metadataPath, content }] },
       { actorId: 'author' },
     );
   // Neither another ID nor an omitted one, which would fall back to the document ID, keeps the identity.
-  await assert.rejects(update({ id: 'renamed' }), { code: 'validation' });
-  await assert.rejects(update({ pov: 'other' }), { code: 'validation' });
-  await update({ id: 's1', pov: 'other' });
+  await assert.rejects(update(projected.replace('id: s1', 'id: renamed')), { code: 'invalid_hierarchy_metadata' });
+  await assert.rejects(update(projected.replace('id: s1\n', '')), { code: 'invalid_hierarchy_metadata' });
+  await update(projected.replace('pov: hero', 'pov: other'));
 });
 
 test('a module ChangeSet writes its own state, manuscript text and scene attributes as typed operations', async () => {
