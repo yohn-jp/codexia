@@ -40,9 +40,13 @@ const SQL_PROCESS_NEXT_MARK_INTERRUPTED_RUNS_UNKNOWN = readQueryAsset('backup-co
 const SQL_PROCESS_NEXT_LOCK_OLDEST_QUEUED_RUN = readQueryAsset('backup-console-executor/process-next-lock-oldest-queued-run');
 const SQL_PROCESS_NEXT_BLOCK_SCHEDULED_RUN = readQueryAsset('backup-console-executor/process-next-block-scheduled-run');
 const SQL_PROCESS_NEXT_MARK_RUN_STARTING = readQueryAsset('backup-console-executor/process-next-mark-run-starting');
-const SQL_PROCESS_NEXT_REQUEUE_RUN_AFTER_HOST_LOCK_BUSY = readQueryAsset('backup-console-executor/process-next-requeue-run-after-host-lock-busy');
+const SQL_PROCESS_NEXT_REQUEUE_RUN_AFTER_HOST_LOCK_BUSY = readQueryAsset(
+  'backup-console-executor/process-next-requeue-run-after-host-lock-busy',
+);
 const SQL_PROCESS_NEXT_RECORD_RUNNER_INTERRUPTION = readQueryAsset('backup-console-executor/process-next-record-runner-interruption');
-const SQL_PROCESS_NEXT_MARK_RUN_UNKNOWN_WITHOUT_RECEIPT = readQueryAsset('backup-console-executor/process-next-mark-run-unknown-without-receipt');
+const SQL_PROCESS_NEXT_MARK_RUN_UNKNOWN_WITHOUT_RECEIPT = readQueryAsset(
+  'backup-console-executor/process-next-mark-run-unknown-without-receipt',
+);
 const SQL_PROCESS_NEXT_RECORD_PROBE_HEALTH = readQueryAsset('backup-console-executor/process-next-record-probe-health');
 const SQL_PROCESS_NEXT_APPLY_ACTIVE_REVISION = readQueryAsset('backup-console-executor/process-next-apply-active-revision');
 const SQL_PROCESS_NEXT_RELEASE_ADVISORY_LOCK = readQueryAsset('backup-console-executor/process-next-release-advisory-lock');
@@ -174,7 +178,10 @@ export class BackupConsoleExecutor {
           after ?? (operation.kind === 'activate' && !retentionProven && verdict.state === 'PASSED' ? 'retention_unverified' : null);
         if (blocked || verdict.state !== 'PASSED' || operation.kind === 'probe') {
           if (!blocked && operation.kind === 'probe') {
-            await client.query(SQL_PROCESS_NEXT_RECORD_PROBE_HEALTH, [verdict.state === 'PASSED' ? 'ready' : 'degraded', operation.revision]);
+            await client.query(SQL_PROCESS_NEXT_RECORD_PROBE_HEALTH, [
+              verdict.state === 'PASSED' ? 'ready' : 'degraded',
+              operation.revision,
+            ]);
           }
           await this.record(client, operation.id, blocked ? 'BLOCKED' : verdict.state, blocked ?? verdict.reason, evidence);
           return;

@@ -47,8 +47,12 @@ const SQL_RECORD_RESTORE_SELECT_RUNS = readQueryAsset('backup-console-control/re
 const SQL_RECORD_RESTORE_INSERT_RESTORE_DRILLS = readQueryAsset('backup-console-control/record-restore-insert-restore-drills');
 const SQL_RECONCILE_RESTORED_JOURNAL_SELECT_RUNS = readQueryAsset('backup-console-control/reconcile-restored-journal-select-runs');
 const SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS = readQueryAsset('backup-console-control/reconcile-restored-journal-update-runs');
-const SQL_RECONCILE_RESTORED_JOURNAL_BLOCK_QUEUED_RUNS = readQueryAsset('backup-console-control/reconcile-restored-journal-block-queued-runs');
-const SQL_RECONCILE_RESTORED_JOURNAL_QUARANTINE_UNRESOLVED_RUNS = readQueryAsset('backup-console-control/reconcile-restored-journal-quarantine-unresolved-runs');
+const SQL_RECONCILE_RESTORED_JOURNAL_BLOCK_QUEUED_RUNS = readQueryAsset(
+  'backup-console-control/reconcile-restored-journal-block-queued-runs',
+);
+const SQL_RECONCILE_RESTORED_JOURNAL_QUARANTINE_UNRESOLVED_RUNS = readQueryAsset(
+  'backup-console-control/reconcile-restored-journal-quarantine-unresolved-runs',
+);
 const SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_OPERATIONS = readQueryAsset(
   'backup-console-control/reconcile-restored-journal-update-operations',
 );
@@ -286,7 +290,12 @@ export class BackupConsoleControl {
         if (!independentVerified) {
           const failedState = s3Failure.retryable ? 'UNKNOWN' : 'FAILED';
           const reason = secondaryMount && !s3Failure.retryable ? 'independent_artifact_invalid' : s3Failure.reasonCode;
-          await client.query(SQL_FINISH_RECORD_TRANSFER_OUTCOME, [runId, failedState, s3Failure.retryable ? 'recovery_required' : 'failed', reason]);
+          await client.query(SQL_FINISH_RECORD_TRANSFER_OUTCOME, [
+            runId,
+            failedState,
+            s3Failure.retryable ? 'recovery_required' : 'failed',
+            reason,
+          ]);
           if (s3Failure.retryable) throw new RetryableControlError(reason);
           throw new Error(
             secondaryMount
@@ -307,7 +316,14 @@ export class BackupConsoleControl {
       }
       await client.query('BEGIN');
       await client.query(SQL_DEPLOY_START_SELECT_STATEMENT);
-      const { rowCount } = await client.query(SQL_FINISH_RECORD_TERMINAL_RUN_RECEIPT, [runId, sumsSha, evidence, kind, finalState, reasonCode]);
+      const { rowCount } = await client.query(SQL_FINISH_RECORD_TERMINAL_RUN_RECEIPT, [
+        runId,
+        sumsSha,
+        evidence,
+        kind,
+        finalState,
+        reasonCode,
+      ]);
       if (rowCount !== 1) throw new Error('Backup receipt could not be committed');
       await client.query('COMMIT');
     } catch (error) {
