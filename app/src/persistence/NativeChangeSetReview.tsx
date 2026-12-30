@@ -1,6 +1,6 @@
 import type { ChangeSet, SaveEvidenceAnchorCommand } from '@codexia/persistence-contracts';
-import { useActorRef, useSelector } from '@xstate/react';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useSelector } from '@xstate/react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { AuthorReviewFeedItem } from '../api';
 import { useSessionPrincipal } from '../session-access';
 import { Button } from '../ui/Button';
@@ -25,10 +25,9 @@ import {
 import { knowledgeStatusLabel } from './knowledge-status-label';
 import { persistenceLabels } from './labels';
 import * as styles from './NativeChangeSetReview.css';
-import { createNativeReviewMachine } from './native-review-machine';
-import { nativeReviewServices } from './native-review-services';
 import { ProjectAuditPanel } from './ProjectAuditPanel';
 import { ChangeSetDecision } from './proposals/ChangeSetDecision';
+import type { NativeReviewActor } from './useNativeReview';
 
 function mergeWriteCount(changeSet: ChangeSet, resource: ChangeSet['writeSet'][number]['resource']): number {
   return changeSet.writeSet.filter(entry => entry.resource === resource).length;
@@ -49,29 +48,23 @@ function coreProposalStateLabel(state: Extract<AuthorReviewFeedItem, { kind: 'co
 
 export function NativeChangeSetReview({
   projectId,
+  review: reviewActor,
   canWrite = true,
   showCoreReviews = false,
   requestedChangeSetId,
   requestSequence = 0,
-  externalDecisions = 0,
   documentNames,
-  onApplied,
-  onDecided,
   onOpenSource,
   onOpenDocument,
 }: {
   projectId: string;
+  review: NativeReviewActor;
   canWrite?: boolean;
   showCoreReviews?: boolean;
   requestedChangeSetId?: string;
   /** 同じChangeSetを再び開く要求を区別する。 */
   requestSequence?: number;
-  /** 対象近傍で確定した採否の回数。変わったら一覧を読み直す。 */
-  externalDecisions?: number;
   documentNames: ReadonlyMap<string, string>;
-  onApplied: (changeSet: ChangeSet) => void;
-  /** 承認・却下・適用の結果を確認したとき。対象近傍の表示が読み直す。 */
-  onDecided?: () => void;
   onOpenSource?: (anchor: SaveEvidenceAnchorCommand, quote: string) => Promise<void>;
   onOpenDocument?: (id: string) => Promise<void>;
 }) {
@@ -79,8 +72,6 @@ export function NativeChangeSetReview({
   const uniqueElementId = useId();
   const [message, setMessage] = useState('');
   const [sourceQuote, setSourceQuote] = useState<{ key: string; quote: string } | null>(null);
-  const reviewMachine = useMemo(() => createNativeReviewMachine(nativeReviewServices()), [projectId]);
-  const reviewActor = useActorRef(reviewMachine, { input: { projectId } });
   const reviewSnapshot = useSelector(reviewActor, snapshot => snapshot);
   const reviewBusy = reviewSnapshot.matches('working');
   const loading = reviewSnapshot.matches('loading') || reviewSnapshot.matches('inspecting');
@@ -96,7 +87,6 @@ export function NativeChangeSetReview({
   const detail = reviewSnapshot.context.detail;
   const feedback = message || reviewSnapshot.context.message;
   const confirmedFeedback = Boolean(feedback) && !message && reviewSnapshot.matches('confirmed');
-  const reviewOutcomeSequence = reviewSnapshot.context.outcomeSequence;
   const sourceInspection = useRef<AbortController | null>(null);
   const cancelSourceInspection = useCallback(() => {
     sourceInspection.current?.abort();
@@ -105,13 +95,6 @@ export function NativeChangeSetReview({
   useEffect(() => cancelSourceInspection, [cancelSourceInspection]);
   const loadedRequest = useRef(requestedChangeSetId);
   const loadedSequence = useRef(requestSequence);
-  const loadedDecisions = useRef(externalDecisions);
-  const projectIdRef = useRef(projectId);
-  useLayoutEffect(() => {
-    projectIdRef.current = projectId;
-  }, [projectId]);
-  const notifiedApplications = useRef(new Set<string>());
-
   const load = useCallback(
     (requestedId?: string) => {
       cancelSourceInspection();
@@ -122,24 +105,13 @@ export function NativeChangeSetReview({
     [cancelSourceInspection, canWrite, reviewActor, showCoreReviews],
   );
 
+  // 対象近傍の操作中は読込要求が受理されないため、完了後に一覧を読み込む。
+  const loadedWith = useRef<typeof load | null>(null);
   useEffect(() => {
-    if (reviewOutcomeSequence === 0) return;
-    const outcome = reviewActor.getSnapshot().context.outcome;
-    if (outcome?.kind === 'confirmed') onDecided?.();
-    if (outcome?.kind !== 'confirmed' || outcome.detail?.changeSet.status !== 'applied' || !outcome.detail.receipt) return;
-    const applicationKey = `${projectId}:${outcome.detail.changeSet.id}`;
-    if (notifiedApplications.current.has(applicationKey)) return;
-    notifiedApplications.current.add(applicationKey);
-    onApplied(outcome.detail.changeSet);
-  }, [onApplied, onDecided, projectId, reviewActor, reviewOutcomeSequence]);
-
-  useEffect(() => {
-    if (!projectId) return;
+    if (!projectId || reviewBusy || loadedWith.current === load) return;
+    loadedWith.current = load;
     load(loadedRequest.current ?? undefined);
-    return () => {
-      cancelSourceInspection();
-    };
-  }, [cancelSourceInspection, load, projectId]);
+  }, [load, projectId, reviewBusy]);
 
   useEffect(() => {
     if (!projectId || busy || !requestedChangeSetId) return;
@@ -148,12 +120,6 @@ export function NativeChangeSetReview({
     loadedSequence.current = requestSequence;
     load(requestedChangeSetId);
   }, [busy, load, projectId, requestedChangeSetId, requestSequence]);
-
-  useEffect(() => {
-    if (busy || externalDecisions === loadedDecisions.current) return;
-    loadedDecisions.current = externalDecisions;
-    load(selectedId || undefined);
-  }, [busy, externalDecisions, load, selectedId]);
 
   const inspect = useCallback(
     (id: string) => {

@@ -70,7 +70,7 @@ import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
 import { VocabularyPanel } from './panels/VocabularyPanel';
 import { PROFILE_DESCRIPTION, profileLabel } from './profile-label';
 import { operationSubjects } from './proposals/change-set-subjects';
-import { SubjectProposalsProvider } from './proposals/SubjectProposals';
+import { type SubjectMarkerMount, SubjectProposalsProvider } from './proposals/SubjectProposals';
 import { usePendingProposals } from './proposals/usePendingProposals';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage } from './saveMessages';
@@ -90,6 +90,7 @@ import { useKnowledgeBrowse } from './useKnowledgeBrowse';
 import { useManuscriptNavigation } from './useManuscriptNavigation';
 import { useManuscriptPrint } from './useManuscriptPrint';
 import { useModules } from './useModules';
+import { useNativeReview } from './useNativeReview';
 import { useOutline } from './useOutline';
 import { useProjectLibrary } from './useProjectLibrary';
 import { useReadingDictionary } from './useReadingDictionary';
@@ -134,7 +135,12 @@ export function PersistenceWorkspace({
   });
   const [projectId, setProjectId] = useState(() => coordinator.selection()?.projectId ?? '');
   const [nativeReviewRequest, setNativeReviewRequest] = useState<{ projectId: string; changeSetId: string; sequence: number }>();
-  const [nearDecisions, setNearDecisions] = useState(0);
+  const [markerMounts, setMarkerMounts] = useState<readonly SubjectMarkerMount[]>([]);
+  const mountProposalMarker = useCallback((element: HTMLElement, target: { path: string; label: string }) => {
+    const mount: SubjectMarkerMount = { element, subject: { kind: 'story-artifact', id: target.path }, label: target.label };
+    setMarkerMounts(previous => [...previous, mount]);
+    return () => setMarkerMounts(previous => previous.filter(item => item !== mount));
+  }, []);
   const proposalsNearSubject = usePendingProposals(projectId, !sessionBlocked);
   // The project an asynchronous result is applied for, compared after an await. It follows the committed project.
   const projectIdRef = useRef(projectId);
@@ -624,6 +630,10 @@ export function PersistenceWorkspace({
     }
   }
 
+  const nativeReview = useNativeReview(projectId, {
+    onSettled: proposalsNearSubject.refresh,
+    onApplied: refreshAfterNativeApply,
+  });
   const vocabulary = useVocabulary(projectId, refreshAfterNativeApply);
 
   function openVocabulary(): void {
@@ -1171,6 +1181,7 @@ export function PersistenceWorkspace({
       void refreshModules();
     },
     readCurrentEditor,
+    mountProposalMarker,
     onNativeChangeSetProposed: (proposedProjectId, changeSetId) => {
       if (projectIdRef.current === proposedProjectId && !coordinator.isSessionBlocked()) {
         proposalsNearSubject.refresh();
@@ -1225,20 +1236,20 @@ export function PersistenceWorkspace({
               </Button>
             </div>
           )}
-          <NativeChangeSetReview
-            key={projectId}
-            projectId={projectId}
-            canWrite={canApprove}
-            showCoreReviews={Boolean(journalError)}
-            documentNames={documentNames}
-            requestedChangeSetId={nativeReviewRequest?.projectId === projectId ? nativeReviewRequest.changeSetId : undefined}
-            requestSequence={nativeReviewRequest?.sequence ?? 0}
-            externalDecisions={nearDecisions}
-            onApplied={refreshAfterNativeApply}
-            onDecided={proposalsNearSubject.refresh}
-            onOpenSource={(anchor, quote) => openNodeEvidence({ anchor, quote })}
-            onOpenDocument={id => navigateReference(`documents/${id}.md`)}
-          />
+          {nativeReview !== null && (
+            <NativeChangeSetReview
+              key={projectId}
+              projectId={projectId}
+              review={nativeReview}
+              canWrite={canApprove}
+              showCoreReviews={Boolean(journalError)}
+              documentNames={documentNames}
+              requestedChangeSetId={nativeReviewRequest?.projectId === projectId ? nativeReviewRequest.changeSetId : undefined}
+              requestSequence={nativeReviewRequest?.sequence ?? 0}
+              onOpenSource={(anchor, quote) => openNodeEvidence({ anchor, quote })}
+              onOpenDocument={id => navigateReference(`documents/${id}.md`)}
+            />
+          )}
           {journal !== null && (
             <ProposalReview
               projectId={projectId}
@@ -1283,13 +1294,10 @@ export function PersistenceWorkspace({
     <SubjectProposalsProvider
       projectId={projectId}
       proposals={proposalsNearSubject}
+      review={nativeReview}
+      mounts={markerMounts}
       canWrite={canApprove}
       blockedReason={blockedReason}
-      onDecided={() => {
-        setNearDecisions(count => count + 1);
-        proposalsNearSubject.refresh();
-      }}
-      onApplied={refreshAfterNativeApply}
       onOpenReview={openReview}
     >
       <div className={workspaceRoot}>

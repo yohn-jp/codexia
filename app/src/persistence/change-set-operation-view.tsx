@@ -332,7 +332,11 @@ export function DocumentBodyReview({
   /** 本文を基準Revisionに照合できたとき。 */
   onVerified?: ((operation: ChangeSetOperation) => void) | undefined;
 }) {
-  const [result, setResult] = useState<{ before: string; after: string } | { error: string } | null>(null);
+  const [loaded, setResult] = useState<
+    ({ operation: ChangeSetOperation } & ({ before: string; after: string } | { error: string })) | null
+  >(null);
+  // 別の操作の結果を、この操作の照合結果として扱わない。
+  const result = loaded?.operation === operation ? loaded : null;
   useEffect(() => {
     if (operation.type !== 'document.save' && operation.type !== 'document.restore') return;
     const controller = new AbortController();
@@ -350,7 +354,7 @@ export function DocumentBodyReview({
           );
           const after = replayDocumentTextChanges(revision.markdown, command.changes);
           if ((await sha256(after)) !== command.resultingSha256) throw new Error('変更後本文のハッシュが提案と一致しません。');
-          if (!controller.signal.aborted) setResult({ before: revision.markdown, after });
+          if (!controller.signal.aborted) setResult({ operation, before: revision.markdown, after });
         } else {
           const command = operation.command;
           const mismatch = '復元元または基準Revisionの識別子を照合できません。';
@@ -358,7 +362,7 @@ export function DocumentBodyReview({
             loadVerifiedRevision(projectId, command.documentId, command.baseRevisionId, controller.signal, mismatch),
             loadVerifiedRevision(projectId, command.documentId, command.sourceRevisionId, controller.signal, mismatch),
           ]);
-          if (!controller.signal.aborted) setResult({ before: base.markdown, after: source.markdown });
+          if (!controller.signal.aborted) setResult({ operation, before: base.markdown, after: source.markdown });
         }
       } catch (cause) {
         if (controller.signal.aborted) return;
@@ -368,7 +372,7 @@ export function DocumentBodyReview({
             : cause instanceof Error
               ? cause.message
               : 'Revisionを確認できません。';
-        setResult({ error });
+        setResult({ operation, error });
       }
     };
     void load();

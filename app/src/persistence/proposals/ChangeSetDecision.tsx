@@ -44,7 +44,7 @@ export function ChangeSetDecision({
             type="button"
             className={styles.rejectAction}
             data-ux-control="REV-02.A"
-            disabled={disabled}
+            disabled={disabled || Boolean(decisionBlocked)}
             onClick={() => onAction('reject')}
           >
             却下する
@@ -53,7 +53,9 @@ export function ChangeSetDecision({
       )}
       {status === 'approved' && (
         <>
-          <p className={styles.actionsNote}>{applyBlocked ?? '承認済みです。適用まではPostgreSQLの正本は変更されません。'}</p>
+          <p className={styles.actionsNote}>
+            {decisionBlocked ?? applyBlocked ?? '承認済みです。適用まではPostgreSQLの正本は変更されません。'}
+          </p>
           <Button
             tone="outline"
             size="control"

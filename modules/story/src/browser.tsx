@@ -921,6 +921,14 @@ const CREATABLE_TYPES = [
   'dialogue_sketch',
 ];
 
+function ProposalSlot({ context, path, label }: { context: BrowserModuleContext; path: string; label: string }) {
+  const slot = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (slot.current) return context.mountProposalMarker?.(slot.current, { path, label });
+  }, [context, path, label]);
+  return <span ref={slot} />;
+}
+
 function StoryInspector({ context }: { context: BrowserModuleContext }) {
   const { invoke, listEntities, busy, status, setMessage, setBusy } = useAction(context);
   const [entity, setEntity] = useState<Entity | null>(null);
@@ -1349,6 +1357,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
       {entity ? (
         <>
           <Group title={`${typeLabel(entity.type)}「${entityLabel(entity)}」`} label="選択した項目">
+            {entity.filePath !== undefined && <ProposalSlot context={context} path={entity.filePath} label={entityLabel(entity)} />}
             <Help>状態: {entity.status ?? '未設定'}</Help>
             <form onSubmit={event => void save(event)}>
               <Stack label="項目の編集">

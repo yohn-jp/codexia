@@ -36,6 +36,7 @@ export function MountedContribution({
   navigateDocument,
   listDocuments,
   resolveDocumentPath,
+  mountProposalMarker,
   keepAcrossSnapshots = false,
   flagStaleResults = false,
   writesFromRead = false,
@@ -54,6 +55,7 @@ export function MountedContribution({
   navigateDocument?: (path: string) => Promise<void>;
   listDocuments?: BrowserModuleContext['listDocuments'];
   resolveDocumentPath?: BrowserModuleContext['resolveDocumentPath'];
+  mountProposalMarker?: BrowserModuleContext['mountProposalMarker'];
   keepAcrossSnapshots?: boolean;
   /** The panel keeps showing what it read; say so once the work has moved past the version of its last request. */
   flagStaleResults?: boolean;
@@ -136,6 +138,7 @@ export function MountedContribution({
     navigateDocument,
     listDocuments,
     resolveDocumentPath,
+    mountProposalMarker,
     onProposalStored,
     onNativeChangeSetProposed,
     refresh,
@@ -147,6 +150,7 @@ export function MountedContribution({
       navigateDocument,
       listDocuments,
       resolveDocumentPath,
+      mountProposalMarker,
       onProposalStored,
       onNativeChangeSetProposed,
       refresh,
@@ -157,6 +161,7 @@ export function MountedContribution({
     navigateDocument,
     listDocuments,
     resolveDocumentPath,
+    mountProposalMarker,
     onProposalStored,
     onNativeChangeSetProposed,
     refresh,
@@ -217,6 +222,7 @@ export function MountedContribution({
           },
           readDocumentTitle: path => hostCallbacksRef.current.readDocumentTitle?.(path),
           listDocuments: () => hostCallbacksRef.current.listDocuments?.() ?? [],
+          mountProposalMarker: (element, target) => hostCallbacksRef.current.mountProposalMarker?.(element, target) ?? (() => {}),
           resolveDocumentPath: async documentId => {
             const resolve = hostCallbacksRef.current.resolveDocumentPath;
             if (!resolve) throw new Error('この表示では文書を範囲に指定できません。');

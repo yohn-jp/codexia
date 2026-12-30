@@ -1,11 +1,11 @@
 import type { ChangeSet } from '@codexia/persistence-contracts';
-import { useActorRef, useSelector } from '@xstate/react';
+import { useSelector } from '@xstate/react';
 import { createContext, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '../../ui/Button';
 import { StatusMessage } from '../../ui/StatusMessage';
 import { changeActor, OperationDiff, operationIdentity, operationLabel, operationTarget, statusLabel } from '../change-set-operation-view';
-import { createNativeReviewMachine } from '../native-review-machine';
-import { nativeReviewServices } from '../native-review-services';
+import type { NativeReviewActor } from '../useNativeReview';
 import { ChangeSetDecision } from './ChangeSetDecision';
 import { changeSetsFor, decidableNearSubject, otherOperationCount, type ProposalSubject } from './change-set-subjects';
 import { manuscriptMarks } from './manuscript-marks';
@@ -66,14 +66,26 @@ export function ManuscriptProposalBar({ documentId, title }: { documentId: strin
         </Button>
       </div>
     );
-  if (count === 0) return null;
+  if (count === 0 && !proposals.capped) return null;
   return (
     <div className={styles.bar}>
-      <span>この原稿への未確認の提案</span>
-      <ProposalMarker subject={{ kind: 'document', id: documentId }} label={title} />
-      {Boolean(proposals.capped) && <span>直近100件の範囲です。</span>}
+      {count > 0 && (
+        <>
+          <span>この原稿への未確認の提案</span>
+          <ProposalMarker subject={{ kind: 'document', id: documentId }} label={title} />
+        </>
+      )}
+      {Boolean(proposals.capped) && <span>{CAPPED_NOTICE}</span>}
     </div>
   );
+}
+
+const CAPPED_NOTICE = '対象近傍の提案は直近100件の範囲で確認しています。';
+
+export interface SubjectMarkerMount {
+  element: HTMLElement;
+  subject: ProposalSubject;
+  label: string;
 }
 
 /** 開いている原稿の余白へ置く位置と、その位置からカードを開く操作。 */
@@ -95,20 +107,21 @@ export function useManuscriptProposals(open: { documentId: string; title: string
 export function SubjectProposalsProvider({
   projectId,
   proposals,
+  review,
+  mounts,
   canWrite,
   blockedReason,
-  onDecided,
-  onApplied,
   onOpenReview,
   children,
 }: {
   projectId: string;
   proposals: PendingProposals;
+  review: NativeReviewActor | null;
+  /** moduleが所有するDOMへ置くマーカー。 */
+  mounts: readonly SubjectMarkerMount[];
   canWrite: boolean;
   /** 未保存の原稿など、この画面の状態から適用できない理由。 */
   blockedReason(changeSet: ChangeSet): string | undefined;
-  onDecided(): void;
-  onApplied(changeSet: ChangeSet): void;
   onOpenReview(changeSetId: string): void;
   children: ReactNode;
 }) {
@@ -134,15 +147,22 @@ export function SubjectProposalsProvider({
   return (
     <SubjectProposalsContext.Provider value={value}>
       {children}
-      {target !== null && (
+      {mounts.map((mount, index) =>
+        createPortal(
+          <ProposalMarker subject={mount.subject} label={mount.label} />,
+          mount.element,
+          `${mount.subject.kind}:${mount.subject.id}:${index}`,
+        ),
+      )}
+      {target !== null && review !== null && (
         <ProposalCard
           key={`${projectId}:${target.subject.kind}:${target.subject.id}:${target.ids.join()}`}
           projectId={projectId}
+          review={review}
           target={target}
+          capped={proposals.capped}
           canWrite={canWrite}
           blockedReason={blockedReason}
-          onDecided={onDecided}
-          onApplied={onApplied}
           onOpenReview={onOpenReview}
           onClose={() => setTarget(null)}
         />
@@ -169,20 +189,20 @@ function reasonOf(changeSet: ChangeSet): string | undefined {
 
 function ProposalCard({
   projectId,
+  review,
   target,
+  capped,
   canWrite,
   blockedReason,
-  onDecided,
-  onApplied,
   onOpenReview,
   onClose,
 }: {
   projectId: string;
+  review: NativeReviewActor;
   target: OpenTarget;
+  capped: boolean;
   canWrite: boolean;
   blockedReason(changeSet: ChangeSet): string | undefined;
-  onDecided(): void;
-  onApplied(changeSet: ChangeSet): void;
   onOpenReview(changeSetId: string): void;
   onClose(): void;
 }) {
@@ -190,20 +210,23 @@ function ProposalCard({
   const card = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
   const [verified, setVerified] = useState<ReadonlySet<string>>(new Set());
-  const machine = useMemo(() => createNativeReviewMachine(nativeReviewServices()), []);
-  const actor = useActorRef(machine, { input: { projectId } });
-  const snapshot = useSelector(actor, state => state);
-  const { detail, message, outcome, outcomeSequence } = snapshot.context;
+  const snapshot = useSelector(review, state => state);
+  const { detail, selectedId } = snapshot.context;
   const busy = snapshot.matches('working') || snapshot.matches('loading') || snapshot.matches('inspecting');
   const needsRefresh =
     snapshot.matches('readFailed') || snapshot.matches('conflict') || snapshot.matches('unauthorized') || snapshot.matches('forbidden');
   const id = target.ids[index] ?? '';
   const current = detail?.changeSet.id === id ? detail.changeSet : undefined;
+  const message = selectedId === id ? snapshot.context.message : '';
+  const inspect = () => review.send({ type: 'SELECT.REQUESTED', id });
 
-  const load = (requestedId: string) => actor.send({ type: 'LOAD.REQUESTED', requestedId, canWrite: false, showCoreReviews: false });
+  // 別の操作の実行中は受理されないため、完了してから一度だけ読み直す。
+  const requested = useRef('');
   useEffect(() => {
-    load(id);
-  }, [actor]);
+    if (busy || requested.current === id) return;
+    requested.current = id;
+    review.send({ type: 'SELECT.REQUESTED', id });
+  }, [busy, id, review]);
 
   useLayoutEffect(() => {
     const element = card.current;
@@ -221,18 +244,11 @@ function ProposalCard({
     if (card.current) place(card.current, target.invoker);
   });
 
-  useEffect(() => {
-    if (outcomeSequence === 0 || outcome?.kind !== 'confirmed') return;
-    onDecided();
-    if (outcome.detail?.changeSet.status === 'applied' && outcome.detail.receipt) onApplied(outcome.detail.changeSet);
-  }, [outcomeSequence]);
-
   const move = (next: number) => {
     const nextId = target.ids[next];
     if (!nextId) return;
     setIndex(next);
     setVerified(new Set());
-    actor.send({ type: 'SELECT.REQUESTED', id: nextId });
   };
   const markVerified = useMemo(
     () => (operation: Parameters<typeof operationIdentity>[0]) =>
@@ -292,8 +308,8 @@ function ProposalCard({
         </StatusMessage>
       ) : null}
       {Boolean(busy) && <p role="status">提案を確認しています。</p>}
-      {Boolean(needsRefresh) && (
-        <Button type="button" tone="outline" size="control" onClick={() => load(id)}>
+      {!busy && (needsRefresh || snapshot.matches('unknown') || current === undefined) && (
+        <Button type="button" tone="outline" size="control" onClick={inspect}>
           最新状態を再確認
         </Button>
       )}
@@ -321,13 +337,14 @@ function ProposalCard({
               needsRefresh={needsRefresh}
               applyBlocked={blockedReason(current)}
               decisionBlocked={unverified ? '変更前後を照合できるまで、ここでは承認できません。' : undefined}
-              onAction={action => actor.send({ type: 'ACTION', action })}
+              onAction={action => review.send({ type: 'ACTION', action })}
             />
           ) : (
             <p className={styles.facts}>この提案は分けて適用できません。全体を確認してから採否を決めてください。</p>
           )}
         </>
       )}
+      {Boolean(capped) && <p className={styles.facts}>{CAPPED_NOTICE}</p>}
       <Button
         type="button"
         tone="outline"

@@ -1078,6 +1078,8 @@ export interface BrowserModuleContext {
   memory?: Map<string, unknown>;
   /** The bound snapshot's body path of a listed document, or null while it has no body. */
   resolveDocumentPath?(documentId: string): Promise<string | null>;
+  /** Places the host's unreviewed-proposal marker for an artifact into an element the module owns. Returns the removal. */
+  mountProposalMarker?(element: HTMLElement, target: { path: string; label: string }): () => void;
   refresh(): Promise<void>;
 }
 export interface BrowserModuleDefinition {

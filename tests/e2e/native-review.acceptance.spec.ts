@@ -875,9 +875,22 @@ test('a proposal is reviewed and applied beside the manuscript with the same Cha
   await mark.click();
   await card.getByRole('button', { name: persistenceLabels.approve }).click();
   await expect(card).toContainText('承認済み・未適用');
+  // Closing the card while the apply is in flight must not drop the reconciliation of its result.
+  let release = () => {};
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/changesets/*/apply', async route => {
+    await held;
+    await route.continue();
+  });
+  const applying = page.waitForRequest('**/changesets/*/apply');
   await card.getByRole('button', { name: persistenceLabels.applyApproved }).click();
-  await expect(card).toContainText('適用receiptを確認しました');
+  await applying;
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  release();
   await expect.poll(() => readManuscriptMarkdown(page)).toBe(after);
-  await card.getByRole('button', { name: '提案一覧で全体を確認' }).click();
+  await openReview(page);
   await expect(page.locator('.native-changeset-card')).toContainText(changeSet.id);
 });
