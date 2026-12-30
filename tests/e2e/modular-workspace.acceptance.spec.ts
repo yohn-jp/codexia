@@ -1557,8 +1557,9 @@ test('full profile exposes optional lexical search and terminology without chang
   const modules = (await modulesResponse.json()) as Array<{ id: string; availability: string }>;
   expect(modules.find(module => module.id === 'search')?.availability).toMatch(/^(enabled-idle|active)$/u);
 
-  // Exercise the real Search action -> Runtime -> Core -> PostgreSQL proposal boundary.
+  // Exercise the real Search action -> Runtime -> Core -> PostgreSQL ChangeSet boundary.
   const projectPath = `/api/projects/${encodeURIComponent(projectId)}`;
+  const changeSetsPath = `/api/v1/persistence/projects/${encodeURIComponent(projectId)}/changesets`;
   const origin = new URL(page.url()).origin;
   const registry = await fixture.author.fetch(`${projectPath}/actions/search.terms.list`, {
     method: 'POST',
@@ -1589,12 +1590,14 @@ test('full profile exposes optional lexical search and terminology without chang
       data: { input },
     });
     expect(response.status()).toBe(200);
-    const result = (await response.json()) as { ok: boolean; data?: { proposal: { id: string } } };
+    const result = (await response.json()) as { ok: boolean; data?: { changeSet: { id: string } } };
     expect(result.ok, JSON.stringify(result)).toBe(true);
     assert.ok(result.data);
-    const persisted = await fixture.author.fetch(`${projectPath}/proposals/${result.data.proposal.id}`);
+    const persisted = await fixture.author.fetch(`${changeSetsPath}/${result.data.changeSet.id}`);
     expect(persisted.status()).toBe(200);
-    expect(await persisted.json()).toMatchObject({ proposal: { id: result.data.proposal.id, evidence: [{ module: 'search', kind }] } });
+    const { changeSet } = (await persisted.json()) as { changeSet: { status: string; provenance: unknown } };
+    expect(changeSet.status).toBe('proposed');
+    expect(JSON.stringify(changeSet.provenance)).toContain(kind);
   }
 
   // Registered readings: approve, apply and read back, then a change made from an older revision, then removal.
@@ -1607,28 +1610,31 @@ test('full profile exposes optional lexical search and terminology without chang
     expect(response.status()).toBe(200);
     return (await response.json()) as {
       ok: boolean;
-      data: { proposal: { id: string; operations: Array<{ id: string }> }; entries: Array<{ id: string; surface: string }> };
+      data: { changeSet: { id: string }; entries: Array<{ id: string; surface: string }> };
     };
   };
-  const applyProposal = async ({ id, operations }: { id: string; operations: Array<{ id: string }> }) => {
-    const [operation] = operations;
-    assert.ok(operation);
-    const approval = await fixture.author.fetch(`${projectPath}/approvals`, {
-      method: 'POST',
-      headers: { Origin: origin },
-      data: { proposalId: id, operationIds: [operation.id] },
-    });
-    if (approval.status() !== 204) return approval.status();
-    return (await fixture.author.fetch(`${projectPath}/apply`, { method: 'POST', headers: { Origin: origin }, data: operation })).status();
+  const applyChangeSet = async ({ id }: { id: string }) => {
+    let response = await fixture.author.fetch(`${changeSetsPath}/${id}`);
+    expect(response.status()).toBe(200);
+    for (const step of ['approve', 'apply']) {
+      const { changeSet } = (await response.json()) as { changeSet: { version: number } };
+      response = await fixture.author.fetch(`${changeSetsPath}/${id}/${step}`, {
+        method: 'POST',
+        headers: { Origin: origin },
+        data: { expectedVersion: changeSet.version },
+      });
+      if (response.status() !== 200) break;
+    }
+    return response.status();
   };
   const first = await act('search.readings.propose', { surface: '佳苗', readings: ['かなえ'] });
   const concurrent = await act('search.readings.propose', { surface: '銀河', readings: ['ぎんが'] });
-  expect(await applyProposal(first.data.proposal)).toBe(201);
-  expect(await applyProposal(concurrent.data.proposal)).toBe(409);
+  expect(await applyChangeSet(first.data.changeSet)).toBe(200);
+  expect(await applyChangeSet(concurrent.data.changeSet)).toBe(409);
   const { entries } = (await act('search.readings.list', {})).data;
   expect(entries.map(entry => entry.surface)).toEqual(['佳苗']);
   const removal = await act('search.readings.remove', { id: entries[0]?.id });
-  expect(await applyProposal(removal.data.proposal)).toBe(201);
+  expect(await applyChangeSet(removal.data.changeSet)).toBe(200);
   expect((await act('search.readings.list', {})).data.entries).toEqual([]);
 
   const sourceBefore = (await readPersistedDocument(fixture.author, projectId, fixture.scene.document.id)).markdown;

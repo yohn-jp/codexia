@@ -9,6 +9,7 @@ import {
   type ModuleAction,
   type ModuleActionContext,
   type ModuleId,
+  moduleOperationEffects,
   type ProposalCreator,
   type ProposalEvidence,
   type SnapshotId,
@@ -212,9 +213,9 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
         const reference =
           source === 'mcp' && withCoauthorGrant
             ? await withCoauthorGrant((grant, mayApply) => {
+                const effects = moduleOperationEffects(input.operations);
                 const delegated =
-                  mayApply(input.operations) &&
-                  input.operations.every(operation => (COAUTHOR_EFFECTS as readonly string[]).includes(operation.effect));
+                  mayApply(effects) && effects.every(({ effect }) => (COAUTHOR_EFFECTS as readonly string[]).includes(effect));
                 if (!grant || !delegated) return register();
                 return register({
                   ...grant,

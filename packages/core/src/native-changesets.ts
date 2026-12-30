@@ -1011,6 +1011,8 @@ export class NativeChangeSets {
         const mapping = (current?.value as Partial<HierarchyPathMapping> | undefined) ?? paths;
         if (typeof mapping?.metadataPath !== 'string')
           fail(422, 'invalid_hierarchy_metadata', 'The hierarchy document has no Story attributes');
+        // The document row owns title and order; the record keeps only Story's own attributes.
+        const { title: _title, order: _order, ...attributes } = metadata;
         planned.push({
           type: 'story.hierarchy.save',
           command: {
@@ -1018,7 +1020,7 @@ export class NativeChangeSets {
             documentId,
             metadataPath: mapping.metadataPath,
             ...(typeof mapping.manuscriptPath === 'string' ? { manuscriptPath: mapping.manuscriptPath } : {}),
-            metadata,
+            metadata: attributes,
             expectedVersion: current?.version ?? null,
           },
         });
@@ -1095,6 +1097,7 @@ export class NativeChangeSets {
             const mappingId = JSON.stringify([PATHS, documentId]);
             writeSet.push({ resource: 'module_record', id: mappingId });
             if (attributes) {
+              const { title: _title, order: _order, ...own } = attributes as JsonObject;
               readSet.push({ resource: 'module_record', id: mappingId, expectedVersion: null });
               planned.push({
                 type: 'story.hierarchy.save',
@@ -1102,7 +1105,7 @@ export class NativeChangeSets {
                   projectId,
                   documentId,
                   ...paths,
-                  metadata: { ...(attributes as JsonObject), id: logicalId, title, order: placed },
+                  metadata: { ...own, id: logicalId },
                   expectedVersion: null,
                 },
               });
@@ -1136,7 +1139,7 @@ export class NativeChangeSets {
               if (
                 !story ||
                 (title !== undefined && (typeof title !== 'string' || !title.trim())) ||
-                (orderKey !== undefined && typeof orderKey !== 'string')
+                (orderKey !== undefined && (typeof orderKey !== 'string' || operation.effect !== 'structure'))
               )
                 fail(422, 'invalid_hierarchy_metadata', 'Hierarchy title and order require a Story change with text values');
               const document = await tx.getDocument(projectId, file.documentId as DocumentId);
