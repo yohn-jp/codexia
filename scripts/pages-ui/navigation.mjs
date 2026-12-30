@@ -100,13 +100,12 @@ function pathFromPage(pagePath, target) {
 
 function breadcrumbsFor(_pagePath, page) {
   if (page.id === 'overview') return [];
-  if (page.id === 'snapshot' || page.id === 'review') {
-    const type = page.id === 'snapshot' ? 'スナップショット' : 'レビュー資料';
+  if (page.id === 'snapshot') {
     return [
       { label: '概要', href: '' },
       { label: 'ソース監査', href: 'audit/' },
-      { label: type, href: `audit/` },
-      { label: page.id === 'snapshot' ? 'スナップショット詳細' : 'レビュー資料詳細', current: true },
+      { label: 'スナップショット', href: 'audit/' },
+      { label: 'スナップショット詳細', current: true },
     ];
   }
   return [
@@ -117,10 +116,10 @@ function breadcrumbsFor(_pagePath, page) {
 
 function renderShell(pagePath, page, skipTarget) {
   const renderItem = ([id, label, target]) => {
-    const current = page.id === id || ((page.id === 'snapshot' || page.id === 'review') && id === 'audit');
+    const current = page.id === id || (page.id === 'snapshot' && id === 'audit');
     const external = target.startsWith('https://');
     const href =
-      id === 'docs' && page.sha && !['snapshot', 'review'].includes(page.id)
+      id === 'docs' && page.sha && page.id !== 'snapshot'
         ? `https://github.com/yohn-jp/codexia/tree/${page.sha}/docs`
         : external
           ? target
@@ -139,10 +138,7 @@ function renderShell(pagePath, page, skipTarget) {
         : `<li><a href="${escapeHtml(pathFromPage(pagePath, item.href))}">${escapeHtml(item.label)}</a></li>`,
     )
     .join('');
-  const breadcrumb =
-    page.id === 'snapshot' || page.id === 'review'
-      ? `<nav class="cx-pages-breadcrumbs" aria-label="パンくず"><ol>${crumbs}</ol></nav>\n`
-      : '';
+  const breadcrumb = page.id === 'snapshot' ? `<nav class="cx-pages-breadcrumbs" aria-label="パンくず"><ol>${crumbs}</ol></nav>\n` : '';
   return (
     '<a class="cx-pages-skip" href="#' +
     escapeHtml(skipTarget) +
@@ -161,7 +157,7 @@ function renderShell(pagePath, page, skipTarget) {
 }
 
 function renderProvenance(page) {
-  const provenanceSha = page.id === 'snapshot' || page.id === 'review' ? '' : page.sha;
+  const provenanceSha = page.id === 'snapshot' ? '' : page.sha;
   return (
     '<footer class="cx-pages-provenance" aria-label="ページ情報"><span class="cx-pages-page-title">' +
     escapeHtml(page.title) +
@@ -247,36 +243,31 @@ async function readSourceSha(siteRoot, _pagePath, page) {
 
 async function findShaPages(siteRoot) {
   const pages = [];
-  for (const [directory, id, title, label] of [
-    ['snapshots', 'snapshot', 'ソーススナップショット', 'スナップショット'],
-    ['reviews', 'review', 'レビュー入力資料', 'レビュー資料'],
-  ]) {
-    let entries;
+  let entries;
+  try {
+    entries = await readdir(join(siteRoot, 'snapshots'), { withFileTypes: true });
+  } catch {
+    return pages;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !SHA.test(entry.name)) continue;
+    const pagePath = `snapshots/${entry.name}/index.html`;
     try {
-      entries = await readdir(join(siteRoot, directory), { withFileTypes: true });
+      const html = await readFile(join(siteRoot, pagePath), 'utf8');
+      if (/<html\b/i.test(html) && /<body\b/i.test(html))
+        pages.push([
+          pagePath,
+          {
+            id: 'snapshot',
+            title: 'ソーススナップショット',
+            section: 'スナップショット',
+            mode: 'スナップショット成果物',
+            source: 'スナップショット',
+            sha: entry.name,
+          },
+        ]);
     } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      if (!entry.isDirectory() || !SHA.test(entry.name)) continue;
-      const pagePath = `${directory}/${entry.name}/index.html`;
-      try {
-        const html = await readFile(join(siteRoot, pagePath), 'utf8');
-        if (/<html\b/i.test(html) && /<body\b/i.test(html))
-          pages.push([
-            pagePath,
-            {
-              id,
-              title,
-              section: label,
-              mode: id === 'snapshot' ? 'スナップショット成果物' : 'レビュー入力資料',
-              source: label,
-              sha: entry.name,
-            },
-          ]);
-      } catch {
-        /* Only existing generated HTML is a target. */
-      }
+      /* Only existing generated HTML is a target. */
     }
   }
   return pages;

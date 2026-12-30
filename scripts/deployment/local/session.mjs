@@ -210,7 +210,7 @@ const continuation = {
 };
 
 export function describePlan(plan, planSha256, { timeZone, interactive = false, resumePublication = false } = {}) {
-  const route = ROUTES[shapeKey(plan)];
+  const route = stageOf(plan);
   const blockers = plan.blockers.filter(code => code !== 'approval-required');
   const deferred = describeBlockers(deferredBackendReasons(plan));
   const changes = changesFor(plan, route);
@@ -419,7 +419,7 @@ function windowFor(route, deps, { persist }) {
 }
 
 function engineRequest({ route, plan, planSha256, release, observed, intent, window, deps, flags }) {
-  const shape = ROUTES[shapeKey(plan)];
+  const shape = stageOf(plan);
   const host = observed.host;
   // A held writer is deliberately stopped. The reviewed plan already bound
   // the journal's prior image to the certificate in the retained release record.

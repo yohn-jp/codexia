@@ -316,11 +316,9 @@ test('browser downloads full, manifest and scoped part bytes without navigating 
   const full = '{"files":{"app/src/a.ts":"source"}}';
   const part = '{"entries":[{"path":"app/src/a.ts","offset":0,"content":"source"}]}';
   const snapshotManifest = '{"files":[{"path":"app/src/a.ts"}]}';
-  const geminiMarkdown = '# OCR review input\nPACKET_ID: 123\nEND_OF_PACKET 123\n';
   const html = renderIndex({
     observedAt: 'now',
     branches: [{ branch: 'main', sha }],
-    reviews: { [sha]: { status: 'ready', published: 2 } },
     snapshots: {
       [sha]: {
         status: 'ready',
@@ -338,7 +336,6 @@ test('browser downloads full, manifest and scoped part bytes without navigating 
     [`${base}part-0001.json`, part],
     [`${base}manifest.json`, snapshotManifest],
     ['/manifest.json', '{"branches":[]}'],
-    [`/reviews/${sha}/gemini-review.md`, geminiMarkdown],
   ]);
   const server = createServer((req, res) => {
     if (req.url === '/') {
@@ -375,7 +372,6 @@ test('browser downloads full, manifest and scoped part bytes without navigating 
       assert.equal(page.url(), url);
     };
     await verify('全体JSONを保存', `codexia-${sha}-repomix.json`, full);
-    await verify('レビュー入力 · Markdown', `codexia-${sha}-review.md`, geminiMarkdown);
     await verify('マニフェストを保存', `codexia-${sha}-manifest.json`, snapshotManifest);
     await page.getByText('分割ファイルを保存 (1)', { exact: true }).click();
     await verify('frontend ·', `codexia-${sha}-part-0001.json`, part);

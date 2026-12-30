@@ -423,34 +423,6 @@ export function renderIndex(manifest, { base = '' } = {}) {
             '</ul></div></details>';
         }
       }
-      const review = manifest.reviews?.[branch.sha];
-      let reviewContent = '<p class="cx-pages-footnote">このブランチのレビュー資料はありません。</p>';
-      if (review && (review.status === 'ready' || review.status === 'partial')) {
-        const reviewState = statusBadge(review.status);
-        reviewContent =
-          '<div class="cx-pages-card-meta">' +
-          reviewState +
-          '<span>' +
-          review.published +
-          ' ソースファイル収録' +
-          (review.omitted ? ` · ${review.omitted} 件除外` : '') +
-          '</span></div>' +
-          '<div class="cx-pages-actions">' +
-          downloadLink(
-            `${base}reviews/${branch.sha}/`,
-            'gemini-review.md',
-            `codexia-${branch.sha}-review.md`,
-            `レビュー入力 · Markdown 1件 (${review.published} ソースファイル)${review.status === 'partial' ? ' · 一部収録' : ''}`,
-            'cx-pages-action cx-pages-action--primary',
-          ) +
-          '<a class="cx-pages-action" href="' +
-          escapeHtml(`${base}reviews/${branch.sha}/index.html`) +
-          '">収録範囲</a></div>';
-      } else if (review?.status === 'blocked') {
-        reviewContent = '<p class="cx-pages-footnote">このブランチのレビュー入力資料は利用できません。</p>';
-      } else if (review?.status === 'no-diff') {
-        reviewContent = '<p class="cx-pages-footnote">基準ブランチのため比較用資料は生成しません。</p>';
-      }
       const snapshotState = statusBadge(snap.status);
       const branchTitle =
         '<span class="cx-pages-branch-main"><strong>' +
@@ -471,10 +443,7 @@ export function renderIndex(manifest, { base = '' } = {}) {
         '<div class="cx-pages-branch-content"><section class="cx-pages-branch-section"><h2>ソーススナップショット</h2>' +
         snapshotActions +
         partLinks +
-        '</section>' +
-        '<section class="cx-pages-branch-section"><h2>レビュー入力資料</h2>' +
-        reviewContent +
-        '<p class="cx-pages-footnote">レビューの入力資料であり、AIレビューの結果ではありません。</p></section></div></details></li>'
+        '</section></div></details></li>'
       );
     })
     .join('\n');
@@ -502,7 +471,7 @@ export function renderIndex(manifest, { base = '' } = {}) {
         '</div>'
       : '';
   return (
-    '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia ソース監査</title></head><body><main><div class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>ソース監査</h1><p class="cx-pages-lede">ブランチのソース資料とレビュー入力資料を確認できます。</p><details class="cx-pages-disclosure"><summary>資料の取り扱い</summary><div class="cx-pages-disclosure-content"><p>ソースのレビュー用資料であり、リリース認定ではありません。履歴証拠と同梱のエージェントスキルは除外し、マニフェストに記録します。一部収録の資料には欠落があり、取得不可の資料は保存できません。観測後にブランチが更新される場合があります。</p></div></details><div class="cx-pages-meta"><span class="cx-pages-meta-label">観測日時</span><time datetime="' +
+    '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codexia ソース監査</title></head><body><main><div class="cx-pages-container cx-pages-main"><header class="cx-pages-hero"><h1>ソース監査</h1><p class="cx-pages-lede">mainのソーススナップショットを確認できます。</p><details class="cx-pages-disclosure"><summary>資料の取り扱い</summary><div class="cx-pages-disclosure-content"><p>ソースのレビュー用資料であり、リリース認定ではありません。履歴証拠と同梱のエージェントスキルは除外し、マニフェストに記録します。一部収録の資料には欠落があり、取得不可の資料は保存できません。観測後にブランチが更新される場合があります。</p></div></details><div class="cx-pages-meta"><span class="cx-pages-meta-label">観測日時</span><time datetime="' +
     escapeHtml(manifest.observedAt) +
     '">' +
     escapeHtml(manifest.observedAt) +

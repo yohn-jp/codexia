@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { inspectHtml } from '../shared/html-document.mjs';
-import { finalize, generate, verify } from './portal.mjs';
+import { generate, verify } from './portal.mjs';
 
 const origin = 'https://yohn-jp.github.io/codexia';
 const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -45,23 +45,10 @@ function fixture() {
     excluded: [],
     outputs: snapOutputs,
   };
-  const review = {
-    'gemini-review.md': 'Review input only.\n',
-    'gemini-diff.md': 'Diff input only.\n',
-    'preview.json': '{}\n',
-    'rules.json': '{}\n',
-    'index.md': 'Review index\n',
-    'index.html': `<!doctype html><html lang="en"><head><title>Review</title></head><body><a href="../../audit/#sha-${sha}">Return</a></body></html>\n`,
-  };
-  const reviewOutputs = records(review);
   mkdirSync(join(site, 'audit'), { recursive: true });
   mkdirSync(join(site, 'snapshots', sha), { recursive: true });
-  mkdirSync(join(site, 'reviews', sha), { recursive: true });
   put(join(site, 'snapshots', sha, 'manifest.json'), JSON.stringify(snapManifest));
   for (const [name, content] of Object.entries(snap)) put(join(site, 'snapshots', sha, name), content);
-  const reviewManifest = { schemaVersion: 1, status: 'ready', sourceSha: sha, published: 1, omitted: 0, outputs: reviewOutputs };
-  put(join(site, 'reviews', sha, 'manifest.json'), JSON.stringify(reviewManifest));
-  for (const [name, content] of Object.entries(review)) put(join(site, 'reviews', sha, name), content);
   put(
     join(site, 'manifest.json'),
     JSON.stringify({
@@ -69,7 +56,6 @@ function fixture() {
       observedAt: '2026-11-23T00:00:00Z',
       branches: [{ branch: 'main', sha }],
       snapshots: { [sha]: { status: 'ready', fileCount: 1, excludedCount: 0, outputs: snapOutputs } },
-      reviews: { [sha]: { status: 'ready', published: 1, omitted: 0 } },
     }),
   );
   put(
@@ -118,7 +104,7 @@ function cleanup(site) {
   rmSync(site, { recursive: true, force: true });
 }
 
-test('generates and verifies sitemap, SHA landing pages and review integrity after navigation finalization', () => {
+test('generates and verifies sitemap, SHA landing pages', () => {
   const site = fixture();
   try {
     mkdirSync(join(site, 'requirements', 'traceability'), { recursive: true });
@@ -132,7 +118,7 @@ test('generates and verifies sitemap, SHA landing pages and review integrity aft
     );
     const auditManifest = readFileSync(join(site, 'manifest.json'), 'utf8');
     const registry = generate(site, sha, origin);
-    assert.equal(registry.routes.length, 10);
+    assert.equal(registry.routes.length, 9);
     assert.equal(
       registry.routes.find(route => route.route === '/requirements/traceability/').generationStatus,
       'unavailable',
@@ -155,17 +141,10 @@ test('generates and verifies sitemap, SHA landing pages and review integrity aft
     assert.match(home, /監査マニフェストを見る/u);
     assert.match(home, new RegExp(`snapshots/${sha}/`, 'u'));
     assert.match(home, new RegExp(`href="snapshots/${sha}/repomix.json" download="codexia-${sha}-repomix.json">JSONを保存`, 'u'));
-    assert.match(home, new RegExp(`reviews/${sha}/index.html`, 'u'));
+    assert.doesNotMatch(home, /reviews\//u);
     assert.match(readFileSync(join(site, 'snapshots', sha, 'index.html'), 'utf8'), /download="codexia-[a-f0-9]{40}-repomix\.json"/u);
     assert.equal(readFileSync(join(site, 'manifest.json'), 'utf8'), auditManifest);
-    assert.deepEqual(verify(site, origin).routes, 10);
-    put(
-      join(site, 'reviews', sha, 'index.html'),
-      `${readFileSync(join(site, 'reviews', sha, 'index.html'), 'utf8')}<nav>Shared navigation</nav>`,
-    );
-    assert.throws(() => verify(site, origin), /Output (?:size|digest) mismatch/u);
-    assert.deepEqual(finalize(site, origin), { finalizedReviews: 1 });
-    assert.equal(verify(site, origin).routes, 10);
+    assert.deepEqual(verify(site, origin).routes, 9);
   } finally {
     cleanup(site);
   }
@@ -245,8 +224,11 @@ test('rejects top-level snapshot registry mismatch and undeclared SHA files or d
     assert.throws(() => verify(site, origin), /Snapshot output registries disagree/u);
     audit.snapshots[sha].outputs[0].bytes -= 1;
     put(auditPath, JSON.stringify(audit));
-    mkdirSync(join(site, 'reviews', sha, 'undeclared'), { recursive: true });
-    put(join(site, 'reviews', sha, 'undeclared', 'file.txt'), 'unexpected');
+    mkdirSync(join(site, 'reviews', sha), { recursive: true });
+    assert.throws(() => verify(site, origin), /Retired review artifact/u);
+    rmSync(join(site, 'reviews'), { recursive: true });
+    mkdirSync(join(site, 'snapshots', sha, 'undeclared'), { recursive: true });
+    put(join(site, 'snapshots', sha, 'undeclared', 'file.txt'), 'unexpected');
     assert.throws(() => verify(site, origin), /Undeclared output in SHA directory/u);
   } finally {
     cleanup(site);
@@ -284,32 +266,6 @@ test('rejects credential-like values and symlinked publication files', () => {
     unlinkSync(join(site, 'ci', 'leak.txt'));
     symlinkSync(join(site, 'manifest.json'), join(site, 'ci', 'redirect.json'));
     assert.throws(() => verify(site, origin), /Symlink in Pages artifact/u);
-  } finally {
-    cleanup(site);
-  }
-});
-
-test('review finalization rejects symlinked files before updating integrity metadata', () => {
-  const site = fixture();
-  try {
-    generate(site, sha, origin);
-    const folder = join(site, 'reviews', sha);
-    for (const [name, message] of [
-      ['manifest.json', /Review manifest is not a regular file/u],
-      ['index.html', /Review index is not a regular file/u],
-    ]) {
-      const path = join(folder, name);
-      const original = join(site, `${name}.original`);
-      renameSync(path, original);
-      const bytes = readFileSync(original);
-      symlinkSync(original, path);
-      assert.throws(() => finalize(site, origin), message);
-      assert.deepEqual(readFileSync(original), bytes);
-      unlinkSync(path);
-      renameSync(original, path);
-    }
-    assert.deepEqual(finalize(site, origin), { finalizedReviews: 1 });
-    assert.equal(verify(site, origin).routes, 10);
   } finally {
     cleanup(site);
   }
