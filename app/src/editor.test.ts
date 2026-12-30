@@ -196,7 +196,10 @@ test('font size input stays a draft until it is a whole number in range', () => 
 });
 
 test('deleting either half of an ellipsis pair leaves one character', () => {
-  for (const [from, userEvent] of [[2, 'delete.backward'], [1, 'delete.forward']] as const) {
+  for (const [from, userEvent] of [
+    [2, 'delete.backward'],
+    [1, 'delete.forward'],
+  ] as const) {
     const state = EditorState.create({ doc: '前……後', extensions: [ellipsisNormalizeExtension()] });
     const edit = state.update({ changes: { from, to: from + 1 }, userEvent });
     assert.equal(edit.newDoc.toString(), '前…後');
