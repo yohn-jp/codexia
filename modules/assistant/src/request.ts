@@ -225,7 +225,8 @@ export function mountRequest(
   };
 
   function captureSelection() {
-    selectedText = readEditor()?.selectedText ?? '';
+    // The saved body has no surrounding blank lines, so a select-all must still match it.
+    selectedText = (readEditor()?.selectedText ?? '').trim();
   }
 
   const abortDirect = (reason: string) => {
@@ -590,12 +591,9 @@ export function mountRequest(
     captureSelection();
     changed();
   });
-  listen(useSaved, 'change', render);
-  listen(includeSelection, 'change', () => {
-    externalText.textContent = '';
-    externalStatus.textContent = '';
-    render();
-  });
+  // Withdrawing either consent also discards a response still on its way.
+  listen(useSaved, 'change', changed);
+  listen(includeSelection, 'change', changed);
   listen(restore, 'click', () => {
     instruction.value = task.instruction;
     changed();

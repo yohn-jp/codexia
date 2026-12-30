@@ -1086,6 +1086,36 @@ test('AI request previews saved context and hands off without sending or applyin
   assert.match(prompts[0] ?? '', /continuation/u);
   expect((await readPersistedDocument(author, project.id, scene.document.id)).markdown).toBe(saved.markdown);
 
+  // Withdrawing consent while the request is being written leaves no passage behind.
+  const actionRoute = '**/actions/assistant.context.preview';
+  let release = () => {};
+  const released = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(actionRoute, async route => {
+    await released;
+    await route.continue();
+  });
+  await manuscriptEditor(page).press('ControlOrMeta+a');
+  await panel.getByRole('button', { name: '外部AI（MCP）', exact: true }).click();
+  await panel.getByRole('button', { name: '文章を推敲', exact: true }).click();
+  await panel.getByRole('button', { name: '選択範囲', exact: true }).click();
+  const include = panel.getByLabel('依頼文に選択範囲の本文を含める');
+  await include.check();
+  const held = page.waitForRequest(actionRoute);
+  await panel.getByRole('button', { name: '依頼文を作成' }).click();
+  await held;
+  await include.uncheck();
+  const answered = page.waitForResponse(actionRoute);
+  release();
+  await answered;
+  await expect(panel.getByRole('button', { name: '依頼文を作成' })).toBeEnabled();
+  await expect(panel.locator('pre').filter({ hasText: '選択範囲' })).toHaveCount(0);
+  await page.unroute(actionRoute);
+  await include.check();
+  await panel.getByRole('button', { name: '依頼文を作成' }).click();
+  await expect(panel.locator('pre').filter({ hasText: '対象は場面全体ではなく' })).toBeVisible();
+
   // A passage that exists only in the unsaved draft never reaches an external request.
   await page.route('**/api/v1/persistence/projects/*/documents/*', route =>
     route.request().method() === 'PATCH' ? route.abort('failed') : route.continue(),
@@ -1096,7 +1126,7 @@ test('AI request previews saved context and hands off without sending or applyin
   await panel.getByRole('button', { name: '文章を推敲', exact: true }).click();
   await panel.getByRole('button', { name: '選択範囲', exact: true }).click();
   await panel.getByLabel('保存済みの版で依頼する').check();
-  await panel.getByLabel('依頼文に選択範囲の本文を含める').check();
+  await include.check();
   await panel.getByRole('button', { name: '依頼文を作成' }).click();
   await expect(panel.getByText('選択範囲が保存済みの本文にありません。', { exact: false })).toBeVisible();
   await expect(panel.locator('pre').filter({ hasText: 'まだ保存していない一文' })).toHaveCount(0);
