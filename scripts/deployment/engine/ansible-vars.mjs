@@ -13,6 +13,12 @@ export function bootstrapAnsibleVariables({ admission, image, host, plan, candid
   assert.match(image ?? '', /^[^@\s]+@sha256:[a-f0-9]{64}$/u, 'The certified immutable Full image is required');
   const databaseApproved = Array.isArray(plan.requiredApprovals) && plan.requiredApprovals.includes('database-initialization');
   const overrides = {
+    // Bootstrap is split into fixed target operations (secrets/base/Auth) and the remaining Ansible host/owner stages.
+    // Keep these admitted flags with the concrete request so the phase runner can preserve their order and approval.
+    codexia_secrets_approved: true,
+    codexia_base_approved: true,
+    codexia_auth_runtime_approved: true,
+    codexia_managed_bootstrap_secrets: true,
     codexia_bootstrap_stages: admission.stages,
     codexia_bootstrap_host_id: host.hostId,
     codexia_bootstrap_secret_hashes: host.topology?.secretHashes ?? {},

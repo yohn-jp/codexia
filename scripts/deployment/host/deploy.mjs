@@ -391,7 +391,7 @@ export async function deployBackend(
   const settingsStat = await statOf(settingsFile);
   check(
     settingsStat?.isFile() && settingsStat.uid === user.uid && (settingsStat.mode & 0o777) === 0o600,
-    'Better Auth activation requires the private auth-runtime settings file; run the approved auth-runtime stage first.',
+    'Better Auth activation requires the private auth-runtime settings file; run the approved auth-runtime operation first.',
   );
   const settings = await readFile(settingsFile, 'utf8');
   const settingsSha256 = sha256(settings);

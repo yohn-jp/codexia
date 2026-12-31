@@ -39,7 +39,10 @@ STATEMENT: >>>
 | 対話・対象発見・承認・段階制御 | 一時的な Node.js Bootstrap | Git の採用済み契約と実観測。永続台帳なし |
 | Cloudflare 本人認証 | 公式 `cf` の Device Flow | 一時隔離プロファイル。OAuth 内部 token 抽出禁止 |
 | Cloudflare 資源の所望状態 | OpenTofu + `cloudflare/cloudflare` Provider | Git の HCL。OpenTofu State は実資源への管理上の対応記録 |
-| VM・OS・DB・secret・systemd/Quadlet の所望状態 | 既存 Ansible Role/Playbook | Git、VM の承認済み保護 secret |
+| VM・OS・systemd/Quadletの所望状態 | 既存Ansible Role/Playbook | Git、VM の承認済み保護 secret |
+| Podman secret の収束 | Node.js host program、Podman、既存managed-secret helper | Podman secret store と承認済み保護入力。既存値を保ち、暗黙rotationをしない |
+| Auth runtime の初期化 | Node.js host program、既存Auth DB helper、正規のAuth設定 | 専用DB role/schema、Podman secrets、所有者限定の非秘密runtime設定 |
+| OpenTofu State の資格とDB | Node.js host program、既存State file helper、正規SQL | 所有者限定PGPASSFILE・passphrase、専用DB/Role/Schema |
 | 製品原稿・Auth・運用データ | PostgreSQL 18 | アプリ専用 DB/Role/Schema |
 | OpenTofu の管理状態 | PostgreSQL 18 `pg` Backend | 同一クラスタの専用 DB/Role/Schema。アプリから不可視 |
 | 本番Frontend/Backend配備・Activation | 専用VMの共通配備処理（将来R8のActionsも同じ処理を起動） | 認定済み不変Full成果物、検証済み配備先identity、明示承認 |
@@ -85,7 +88,7 @@ STATEMENT: >>>
 
 **到達境界の証明。** `.deb` の実導入から外部Cloudflare認証が必須になる直前までの到達は、専用VMでの実導入で運用者が確認する。PRごとの導入検証・専用のCI jobは置かない。syntax-check・validate・mockだけを連続動作の代替とせず、安全停止をBootstrap全体の成功として扱わない。
 
-Podman、subuid/subgid検証、利用者unit、State、PostgreSQL、Quadlet、connectorはR4 Bootstrapの所有であり、事前準備は作らない。R4のAnsible host/secrets、Node.js PostgreSQL base operation、connectorは既存の一時的なroot権限lease内で実行する。運用者は `sudo codexia-bootstrap run` から一時の権限管理親プロセスを起動する。Node入口は従来どおりサービスアカウントで動く。親は既存Engineによる承認済みのAnsible `bootstrap` / `connector` またはNode.js base operation実行直前に限り、運用者本人の別の明示承認を得て、`visudo -cf` で検証した `NOTAFTER` 付きsudoers断片を原子的に付与する。有効期限の初期値は各実行について10分（600秒）、自動延長禁止。Ubuntu 26.04の既定sudoであるsudo-rsは `NOTAFTER` を未対応として拒否するため、特権起動境界（`sudo codexia-bootstrap run`）は、既定sudoがsudo-rsのとき、運用者の明示承認（既定Noの承認画面）がある場合に限り、original sudo（sudo.ws。未導入なら配布パッケージ `sudo` を導入）へ `update-alternatives --set sudo /usr/bin/sudo.ws` で切り替え、`sudo` と `visudo` が共にsudo.wsであることを検証する。sudo-rsは削除せず、承認がなければ何も変更せず停止する。親は既存断片の検査・回収をlock下で先に行い（回収は `visudo` を使わず、sudo-rsでも到達する）、新規付与の承認を求める前に既定sudoがsudo-rsでないことを再確認し、sudo-rsなら何も付与せず停止する。AnsibleまたはNode.js base operationの実行終了時は成功・失敗を問わず自動撤去し、包括sudoが利用できないことを検証する。親プロセスの終了時も撤去する。強制終了・電源断に対してはsudo自身の期限判定を用い、既に起動したroot処理を期限で強制終了できるとは扱わない。次回は確認済みの期限切れ断片のみ撤去し、未知または有効な断片が残る場合は停止する。期限超過・撤去不明では後続段階を実行しない。R4のPlan、認証、OpenTofu、R5以降には包括sudoを付与しない。常設の限定公開gate sudoersは対象外。通常の起動・読取り・R5以降でsudoersを作成・書換えしない。残存検査と検証出力は実際の変更と区別し、正常な構文検査の詳細は通常画面のノイズにしない。既存の期限付きsudoers付与を廃止または恒久化することは本契約では採用しない。親は固定の権限要求/撤去だけを扱い、配備エンジン・host lock・State lock・承認・実観測の契約を変更しない。導入済みパッケージが完全で、host.lock配下の導入が完了していなければ親プロセスを起動しない。親へのSIGINT/SIGTERM/SIGHUPは子へ専用の冪等な中断要求として渡し、既存の二段階強制終了カウントを誤って増やさない。`/run/codexia-bootstrap-sudo.lock` はsudoers断片の親プロセス間競合防止だけを所有し、配備排他を代替しない。sshd・authorized_keys・firewall・既存unit・データには触れない。導入は認定成果物の署名検証を代替せず、入口が署名済み製品配備Manifestを別に検証する。
+Podman、subuid/subgid検証、利用者unit、State、PostgreSQL、Quadlet、connectorはR4 Bootstrapの所有であり、事前準備は作らない。R4のAnsible host、Node.js PostgreSQL base operation、connectorは既存の一時的なroot権限lease内で実行し、Node.js secretsとauth-runtimeはrootlessのservice identityで実行する。運用者は `sudo codexia-bootstrap run` から一時の権限管理親プロセスを起動する。Node入口は従来どおりサービスアカウントで動く。親は既存Engineによる承認済みのAnsible `bootstrap` / `connector` またはNode.js base operation実行直前に限り、運用者本人の別の明示承認を得て、`visudo -cf` で検証した `NOTAFTER` 付きsudoers断片を原子的に付与する。有効期限の初期値は各実行について10分（600秒）、自動延長禁止。Ubuntu 26.04の既定sudoであるsudo-rsは `NOTAFTER` を未対応として拒否するため、特権起動境界（`sudo codexia-bootstrap run`）は、既定sudoがsudo-rsのとき、運用者の明示承認（既定Noの承認画面）がある場合に限り、original sudo（sudo.ws。未導入なら配布パッケージ `sudo` を導入）へ `update-alternatives --set sudo /usr/bin/sudo.ws` で切り替え、`sudo` と `visudo` が共にsudo.wsであることを検証する。sudo-rsは削除せず、承認がなければ何も変更せず停止する。親は既存断片の検査・回収をlock下で先に行い（回収は `visudo` を使わず、sudo-rsでも到達する）、新規付与の承認を求める前に既定sudoがsudo-rsでないことを再確認し、sudo-rsなら何も付与せず停止する。AnsibleまたはNode.js base operationの実行終了時は成功・失敗を問わず自動撤去し、包括sudoが利用できないことを検証する。親プロセスの終了時も撤去する。強制終了・電源断に対してはsudo自身の期限判定を用い、既に起動したroot処理を期限で強制終了できるとは扱わない。次回は確認済みの期限切れ断片のみ撤去し、未知または有効な断片が残る場合は停止する。期限超過・撤去不明では後続段階を実行しない。R4のPlan、認証、OpenTofu、R5以降には包括sudoを付与しない。常設の限定公開gate sudoersは対象外。通常の起動・読取り・R5以降でsudoersを作成・書換えしない。残存検査と検証出力は実際の変更と区別し、正常な構文検査の詳細は通常画面のノイズにしない。既存の期限付きsudoers付与を廃止または恒久化することは本契約では採用しない。親は固定の権限要求/撤去だけを扱い、配備エンジン・host lock・State lock・承認・実観測の契約を変更しない。導入済みパッケージが完全で、host.lock配下の導入が完了していなければ親プロセスを起動しない。親へのSIGINT/SIGTERM/SIGHUPは子へ専用の冪等な中断要求として渡し、既存の二段階強制終了カウントを誤って増やさない。`/run/codexia-bootstrap-sudo.lock` はsudoers断片の親プロセス間競合防止だけを所有し、配備排他を代替しない。sshd・authorized_keys・firewall・既存unit・データには触れない。導入は認定成果物の署名検証を代替せず、入口が署名済み製品配備Manifestを別に検証する。
 <<<
 
 [[/SECTION]]
@@ -137,7 +140,7 @@ TITLE: PostgreSQL pg Backendと暗号化
 [TEXT]
 MID: ad0f202611290000000000000000000d
 STATEMENT: >>>
-OpenTofu `pg` BackendはPostgreSQL 18の専用DB・Role・Schemaで利用する。既存Unix Socket上のSCRAM認証を用い、アプリroleからStateを読み書きできず、State roleから製品DBを読み書きできない。Ansible host/secretsとNode.js PostgreSQL base operationで専用資格とDBを準備する。TCP public listenerを追加しない。接続資格をHCL/plan/cache/logへ埋め込まず、安全な子プロセス環境で渡す。schema初期化、権限、advisory lock、接続断、再起動、並行apply、失敗時退避を検証する。
+OpenTofu `pg` BackendはPostgreSQL 18の専用DB・Role・Schemaで利用する。既存Unix Socket上のSCRAM認証を用い、アプリroleからStateを読み書きできず、State roleから製品DBを読み書きできない。Node.js PostgreSQL base operationで専用資格とDBを準備する。TCP public listenerを追加しない。接続資格をHCL/plan/cache/logへ埋め込まず、安全な子プロセス環境で渡す。schema初期化、権限、advisory lock、接続断、再起動、並行apply、失敗時退避を検証する。
 
 OpenTofu公式のState/Plan暗号化を採用し、鍵はDB外のVM上の所有者限定保護ファイルに置く。暗号化方式・取得経路は固定版で検証する。State、ローカル退避、provider cache、plan、CLI出力は機密扱いとし、共有履歴・CI artifactへ出さない。VM全損・鍵喪失時はStateを実資源から再構築する。アプリケーション復旧鍵の独立保管とは別とする。
 <<<
@@ -179,7 +182,7 @@ STATEMENT: >>>
 | 固定配布物 | `deploy/opentofu/supply/` | `manifest.json`（固定版・checksum・署名者・信頼根）と `trust/`（コミット済み公開鍵・Sigstore信頼根） |
 | 供給検証 | `scripts/infrastructure/opentofu/supply.mjs` | 取得・検証・ミラー配置（[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-supply, 供給と検証]） |
 | 計画審査 | `scripts/infrastructure/opentofu/plan-guard.mjs` | `tofu show -json` が出す計画の所有境界審査。承認・apply・State変更は行わない |
-| State DB・資格 | `scripts/deployment/host/base-runtime.mjs`・`deploy/postgres/provision-state-database.sql`・`state-backend-files.py` | 承認済みR4 bootstrap内でPostgreSQLを検証し、既存SQLと資格helperへ委譲する |
+| State DB・資格 | `scripts/deployment/host/base-runtime.mjs`・`state-backend.mjs`・`deploy/postgres/provision-state-database.sql`・`state-backend-files.py` | 承認済みR4 bootstrap内でPostgreSQLを検証し、既存SQLと資格helperへ委譲する |
 | 受入 | `scripts/verification/infrastructure/state-backend-acceptance.mjs` | 出荷物と共通配備エンジンのOpenTofu実行（`engine/tofu.mjs`・`engine/lock.mjs`）を実PostgreSQL 18と実OpenTofuで検証する |
 
 **入力（identity）。** `account_id`・`zone_id`・`repository_id`・`team_name`・`product_hostname`・`management_hostname`・`author_policy_id` は既定値を持たず、運用者が承認し認定sourceと照合した値だけをBootstrapが渡す。資源識別子・hostname・資格をHCLに複製しない。Worker routeは認定sourceの `deploy/cloudflare/ui-routes.json` を `contract_directory`（既定はリポジトリの正本）から読む。`service_token_purposes`（`ssh_bootstrap`・`ssh_production` の部分集合。既定は空）はActions復旧時にだけ指定する。`tunnel_name`・`worker_name`・`product_service`・`management_service` は既存の契約値を既定とする。
@@ -229,12 +232,12 @@ MID: ad0f2026112900000000000000000011
 STATEMENT: >>>
 1. 対象 VM・署名済み Bootstrap Release・GitHub repo/main SHA・host key・運用者権限・既存データ/owner/秘密の有無を観測し、R0/R1/R2/純新規を分類する。
 2. 公式 `cf` Device Flowで運用者を認証し、認定source/repo・Account/Zone・hostnameのidentityと変更意図を確認する。GitHub App・Environment・Actionsは要求しない。
-3. 専用 VM でAnsibleの `host → secrets` とNode.js PostgreSQL base operationを所望状態として**ローカルに**適用し、Podman・PostgreSQL 18 と State 専用 DB/Role を準備する。既存データ/secretは無断初期化・回転しない。
+3. 専用 VM でAnsible `host`、Node.js `secrets`、PostgreSQL base operation、承認済みNode.js `auth-runtime` を所望状態として**ローカルに**適用し、Podman・PostgreSQL 18 と State 専用 DB/Role、Auth role/schemaを準備する。owner setupのinstall intentがある場合は続けてAnsible `owner-setup` を実行するが、grantは発行しない。既存データ/secretは無断初期化・回転しない。
 4. State既存なら検査、欠損なら Cloudflare実資源を観測して import する。cf が発行した一時 Account API Token を OpenTofu に渡し、差分・対象・delete/replace を審査し、承認範囲内だけを apply/reobserve する。
 5. Tunnel connector tokenとローカル公開・観測に必要な資格を安全に準備する。Actions専用Access Service Token/SSH鍵・Environment登録は後続のR8 Actions復旧まで要求しない。
 6. 単一host `cloudflared` connector、製品Access/Tunnel経路と閉鎖された公開gateを検証する。独立SSHによる管理を維持する。将来のActions管理ingressは別hostname/Accessとし、製品API/DB/gateに依存させない。Tailscaleを復活させない。
-7. 認定済み不変Full Frontend archiveとFull Backend OCI digestを取得し、source、署名/認定、profile、API epoch、配備先identityを検証する。通常Workerへローカルから認定済み静的資産を配備してversion・routeを確認する。環境非依存のFrontend成果物を使用し、同一origin相対パスと検証済み実行時設定で公開origin・OAuth client/issuer/callbackを解決する。VM上で未認定ビルドしない。既存Ansible `auth-runtime` と `owner-setup` で同じFull imageのsetup-only APIを準備し、限定公開を確認する。
-8. 既存 `/console/setup` で本人が一回限り256-bit登録キーとPasskeyを登録する。Ansibleはownerを作成しない。既存ownerや復旧中は新規キーを発行しない。
+7. 認定済み不変Full Frontend archiveとFull Backend OCI digestを取得し、source、署名/認定、profile、API epoch、配備先identityを検証する。通常Workerへローカルから認定済み静的資産を配備してversion・routeを確認する。環境非依存のFrontend成果物を使用し、同一origin相対パスと検証済み実行時設定で公開origin・OAuth client/issuer/callbackを解決する。VM上で未認定ビルドしない。R4で準備したAuth runtimeを観測し、別承認のOwner setup operationでsetup-only APIを準備して限定公開を確認する。
+8. 既存 `/console/setup` で本人が一回限り256-bit登録キーとPasskeyを登録する。Ownerは自動作成しない。既存ownerや復旧中は新規キーを発行しない。
 9. activation preparationでowner/client/DB/identityを照合し公開gateを閉じる。VM上の共通PreflightとBackend handoff/配備を別承認で実行してR6を完了する。認定digest、host lock、互換性、readiness、公開・復旧条件を維持する。
 10. 一時管理tokenを失効し、結果を VERIFIED/UNKNOWN/FAILED/WAITING等で区別する。R6成功・ACTIVE後にOwnerが通常backup設定を行い、独立復元を運用受入する。初回R4–R6にはS3登録を義務化しない。
 
@@ -289,7 +292,7 @@ STATEMENT: >>>
 
 **Admission。** 不一致・欠損・改ざん・未認定は例外で安全停止し、副作用（観測・ロック取得・段階実行）より前に拒否する。mutable tagのBackend参照、認定digestと異なるFrontend archive、Full以外のFrontend、Backendと異なるAPI epoch、認定sourceと異なるFrontend identityを拒否する。`bootstrap` では署名済み製品配備Manifestを必須とし、欠損・検証器なし・認定source/リポジトリと一致しない主張を拒否する。検証済みFrontend archiveのバイト列はAdmission結果に複製として含まれ、公開経路へ渡される直前に認定digestと再照合され、archiveを読み出したファイルに含まれるidentityがAdmission済みidentityと一致しなければ拒否する。Worker versionへアップロードされるのはこのarchiveのファイルだけであり、R5・R8のどちらも直接のasset uploadでそのバイト列を渡す（リポジトリのローカル静的資産やwrangler設定のassets directoryは使わない）。作成したversionは公開制御ファイル（`_headers`・`_redirects`）のdigestが認定archiveと一致することを確認してから昇格する。Backendの認定sourceとFrontendの認定sourceは同一である必要はないが、各成分が保護mainの第一親履歴上にあり、その入力が後続のmainで置換されていないことは、信頼済みCIが判定して署名済み製品配備Manifestへ拘束した証拠で照合する。VM上のGit履歴は使わず、証拠のない組・無関係な組は拒否する。無関係なsourceの組は拒否する。VM上の製品ビルド、未認定成果物へのフォールバック、GitHub APIへの接続を必須としない。
 
-**排他の所有。** OpenTofu取引（観測→計画→審査→適用→再観測）、host-config段階（Ansible `host → secrets` とNode.js PostgreSQL base operation）、Frontend公開の各取引の全体をhost lockで保護する。`deploy` 段階は `lifecycle.mjs` が取引全体のhost lockを所有するため、エンジンは保持せず入れ子にしない。バックアップruntimeの段階はhost lockを内部で取得するためエンジン段階に含めない。ロックは子プロセスへ記述子9として継承されるので、tofuが `SIGKILL` されても孤児子プロセスが終了するまで他の実行は拒否される。エンジン保持中のAnsible段階が呼ぶ既存のhost lock取得箇所（公開gate閉鎖、`managed-bootstrap-secrets.py`、`reset-absent-app-database.py`、`provision-auth-database.sh`、`require-clean-api-target`）は、新しい開いたファイル記述で `flock` すると同一ファイルの保持者である親と衝突するため、エンジンが渡す保持者PID（`codexia_host_lock_holder_pid`）を `deploy/ansible/host-lock-held.py` で検証する（保持者がAnsibleの祖先で、記述子が当該inodeのロックを保持し、`/proc/locks` に排他ロックがある場合だけ継続）。保持者が示されない場合は従来どおり自らの `flock -xn` で取得し、検証失敗は取得失敗と同じく副作用なしで拒否する。順序は host lock → State lock。PostgreSQLの再起動でState lockが失われてもhost lockが拒否を続ける。共通配備エンジンはOpenTofuの段階を持たない。Cloudflareの収束は呼出し元がhost lockを取得し、独立した承認（`cloudflare-change`）の下でOpenTofu取引を実行する。
+**排他の所有。** OpenTofu取引（観測→計画→審査→適用→再観測）、host-config段階（Ansible `host`、Node.js secrets・PostgreSQL base・auth-runtime、必要なAnsible `owner-setup`）、Frontend公開の各取引の全体をhost lockで保護する。`deploy` 段階は `lifecycle.mjs` が取引全体のhost lockを所有するため、エンジンは保持せず入れ子にしない。バックアップruntimeの段階はhost lockを内部で取得するためエンジン段階に含めない。ロックは子プロセスへ記述子9として継承されるので、tofuが `SIGKILL` されても孤児子プロセスが終了するまで他の実行は拒否される。エンジン保持中のNode.js host operationとAnsible段階が呼ぶ既存のhost lock取得箇所（公開gate閉鎖、`managed-bootstrap-secrets.py`、`reset-absent-app-database.py`、`provision-auth-database.sh`、`require-clean-api-target`）は、新しい開いたファイル記述で `flock` すると同一ファイルの保持者である親と衝突するため、エンジンが渡す保持者PID（`codexia_host_lock_holder_pid`）を `deploy/ansible/host-lock-held.py` で検証する（保持者が呼出し元の祖先で、記述子が当該inodeのロックを保持し、`/proc/locks` に排他ロックがある場合だけ継続）。保持者が示されない場合は従来どおり自らの `flock -xn` で取得し、検証失敗は取得失敗と同じく副作用なしで拒否する。順序は host lock → State lock。PostgreSQLの再起動でState lockが失われてもhost lockが拒否を続ける。共通配備エンジンはOpenTofuの段階を持たない。Cloudflareの収束は呼出し元がhost lockを取得し、独立した承認（`cloudflare-change`）の下でOpenTofu取引を実行する。
 
 **OpenTofu取引。** 取引はhost lockを保持した呼出し元から始まる。呼出し元は承認済みのAccount/Zoneと、実資源の観測器を渡す。観測器は取引内でhost lock保持中に呼ばれ、独立した観測証拠（`existing`: 資源アドレス→実ID、`absent`: 不在を観測したアドレス）を返す。HCLの `account_id`・`zone_id` は承認済みAccount/Zoneからエンジンが導出し、異なる値の指定を拒否する。保存Planの変数値も承認済みの値と一致することを確認する。観測のAccount/Zoneが承認と異なる、同じ資源が存在と不在の両方に現れる、Stateに記録された資源が観測した実IDと異なる・未観測である、観測した実資源がStateにない（importが先に必要）場合は停止する。createは不在を観測したアドレスにだけ許可する。`errored.tfstate` の存在・State資格の所有者とmodeを検査し、`init -lockfile=readonly`、State読取り（DB欠損・鍵欠損・復号不能は停止）、保存Plan、`plan-guard`（資源アドレス単位の create・update・rotate・delete 承認）を経て、**同じ保存Plan** だけをapplyし、再planが差分なしであることを確認する。承認のないcreate・置換・契約外資源・Secret rotationは適用前に停止する。配布HCL・provider lockは署名済みパッケージを参照し、OpenTofuの作業ディレクトリはサービスアカウント専用の永続ディレクトリとする。Stateの書込み失敗で生じた暗号化退避は1個だけ保持する。planは退避を変更しない。runは公開経路の観測より前にhost lock下でState DB・作業ディレクトリ・対象Account/Zone・実資源IDを照合し、別の明示承認を求める。同一lineageの退避が新しい場合にのみ強制なしでpushする。失敗・中断・応答不明はremoteを再読取りし、内容全体の一致とserial（同一、またはpg backendによる1回の加算）を確認できれば再pushせず退避だけを解除する。それを超えるserial・別内容・未確認では退避を保持し、安全停止する。再開後のCloudflare変更には別の観測と承認が必要である。実Cloudflareの観測そのもの（観測器）は呼出し元が提供し、実環境での実測は別の所有範囲である。
 
@@ -297,7 +300,7 @@ STATEMENT: >>>
 
 **既存Tunnelの採用と中断再開。** 宣言したTunnelが既に存在しStateが未準備でも、観測はread tokenだけでWorker配備を確認できる。導入が未完了でFrontendが確実に不在なら通常のFrontend不在として、承認済みR4がホスト準備とCloudflare資源の採用・構成を先に行う。環境診断は、State資格が未作成か作成順の途中（passphraseのみ）で、Stateディレクトリが無いか `host.lock` 等の初回記録（Secret識別子の記録、State取込みの準備記録を含む）のみを含む場合を初回R4の中断（再開可能、`PENDING`）とみなす。取引journalやrelease記録などStateの内容が残るのに資格・socketが失われた状態は、紛失・異常として停止し、無断で再作成しない。
 
-**段階間の接続契約。** (1) Ansible段階の一覧は `engine/phases.mjs` の `SITE_STAGES`（`site.yml` が受理する一覧と同一であることをテストで固定）を局所inventoryも共有し、`connector` を含む。(2) R4の `bootstrap` 段階は、承認済み厳密Planが `database-initialization` を含むときだけ `codexia_database_initialization_approved`（再開時は `codexia_auth_continuation_approved`）を真にし、`codexia_auth_bootstrap_image` はAdmissionが検証した認定Full imageから導出する（`prepare-production-bootstrap.py` と同じ意味）。(3) エンジンがhost lockを保持している間は、Ansible配下の `owner-setup.sh`、`provision-auth-database.sh` の保持済み検証、対象VMのプログラムが起動する `preflight-observe.py`（観測の共有ロックと保持確認）も保持者PIDを `host-lock-held.py` で検証し、再 `flock` しない。観測は保持中のみ保持者を宣言する。(4) 観測ポートは取引が保持するlockを再利用し（再取得しない）、State資格かsocketが未準備ならState outputを読まない。(5) R5はFrontend初回公開と、認定Frontendの稼働を確認した後の `owner-setup` に分かれる。後者は承認済みPlan・Secret identity・checkpoint・認定OAuth契約で `prepare-owner-activation.yml` の `owner-setup` を実行し、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。完了は秘密を含まないgrant bindingと引渡し結果で確認する。(6) 配備時にBackendの認定証拠を保護された配備記録に保存する。R8では稼働中のimageと証拠を自動で照合し、運用者に旧Releaseの退避や指定を求めない。認定を確認できない場合は停止する。(7) doctorは、PostgreSQL起動後・State資格作成前の中断（socketあり、資格なし、State dirは `host.lock` のみ）も再開可能（`PENDING`）として扱い、State内容が残る場合は停止する。
+**段階間の接続契約。** (1) Ansible段階の一覧は `engine/phases.mjs` の `SITE_STAGES`（`site.yml` が受理する一覧と同一であることをテストで固定）を局所inventoryも共有し、`connector` を含む。(2) R4の `bootstrap` 段階は、承認済み厳密Planが `database-initialization` を含むときだけ `codexia_database_initialization_approved`（再開時は `codexia_auth_continuation_approved`）を真にし、`codexia_auth_bootstrap_image` はAdmissionが検証した認定Full imageから導出する（`prepare-production-bootstrap.py` と同じ意味）。(3) エンジンがhost lockを保持している間は、Ansible配下の `owner-setup.sh`、`provision-auth-database.sh` の保持済み検証、対象VMのプログラムが起動する `preflight-observe.py`（観測の共有ロックと保持確認）も保持者PIDを `host-lock-held.py` で検証し、再 `flock` しない。観測は保持中のみ保持者を宣言する。(4) 観測ポートは取引が保持するlockを再利用し（再取得しない）、State資格かsocketが未準備ならState outputを読まない。(5) R5はFrontend初回公開と、認定Frontendの稼働を確認した後の `owner-setup` に分かれる。後者は承認済みPlan・Secret identity・checkpoint・認定OAuth契約で `prepare-owner-activation.yml` の `owner-setup` を実行し、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。完了は秘密を含まないgrant bindingと引渡し結果で確認する。(6) 配備時にBackendの認定証拠を保護された配備記録に保存する。R8では稼働中のimageと証拠を自動で照合し、運用者に旧Releaseの退避や指定を求めない。認定を確認できない場合は停止する。(7) doctorは、PostgreSQL起動後・Node.js State credential作成前の中断（socketあり、資格なし、State dirは `host.lock` のみ）も再開可能（`PENDING`）として扱い、State内容が残る場合は停止する。
 
 **Owner登録の承認拘束。** R5の承認は、実観測に基づくPlanのdigestと、対象VM・配備が一致すると確認できた管理端末の操作に拘束する。R5はFrontend初回公開後の再観測・独立承認を経て既存の `prepare-owner-activation.yml` を起動する。共通engine・route判定・inventory/extra-vars・引渡し結果の判定を統合テストで確認し、実Cloudflare・実VMで別に受け入れる。R5のFrontend公開は、認定版が配信されていない場合（不在または互換の旧版）に行う。Owner登録済み（A=unprepared）でも同じ別承認で実行し、grantは発行しない。公開後は再観測し、登録済みなら有効化準備へ進む。API互換性があることは認定版への収束とみなさない。
 
@@ -324,7 +327,7 @@ TITLE: ローカルBootstrap入口の実装契約
 [TEXT]
 MID: ad0f2026120300000000000000000002
 STATEMENT: >>>
-正規の入口は `scripts/deployment/local/bootstrap.mjs`（`doctor`・`plan`・`run`）であり、専用VM上で非root運用者が起動する一時プロセスである。入口は対話と制御だけを所有し、配備の判定・排他・段階遷移は共通配備エンジン、Cloudflare資源はOpenTofu、host/secrets/auth-runtime等は既存Ansible、PostgreSQL/State/API gate基盤は固定Node.js base operationに委ねる。base operationはQuadlet・systemd・Podmanと既存SQL/helperを使い、独自のCloudflare CRUD・State管理・DB migration機構・ロック・retryを持たない。
+正規の入口は `scripts/deployment/local/bootstrap.mjs`（`doctor`・`plan`・`run`）であり、専用VM上で非root運用者が起動する一時プロセスである。入口は対話と制御だけを所有し、配備の判定・排他・段階遷移は共通配備エンジン、Cloudflare資源はOpenTofu、host・connector・owner-setup等は既存Ansible、secretsとauth-runtimeは固定Node.js host operation、PostgreSQL/State/API gate基盤は固定Node.js base operationに委ねる。base operationはQuadlet・systemd・Podmanと既存SQL/helperを使い、独自のCloudflare CRUD・State管理・DB migration機構・ロック・retryを持たない。
 
 | 責務 | 配置 | 契約 |
 | --- | --- | --- |
@@ -339,7 +342,7 @@ STATEMENT: >>>
 
 **Release取得の契約。** 公開リポジトリのRelease取得は認証不要の公式GitHub HTTPS経路を通常経路とする。タグ・対象repo・不変Release・Draft/prereleaseの拒否・4成果物の取得を公式metadataと照合し、既存の署名、認定、digestの検証へ渡す。HTTPエラー、取得不能、不変性未確認、資産不足、署名不適合を区別する。リダイレクト先・サイズ・timeoutを制限し、認証資格を外部へ転送しない。認証が必要な非公開リポジトリまたは事前取得済み成果物は既存の認可済み取得経路または `--release-dir` を使う。取得経路の変更は検証の省略を許さない。`gh` は署名検証等の必要な責務を維持し、公開Release取得のためだけのログインを要求しない。
 
-各段階は新しい実観測から作った別のPlanとdigestに拘束する。初回導入は、対話runの一回の実行と一回のCloudflare認証で、R4から通常稼働と外部MCP公開の確認まで進む。段階の境界とOwner本人登録を理由に終了・再認証を要求しない。Owner本人登録はrunを維持したまま完了の確認を待つ。確認しなければ終了し、次のrunが登録待ちから再開する。待機中に期限が近づいた一時Tokenは失効を確認して発行し直す。cf認証が失効した場合は同じrunで公式の本人認証を求める。明示取消、阻害条件、再認証の拒否では安全停止し再開する。非対話runの単一段階契約は維持する。**対話runの承認。** 各段階は独立して明示承認する。既存の `--auto-approve` 指定時の承認範囲を維持し、R5、Owner登録完了、外部MCP公開、保護修復・認証設定などの手動承認は残す。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。**R4の実行順序（新規VMで成立する依存順・2026-12-03運用者承認済み）。** (1) host・secrets・base: Host設定、秘密、PostgreSQL 18、State用DB・role・暗号資格まで（公開connectorの検証だけを `codexia_connector_deferred` で後段へ送る。閉じた公開gateは従来どおりこの段で配置する）。(2) Cloudflare収束: State DBが存在する状態で、承認済みのCloudflare HCL（OpenTofu）。(3) connector: 承認済みStateのoutput（`tunnel_token`）だけを0600の一時ファイル経由でAnsible `connector` 段階へ渡し、固定版cloudflaredと正規unitを配置・起動し、readinessと公開経路を検証する。各段はhost lockの下で別取引とし、host lock → State lockの順を守る。host観測は (1) 完了時点で `topology.hostReadyExceptConnector` を示し、エンジンのR4は connector 以外が収束していればhost-config段を完了とみなす（R5以降はconnectorを含む `H=ready` を厳密に要求する）。中断後の再実行は実観測から始まり、収束済みの段（Ansible・Cloudflare）は再実行されない。
+各段階は新しい実観測から作った別のPlanとdigestに拘束する。初回導入は、対話runの一回の実行と一回のCloudflare認証で、R4から通常稼働と外部MCP公開の確認まで進む。段階の境界とOwner本人登録を理由に終了・再認証を要求しない。Owner本人登録はrunを維持したまま完了の確認を待つ。確認しなければ終了し、次のrunが登録待ちから再開する。待機中に期限が近づいた一時Tokenは失効を確認して発行し直す。cf認証が失効した場合は同じrunで公式の本人認証を求める。明示取消、阻害条件、再認証の拒否では安全停止し再開する。非対話runの単一段階契約は維持する。**対話runの承認。** 各段階は独立して明示承認する。既存の `--auto-approve` 指定時の承認範囲を維持し、R5、Owner登録完了、外部MCP公開、保護修復・認証設定などの手動承認は残す。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。**R4の実行順序（新規VMで成立する依存順・2026-12-03運用者承認済み）。** (1) host・secrets・base: Host設定、Node.js secrets、PostgreSQL 18、State用DB・role・暗号資格、承認済みAuth runtimeまで（公開connectorの検証だけを `codexia_connector_deferred` で後段へ送る。閉じた公開gateは従来どおりこの段で配置する）。(2) Cloudflare収束: State DBが存在する状態で、承認済みのCloudflare HCL（OpenTofu）。(3) connector: 承認済みStateのoutput（`tunnel_token`）だけを0600の一時ファイル経由でAnsible `connector` 段階へ渡し、固定版cloudflaredと正規unitを配置・起動し、readinessと公開経路を検証する。各段はhost lockの下で別取引とし、host lock → State lockの順を守る。host観測は (1) 完了時点で `topology.hostReadyExceptConnector` を示し、エンジンのR4は connector 以外が収束していればhost-config段を完了とみなす（R5以降はconnectorを含む `H=ready` を厳密に要求する）。中断後の再実行は実観測から始まり、収束済みの段（Ansible・Cloudflare）は再実行されない。
 
 **Cloudflare承認の拘束。** `cloudflare-adopt`（既存資源のState取込み）の承認は対象Account/Zoneとholdした時点のState・観測から導出した取込みリスト（アドレスとimport ID）のdigestに、`cloudflare-change`（apply）の承認は対象・観測した実資源・具体的な差分（秘密値は伏せる）を含む保存Planのdigest（`planDigest`）に拘束する。digestはhost lockの下で同じ保存Planから再計算し、承認時と異なれば何も適用せず停止する。digestはlock下の保存Planからしか得られないため、この2つの承認はhost lockを保持したまま問い合わせる（拒否・不一致では何も変更せずlockを解放する）。
 
@@ -371,7 +374,7 @@ MID: 19176d70877c472e5dafc3416df97daa
 STATEMENT: >>>
 Node.js/TypeScript Bootstrap を対象 VM の SSH セッションから一時プロセスとして起動する。環境の観測、認定 Release の検証、運用者が承認した対象の確認、Cloudflare の実観測、Plan の提示、単一段階の承認、共通 Deployment Engine による実行、本人登録の案内を一連の対話として行う。人間が入力名・ID・Run ID・公開鍵・Token を複数の管理画面の間で転記する運用を通常経路にしない。人間に残す操作は、外部アカウントの認証・委任、権限や対象の選択、明示的な変更承認、Owner の本人 Passkey 登録、必要な独立復旧受入に限定する。外部 API が値の取得を許さない場合の限定的な初期資格情報入力は許容する。
 
-Bootstrap の実行主体は対象 VM に対し独立に認証済みの配備運用者である。Bootstrap は root として常時動作せず、常駐しない。Codexia の初回 host/secrets/auth-runtime、PostgreSQL base operation、DB の初期化、Quadlet、connector の構成は専用VM上でBootstrapがAnsibleと固定Node.jsプログラムをローカル実行して収束し、Cloudflare 固有資源は公式cfで認証・短寿命Tokenを発行してOpenTofuが構築・収束させる。初回の R4〜R6 は VM ローカルのみで実行し、GitHub Actions・GitHub App・Environment Secrets・Actions用SSHを前提としない。R8 もローカルを優先し、後続の Actions は同じ配備処理を起動する。通常配備の Actions 経路（GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet）は Bootstrap を必要としない。採用済み目標と移行の停止条件は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] に従う。
+Bootstrap の実行主体は対象 VM に対し独立に認証済みの配備運用者である。Bootstrap は root として常時動作せず、常駐しない。Codexia の初回 host、secrets、PostgreSQL base operation、auth-runtime、DB の初期化、Quadlet、connector の構成は専用VM上でBootstrapがAnsibleと固定Node.jsプログラムをローカル実行して収束し、Cloudflare 固有資源は公式cfで認証・短寿命Tokenを発行してOpenTofuが構築・収束させる。初回の R4〜R6 は VM ローカルのみで実行し、GitHub Actions・GitHub App・Environment Secrets・Actions用SSHを前提としない。R8 もローカルを優先し、後続の Actions は同じ配備処理を起動する。通常配備の Actions 経路（GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet）は Bootstrap を必要としない。採用済み目標と移行の停止条件は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] に従う。
 
 Bootstrap を常駐 agent、self-hosted runner、独自 scheduler、pull updater、Ansible/SSH や汎用 IaC エンジンの代替実装、バックアップ・復元エンジンにしてはならない。第二の API/DB/運用台帳、設定同期用 Workflow、独自の認定機構は作らない。外部入力の登録は既存配備制御面に対する一時的な操作である。通常の Web Console と MCP にこれらの権限を付与しない。
 
@@ -380,8 +383,8 @@ Bootstrap を常駐 agent、self-hosted runner、独自 scheduler、pull updater
 | オペレーター端末 | 最初の SSH 接続と host identity の確認、外部サービスのブラウザー認証・承認、Owner 本人の登録 |
 | 対象 VM の Bootstrap | 環境確認、認定 Release の検証、実観測、Plan 提示、段階別の承認、共通 Deployment Engine の起動、結果の照合、再開 |
 | 共通 Deployment Engine | 判定・排他（host lock → State lock）・段階遷移・承認の再検証・checkpoint |
-| Ansible | VM host/secrets/auth-runtime、connector、host lock、トランザクション |
-| Node.js base operation / systemd / Quadlet | PostgreSQL、State backend、閉鎖API gate |
+| Ansible | VM host、connector、Owner setup、backup runtime |
+| Node.js host operations / systemd / Quadlet | Podman secrets、PostgreSQL、State backend、閉鎖API gate、Auth runtime |
 | OpenTofu（公式 cf の短寿命 Token） | Codexia 固有の DNS、単一 Tunnel ingress、Access、空 Worker/route の所望状態。共有資源と既存 release を管理しない |
 | GitHub Actions（後続 R8） | exact-source 認定、release/配備制御。初回 R4〜R6 の前提ではない |
 | PostgreSQL / Better Auth / Web Console | アプリケーション状態、本人登録・認証、稼働後の操作 |
@@ -393,7 +396,7 @@ flowchart TD
     C --> D["環境確認・認定 Release 検証・対象確認"]
     D --> T["公式 cf Device Flow → 観測用 Account API Token・実観測"]
     T --> P["R4: Plan と段階承認"]
-    P --> A["共通 Engine / host lock: Ansible host → secrets → Node base-runtime（pg State DB・role・閉鎖gate）"]
+    P --> A["共通 Engine / host lock: Ansible host → Node secrets → Node base-runtime（pg State DB・role・閉鎖gate）→ Node auth-runtime → Ansible owner-setup"]
     A --> F["共通 Engine / host lock → State lock: 承認付き import / plan / apply"]
     F --> V["共通 Engine / host lock: Ansible connector・readiness・実観測"]
     V --> W["再観測: R5 認定 Frontend 初回公開"]

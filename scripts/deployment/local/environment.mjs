@@ -303,7 +303,7 @@ export async function checkEnvironment({
     unknownError('repository.contract', error, PREPARE_HOST_REMEDY);
   }
 
-  // 6. State credentials (owner-only files written by the PostgreSQL base operation). Missing means R4 has not converged.
+  // 6. State credentials (owner-only files written by the PostgreSQL base operation). Missing means host → secrets → base is not converged.
   try {
     assertStateCredentials(serviceHome);
     add('state.credentials', 'OK', 'State 資格ファイルは所有者限定で存在します。');
@@ -315,7 +315,9 @@ export async function checkEnvironment({
       unknown
         ? `State 資格を確認できませんでした: ${error.message}`
         : `State 資格が未準備、または所有者・modeが不正です（host→secrets→base 未収束の可能性）。`,
-      unknown ? 'サービスホームの権限を確認してください。' : '承認済みR4でAnsible host/secretsとPostgreSQL base operationを順に収束させてください。',
+      unknown
+        ? 'サービスホームの権限を確認してください。'
+        : '承認済みR4でhost → secrets → base（PostgreSQL base operation）を順に収束させてください。',
     );
     // Only positively absent files mark the initial run; an unreadable or unsafe one is not evidence of it. The base operation writes the
     // passphrase before the PGPASSFILE, so a PGPASSFILE alone is a lost passphrase and is never completed with a new one.

@@ -40,7 +40,22 @@ runtime_psql() {
   { cat "$password_file"; printf '\n'; cat; } | podman exec -i codexia-db sh -ec 'IFS= read -r PGPASSWORD || exit 72; export PGPASSWORD; exec psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U codexia_auth_runtime -d codexia'
 }
 apply_stage() {
-  ANSIBLE_LOCAL_TEMP="$tmp/ansible-local" "${ANSIBLE_PLAYBOOK:-ansible-playbook}" -i "$tmp/auth-inventory.yml" "$repo_root/deploy/ansible/site.yml"
+  node --input-type=module - "$service_user" "$service_home" "$service_uid" "$repo_root" "$tmp/auth-request.json" <<'NODE'
+import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+const [user, home, uid, root, requestFile] = process.argv.slice(2);
+const request = fs.readFileSync(requestFile);
+const result = spawnSync('sudo', ['-u', user, 'env', `HOME=${home}`, `XDG_CONFIG_HOME=${home}/.config`,
+  `XDG_DATA_HOME=${home}/.local/share`, `XDG_STATE_HOME=${home}/.local/state`, `XDG_RUNTIME_DIR=/run/user/${uid}`,
+  `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus`, 'GITHUB_ACTIONS=true',
+  'CODEXIA_DISPOSABLE_HOST=base-integration', 'node', path.join(root, 'scripts/deployment/host/main.mjs'), 'auth-runtime'], {
+    input: request, encoding: 'utf8',
+  });
+if (result.stdout) process.stdout.write(result.stdout);
+if (result.stderr) process.stderr.write(result.stderr);
+process.exit(result.status ?? 1);
+NODE
 }
 
 for name in "${secret_names[@]}"; do
@@ -58,7 +73,7 @@ SQL
 test "$auth_state" = 'false|false'
 
 # Auth runtime inspection uses the current Full candidate to inspect the application catalog. Build that candidate
-# from this exact checkout and pass its immutable local image ID into the Ansible fixture.
+# from this exact checkout and pass its immutable local image ID into the Node host operation.
 rc=0; podman image exists "$auth_fixture_image_tag" || rc=$?
 test "$rc" = 1
 backend_version=$(node "$repo_root/scripts/release/components/version.mjs" backend)
@@ -86,38 +101,41 @@ for path in "$tmp/database-url" "$tmp/runtime-password" "$tmp/auth-secret" "$tmp
   test "$(stat -c '%u' "$path")" = "$(id -u)"
 done
 
-cat > "$tmp/auth-inventory.yml" <<YAML
-all:
-  children:
-    codexia:
-      hosts:
-        localhost:
-          ansible_connection: local
-          ansible_python_interpreter: /usr/bin/python3
-      vars:
-        codexia_stage: auth-runtime
-        codexia_auth_runtime_approved: false
-        codexia_service_user: $service_user
-        codexia_service_group: $service_group
-        codexia_service_uid: $service_uid
-        codexia_service_home: "$service_home"
-        codexia_auth_bootstrap_image: "$auth_fixture_image_id"
-        codexia_auth_database_url_file: "$tmp/database-url"
-        codexia_auth_secret_file: "$tmp/auth-secret"
-        codexia_oauth_introspection_client_secret_file: "$tmp/introspection-secret"
-        codexia_public_origin: https://codexia.example.invalid
-        codexia_oauth_introspection_client_id: codexia-resource-server
-        codexia_oauth_owner_subject: fixture-provider|stable-owner-subject
-        codexia_oauth_owner_client_ids: codexia-ios
-        codexia_api_audience: https://codexia.example.invalid/api
-YAML
+write_request() {
+  node --input-type=module - "$tmp/auth-request.json" "$tmp/database-url" "$tmp/auth-secret" "$tmp/introspection-secret" "$auth_fixture_image_id" "$1" "$2" <<'NODE'
+import fs from 'node:fs';
+const [destination, databaseUrl, authSecret, introspectionSecret, image, approved, legacyOidc] = process.argv.slice(2);
+const request = {
+  target: { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 },
+  variables: {
+    codexia_auth_runtime_approved: approved === 'true',
+    codexia_managed_bootstrap_secrets: false,
+    codexia_auth_bootstrap_image: image,
+    codexia_database_initialization_approved: false,
+    codexia_public_origin: 'https://codexia.example.invalid',
+    codexia_oauth_introspection_client_id: 'codexia-resource-server',
+    codexia_oauth_owner_subject: 'fixture-provider|stable-owner-subject',
+    codexia_oauth_owner_client_ids: 'codexia-ios',
+    codexia_api_audience: 'https://codexia.example.invalid/api',
+    ...(legacyOidc === 'true' ? { codexia_oidc_issuer: 'https://idp.example.invalid/oidc' } : {}),
+  },
+  inputs: {
+    'codexia-auth-database-url': fs.readFileSync(databaseUrl, 'utf8'),
+    'codexia-auth-secret': fs.readFileSync(authSecret, 'utf8'),
+    'codexia-oauth-introspection-client-secret': fs.readFileSync(introspectionSecret, 'utf8'),
+  },
+};
+fs.writeFileSync(destination, JSON.stringify(request), { mode: 0o600 });
+NODE
+}
 
 # False approval must fail before creating Podman secrets or PostgreSQL state.
+write_request false false
 if apply_stage > "$tmp/approval-denied.log" 2>&1; then
   echo 'Auth runtime stage ignored its explicit approval gate' >&2
   exit 1
 fi
-if ! grep -q 'Better Auth provisioning requires explicit approval' "$tmp/approval-denied.log"; then
+if ! grep -q 'Auth runtime requires explicit approval' "$tmp/approval-denied.log"; then
   printf 'False-approval run did not report the expected guard; task names observed:\n' >&2
   grep -E '^TASK \[' "$tmp/approval-denied.log" >&2 || true
   exit 1
@@ -132,14 +150,13 @@ SELECT (EXISTS (SELECT 1 FROM pg_roles WHERE rolname='codexia_auth_runtime'))::t
 SQL
 )" = 'false|false'
 
-# The removed operator-configured provider must stop the stage before secret creation or database mutation.
-sed -i 's/codexia_auth_runtime_approved: false/codexia_auth_runtime_approved: true/' "$tmp/auth-inventory.yml"
-printf '%s\n' '        codexia_oidc_issuer: https://idp.example.invalid/oidc' >> "$tmp/auth-inventory.yml"
+# The removed operator-configured provider must stop before secret creation or database mutation.
+write_request true true
 if apply_stage > "$tmp/legacy-oidc-denied.log" 2>&1; then
   echo 'Auth runtime stage accepted the removed upstream OIDC settings' >&2
   exit 1
 fi
-grep -q 'Require migration to the owner-managed OIDC provider' "$tmp/legacy-oidc-denied.log"
+grep -q 'Retired operator-configured OIDC inputs are not accepted' "$tmp/legacy-oidc-denied.log"
 for name in "${secret_names[@]}"; do
   rc=0; podman secret exists "$name" || rc=$?
   test "$rc" = 1
@@ -149,7 +166,7 @@ SELECT (EXISTS (SELECT 1 FROM pg_roles WHERE rolname='codexia_auth_runtime'))::t
        (EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='codexia_auth'))::text;
 SQL
 )" = 'false|false'
-sed -i '/codexia_oidc_issuer:/d' "$tmp/auth-inventory.yml"
+write_request true false
 
 # Seed a partial exact secret set to exercise retry-safe first convergence.
 for index in 0 1; do
@@ -158,7 +175,7 @@ for index in 0 1; do
   cat "${file[$index]}" | podman secret create "$name" - >/dev/null
 done
 apply_stage > "$tmp/auth-first.log" 2>&1 || { cat "$tmp/auth-first.log"; exit 1; }
-grep -Eq 'changed=[1-9]' "$tmp/auth-first.log"
+grep -q '"verified":true' "$tmp/auth-first.log"
 
 for name in "${secret_names[@]}"; do podman secret exists "$name"; done
 role_state=$(admin_psql <<'SQL'
@@ -277,7 +294,7 @@ as_service test -x "$service_home/.local/bin/codexia-recover-passkey"
 as_service grep -Fxq 'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-provider|stable-owner-subject' "$runtime_env"
 
 apply_stage > "$tmp/auth-repeat.log" 2>&1 || { cat "$tmp/auth-repeat.log"; exit 1; }
-grep -q 'changed=0' "$tmp/auth-repeat.log"
+grep -q '"verified":true' "$tmp/auth-repeat.log"
 test "$(runtime_psql "$tmp/runtime-password" <<'SQL'
 SELECT value FROM codexia_auth.acceptance_probe WHERE id=1;
 SQL
@@ -297,7 +314,7 @@ if apply_stage > "$tmp/auth-missing-secret.log" 2>&1; then
   echo 'Auth runtime stage accepted an existing schema with a missing secret' >&2
   exit 1
 fi
-grep -q 'Require all secrets for an existing auth schema' "$tmp/auth-missing-secret.log"
+grep -q 'Missing Auth secrets for an existing schema require independent recovery' "$tmp/auth-missing-secret.log"
 cat "$tmp/introspection-secret" | podman secret create codexia-oauth-introspection-client-secret - >/dev/null
 
 # Existing-schema secret drift must be rejected before database or file changes.
@@ -306,9 +323,9 @@ if apply_stage > "$tmp/auth-drift.log" 2>&1; then
   echo 'Auth runtime stage accepted secret rotation without an explicit path' >&2
   exit 1
 fi
-grep -q 'Refuse to rotate or replace an existing auth secret' "$tmp/auth-drift.log"
+grep -q 'implicit rotation is forbidden' "$tmp/auth-drift.log"
 if grep -Eq 'fixture-introspection-client-secret-drift' "$tmp/auth-drift.log"; then
-  echo 'Secret input leaked into Ansible failure output' >&2
+  echo 'Secret input leaked into Auth failure output' >&2
   exit 1
 fi
 printf '%s' 'fixture-introspection-client-secret-39017' > "$tmp/introspection-secret"
@@ -319,7 +336,7 @@ SQL
 
 for secret_value in 'Auth%40fixture%3Asecret-3981' 'fixture-auth-signing-key-value-39017' 'fixture-introspection-client-secret-39017'; do
   if grep -Fq "$secret_value" "$tmp"/*.log; then
-    echo 'Synthetic secret material appeared in Ansible output' >&2
+    echo 'Synthetic secret material appeared in Auth output' >&2
     exit 1
   fi
 done

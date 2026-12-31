@@ -73,6 +73,7 @@ test('an Ansible failure keeps the failing task and a redacted message instead o
       `#!/bin/sh\nprintf 'TASK [Create user]\\n'\nprintf 'fatal: [h]: FAILED! => {"msg": "uid 1001 is taken"}\\n' >&2\nexit 2\n`,
       { mode: 0o700 },
     );
+    fs.writeFileSync(path.join(dir, 'v.json'), JSON.stringify({ codexia_bootstrap_stages: ['host'] }));
     const runner = ansibleRunner({
       binary,
       repositoryRoot: dir,

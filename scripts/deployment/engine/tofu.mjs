@@ -9,7 +9,7 @@ import { guard } from '../../infrastructure/opentofu/plan-guard.mjs';
 
 const absolute = value => typeof value === 'string' && path.isAbsolute(value) && !/[\n\0]/u.test(value);
 
-/** Owner-only State credentials created by the canonical PostgreSQL helper; checked before any tofu start. */
+/** Owner-only State credentials created by the `base-runtime` operation (State backend); checked before any tofu start. */
 export function assertStateCredentials(serviceHome, { allowMissingFiles = false } = {}) {
   assert.ok(absolute(serviceHome), 'Invalid service home');
   const directory = path.join(serviceHome, '.config/codexia-opentofu');

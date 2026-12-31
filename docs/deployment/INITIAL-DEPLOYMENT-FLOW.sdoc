@@ -48,12 +48,12 @@ MID: 770e9f85473df92c4877d32fc00d249a
 STATEMENT: >>>
 | 遷移 | 実行権限・入力 | 成功判定 | 失敗時 |
 | --- | --- | --- | --- |
-| `bootstrap` | 既存の管理者SSH、承認済み計画、runnerが生成したinventory | Ansible host/secrets、Node.js PostgreSQL base operation、許可したauth-runtimeを順序どおり収束 | 途中で失敗した状態を観測し、同じ対象・既存の秘密を再照合 |
+| `bootstrap` | 既存の管理者SSH、承認済み計画、runnerが生成したinventory | Ansible host、Node.js secrets、PostgreSQL base operation、許可したauth-runtimeを順序どおり収束 | 途中で失敗した状態を観測し、同じ対象・既存の秘密を再照合 |
 | `inspect`（`host/main.mjs`） | 該当するSSH利用者とホスト鍵pin | サポート対象 OS、所有 ID、既存資源の観測 | 読取専用で中断 |
 | `host` | 必要な sudo とアカウント作成承認 | rootless user、Podman/systemd 条件 | UID 衝突や既存 unit の予期せぬ自動起動を拒否 |
-| `secrets` | VM 内の PostgreSQL/認証用 secret、新規生成または既存採用の承認。外部 Tunnel token は独立した host systemd credential | Podman secret の内容・所有が一致し、Tunnel credential を Podman に格納しない | 不足・異なる secret を自動修復・rotation しない |
+| `secrets` (Node.js host operation) | VM 内の PostgreSQL/認証用 secret、新規生成または既存採用の承認。外部 Tunnel token は独立した host systemd credential | Podman secret の内容・所有が一致し、Tunnel credential を Podman に格納しない | 不足・異なる secret を自動修復・rotation しない |
 | `base` | network/volume/PG/Tunnel の所望状態 | 固定 volume、Podman、PostgreSQL 18 の同一性 | 既存 DB・container drift を拒否 |
-| `auth-runtime` | 審査済み Full digest、DB・認証初期化承認 | 原稿 宣言的schema、別 auth role/schema、秘密設定 | API は非公開のまま停止 |
+| `auth-runtime` (Node.js host operation) | 審査済み Full digest、DB・認証初期化承認 | 原稿宣言的schema、別 Auth role/schema、秘密設定 | API は非公開のまま停止 |
 | 初回登録の開始 | 承認済みの新規配備 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従い登録専用入口を開く | 不成立なら通常APIを有効化しない |
 | owner・client 登録 | Workersの`/console/setup`、有効な初期キー、本人のWebAuthn | Better Authの永続owner、Passkey、iOS/内省client照合。キー即時失効 | 中断・再送・競合でもowner一人。未完成時は業務APIを有効化しない |
 | `deploy` | VMローカルで承認した配備先identityと認定済みFull digest | 実DBから最新宣言へのschema plan・auth・origin・API ready | durable transaction record に従い復旧 |
@@ -127,9 +127,9 @@ TITLE: 宣言的な初期化と公開の責務分離
 [TEXT]
 MID: 662dcb86ea0f88c75e168c2620c2fdf6
 STATEMENT: >>>
-**採用済み設計:** VMローカルBootstrapでAnsibleの `host → secrets`、固定Node.js PostgreSQL base operation、State DB、OpenTofu、Tunnel、認定済み通常Frontend配備、Ansibleの `auth-runtime`/`owner-setup` を順に収束する。初回キーは安全に生成・配送するがAnsibleはownerを作らない。本人が `/console/setup` でPasskeyを登録し、prepare-activation後に公開gateを閉鎖する。別承認のR6を同じFull Backendと共通配備処理でローカル実行する。
+**採用済み設計:** VMローカルBootstrapでAnsibleの `host`、Node.js `secrets`、PostgreSQL base operation（State DBを含む）、OpenTofu、Tunnel、認定済み通常Frontend配備、Node.js `auth-runtime`、Ansibleの `owner-setup` を収束する。初回キーは安全に生成・配送するがAnsibleはownerを作らない。本人が `/console/setup` でPasskeyを登録し、prepare-activation後に公開gateを閉鎖する。別承認のR6を同じFull Backendと共通配備処理でローカル実行する。
 
-**運用受入:** `bootstrap` はAnsibleの `host`、`secrets`、固定Node.jsのPostgreSQL base operation、承認済みAnsible `auth-runtime` を順に実行する。新規導入で承認を明示すると、同一オリジンの setup-only API と暗号化した一回限りのキー配送を構成できる。[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, 認証運用手順]に従い、Cloudflare 経路、使い捨て VM と実ブラウザーで受入を確認する。個別ステージと `restore-drill` は引き続き利用できる。`inspect` 相当の読取り専用観測は対象VMのプログラム（`host/main.mjs inspect`）が行う。
+**運用受入:** `bootstrap` はAnsibleの `host`、Node.js `secrets`、PostgreSQL base operation、承認済みNode.js `auth-runtime` を順に実行し、install intentがある場合はAnsible `owner-setup` を続ける。新規導入で承認を明示すると、同一オリジンの setup-only API と暗号化した一回限りのキー配送を構成できる。[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, 認証運用手順]に従い、Cloudflare 経路、使い捨て VM と実ブラウザーで受入を確認する。個別ステージと `restore-drill` は引き続き利用できる。`inspect` 相当の読取り専用観測は対象VMのプログラム（`host/main.mjs inspect`）が行う。
 
 初回 API container が存在しない `deploy` では、保護環境の `CODEXIA_INITIAL_INSTALL_APPROVED=true` と `CODEXIA_DATABASE_INITIALIZATION_APPROVED=true` が必要で、いずれもデフォルト false。承認しても実DB・所有者の検証を迂回しない。成功後は false に戻す。再試行時は既存 transaction とデータを観測してから行う。Bootstrap中断の再開条件、証明済みFull artifact、保護されたowner引き渡しと独立activation起動は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] に従う。
 <<<

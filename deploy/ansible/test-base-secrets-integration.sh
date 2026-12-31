@@ -66,24 +66,38 @@ for name in "${managed_names[@]}"; do podman secret rm "$name" >/dev/null; done
 as_service rm "$receipt"
 printf '%064d' 1 > "$tmp/admin"
 printf '%064d\n' 2 > "$tmp/app"
-cat > "$tmp/inventory.yml" <<YAML
-all:
-  children:
-    codexia:
-      hosts:
-        localhost:
-          ansible_connection: local
-          ansible_python_interpreter: /usr/bin/python3
-      vars:
-        codexia_stage: secrets
-        codexia_service_user: $service_user
-        codexia_service_uid: $service_uid
-        codexia_service_home: "$service_home"
-        codexia_secrets_approved: true
-        codexia_postgres_admin_password_file: "$tmp/admin"
-        codexia_postgres_app_password_file: "$tmp/app"
-YAML
-apply() { ANSIBLE_LOCAL_TEMP="$tmp/ansible-local" "${ANSIBLE_PLAYBOOK:-ansible-playbook}" -i "$tmp/inventory.yml" deploy/ansible/site.yml; }
+repo_root=$(git rev-parse --show-toplevel)
+apply() {
+  node --input-type=module - "$service_user" "$service_home" "$service_uid" "$repo_root" "$tmp/admin" "$tmp/app" <<'NODE'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+const [user, home, uid, root, adminFile, appFile] = process.argv.slice(2);
+const read = file => {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    const info = fs.fstatSync(fd);
+    assert.ok(info.isFile() && info.uid === process.getuid() && [0o400, 0o600].includes(info.mode & 0o777));
+    return fs.readFileSync(fd, 'utf8');
+  } finally { fs.closeSync(fd); }
+};
+const request = {
+  target: { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 },
+  inputs: { 'codexia-postgres-admin-password': read(adminFile), 'codexia-postgres-app-password': read(appFile) },
+  approved: true,
+};
+const result = spawnSync('sudo', ['-u', user, 'env', `HOME=${home}`, `XDG_CONFIG_HOME=${home}/.config`,
+  `XDG_DATA_HOME=${home}/.local/share`, `XDG_STATE_HOME=${home}/.local/state`, `XDG_RUNTIME_DIR=/run/user/${uid}`,
+  `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus`, 'CODEXIA_DISPOSABLE_HOST=base-integration',
+  'node', path.join(root, 'scripts/deployment/host/main.mjs'), 'base-secrets'], {
+    input: JSON.stringify(request), encoding: 'utf8',
+  });
+if (result.stdout) process.stdout.write(result.stdout);
+if (result.stderr) process.stderr.write(result.stderr);
+process.exit(result.status ?? 1);
+NODE
+}
 printf 'invalid' > "$tmp/app"
 if apply > "$tmp/invalid-database-secret.log"; then echo 'Malformed database credential accepted' >&2; exit 1; fi
 for name in codexia-postgres-admin-password codexia-postgres-app-password; do
@@ -97,10 +111,10 @@ for pair in 'admin codexia-postgres-admin-password' 'app codexia-postgres-app-pa
   podman secret inspect --showsecret "$name" | jq -j '.[0].SecretData' | cmp - "$tmp/$file"
 done
 apply > "$tmp/repeat.log" || { cat "$tmp/repeat.log"; exit 1; }
-grep -q 'changed=0' "$tmp/repeat.log"
+grep -q '"changed":false' "$tmp/repeat.log"
 podman volume create codexia-postgres >/dev/null
 apply > "$tmp/adopt.log" || { cat "$tmp/adopt.log"; exit 1; }
-grep -q 'changed=0' "$tmp/adopt.log"
+grep -q '"changed":false' "$tmp/adopt.log"
 # A missing secret on a pre-existing volume must not be recreated.
 podman secret rm codexia-postgres-app-password >/dev/null
 if apply > "$tmp/fail.log"; then echo 'Existing volume with missing secret accepted' >&2; exit 1; fi

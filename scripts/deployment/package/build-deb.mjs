@@ -37,22 +37,18 @@ const prefix = 'usr/lib/codexia-bootstrap';
 const runtimeEntries = [
   'scripts/deployment/local/bootstrap.mjs',
   'deploy/ansible/lifecycle.mjs',
-  'deploy/ansible/require-clean-api-target.mjs',
   'scripts/deployment/engine/schema-fingerprint.mjs',
-  'scripts/deployment/host/main.mjs', // 対象VM上の観測・基盤・DB計画・配備。子プロセスとして起動する
+  'scripts/deployment/host/main.mjs', // 対象VM上の秘密、Auth、基盤、観測、DB計画、配備。固定操作として起動する
   'scripts/deployment/host/base-runtime.mjs',
 ];
 const runtimeAssets = [
   ...[
-    'auth-runtime.env.j2',
-    'auth-runtime.yml',
     'backup-database.yml',
     'backup-extract-runtime.sh',
     'backup-helpers.yml',
     'backup-follow.yml',
     'backup-release.yml',
     'backup-runtime.yml',
-    'base-secrets.yml',
     'connector.yml',
     'deploy-ssh-key.yml',
     'follow-backup-release.yml',
@@ -61,7 +57,6 @@ const runtimeAssets = [
     'host-validate.yml',
     'host.yml',
     'managed-bootstrap-secrets.py',
-    'managed-bootstrap-secrets.yml',
     'owner-setup.container.j2',
     'owner-setup.sh',
     'owner-setup.yml',
@@ -77,7 +72,6 @@ const runtimeAssets = [
     'restore-drill.yml',
     'site.yml',
     'verify-api-connector.yml',
-    'verify-service-runtime.yml',
     'with-host-lock.sh',
   ].map(name => `deploy/ansible/${name}`),
   ...[

@@ -116,7 +116,7 @@ TITLE: VMの環境設定と秘密情報
 [TEXT]
 MID: bb79e466ffb79cf6ef2ef02e43c37383
 STATEMENT: >>>
-[LINK: DOC-DEPLOYMENT-IAC, IaC設計] がVM所望状態を所有する。既存Ansibleはhost、rootless secrets、host connector、Auth runtime、backup runtimeを収束する。承認済みR4のPostgreSQL/State/API gate基盤は `scripts/deployment/host/base-runtime.mjs` が実行し、固定Quadlet・systemdと `deploy/postgres` のSQL/helperへ委譲する。初回はVMローカル実行とし、アプリ配備は [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Backend配備]、独立復旧は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧] に従う。
+[LINK: DOC-DEPLOYMENT-IAC, IaC設計] がVM所望状態を所有する。既存Ansibleはhost、host connector、Owner setup、backup runtimeを収束し、rootless secretsとAuth runtimeは固定Node.js host operationがPodman secretsと既存helperへ委譲する。承認済みR4のPostgreSQL/State/API gate基盤は `scripts/deployment/host/base-runtime.mjs` が実行し、固定Quadlet・systemdと `deploy/postgres` のSQL/helperへ委譲する。初回はVMローカル実行とし、アプリ配備は [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Backend配備]、独立復旧は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧] に従う。
 
 API containerのruntime宣言は[`deploy/quadlet/codexia-api.container`](https://github.com/yohn-jp/codexia/blob/main/deploy/quadlet/codexia-api.container)が正本であり、値を本書へ複製しない。運用上の不変条件は以下のとおりである。
 
@@ -128,7 +128,7 @@ API containerのruntime宣言は[`deploy/quadlet/codexia-api.container`](https:/
 
 旧 `CODEXIA_USAGE_DIR=/history` と永続history volumeはDB集約の初回運用受入までに撤去する採用目標であり、恒久的な配備要件にしない。現行実装が残っている場合は未適合とし、互換readerや移行処理を追加しない。
 
-Ansibleのsecrets stageは独立rootless Podman secrets `codexia-postgres-admin-password` と `codexia-postgres-app-password` を準備する。承認済みNode base operationは秘密をrotationせず検証し、固定PostgreSQL Quadletでdatabaseを起動してcanonical SQL/helper経由でroleとState backendを収束・検証する。DB側には両secretをmountし、API側にはアプリsecretだけを渡す。初回DB起動前に `deploy/postgres/010-create-app-role.sh` をservice所有directory mode `0750` の中へmode `0555` で配置する。rootless containerではhostのservice ownerがcontainer rootへmappingされるため、PostgreSQL UIDがread-only bindを読取り・実行できるpermissionを維持する。
+Node.js `secrets` operationは独立rootless Podman secrets `codexia-postgres-admin-password` と `codexia-postgres-app-password` を準備する。承認済みNode base operationは秘密をrotationせず検証し、固定PostgreSQL Quadletでdatabaseを起動してcanonical SQL/helper経由でroleとState backendを収束・検証する。DB側には両secretをmountし、API側にはアプリsecretだけを渡す。初回DB起動前に `deploy/postgres/010-create-app-role.sh` をservice所有directory mode `0750` の中へmode `0555` で配置する。rootless containerではhostのservice ownerがcontainer rootへmappingされるため、PostgreSQL UIDがread-only bindを読取り・実行できるpermissionを維持する。
 
 VMのhost connectorはOpenTofuで承認済みのTunnel identityから資格を取得し、root所有のsystemd credentialとして配置する。connector資格とDB passwordをQuadlet source、shell history、ログへ出力しない。将来Actionsの管理SSHは `127.0.0.1:22`、製品ingressは `unix:/run/codexia-ingress.sock` に導く。`codexia-api-gate.service` は `/var/lib/codexia-origin/api.sock` に転送する。通常APIと登録専用APIはコンテナ内の `CODEXIA_API_SOCKET=/run/codexia/api.sock` だけで待ち受ける。正規のHTTPS Originを使い、転送ヘッダーで通信方式を決めない。APIとPostgreSQLは内部専用 `codexia-data` networkに属し、PostgreSQLのhost portは公開しない。
 

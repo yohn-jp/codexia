@@ -1,8 +1,10 @@
 // Shared primitives of the programs that run on the deployment target (locally, or staged over the pinned SSH).
 // Command output never leaves through an error: only the fixed messages authored here are reported.
 import { spawn } from 'node:child_process';
-import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { lstat, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname } from 'node:path';
 
 export class HostFailure extends Error {}
 
@@ -68,7 +70,9 @@ export const baseEnvironment = (source = process.env) =>
   Object.fromEntries(inherited.filter(key => source[key] !== undefined).map(key => [key, source[key]]));
 
 /** The rootless runtime environment of the service account's own user manager. */
-export const userEnvironment = ({ home, uid }) => ({
+export const userEnvironment = ({ username, shell, home, uid }) => ({
+  ...(username ? { USER: username, LOGNAME: username } : {}),
+  ...(shell ? { SHELL: shell } : {}),
   HOME: home,
   XDG_CONFIG_HOME: `${home}/.config`,
   XDG_DATA_HOME: `${home}/.local/share`,
@@ -95,5 +99,37 @@ export async function installFile(destination, content, mode) {
   await rm(staged, { force: true });
   await writeFile(staged, bytes, { flag: 'wx', mode });
   await rename(staged, destination);
+  return true;
+}
+
+/** Atomic replacement of a fixed helper only when its current path is a private regular file owned by this identity. */
+export async function installProtectedFile(destination, content, mode, uid = process.getuid()) {
+  const current = await statOf(destination);
+  if (current) {
+    check(
+      current.isFile() && current.uid === uid && (current.mode & 0o777) === mode,
+      'A protected helper path has unsafe owner, type or mode',
+    );
+    if (Buffer.from(content).equals(await readFile(destination))) return false;
+  }
+  const temporary = `${destination}.${randomUUID()}.new`;
+  let descriptor;
+  try {
+    descriptor = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
+    await descriptor.writeFile(content);
+    await descriptor.sync();
+    await descriptor.close();
+    descriptor = undefined;
+    await rename(temporary, destination);
+    const parent = await open(dirname(destination), constants.O_RDONLY | constants.O_DIRECTORY);
+    try {
+      await parent.sync();
+    } finally {
+      await parent.close();
+    }
+  } finally {
+    if (descriptor) await descriptor.close();
+    await rm(temporary, { force: true });
+  }
   return true;
 }

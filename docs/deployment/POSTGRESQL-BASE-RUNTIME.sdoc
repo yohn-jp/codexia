@@ -12,11 +12,11 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 8bd6eaef94959f7fada84b2c9309e995
 STATEMENT: >>>
-**採用済み追加要件:** `base` はOpenTofuと独立に同一PostgreSQL 18クラスタ内の専用State DB・Role・Schemaを準備し、既存Unix SocketのSCRAM認証で接続する。アプリroleとState roleの相互アクセスを拒否し、製品DB初期化・復元でStateを消去しない。既存Stateを無断初期化せず、公開gateを閉じる。 [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約]
+**採用済み追加要件:** PostgreSQL base operationが、管理loginとapplication loginの確認後にOpenTofuと独立に同一PostgreSQL 18クラスタ内の専用State DB・Role・Schemaを準備し、既存Unix SocketのSCRAM認証で接続する。アプリroleとState roleの相互アクセスを拒否し、製品DB初期化・復元でStateを消去しない。既存Stateを無断初期化せず、公開gateを閉じる。 [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約]
 
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
-hostを観測した後、アプリケーションを初期化する前に、既存のR4 root leaseの下で `scripts/deployment/host/base-runtime.mjs` がこのstageを実行する。既存host lockを保持して固定Node.js programを実行し、rootless Podmanとuser-systemdの操作はservice identityで行う。保護されたPostgreSQL初期化処理とhost gateの配置は既存のR4 root authorityで行う。secretを先に準備し、private runtime inputと認定済みcheckoutを使う。
+hostを観測した後、アプリケーションを初期化する前に、既存のR4 root leaseの下で `scripts/deployment/host/base-runtime.mjs` がこのstageを実行する。既存host lockを保持して固定Node.js programを実行し、rootless Podmanとuser-systemdの操作はservice identityで行う。保護されたPostgreSQL初期化処理とhost gateの配置は既存のR4 root authorityで行う。[LINK: DOC-DEPLOYMENT-ANSIBLE-BASE-SECRETS, Node.js `secrets` operation]でsecretを先に準備し、private runtime inputと認定済みcheckoutを使う。
 
 ```sh
 sudo codexia-bootstrap run

@@ -105,7 +105,7 @@ const dbBaseRuntime = await read('scripts/deployment/host/base-runtime.mjs');
 const dbVerifier = await read('scripts/deployment/host/db-container.mjs');
 assert.match(dbBaseRuntime, /codexia-db\.service/u);
 assert.match(dbBaseRuntime, /systemctl.*--user/u);
-assert.match(dbBaseRuntime, /State backend/u);
+assert.match(dbBaseRuntime, /convergeStateBackend\(/u, 'the base operation owns the State backend convergence');
 assert.match(dbVerifier, /databaseImage\(`Image=\$\{image\}`\)/u, 'the shared database verifier must reject a noncanonical image pin');
 assert.doesNotMatch(
   dbBaseRuntime + dbVerifier,

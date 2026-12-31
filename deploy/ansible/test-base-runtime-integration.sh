@@ -171,29 +171,12 @@ printf '%s\n' 'Base fixture manager XDG environment verified after systemd envir
 as_service install -d -m 0700 "$service_home/.local/state/codexia-deploy"
 as_service install -m 0600 /dev/null "$service_home/.local/state/codexia-deploy/host.lock"
 base_database_approval=true
+# The Bootstrap holds the host lock as the service account and R4 grants the root step; this disposable runner is that
+# root step, so the fixture account itself never receives sudo.
 apply_base() {
-  as_service env CODEXIA_TEST_REPO_ROOT="$repo_root" CODEXIA_TEST_DATABASE_APPROVAL="$base_database_approval" /usr/bin/flock --exclusive --nonblock \
-    "$service_home/.local/state/codexia-deploy/host.lock" "$node_executable" --input-type=module -e '
-      import { readFileSync } from "node:fs";
-      import { join } from "node:path";
-      import { pathToFileURL } from "node:url";
-      const root = process.env.CODEXIA_TEST_REPO_ROOT;
-      const { databaseImage } = await import(pathToFileURL(join(root, "scripts/deployment/host/db-container.mjs")));
-      const repository = "yohn-jp/codexia";
-      const request = {
-        baseRuntimeApproved: true,
-        databaseImage: databaseImage(readFileSync(join(root, "deploy/quadlet/codexia-db.container"), "utf8")),
-        databaseInitializationApproved: process.env.CODEXIA_TEST_DATABASE_APPROVAL === "true",
-        hostLockHolderPid: process.ppid,
-        connectorDeferred: false,
-        target: { repository, repositoryId: 1, ownerId: 1 },
-      };
-      const { spawnSync } = await import("node:child_process");
-      const result = spawnSync(process.execPath, [join(root, "scripts/deployment/host/main.mjs"), "base-runtime"], {
-        input: JSON.stringify(request), encoding: "utf8", stdio: ["pipe", "inherit", "inherit"],
-      });
-      process.exitCode = result.status ?? 1;
-    '
+  sudo env GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration /usr/bin/flock --exclusive --nonblock \
+    "$service_home/.local/state/codexia-deploy/host.lock" \
+    "$node_executable" "$repo_root/scripts/deployment/lifecycle/fixture-base-runtime.mjs" "$base_database_approval"
 }
 diagnose_missing_database_unit() {
   local generator=/usr/lib/systemd/user-generators/podman-user-generator
@@ -401,7 +384,10 @@ if ! apply_base > "$tmp/first.log" 2>&1; then
 fi
 grep -q 'BASE_RUNTIME_VERIFIED' "$tmp/first.log"
 apply_base > "$tmp/second.log" || { cat "$tmp/second.log"; exit 1; }
-grep -q 'BASE_RUNTIME_VERIFIED' "$tmp/second.log"
+grep -q '"stateBackendChanged":true' "$tmp/first.log"
+grep -q '"stateBackendChanged":false' "$tmp/second.log"
+test "$(as_service stat -c '%a:%U' "$service_home/.config/codexia-opentofu/state.pgpass")" = "600:$service_user"
+test "$(as_service stat -c '%a:%U' "$service_home/.config/codexia-opentofu/state.passphrase")" = "600:$service_user"
 verify_fixture_publication_gate "$service_user"
 # A process interrupted after masking only the listener can recover on rerun.
 sudo systemctl unmask codexia-api-gate.service
@@ -572,8 +558,8 @@ if apply_base > "$tmp/legacy-owner.log" 2>&1; then
   echo 'Base convergence accepted a database owned by the application login' >&2
   exit 1
 fi
-# The role verification task hides its SQL error (no_log); its name proves which read-only check refused.
-grep -q 'Verify app and administrator role attributes without changing database state' "$tmp/legacy-owner.log"
+# The SQL error text stays inside the operation; its authored failure proves which read-only check refused.
+grep -q 'The PostgreSQL administrator and application role contract failed' "$tmp/legacy-owner.log"
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c "ALTER DATABASE codexia OWNER TO codexia_owner; GRANT CONNECT ON DATABASE codexia TO codexia" >/dev/null
 # PostgreSQL rewrites the database ACL when ownership moves, so restoring the fixture re-grants the login its CONNECT right.

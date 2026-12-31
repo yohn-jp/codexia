@@ -47,7 +47,7 @@ export const identity = (sourceSha, extra = {}) => ({
 const fakeAnsible = `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-const stage = (/codexia_stage=(\\w+)/.exec(args.join(' ')) ?? [])[1] ?? args.find(arg => arg.startsWith('deploy/ansible/')).split('/').pop();
+const stage = (/codexia_stage=([\\w-]+)/.exec(args.join(' ')) ?? [])[1] ?? args.find(arg => arg.startsWith('deploy/ansible/')).split('/').pop();
 const vars = JSON.parse(fs.readFileSync(args[args.indexOf('--extra-vars') + 1].slice(1), 'utf8'));
 process.stdout.write('TASK [fixture: ' + stage + ']\\n');
 fs.appendFileSync(process.env.WORLD + '.calls', JSON.stringify({ stage, locked: fs.existsSync('/proc/self/fd/9'), vars }) + '\\n');
@@ -305,7 +305,35 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
   };
   const revealed = [];
   // The Backend deployment runs against the same world file as the fake playbooks and records the same call.
-  const ansible = ansibleRunner({ binary, repositoryRoot: dir, inventory: path.join(dir, 'inventory.yml'), baseEnvironment });
+  // The fixed target operations (secrets, base, Auth) are substituted at the same process boundary. On a resume without
+  // the host stage, the Auth operation is what consumes the retained bootstrap checkpoint in the world.
+  const hostProgram = async ({ operation, request }) => {
+    if (operation === 'auth-runtime' && request.variables.codexia_expected_bootstrap_resume) {
+      const current = JSON.parse(fs.readFileSync(world, 'utf8'));
+      const setupImage = request.variables.codexia_auth_bootstrap_image;
+      const { emptyAuthSchema: _, ...database } = current.host.database;
+      current.host.topology.secrets = { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true };
+      current.host.database = {
+        ...database,
+        schemaPlan: directSchemaPlan,
+        authState: 'pending',
+        authSchemaSha256: schema,
+        ownerBindingSha256: null,
+        setupImage,
+        bootstrapIntent: { clusterId: database.clusterId, databaseOid: database.databaseOid, image: setupImage },
+        ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null },
+      };
+      fs.writeFileSync(world, JSON.stringify(current));
+    }
+    return { verified: true };
+  };
+  const ansible = ansibleRunner({
+    binary,
+    repositoryRoot: dir,
+    inventory: path.join(dir, 'inventory.yml'),
+    baseEnvironment,
+    hostProgram,
+  });
   const deployBackend = async variables => {
     const file = path.join(dir, 'deploy-variables.json');
     fs.writeFileSync(file, JSON.stringify(variables), { mode: 0o600 });

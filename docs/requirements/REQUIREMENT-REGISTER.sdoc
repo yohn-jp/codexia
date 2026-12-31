@@ -1226,7 +1226,7 @@ UID: REQ-OPS-001
 TITLE: 初回セットアップと所有者登録の段階化
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; auth-runtime.yml
+IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; scripts/deployment/engine/ports.mjs; scripts/deployment/host/auth-runtime.mjs; scripts/deployment/host/secrets.mjs; scripts/deployment/host/state-backend.mjs
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う。R4〜R6は専用VMローカルのみ。
 RELATIONS:
 - TYPE: File
@@ -1239,8 +1239,8 @@ MID: b1a5dc144cb722c750aeea9c4cb2f85f
 UID: OBL-REQ-OPS-001-O01
 TITLE: REQ-OPS-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; scripts/deployment/local/bootstrap.mjs; scripts/deployment/engine/host-program.mjs; scripts/deployment/host/main.mjs; scripts/deployment/host/base-runtime.mjs; scripts/deployment/host/db-container.mjs; deploy/ansible/host-lock-held.py; deploy/ansible/repository-vars.yml; deploy/product-contract.json; deploy/postgres/010-create-app-role.sh; deploy/postgres/provision-state-database.sql; deploy/postgres/state-backend-files.py; deploy/postgres/check-volume.py; deploy/postgres/reset-absent-app-database.py; deploy/postgres/verify-roles.sql; deploy/postgres/recover-app-role.sql; deploy/quadlet/codexia.network; deploy/quadlet/codexia-data.network; deploy/quadlet/codexia-postgres.volume; deploy/quadlet/codexia-data.volume; deploy/quadlet/codexia-db.container; deploy/systemd/codexia-api-gate; deploy/systemd/codexia-api.socket; deploy/systemd/codexia-api-gate.service; deploy/systemd/codexia-cloudflared.service
-SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/auth-runtime.yml; ansibleSource=deploy/ansible/base-secrets.yml; ansibleSource=deploy/ansible/deploy-ssh-key.yml; ansibleSource=deploy/ansible/host-validate.yml; ansibleSource=deploy/ansible/host.yml; ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/managed-bootstrap-secrets.yml; ansibleSource=deploy/ansible/owner-setup.yml; ansibleSource=deploy/ansible/site.yml
+IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; scripts/deployment/local/bootstrap.mjs; scripts/deployment/engine/host-program.mjs; scripts/deployment/host/main.mjs; scripts/deployment/host/base-runtime.mjs; scripts/deployment/host/db-container.mjs; scripts/deployment/host/secrets.mjs; scripts/deployment/host/auth-runtime.mjs; scripts/deployment/host/state-backend.mjs; deploy/ansible/host-lock-held.py; deploy/ansible/repository-vars.yml; deploy/product-contract.json; deploy/postgres/010-create-app-role.sh; deploy/postgres/provision-state-database.sql; deploy/postgres/state-backend-files.py; deploy/postgres/check-volume.py; deploy/postgres/reset-absent-app-database.py; deploy/postgres/verify-roles.sql; deploy/postgres/recover-app-role.sql; deploy/quadlet/codexia.network; deploy/quadlet/codexia-data.network; deploy/quadlet/codexia-postgres.volume; deploy/quadlet/codexia-data.volume; deploy/quadlet/codexia-db.container; deploy/systemd/codexia-api-gate; deploy/systemd/codexia-api.socket; deploy/systemd/codexia-api-gate.service; deploy/systemd/codexia-cloudflared.service
+SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/deploy-ssh-key.yml; ansibleSource=deploy/ansible/host-validate.yml; ansibleSource=deploy/ansible/host.yml; ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/owner-setup.yml; ansibleSource=deploy/ansible/site.yml
 TEST_IDS: TEST-OPS-001-001
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う
 RELATIONS:
@@ -1248,10 +1248,6 @@ RELATIONS:
   VALUE: REQ-OPS-001
 - TYPE: File
   PATH: deploy/ansible/site.yml
-- TYPE: File
-  PATH: deploy/ansible/auth-runtime.yml
-- TYPE: File
-  PATH: deploy/ansible/base-secrets.yml
 - TYPE: File
   PATH: deploy/ansible/deploy-ssh-key.yml
 - TYPE: File
@@ -1263,7 +1259,13 @@ RELATIONS:
 - TYPE: File
   PATH: deploy/ansible/owner-setup.yml
 - TYPE: File
-  PATH: deploy/ansible/managed-bootstrap-secrets.yml
+  PATH: scripts/deployment/engine/ports.mjs
+- TYPE: File
+  PATH: scripts/deployment/host/auth-runtime.mjs
+- TYPE: File
+  PATH: scripts/deployment/host/secrets.mjs
+- TYPE: File
+  PATH: scripts/deployment/host/state-backend.mjs
 - TYPE: File
   PATH: scripts/deployment/host/observe.mjs
 - TYPE: File

@@ -11,9 +11,19 @@ const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** Everything the target programs read; `host-program.test.mjs` runs them from exactly this set. */
 export const HOST_PROGRAM_FILES = Object.freeze([
-  ...['base-runtime', 'candidate-identity', 'common', 'db-container', 'deploy', 'main', 'observe', 'schema-plan'].map(
-    name => `scripts/deployment/host/${name}.mjs`,
-  ),
+  ...[
+    'auth-runtime',
+    'base-runtime',
+    'candidate-identity',
+    'common',
+    'db-container',
+    'deploy',
+    'main',
+    'observe',
+    'schema-plan',
+    'secrets',
+    'state-backend',
+  ].map(name => `scripts/deployment/host/${name}.mjs`),
   'scripts/deployment/admission/validate.mjs',
   'scripts/deployment/engine/target.mjs',
   'scripts/deployment/policy/decisions.mjs',
@@ -24,10 +34,13 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   ...[
     'host-lock-held.py',
     'lifecycle.mjs',
+    'managed-bootstrap-secrets.py',
     'observe-postgres-cluster.sql',
     'preflight-observe.py',
     'preflight-writer-observe.sh',
     'provision-auth-database.sh',
+    'recover-passkey-owner.sh',
+    'require-clean-api-target.mjs',
   ].map(name => `deploy/ansible/${name}`),
   'deploy/ansible/repository-vars.yml',
   'deploy/product-contract.json',
@@ -68,6 +81,9 @@ const labels = {
   'schema-plan': 'schema plan',
   deploy: 'stage deploy',
   'base-runtime': 'base runtime',
+  'base-secrets': 'base secrets',
+  'managed-secrets': 'managed secrets',
+  'auth-runtime': 'Auth runtime',
 };
 const readOnlyOperations = ['observe', 'inspect'];
 // The staged run needs Node on the target; a host that has none yet is retried once with the controller's own binary.
@@ -235,7 +251,9 @@ export async function runHostProgram({
   } else {
     const directory = await mkdtemp(join(tmpdir(), 'codexia-program-'));
     try {
-      await writeFile(join(directory, 'request.json'), JSON.stringify(request), { mode: 0o644, flag: 'wx' });
+      // Requests may carry protected credential material. The archive is streamed only to the pinned target; the
+      // controller-side staging copy is private and removed even when the remote call fails.
+      await writeFile(join(directory, 'request.json'), JSON.stringify(request), { mode: 0o600, flag: 'wx' });
       const { program, args } = await remoteCommand({ connection, operation, env: targetEnvironment });
       const attempt = async extra =>
         run({

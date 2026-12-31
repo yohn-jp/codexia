@@ -6,7 +6,8 @@ all:
           ansible_host: codexia.example.invalid
           ansible_user: codexia-bootstrap  # Existing SSH identity with sudo for initial provisioning
       vars:
-        # Select one stage per run with -e codexia_stage=<bootstrap|host|secrets|base|auth-runtime|restore-drill>.
+        # Select one Ansible stage per run with -e codexia_stage=<bootstrap|connector|host|base|owner-setup|restore-drill>.
+        # The fixed Node.js host program owns secrets and Auth runtime operations inside an admitted Bootstrap.
         codexia_service_user: codexia
         codexia_service_group: codexia
         codexia_service_uid: 1001

@@ -2,13 +2,24 @@
 // Fixed entry of the target programs: `main.mjs <operation>` with the JSON request on stdin, one JSON result line on stdout.
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { prepareAuthRuntime } from './auth-runtime.mjs';
+import { convergeBaseRuntime } from './base-runtime.mjs';
 import { account, HostFailure, run } from './common.mjs';
 import { deployBackend } from './deploy.mjs';
-import { convergeBaseRuntime } from './base-runtime.mjs';
 import { inspectHost, observeHost } from './observe.mjs';
 import { planSchema } from './schema-plan.mjs';
+import { convergeBaseSecrets, convergeManagedSecrets } from './secrets.mjs';
 
-const operations = { inspect: () => inspectHost(), observe: observeHost, 'schema-plan': planSchema, deploy: deployBackend, 'base-runtime': convergeBaseRuntime };
+const operations = {
+  inspect: () => inspectHost(),
+  observe: observeHost,
+  'schema-plan': planSchema,
+  deploy: deployBackend,
+  'base-runtime': convergeBaseRuntime,
+  'base-secrets': convergeBaseSecrets,
+  'managed-secrets': convergeManagedSecrets,
+  'auth-runtime': prepareAuthRuntime,
+};
 
 async function readStdin() {
   const parts = [];
@@ -33,7 +44,9 @@ async function main() {
   }
   const request = input ? JSON.parse(input) : {};
   if (operation === 'base-runtime' && process.getuid?.() !== 0) {
-    const { stdout } = await run('/usr/bin/sudo', ['-n', '-H', '--', process.execPath, fileURLToPath(import.meta.url), operation], { input });
+    const { stdout } = await run('/usr/bin/sudo', ['-n', '-H', '--', process.execPath, fileURLToPath(import.meta.url), operation], {
+      input,
+    });
     process.stdout.write(`${stdout}\n`);
     return;
   }
