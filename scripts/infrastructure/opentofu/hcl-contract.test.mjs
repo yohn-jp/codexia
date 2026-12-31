@@ -72,9 +72,7 @@ test('the Ansible State backend never places a secret in argv, a fact or a log',
 
 test('Cloudflare Access covers only first-owner setup and management SSH', () => {
   const applications = [...all.matchAll(/resource "cloudflare_zero_trust_access_application" "(\w+)"/gu)].map(match => match[1]);
-  assert.deepEqual(applications.sort(), ['management', 'product', 'public_protocol']);
-  // public_protocol only gives already-retired resources a configuration during import.
-  assert.match(all, /for_each = var\.retired_public_protocol_applications/u);
+  assert.deepEqual(applications.sort(), ['management', 'product']);
   assert.match(code(sources['locals.tf']), /owner_setup_paths = \["\/console\/setup", "\/api\/auth\/codexia\/setup"\]/u);
   const tunnel = code(sources['tunnel.tf']);
   assert.match(tunnel, /path\s*=\s*"\^\(\$\{join\("\|", local\.owner_setup_paths\)\}\)\(\/\.\*\)\?\$"/u);

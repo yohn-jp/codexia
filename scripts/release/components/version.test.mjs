@@ -47,8 +47,6 @@ const liveFrontend = { format: 'codexia-frontend-identity/v1', version: '0.4.9',
 const releaseEnv = {
   GITHUB_SHA: candidate.sourceSha,
   CODEXIA_PUBLIC_ORIGIN: 'https://codexia.example.com',
-  CODEXIA_ACCESS_CLIENT_ID: 'client-id',
-  CODEXIA_ACCESS_CLIENT_SECRET: 'client-secret',
 };
 const jsonResponse = value => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } });
 
@@ -65,12 +63,10 @@ test('frontend live gate admits a newer artifact only after protected API compat
   assert.equal(result.deploy, true);
   assert.deepEqual(result.backend, liveBackend);
   assert.deepEqual(calls.map(([url]) => new URL(url).pathname).sort(), ['/api/version', '/desktop/update-identity.json']);
-  assert.ok(
-    calls.every(([, headers]) => headers['CF-Access-Client-Id'] === 'client-id' && headers['CF-Access-Client-Secret'] === 'client-secret'),
-  );
+  assert.ok(calls.every(([, headers]) => !new Headers(headers).has('CF-Access-Client-Id')));
 });
 
-test('frontend live gate reports missing origin and Access credentials without guessing values', () => {
+test('frontend live gate reports a missing or non-origin URL without guessing values', () => {
   assert.throws(
     () => readFrontendReleaseConfiguration({ ...releaseEnv, CODEXIA_PUBLIC_ORIGIN: '' }),
     /CODEXIA_PUBLIC_ORIGIN must be configured/,
@@ -78,14 +74,6 @@ test('frontend live gate reports missing origin and Access credentials without g
   assert.throws(
     () => readFrontendReleaseConfiguration({ ...releaseEnv, CODEXIA_PUBLIC_ORIGIN: 'https://codexia.example.com/app' }),
     /without a path/,
-  );
-  assert.throws(
-    () => readFrontendReleaseConfiguration({ ...releaseEnv, CODEXIA_ACCESS_CLIENT_ID: '' }),
-    /CODEXIA_ACCESS_CLIENT_ID and CODEXIA_ACCESS_CLIENT_SECRET/,
-  );
-  assert.throws(
-    () => readFrontendReleaseConfiguration({ ...releaseEnv, CODEXIA_ACCESS_CLIENT_SECRET: undefined }),
-    /CODEXIA_ACCESS_CLIENT_ID and CODEXIA_ACCESS_CLIENT_SECRET/,
   );
 });
 
@@ -124,21 +112,13 @@ test('frontend live gate rejects wrong source, incompatible profile or epoch, an
   );
 });
 
-test('frontend live gate diagnoses Access rejection without exposing service credentials', async () => {
-  const secret = 'do-not-print-this-access-secret';
+test('frontend live gate reports an identity path still behind Access as denied', async () => {
   await assert.rejects(
     verifyFrontendCompatibility({
       frontend: candidate,
-      env: { ...releaseEnv, CODEXIA_ACCESS_CLIENT_SECRET: secret },
+      env: releaseEnv,
       fetchImpl: async () => new Response('', { status: 403 }),
     }),
-    error => {
-      assert.match(error.message, /ACCESS_DENIED: \/api\/version \(HTTP 403\)/);
-      assert.match(error.message, /ACCESS_DENIED: \/desktop\/update-identity\.json \(HTTP 403\)/);
-      assert.match(error.message, /CI token pair, exact-path Service Auth policy and Tunnel AUD/);
-      assert.equal(error.message.includes(releaseEnv.CODEXIA_ACCESS_CLIENT_ID), false);
-      assert.equal(error.message.includes(secret), false);
-      return true;
-    },
+    /ACCESS_DENIED: \/api\/version \(HTTP 403\)[\s\S]*ACCESS_DENIED: \/desktop\/update-identity\.json \(HTTP 403\)/,
   );
 });

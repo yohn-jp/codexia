@@ -36,16 +36,12 @@ STATEMENT: >>>
 | 名前 | GitHub設定種別 | 用途 |
 | --- | --- | --- |
 | `CODEXIA_SSH_ACCESS_CLIENT_ID`、`CODEXIA_SSH_ACCESS_CLIENT_SECRET` | Secrets | 管理SSH専用hostnameに限定した本番Access Service Token |
-| `CODEXIA_ACCESS_CLIENT_ID` | Secret | 読取り専用の実環境互換性Preflightに用いる製品probe用Access Service Token ID |
-| `CODEXIA_ACCESS_CLIENT_SECRET` | Secret | 同Preflightに用いる製品probe用Access Service Token秘密値 |
 | `CODEXIA_DEPLOY_SSH_PRIVATE_KEY` | Secret | 本番配備jobのみが使う専用Ed25519秘密鍵。後続Actionsの導入時に公開鍵をVMへ登録する |
 | `CODEXIA_DEPLOY_SSH_KNOWN_HOSTS` | Variable | 独立に確認したVMのOpenSSH host key pin。literalの単一address/hostnameは配備先も指定する |
 | `CODEXIA_DEPLOY_HOST` | Variable | 認定sourceに対応する管理SSH hostname。確認済みpinと一致させる |
 | `CODEXIA_INITIAL_INSTALL_APPROVED` | Variable | API未配置の初回起動に独立承認を要求する。正確な `true` のみ受理し、それ単独では起動を許可しない。初期値 `false` |
 | `CODEXIA_DATABASE_INITIALIZATION_APPROVED` | Variable | 初回に準備されたDBを使用する独立承認を表す。初期値 `false` |
 | `CODEXIA_PUSH_DEPLOYMENT_ENABLED` | Variable | 通常のActions配備に必要な前提と対象操作の承認後のみ正確な `true`。協調保守中は変更を停止する |
-
-**probe 資格の失効と再登録。** 建て直しは、秘密を復元できない観測用 Service Token を作り直し、旧資格を即時に失効させる。`CODEXIA_ACCESS_CLIENT_ID`／`CODEXIA_ACCESS_CLIENT_SECRET` に旧資格を登録していた場合、再登録するまで `production-preflight`、Frontend release、Backend handoff の製品 identity 観測と、Actions の R8 経路は Access の認可で失敗する。ローカル配備には影響しない。Actions を復旧する前に、現行の Token の資格を `codexia-production` の Environment Secrets へ直接登録し（手転記と第三の保管先を設けない）、`production-preflight` の実行で疎通を確認する。Secret は名称だけで登録成功と判断しない。現行の Bootstrap はこの登録を行わないため、登録は R8 復旧の別承認で扱う。
 
 バックアップのstage設定とバックアップのage公開鍵はVM内の保護設定であり、GitHub Environment入力ではない。age復旧秘密鍵と復旧用読取り資格は独立した復旧管理主体が保管し、Actionsは参照・転送しない。通常S3保存先はGitHubではなくowner Consoleから管理する。
 <<<

@@ -4,8 +4,8 @@ import { probePublicOAuthEdge } from './public-oauth-edge.mjs';
 
 const origin = 'https://api.codexia.example';
 const projectBoundary = '/api/projects/00000000-0000-4000-8000-000000000000';
-const projectMcpPath = `${projectBoundary}/modules/mcp/streamable`;
-const protectedPaths = ['/api/console/backups/status', '/api/version', `${projectBoundary}/local-inference`, projectMcpPath];
+const setupPaths = ['/console/setup', '/api/auth/codexia/setup/status'];
+const protectedPaths = ['/api/console/backups/status', `${projectBoundary}/local-inference`];
 const actionProbe = `${projectBoundary}/actions/edge-probe`;
 const versionPath = '/api/browser/version';
 const nativeApiPaths = [
@@ -49,11 +49,7 @@ function fixtureFetch(overrides = {}) {
     const url = new URL(input);
     calls.push({ url, init });
     assert.equal(url.origin, origin);
-    assert.ok(
-      url.pathname === projectMcpPath
-        ? ['GET', 'POST'].includes(init.method)
-        : init.method === (['/mcp', actionProbe].includes(url.pathname) ? 'POST' : 'GET'),
-    );
+    assert.equal(init.method, ['/mcp', actionProbe].includes(url.pathname) ? 'POST' : 'GET');
     assert.equal(init.credentials, 'omit');
     assert.equal(init.redirect, 'manual');
     const headers = new Headers(init.headers);
@@ -95,12 +91,11 @@ function fixtureFetch(overrides = {}) {
       case `${projectBoundary}/search`:
       case actionProbe:
       case '/api/v1/persistence/status':
-        return response({ code: 'UNAUTHORIZED', error: 'Authentication required' }, 401, { 'www-authenticate': 'Bearer realm="codexia"' });
-      case '/desktop':
       case '/api/console/backups/status':
-      case '/api/version':
       case `${projectBoundary}/local-inference`:
-      case projectMcpPath:
+        return response({ code: 'UNAUTHORIZED', error: 'Authentication required' }, 401, { 'www-authenticate': 'Bearer realm="codexia"' });
+      case '/console/setup':
+      case '/api/auth/codexia/setup/status':
         return response(null, 302, { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/example' });
       default:
         return response({ error: 'not found' }, 404);
@@ -109,7 +104,7 @@ function fixtureFetch(overrides = {}) {
   return { calls, fetchImpl };
 }
 
-test('[TEST-EXT-001-001] public OAuth edge probe checks protocol metadata, MCP challenge, API denial and retained UI Access', async () => {
+test('[TEST-EXT-001-001] public OAuth edge probe checks protocol metadata, MCP challenge, API denial and owner setup Access', async () => {
   const { calls, fetchImpl } = fixtureFetch();
   const result = await probePublicOAuthEdge({ origin, fetchImpl });
   assert.deepEqual(result, {
@@ -117,7 +112,7 @@ test('[TEST-EXT-001-001] public OAuth edge probe checks protocol metadata, MCP c
     issuer: `${origin}/api/auth`,
     mcpUnauthorizedStatus: 401,
     protectedApiUnauthorizedStatus: 401,
-    uiAccessBoundaryStatus: 302,
+    setupAccessBoundaryStatus: 302,
     oauthLoginStatus: 200,
     oauthConsentStatus: 200,
     oauthStaticAssetCount: 6,
@@ -139,17 +134,10 @@ test('[TEST-EXT-001-001] public OAuth edge probe checks protocol metadata, MCP c
         '/mcp',
         ...nativeApiPaths,
         versionPath,
-        '/desktop',
+        ...setupPaths,
         ...protectedPaths,
       ].map(path => origin + path),
     ),
-  );
-  assert.deepEqual(
-    calls
-      .filter(({ url }) => url.pathname === projectMcpPath)
-      .map(({ init }) => init.method)
-      .sort(),
-    ['GET', 'POST'],
   );
 });
 
@@ -233,14 +221,14 @@ test('anonymous protected API requests must reach Codexia admission instead of a
   await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: unrelated401 }), /did not return the Codexia API authentication error/u);
 });
 
-test('native access separation does not turn protected management, identity, inference or MCP module paths into public protocol routes', async () => {
-  for (const path of protectedPaths) {
+test('only owner setup stays behind Access while application paths reach Codexia authorization', async () => {
+  for (const path of setupPaths) {
     const { fetchImpl } = fixtureFetch({ [path]: () => response({ code: 'UNAUTHORIZED', error: 'Authentication required' }, 401) });
-    await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl }), /did not remain behind the Access boundary/u);
+    await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl }), /did not remain behind the first-owner setup Access boundary/u);
   }
   const { fetchImpl: unrelatedVersion } = fixtureFetch({ [versionPath]: () => response({ version: '0.0.0' }) });
   await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: unrelatedVersion }), /did not return the Codexia version identity/u);
-  for (const path of nativeApiPaths) {
+  for (const path of [...nativeApiPaths, ...protectedPaths]) {
     const { fetchImpl } = fixtureFetch({
       [path]: () => response(null, 302, { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/example' }),
     });
@@ -248,16 +236,19 @@ test('native access separation does not turn protected management, identity, inf
   }
 });
 
-test('public OAuth probe rejects anonymous data access and a public UI entry', async () => {
+test('public OAuth probe rejects anonymous data access and a public owner setup entry', async () => {
   const { fetchImpl: openApi } = fixtureFetch({
     '/api/projects': () => response([{ id: 'project-1' }]),
   });
   await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: openApi }), /was not denied by API authentication/u);
 
-  const { fetchImpl: openUi } = fixtureFetch({
-    '/desktop': () => response({ public: true }),
+  const { fetchImpl: openSetup } = fixtureFetch({
+    '/console/setup': () => response({ public: true }),
   });
-  await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: openUi }), /did not remain behind the static UI Access boundary/u);
+  await assert.rejects(
+    probePublicOAuthEdge({ origin, fetchImpl: openSetup }),
+    /did not remain behind the first-owner setup Access boundary/u,
+  );
 });
 
 test('public OAuth probe accepts only a bare HTTPS origin', async () => {

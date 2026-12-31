@@ -38,16 +38,26 @@
       "identity": { "match": "name", "value": "local.policy_names.ssh", "require": { "notEqual": "var.author_policy_id" } },
       "preserve": ["id"]
     },
-    "cloudflare_zero_trust_access_policy.public_protocol": {
+    "cloudflare_zero_trust_access_policy.probe": {
       "importId": "<account_id>/<policy_id>",
-      "identity": {
-        "match": "name",
-        "value": "local.policy_names.public",
-        "require": { "decision": "bypass", "notEqual": "var.author_policy_id" }
-      },
-      "preserve": ["id"],
+      "identity": { "match": "name", "value": "Codexia <repository_id> identity-probe" },
+      "preserve": [],
       "retired": true,
-      "transitionDelete": "公開パス上書きへの移行とState再構築で、承認した削除だけを許可する。HCLの宣言はimport時だけ実体を持つ"
+      "transitionDelete": "Access保護の縮小で廃止。管理下Stateにあるものを通常の承認済みPlanで削除する"
+    },
+    "cloudflare_zero_trust_access_application.probe": {
+      "importId": "accounts/<account_id>/<app_id>",
+      "identity": { "match": "domain", "value": "var.product_hostname + /api/version, /desktop/update-identity.json" },
+      "preserve": [],
+      "retired": true,
+      "transitionDelete": "Access保護の縮小で廃止。管理下Stateにあるものを通常の承認済みPlanで削除する"
+    },
+    "cloudflare_zero_trust_access_application.native": {
+      "importId": "accounts/<account_id>/<app_id>",
+      "identity": { "match": "name", "value": "Codexia <repository_id> native-api" },
+      "preserve": [],
+      "retired": true,
+      "transitionDelete": "Access保護の縮小で廃止。管理下Stateにあるものを通常の承認済みPlanで削除する"
     },
     "cloudflare_zero_trust_access_application.product": {
       "importId": "accounts/<account_id>/<app_id>",
@@ -59,27 +69,12 @@
       "identity": { "match": "domain", "value": "var.management_hostname", "require": { "type": "self_hosted" } },
       "preserve": ["id", "aud"]
     },
-    "cloudflare_zero_trust_access_application.public_protocol": {
-      "importId": "accounts/<account_id>/<app_id>",
-      "identity": {
-        "match": "domain",
-        "value": "var.product_hostname + public-protocol-paths[*].path",
-        "require": {
-          "type": "self_hosted",
-          "name": "public-protocol-paths[*].name",
-          "tag": "codexia-<repository_id>",
-          "onlyPolicy": "cloudflare_zero_trust_access_policy.public_protocol"
-        }
-      },
-      "preserve": ["id", "aud"],
-      "retired": true,
-      "transitionDelete": "公開パス上書きへの移行とState再構築で、承認した削除だけを許可する。HCLの宣言はimport時だけ実体を持つ"
-    },
     "cloudflare_zero_trust_access_service_token.purpose": {
       "importId": "accounts/<account_id>/<service_token_id>",
       "identity": { "match": "name", "value": "codexia-<repository_id>-<purpose>" },
       "preserve": ["id", "client_id"],
       "secretNotRestored": ["client_secret"],
+      "retiredInstances": ["cloudflare_zero_trust_access_service_token.purpose[\"probe\"]"],
       "optional": "var.service_token_purposes"
     },
     "cloudflare_worker.frontend": {

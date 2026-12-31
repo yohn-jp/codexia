@@ -31,7 +31,7 @@ STATEMENT: >>>
 | OWNER-API | DesktopのOWNER-SESSION、または登録iOS clientのOpaque AT（非cache Introspectionでissuer/audience/expiry/client/owner subject/`codexia:api`検証） | PostgreSQL作品の参照・編集・レビュー承認/適用 | MCP登録client、任意IdP subject、Cookie/Bearerの曖昧な併用 |
 | MCP-CLIENT | OAuth access token、登録client allowlist、server側project assignment、`mcp:read/compute/propose` | 指定作品の許可effect、既定は提案、許可した共同執筆Actionのみ同一取引で新規要求を適用 | 直接Persistence、既存提案の承認・適用、owner-wide通知・認証設定 |
 | SHARE-READER | 公開readerの非推測capabilityと対象範囲・失効の照合 | [LINK: DOC-DESIGN-PUBLISHING, 共有設計]が定める閲覧用投影（固定版ではない）のGETのみ | 下書き・別作品・履歴・private Evidence・mutation |
-| EDGE-CI | Cloudflare Service Authによる明示されたread-only identity probe | exact pathだけのHTTP観測 | 作者API、認証同意、作品、運用SSH |
+| EDGE-CI | 資格を持たない読取り専用の公開経路観測 | 公開identityのHTTP観測と、初回Owner登録・API・MCPの匿名拒否の確認 | 作者API、認証同意、作品、運用SSH |
 | OPERATOR | protected GitHub Environment、管理SSH専用Access Service Auth、pinned SSH、別途承認（移行目標） | IaC、DB保全、秘密管理、配備、Edge policy | Webのowner session/SETUPキーをインフラ資格として利用 |
 
 **認可の判定順序:** mode/method/path → HTTPS/Origin/CORS/CSRF → 証明のissuer・audience・credential状態 → principal分類 → project assignment → 実際のobject/revisionとaction effect → durable transaction条件。**一箇所でも否定・不明ならfail closed**。UIボタンの非表示、Cloudflare Access通過、IDをURLに入力できることは認可の根拠にならない。
@@ -88,7 +88,7 @@ STATEMENT: >>>
 
 | HTTP path/method群 | 必須資格・境界 | 拒否すべき操作 |
 | --- | --- | --- |
-| `GET /health/*`、`GET /api/version`、`GET /api/browser/version` | ANONから最小readiness/identityのみ。EDGE-CIもexact probe限定 | DB URL、owner/秘密、原稿一覧の露出 |
+| `GET /health/*`、`GET /api/version`、`GET /api/browser/version` | ANONから最小readiness/identityのみ | DB URL、owner/秘密、原稿一覧の露出 |
 | `GET /.well-known/oauth-*`、OAuth metadata | ANONへ公開プロトコルmetadataのみ | Dynamic Client Registration許可との混同 |
 | `/api/auth/oauth2/{authorize,token,revoke}` | Better Auth protocol、登録済みclient、PKCE、exact redirect、audience、grant/token状態 | 未登録client、他IdP token、静的API bearer |
 | `POST /api/auth/oauth2/introspect` | Better Authが検証する機密Introspection client認証のみ。Fastifyの同一プロセス検証が使用する。登録済みowner/MCP clientと同一にしない | 公開client、ANON、owner session、MCP/OWNER-API bearerからの呼出し、Refresh Tokenの有効判定 |

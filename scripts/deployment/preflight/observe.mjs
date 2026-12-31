@@ -311,7 +311,6 @@ const unmetLabels = conditions => conditions.filter(([, ok]) => !ok).map(([label
 const initialPublicationBoundary = edge => [
   ['公開経路（Worker route）が揃っていない', edge?.routesReady === true],
   ['Tunnel ingressが承認済みの構成に収束していない', edge?.ingressConverged !== false],
-  ['公開プロトコルが無効ではない', edge?.publicProtocolEnabled === false],
   ['公開経路にBackendが応答している', edge?.backend === null],
 ];
 export const initialPublicationBoundaryReady = edge => initialPublicationBoundary(edge).every(([, ready]) => ready);
@@ -377,7 +376,6 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
       state.F !== 'absent' &&
       (edge?.routesReady !== true ||
         edge.ingressConverged === false ||
-        edge.publicProtocolEnabled !== false ||
         edge.backend !== null ||
         host.topology?.systemUnits?.gateState !== 'closed')
     )
@@ -397,8 +395,7 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
         host.topology?.hostReadyExceptConnector === true &&
         host.topology.systemUnits?.gateState === 'closed' &&
         state.F === 'absent' &&
-        edge?.backend === null &&
-        edge.publicProtocolEnabled === false
+        edge?.backend === null
       ) {
         // Edge-only continuation: the observed database and owner never enter host/configuration stages.
         // Presence selects only the protected-edge path; the boolean proves authoring emptiness.
@@ -426,7 +423,6 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
       state.F === 'absent' &&
       host.topology.systemUnits?.gateState === 'closed' &&
       edge?.backend === null &&
-      edge.publicProtocolEnabled !== true &&
       checkpoint?.grantBindingSha256 === null
     ) {
       ctx.changeAxes.push('infrastructure');
@@ -520,7 +516,6 @@ function planEvidence({ host, edge, target, candidateBackend, candidateFrontend 
           ingressDigest: edge.ingressDigest,
           frontendState: edge.frontendState,
           routesReady: edge.routesReady,
-          publicProtocolEnabled: edge.publicProtocolEnabled,
           frontend: publicFrontendEvidence(edge.frontend),
           ...(edge.frontendArtifactDigest === undefined ? {} : { frontendArtifactDigest: edge.frontendArtifactDigest }),
           backend: edge.backend,

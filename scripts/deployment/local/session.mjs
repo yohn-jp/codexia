@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { ownerSetupVerdict, registeredOwnerCheckpointReady } from '../engine/run.mjs';
 import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { heldChange, installedBackend, r4PublicationUnmet } from '../preflight/observe.mjs';
 import { deferredBackend, deferredBackendReasons } from '../preflight/plan.mjs';
 import { approvalDigest } from './approvals.mjs';
+import { retiredAccessResources } from './cloudflare-observer.mjs';
 import { describeFailure, redactText } from './diagnostics.mjs';
 import { environmentExit } from './environment.mjs';
 import {
@@ -79,9 +79,6 @@ export class NeedsAction extends Error {
 /** A stop whose real state could not be observed: exit 3 (UNKNOWN), never the safe-stop 2. */
 export class UnknownState extends NeedsAction {}
 
-export const probeRepairGuide = address =>
-  `同じVM・State・公開先の設定で --allow-rotate '${address}' のみを指定して再実行し、資格限定のPlanを別承認してください。旧Tokenとそれに依存するActions資格は失効します`;
-
 // The protected recovery roles have their own approvals and evidence. A normal bootstrap rerun cannot authorize them.
 const RECOVERY_HANDOFF = Object.freeze({
   R1: '管理SSHから復旧担当へ引き渡す。既知の配備journalと承認済み元releaseの照合後、host lockを使う既存deploy/ansible/lifecycle.mjsのrecoverを実行し、再観測する（docs/deployment/PROTECTED-RECOVERY.sdoc）。journalは削除しない。',
@@ -106,9 +103,7 @@ const FALLBACK_RESUME = 'sudo /usr/bin/codexia-bootstrap run';
 const resumeOf = (deps, stopCode) =>
   deps.resumeCommand?.({
     privileged: deps.resumePrivileged !== false,
-    ...(stopCode === 'PROBE_REPAIR_REQUIRED' && { probeRepair: true }),
     ...(stopCode === 'RECOVERY_STATE_RETAINED' && { stateRecovery: true }),
-    ...(['PROBE_ADOPTION_CREDENTIAL', 'PROBE_REPAIR_STATE'].includes(stopCode) && { probeRepair: false }),
   }) ?? FALLBACK_RESUME;
 
 /** Route → engine request shape. R4 never carries Frontend publication; R5 only the Frontend; R6 only the Backend. */
@@ -170,7 +165,7 @@ const ROUTES = Object.freeze({
     mode: 'activation',
     changes: { backend: true },
     impact: ['認定済み Backend を通常稼働で起動する', '公開経路の疎通を検証する'],
-    unchanged: ['Owner の登録内容', 'Cloudflare 資源（公開プロトコルは別承認）'],
+    unchanged: ['Owner の登録内容', 'Cloudflare 資源'],
   },
   R8: {
     label: 'R8 通常更新',
@@ -530,14 +525,7 @@ function reportVerdict(ui, result, diagnostics) {
  * what was observed absent and apply only the per-address changes the operator named. One engine transaction under the
  * host lock (host lock → State lock). A plan that needs anything else stops with the violations and no side effect.
  */
-export async function convergeCloudflare({
-  deps,
-  target,
-  allowUpdate = [],
-  limitUpdates,
-  assertHost,
-  approval,
-}) {
+export async function convergeCloudflare({ deps, target, allowUpdate = [], limitUpdates, assertHost, approval }) {
   return convergeCloudflareWith({ deps, target, allowUpdate, limitUpdates, assertHost, approval });
 }
 
@@ -635,12 +623,14 @@ export async function convergeCloudflareWith({
     if (adoption) {
       await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     }
+    // Resources of the earlier Access topology that the State records: the same saved Plan deletes them, under its approval.
+    const retired = adoption ? [] : retiredAccessResources(observation, infrastructure.contract);
     const allow = {
       create: observation.absent,
       // A rebuild converges every dedicated resource to this release: the approval shows the whole saved plan.
       update: adoption ? Object.keys(observation.existing) : [...deps.allow.update, ...allowUpdate],
       rotate: adoption ? [] : deps.allow.rotate,
-      delete: adoption ? [] : deps.allow.delete,
+      delete: adoption ? [] : [...deps.allow.delete, ...retired],
       ...(limitUpdates ? { attributes: limitUpdates } : {}),
     };
     const applied = await engine.changeInfrastructure(lock, config, {
@@ -704,8 +694,8 @@ export async function convergeCloudflareWith({
 
 /**
  * Install the management connector after the approved IaC: the credential comes only from the approved State outputs
- * (never the environment, argv or a prompt), is handed to Ansible through a private 0600 file that is removed
- * afterwards, and the probe Service Token of the same IaC is kept in memory for the later edge observation.
+ * (never the environment, argv or a prompt) and is handed to Ansible through a private 0600 file that is removed
+ * afterwards.
  */
 export async function installConnector({ deps, target, adoption, expected, assertHost }) {
   const { engine, infrastructure, ui } = deps;
@@ -783,7 +773,7 @@ const PRODUCT_APPLICATION = 'cloudflare_zero_trust_access_application.product';
  * new `version` and `created_at`, which every such plan reports as known only after apply.
  */
 export const INGRESS_ATTRIBUTES = Object.freeze({
-  [PRODUCT_APPLICATION]: ['destinations', 'self_hosted_domains'],
+  [PRODUCT_APPLICATION]: ['domain', 'destinations', 'self_hosted_domains', 'app_launcher_visible'],
   [TUNNEL_CONFIG]: ['config', 'created_at', 'version'],
 });
 
@@ -1017,8 +1007,7 @@ export async function runLocalBootstrap({ command, deps }) {
         let ingressBatch = null;
         let first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
         // A protected restore has its own admission; it is never redirected to removal.
-        if (!deps.recoverRestored)
-          stopIfUnresumable({ plan: first.plan, host: observed.host, image: release.admission.certificate.image });
+        if (!deps.recoverRestored) stopIfUnresumable({ plan: first.plan, host: observed.host, image: release.admission.certificate.image });
         if (observed.host.database?.ownerGrant === 'expired')
           throw new NeedsAction(
             'OWNER_GRANT_EXPIRED',
@@ -1401,7 +1390,13 @@ export async function runLocalBootstrap({ command, deps }) {
           // The deployment transaction above ran to its safe end; nothing further starts after a stop request.
           running(deps);
           ui.notice('R4のhost設定完了。続けて Cloudflare収束（変更内容を確認）→ connector配置');
-          const cloudflareResult = await convergeCloudflare({ deps, target, assertHost: assertEdgeRepairHost });
+          const cloudflareResult = await convergeCloudflare({
+            deps,
+            target,
+            allowUpdate: Object.keys(INGRESS_ATTRIBUTES),
+            limitUpdates: INGRESS_ATTRIBUTES,
+            assertHost: assertEdgeRepairHost,
+          });
           completedStages.push('cloudflare');
           diagnostics?.record({
             id: 'phase.cloudflare',

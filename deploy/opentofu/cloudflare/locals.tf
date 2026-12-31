@@ -2,8 +2,7 @@ locals {
   contract_directory = coalesce(var.contract_directory, "${path.module}/../../cloudflare")
 
   # 認定sourceの契約JSONが唯一の正本。ここへ経路やpathを複製しない。
-  ui_routes        = jsondecode(file("${local.contract_directory}/ui-routes.json"))
-  public_protocols = jsondecode(file("${local.contract_directory}/public-protocol-paths.json"))
+  ui_routes = jsondecode(file("${local.contract_directory}/ui-routes.json"))
 
   # 初回Owner登録の画面とAPI。Access保護とTunnelのAUD検証はこのPathだけに掛ける。
   owner_setup_paths = ["/console/setup", "/api/auth/codexia/setup"]
@@ -19,7 +18,7 @@ locals {
 
   # Access policyの識別は repository ID 由来の固定名。未知のpolicyを専用扱いで上書きしない。
   policy_names = {
-    ssh   = "Codexia SSH (${var.repository_id})"
+    ssh = "Codexia SSH (${var.repository_id})"
   }
 
   access_tag_name = "codexia-${var.repository_id}"

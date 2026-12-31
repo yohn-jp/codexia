@@ -45,7 +45,6 @@ test('production deployment consumes the verified Full digest and provenance cer
 
   const liveUi = deploy.steps.find(step => step.env?.CODEXIA_EXPECTED_BACKEND_API_EPOCH !== undefined);
   assert.ok(liveUi, 'the job must admit the deployed frontend against the verified backend epoch before deployment');
-  assert.equal(liveUi.env.CODEXIA_ACCESS_CLIENT_ID, workflowValue('secrets.CODEXIA_ACCESS_CLIENT_ID'));
   assert.equal(liveUi.env.CODEXIA_EXPECTED_BACKEND_API_EPOCH, workflowValue('needs.verify-handoff.outputs.certified-full-api-epoch'));
   assert.match(liveUi.run, /\bscripts\/release\/frontend\/verify-compatibility\.mjs\b[^\n]*\bbackend-preflight\b/u);
   const ansible = deploy.steps.find(step => step.run?.includes('ansible-playbook') && step.run.includes('deploy/ansible/site.yml'));

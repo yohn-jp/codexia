@@ -15,20 +15,20 @@ const frontend = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sou
 const backend = { name: 'codexia', auth: ['oauth-owner', 'oauth-mcp'], version: '0.1.3', profile: 'full', apiEpoch: 1 };
 const env = {
   CODEXIA_PUBLIC_ORIGIN: 'https://example.invalid',
-  CODEXIA_ACCESS_CLIENT_ID: 'ci-id',
-  CODEXIA_ACCESS_CLIENT_SECRET: 'test-secret',
   GITHUB_SHA: frontend.sourceSha,
 };
 const response = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'cf-ray': 'abcdef-NRT' } });
-const allowedPaths = ['/api/version', '/desktop/update-identity.json'];
+const identityPaths = ['/api/version', '/desktop/update-identity.json'];
 const normal = (url, options) => {
   assert.equal(url.origin, env.CODEXIA_PUBLIC_ORIGIN);
   assert.equal(options.redirect, 'manual');
-  const authenticated = options.headers['CF-Access-Client-Id'] === env.CODEXIA_ACCESS_CLIENT_ID;
-  if (!authenticated || !allowedPaths.includes(url.pathname)) return response({}, 403);
-  assert.equal(options.headers['CF-Access-Client-Secret'], env.CODEXIA_ACCESS_CLIENT_SECRET);
+  assert.equal(options.credentials, 'omit');
+  assert.deepEqual(Object.keys(options.headers), ['Accept', 'Cache-Control']);
+  if (!identityPaths.includes(url.pathname)) return response({}, url.pathname.includes('setup') ? 403 : 401);
   return response(url.pathname === '/api/version' ? backend : frontend);
 };
+const setupPaths = ['/api/auth/codexia/setup/status', '/console/setup'];
+const boundaryPaths = [...setupPaths, '/api/projects', '/mcp'];
 
 test('the current standalone release pair has a shared API epoch and rejects either mixed pairing with epoch 1', () => {
   const required = readApiEpoch();
@@ -42,46 +42,31 @@ test('the current standalone release pair has a shared API epoch and rejects eit
   assert.throws(() => assertCertifiedBackendFrontendCompatibility(frontend, provided), /API epochs are incompatible/u);
 });
 
-test('preflight checks two identities and both anonymous and out-of-scope denial without redirecting', async () => {
+test('preflight reads both identities anonymously and checks the setup and application boundaries', async () => {
   const calls = [];
   const observed = await probeLiveDeployment({
     env,
     checkBoundary: true,
     fetchImpl: async (url, options) => {
-      calls.push(`${url.pathname} ${Boolean(options.headers['CF-Access-Client-Id'])}`);
+      calls.push(url.pathname);
       return normal(url, options);
     },
   });
   assert.deepEqual(observed, { backend, deployed: frontend });
-  assert.deepEqual(calls.sort(), [
-    '/ true',
-    '/api/ready true',
-    '/api/version false',
-    '/api/version true',
-    '/desktop/update-identity.json false',
-    '/desktop/update-identity.json true',
-  ]);
+  assert.deepEqual(calls.sort(), [...identityPaths, ...boundaryPaths].sort());
 });
-test('backend recovery checks the authenticated deployed frontend and Access boundary without requiring live backend identity', async () => {
+test('backend recovery checks the deployed frontend and boundaries without requiring live backend identity', async () => {
   const calls = [];
   const deployed = await probeLiveFrontendForBackendDeployment({
     env,
     checkBoundary: true,
     fetchImpl: async (url, options) => {
-      const authenticated = Boolean(options.headers['CF-Access-Client-Id']);
-      calls.push(`${url.pathname} ${authenticated}`);
-      if (url.pathname === '/api/version' && authenticated) throw new Error('backend identity must not gate backend recovery');
+      calls.push(url.pathname);
       return normal(url, options);
     },
   });
   assert.deepEqual(deployed, frontend);
-  assert.deepEqual(calls.sort(), [
-    '/ true',
-    '/api/ready true',
-    '/api/version false',
-    '/desktop/update-identity.json false',
-    '/desktop/update-identity.json true',
-  ]);
+  assert.deepEqual(calls.sort(), ['/desktop/update-identity.json', ...boundaryPaths].sort());
 });
 test('backend recovery requires the deployed full frontend epoch to match the certified candidate epoch', () => {
   assert.equal(assertCertifiedBackendFrontendCompatibility(frontend, 1), frontend);
@@ -101,31 +86,28 @@ test('backend recovery reads only a positive safe integer epoch from the verifie
     );
   }
 });
-test('preflight reports both independent failures, status and ray without disclosing response or credentials', async () => {
+test('preflight reports both independent failures, status and ray without disclosing the response', async () => {
   await assert.rejects(
     probeLiveDeployment({
       env,
-      fetchImpl: async url => response({ secret: env.CODEXIA_ACCESS_CLIENT_SECRET }, url.pathname === '/api/version' ? 403 : 404),
+      fetchImpl: async url => response({ secret: 'test-secret' }, url.pathname === '/api/version' ? 403 : 404),
     }),
     error => {
       assert.match(error.message, /ACCESS_DENIED: \/api\/version \(HTTP 403, CF-Ray abcdef-NRT\)/);
       assert.match(error.message, /IDENTITY_UNAVAILABLE: \/desktop\/update-identity.json \(HTTP 404/);
-      assert.doesNotMatch(error.message, /test-secret|ci-id/);
+      assert.doesNotMatch(error.message, /test-secret/);
       return true;
     },
   );
 });
-test('preflight rejects an unexpectedly accessible non-probe route and anonymous identity', async () => {
+test('preflight rejects an unprotected setup path and an anonymously served application route', async () => {
   await assert.rejects(
     probeLiveDeployment({
       env,
       checkBoundary: true,
-      fetchImpl: async (url, options) =>
-        url.pathname === '/api/ready' || (url.pathname === '/api/version' && !options.headers['CF-Access-Client-Id'])
-          ? response({})
-          : normal(url, options),
+      fetchImpl: async (url, options) => (['/console/setup', '/mcp'].includes(url.pathname) ? response({}) : normal(url, options)),
     }),
-    /ACCESS_BOUNDARY: anonymous request to \/api\/version[\s\S]*ACCESS_BOUNDARY: CI token request to \/api\/ready/,
+    /ACCESS_BOUNDARY: anonymous request to \/console\/setup[\s\S]*APP_BOUNDARY: anonymous request to \/mcp/,
   );
 });
 test('release admission still rejects incompatible epoch and skips exact deployed identity', async () => {
@@ -191,14 +173,17 @@ test('preflight distinguishes redirects, network failures, and invalid JSON', as
 });
 
 test('ordinary navigation redirects cannot prove a denied Access boundary', async () => {
-  const fetchImpl = async (url, options) =>
-    url.pathname === '/' ? new Response('', { status: 302, headers: { location: '/desktop/' } }) : normal(url, options);
-  await assert.rejects(probeLiveDeployment({ env, checkBoundary: true, fetchImpl }), /ACCESS_BOUNDARY: CI token request to \//);
-  const accessRedirect = async (url, options) =>
-    url.pathname === '/'
-      ? new Response('', { status: 302, headers: { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/example.invalid' } })
-      : normal(url, options);
-  await probeLiveDeployment({ env, checkBoundary: true, fetchImpl: accessRedirect });
+  const redirect = location => async (url, options) =>
+    url.pathname === '/console/setup' ? new Response('', { status: 302, headers: { location } }) : normal(url, options);
+  await assert.rejects(
+    probeLiveDeployment({ env, checkBoundary: true, fetchImpl: redirect('/desktop/') }),
+    /ACCESS_BOUNDARY: anonymous request to \/console\/setup/,
+  );
+  await probeLiveDeployment({
+    env,
+    checkBoundary: true,
+    fetchImpl: redirect('https://team.cloudflareaccess.com/cdn-cgi/access/login/example.invalid'),
+  });
 });
 
 test('early preflight can reject the required Full profile and API epoch before an artifact is built', () => {
@@ -261,14 +246,8 @@ test('interactive edge challenges on identity paths are distinct from Access den
     probeLiveDeployment({
       env,
       checkBoundary: true,
-      fetchImpl: async (url, options) =>
-        url.pathname === '/api/version' && !options.headers['CF-Access-Client-Id'] ? challenged() : normal(url, options),
+      fetchImpl: async (url, options) => (url.pathname === '/console/setup' ? challenged() : normal(url, options)),
     }),
-    /EDGE_CHALLENGE: anonymous identity request to \/api\/version/,
+    /EDGE_CHALLENGE: anonymous request to \/console\/setup/,
   );
-  await probeLiveDeployment({
-    env,
-    checkBoundary: true,
-    fetchImpl: async (url, options) => (!allowedPaths.includes(url.pathname) ? challenged() : normal(url, options)),
-  });
 });

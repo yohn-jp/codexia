@@ -130,7 +130,6 @@ test('reverse discovery inventories native iOS views and declared IaC resources'
   await writeFile(path.join(root, 'app/src/generated/http/client.ts'), '// CTRL-PRJ-GENERATED');
   await writeFile(path.join(root, 'app/src/generated/browser-modules.ts'), '// CTRL-PRJ-SOURCE');
   await writeFile(path.join(root, 'deploy/cloudflare/ui-routes.json'), JSON.stringify({ routes: ['/*'], originRoutes: ['/api*'] }));
-  await writeFile(path.join(root, 'deploy/cloudflare/identity-probes.json'), JSON.stringify({ backend: { path: '/api/version' } }));
   await writeFile(path.join(root, 'deploy/cloudflare/public-protocol-paths.json'), JSON.stringify({ mcp: { path: '/mcp' } }));
   await writeFile(path.join(root, 'deploy/ansible/site.yml'), `- name: Configure Codexia\n  hosts: codexia\n  tasks: []\n`);
 
@@ -153,7 +152,6 @@ test('reverse discovery inventories native iOS views and declared IaC resources'
       .map(item => [item.id, item.source.path])
       .sort(),
     [
-      ['cloudflareAccess.probe:/api/version', 'deploy/cloudflare/identity-probes.json'],
       ['cloudflareAccess.protocol:/mcp', 'deploy/cloudflare/public-protocol-paths.json'],
       ['cloudflareRoute.origin:/api*', 'deploy/cloudflare/ui-routes.json'],
       ['cloudflareRoute.static:/*', 'deploy/cloudflare/ui-routes.json'],

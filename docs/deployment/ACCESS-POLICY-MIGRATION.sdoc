@@ -27,9 +27,9 @@ MID: b1ffe3c1afa96af2bdb273f2770bc111
 STATEMENT: >>>
 独立認証済みVM sessionから公式cfでCloudflareを観測し、OpenTofuのimport/planを実行する。対象repository、認定済み公開・管理hostname、Account、Zone、Tunnel、Access applicationとpolicy関連付けを確認する。固定版cfでWorker routeやcustom domainの読取りに限定SDK資格が必要となる場合は、観測不能を明示し、用途限定の追加資格を検証するまでapplyしない。対象・scope・policyの競合も解消してから進める。
 
-変更は承認済みOpenTofu HCLのapplyで収束する。一時資格の目的・scope・期限と差分を別々に承認する。各probe applicationのID・AUDとauthor専用の親applicationを維持する。`identity-probes.json` の正確なTunnel pathがcatch-allより先に評価されること、probeに対応するAUDとauthor AUDだけが許可されることを確認する。製品のService Auth policyは正確なrepositoryと目的tagに一致させ、管理用applicationには対象repository専用の2種類のSSH tagだけを許可する。
+変更は承認済みOpenTofu HCLのapplyで収束する。一時資格の目的・scope・期限と差分を別々に承認する。製品Applicationは資源名・ID・AUDを維持したまま対象pathを初回Owner登録へ狭め、管理用applicationには対象repository専用の2種類のSSH tagだけを許可する。
 
-既存の稼働環境を変更するときは変更前後に本番の読取り専用Preflightを行う。廃止する管理経路を使用中のVMでは、Cloudflareの変更前に製品公開を独立に閉鎖・検証できる手段を確立する。probe applicationが特定token IDの共有policyを参照している、運用入力が旧管理hostnameを指す、公開OAuth/MCPが有効化済みなどの状態では、application/Tunnel ID、AUD、有効資格を維持して差分を審査する。独立SSHと切戻し証拠を保持し、ownerが承認した検証可能な切替以外は実行しない。不明な観測や切替失敗は停止する。新資格の用途別疎通成功までは旧資格を無効化しない。
+既存の稼働環境を変更するときは変更前後に本番の読取り専用Preflightを行う。廃止する管理経路を使用中のVMでは、Cloudflareの変更前に製品公開を独立に閉鎖・検証できる手段を確立する。運用入力が旧管理hostnameを指す場合は、application/Tunnel ID、AUD、有効資格を維持して差分を審査する。独立SSHと切戻し証拠を保持し、ownerが承認した検証可能な切替以外は実行しない。不明な観測や切替失敗は停止する。
 
 資格発行・GitHub登録中の中断後は、同じ保護VM sessionと排他的なSettings変更窓で対象を再観測する。再試行前にrepository、Account、用途、Cloudflare実資源を照合し、後続Actions資格を扱う場合のみ対応Environmentと秘密設定も確認する。発行済み資格の登録結果不明、または一回だけ取得できる秘密値の喪失時は、再発行の前に実資源と利用先の状態を照合する。対象資格の未使用・失効・廃止を認可されたAccount操作で確認する。GitHub Secretは名称だけで保存・認証成功と判断せず、用途に応じた疎通で検証する。秘密値の再配置が必要な場合のみ対象Service Tokenをrotation/再発行し、GitHub Environment Secretsへの登録と疎通確認後に不要な旧資格を失効させる。
 <<<
@@ -38,29 +38,19 @@ STATEMENT: >>>
 
 [[SECTION]]
 MID: 7c1e5b0a9d2f4e6a8b3c5d7e9f102b41
-UID: DOC-DEPLOYMENT-ACCESS-POLICY-MIGRATION-public-path-overrides
-TITLE: 製品Applicationの公開パス上書き
+UID: DOC-DEPLOYMENT-ACCESS-POLICY-MIGRATION-access-boundary
+TITLE: Access保護の範囲
 
 [TEXT]
 MID: 7c1e5b0a9d2f4e6a8b3c5d7e9f102b42
 STATEMENT: >>>
-公開プロトコルとNative APIのAccess例外は `public-protocol-paths.json` を正本とする。有効時は `nativeAccess: "standalone"` でないpathを製品Applicationのpublic destinationの `overrides`として宣言し、`nativeAccess: "standalone"` の6経路だけを単一の専用Native Access applicationにまとめる。専用applicationは自身のEveryone Bypass policyのみを持つ。無効時は上書きと専用applicationを持たない。パスごとのApplicationや共有Bypass policyは作らない。
+Cloudflare Accessが保護するのは、初回Owner登録（`/console/setup` と `/api/auth/codexia/setup`）と管理SSHのhostnameだけである。製品Applicationは登録の2つのpublic destinationと共有author Allow policyを持ち、Tunnelは同じpathの規則でそのAUDを検証する。製品hostnameのほかの要求はAccessを経由せず、CodexiaのCookie Session、Opaque AT、MCP OAuthとscope・project認可が所有する。公開パス上書き、Native専用application、識別プローブのapplication・policy・Service Token、公開経路の別承認は持たない。
 
-**認可境界。** 一致した要求はAccessの認証とpolicy評価を受けない。`path_pattern` はsubpathと末尾スラッシュを暗黙に含まないため、公開範囲は契約に列挙したpathと `*` を明示したpatternに限る。上書きは製品Application以外に置かない。Native専用applicationのURIが暗黙にsubpathに一致しても、対応する厳密なTunnel path regex以外は既存catch-allのauthor AUDを要求する。業務APIはCodexiaのCookieまたはOAuth認可を要求し、既存の匿名version aliasは例外とする。製品Applicationのdomain、共有author Allow policy、AUD、識別プローブと管理SSHのApplicationは変更しない。FastifyのSession・scope・object認可と、Tunnelのcatch-all ruleが必須とするauthor AUDは維持する。
+Tunnel ingressは「初回Owner登録のpath（Access必須） → 製品hostname全体 → 管理SSH（Access必須） → `http_status:404`」の4規則とする。Workerが配信する静的な初回登録画面にはTunnelが作用しないため、境界はAccessである。
 
-**上限。** 上書きはdestinationあたり25件が上限である。契約がこれを超える場合は適用を停止し、分割やwildcard化は設計審査で決める。
+**廃止資源。** 識別プローブのpolicy・application・Service Token、Native専用applicationは廃止資源であり、`import-contract.json` の `retired` と `retiredInstances` だけが宣言する。管理下のStateが記録する場合、通常の収束が観測した廃止資源を削除対象に含め、同じ保存Planの承認で削除する。製品hostname全体を対象にしていた製品Applicationは、同じ資源のまま初回Owner登録の2pathへ更新する。StateのないVMで廃止資源が実環境に残る場合は取り込まず、変更前に停止する。applyの失敗や中断では状態を再観測し、収束を確認できるまで完了としない。
 
-**固定版。** `destinations.overrides` を持つCloudflare Provider（5.30.0以降の審査済み固定版）を、供給manifest、lockfile、署名検証とともに固定する。
-
-**中間状態の保証。** 有効化、無効化、移行の適用順序と中間状態は本項だけで定める。Tunnel ingressは製品ApplicationのAUDに依存するため、1回の承認済みapplyでは、親の上書き、Native専用application、Tunnel ingressの順に収束する。
-
-- APIなどTunnelへ向かうpathでは、Access認証のない要求がアプリへ到達するのは、上書きと公開ingress ruleの両方が適用されている場合だけである。有効化の中間状態ではcatch-all ruleのorigin JWT/AUD検証が拒否し、無効化の中間状態ではAccessが拒否する。無効化は、origin JWT/AUD検証の復帰を再観測するまで完了としない。
-- Workerが配信する静的な公開path（`/oauth/login`、`/oauth/consent`、`/oauth/assets/*`）にはTunnelのcatch-all AUDが作用せず、境界はAccessだけである。上書きの適用と同時に公開され、除去と同時にAccessの認証へ戻る。
-- applyの失敗や中断では状態を再観測し、収束を確認できるまで有効化・無効化・移行のいずれも完了としない。
-
-**計画審査と観測。** 有効化と無効化は、製品ApplicationとTunnel configurationの更新・Native専用applicationの作成または削除として、公開経路の明示承認を受ける。この遷移の計画で製品Applicationに `destinations` 以外の差分があれば停止する。適用後と通常の観測では、製品Applicationの上書き集合が有効時は契約と完全一致し、無効時は空であることを確認する。Native専用applicationは名前、repository tag、destinationsの全件と専用policyを照合する。宣言外の上書き、製品hostname配下の宣言外application、宣言外Bypass policyが残る場合は停止する。公開path契約の変更だけは例外とする。旧版の正本一覧は持たない。既存の暗号化OpenTofu Stateで製品Application・Native専用Application・Tunnelの同一identityと公開意図を確認できるときだけ、現正本との差を読取り専用の「公開中・未収束」と扱い、`run` が明示承認（`public-protocol`）した同じPlanで現正本に収束させる。Stateが先に更新されて実資源の反映が遅れていても、所有を確認して同じ収束経路を使い、旧構成を正常又は所望状態とは認定しない。適用後の有界な反映待機では、その承認Planのbeforeと現正本の完全な形だけを比較し、保護経路と他の資源identityを維持する。State建て直しでは実観測されたNative専用applicationを取り込んで承認済みPlanで閉鎖し、通常の公開許可を再度得る。操作の前提となる観測は完全一致を要求する。`access_aud` は公開path別の値を出力しない。
-
-**パス別Applicationからの移行。** パス別のApplicationと専用Bypass Policyを持つ配備では、削除と公開を分ける。Applicationは公開path契約の名前とdomain、repository固有のAccess tag、専用Bypass Policyだけを参照することがすべて一致するもの、Policyはrepository固有名のBypass Policyを移行対象とする。所有を確認できない資源がある場合は、何も変更せず停止する。所有を確認した資源は、削除対象を表示して承認を得てから削除だけを適用する。中断した削除で一部だけが残った場合も同じ手順とする。公開範囲は狭まるだけである。このapplyには作成、rotation、運用者の`--allow-*`指定を含めない。更新は、Tunnel ingressからAccess検証を省く公開path ruleを除くことと、ApplicationのProvider更新によるbool既定値の正規化だけに限り、それ以外の差分があれば停止する。上書きは、再観測のあと通常の公開admissionと公開プロトコルの承認を経て追加する。admissionを満たさない間、公開プロトコルは無効のままになる。移行対象の削除は `import-contract.json` の `transitionDelete` に限定して宣言する。State のない VM では移行を先行させず、[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] の建て直しで import して同じ Plan で削除する。HCL の宣言はこの import のためだけに残し、plan では実体を持たない。
+**観測。** 読取り専用の観測は、repository固有のAccess tagを持つ旧構成のapplicationを「未収束」と扱い、承認した適用で収束させる。書込みを伴う操作の前提となる観測は、初回Owner登録と管理SSHの2 application、Tunnelの4規則との完全一致を要求する。製品hostname配下の宣言外application、宣言外の公開パス上書き、Worker custom domain、宣言外routeが残る場合は停止する。
 <<<
 
 [[/SECTION]]
@@ -68,25 +58,18 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 3a9a8cda203ddce1d64aa043f74b1e79
 UID: DOC-DEPLOYMENT-ACCESS-POLICY-MIGRATION-gated-access-independent-oauth-and-mcp-paths
-TITLE: Access認証から独立させるOAuth・MCP経路の段階的な公開
+TITLE: アプリが認可するOAuth・MCP経路
 
 [TEXT]
 MID: 5bb75d9a7d1cb22beccd0dd831d035fe
 STATEMENT: >>>
-OAuthとMCPの公開経路は、Passkeyを優先するBetter Authランタイム、登録済みowner、権限を限定したMCP OAuth client、API admission、remote MCP受入を確認してから有効にする。
-対象を限定した経路への切替を承認する前に、製品Applicationの公開パス上書き、製品hostname配下の他のAccess application、Tunnel ingress、製品公開状態を観測して確認する。
+OAuthとMCPの経路はAccessの認証を経由しない。Passkeyを優先するBetter Authランタイム、登録済みowner、権限を限定したMCP OAuth client、API admissionが認可を所有し、通常Backendの公開は独立gateと既存のR6・R8 admissionに従う。`public-protocol-paths.json` は、外部クライアントが使うprotocol pathの宣言である。OAuth client登録、認証管理、Passkey管理の認可はアプリのSession要件が所有する。FastifyはOpaque AT、権威的なSession、scope、project/object認可を維持する。Cloudflare Access JWT検証と上流OIDC検証は廃止対象外とする。
 
-`public-protocol-paths.json` がroute allowlistの正本である。対象は `/mcp`、保護対象リソースとOAuth discovery metadataの個別path、OAuthのauthorization/token/introspection/revocation/consent endpoint、login methodとsession読取り、Passkeyの認証options/verification、固定されたowner管理OIDCのsign-in/callback endpointに限る。専用OAuth UIには `/oauth/login`、`/oauth/consent`、`/oauth/assets/*` の個別の公開パス上書きを設定する。これらの静的pathにTunnel ingressを設定しない。OAuth client登録、認証管理、Passkey管理、wildcard `/api/auth/*` は含めない。Nativeは `native` を指定した8経路に限定する。`/api/projects` と `/api/projects/*/modules` は親に厳密な上書きを行い、Cookie専用WSとMCP moduleの子pathは保護する。その他6経路は専用applicationで公開し、Tunnelで列挙した論理pathのみ認可境界へ届ける。FastifyはOpaque AT、権威的なSession、scope、project/object認可を維持する。採用目標ではAT用JWKSと不要な下流OIDC/UserInfo公開経路をallowlistから除く。Cloudflare Access JWT検証と上流OIDC検証は廃止対象外とする。author application、2つのCI identity applicationとそれぞれのAUDは維持する。catch-all Tunnel ruleではauthor AUDを必須とする。
+OAuthのlogin pageとconsent pageは専用Vite entryを使用し、HTMLとhash付きassetを `/oauth/assets/*` 配下に置く。廃止済みの `/mobile/` routeに互換aliasは設けない。source reviewやmetadataだけを根拠にremote end-to-end OAuth受入済みと主張しない。
 
-公開は [LINK: DOC-DEPLOYMENT-ACCESS-POLICY-MIGRATION-public-path-overrides, 公開パス上書き] だけで表現する。OAuthのlogin pageとconsent pageは専用Vite entryを使用し、HTMLとhash付きassetを `/oauth/assets/*` 配下に置く。上書きの対象はこの2つのpageとasset prefixだけとする。一般の `/assets/*`、Desktop UI route、その他すべての静的コンテンツには製品Applicationの認証を適用する。廃止済みの `/mobile/` routeにはAccessの例外も互換aliasも設けない。source reviewやmetadataだけを根拠にremote end-to-end OAuth受入済みと主張しない。
+共有WAFとrate-limit ruleはzone ownerが管理する。対話型challengeがprotocol pathに影響する場合、zone ruleのownerは、ほかのpredicateとすべてのrate controlを維持する限定的なmethod/path例外を審査する。hostname全体、`/api/*`、`/api/auth/*`、公開routeへの全requestを除外してはならない。Native APIも同じ扱いとし、非対話クライアントの到達は対象の外部ネットワークからJSON応答と認可の拒否を確認する。Bootstrapは共有WAFを変更しない。
 
-共有WAFとrate-limit ruleはzone ownerが管理する。対話型challengeが許可済みprotocol pathに影響する場合、zone ruleのownerは、ほかのpredicateとすべてのrate controlを維持する限定的なmethod/path例外を審査する。hostname全体、`/api/*`、`/api/auth/*`、公開routeへの全requestを除外してはならない。Native APIも同じ扱いとし、Accessの例外だけでは非対話クライアントの到達を保証しない。必要なmethod/pathの限定例外はzone ownerが別途承認し、対象の外部ネットワークからJSON応答と保護経路の拒否を確認する。Bootstrapは共有WAFを変更しない。
-
-レビュー対象のdiffは、製品Applicationの公開パス上書き、Native専用application、対応するTunnel ingressと同一の観測・承認契約だけに絞る。
-切り戻しは、上書きと公開pathのingress ruleを同じ承認済みapplyで取り除き、[LINK: DOC-DEPLOYMENT-ACCESS-POLICY-MIGRATION-public-path-overrides, 中間状態の保証] に従う。
-source検証には隔離fixtureを使い、稼働中の配備環境を変更しない。
-
-edge変更を別途承認した後、`CODEXIA_PUBLIC_ORIGIN` だけを設定して `pnpm verify:public-oauth-edge` を実行する。この読取り専用probeはAccess service token、cookie、bearer tokenを送信しない。resource metadataのaudienceとscope上限、OAuth AS discovery（Opaque構成では下流OIDC/JWKSを要求しない）、必要な2種類のlogin read、専用login/consent HTMLとそこから直接参照される `/oauth/assets/*` の全file、想定される `/mcp` の401 challenge、匿名による `/api/projects` の拒否、`/desktop` にAccessが引き続き適用されることを確認する。OAuth authorization code flowは完了しないため、その確認には使い捨てOAuth integration acceptanceを使う。
+source検証には隔離fixtureを使い、稼働中の配備環境を変更しない。edge変更を別途承認した後、`CODEXIA_PUBLIC_ORIGIN` だけを設定して `pnpm verify:public-oauth-edge` を実行する。この読取り専用probeはAccess service token、cookie、bearer tokenを送信しない。resource metadataのaudienceとscope上限、OAuth AS discovery（Opaque構成では下流OIDC/JWKSを要求しない）、必要な2種類のlogin read、専用login/consent HTMLとそこから直接参照される `/oauth/assets/*` の全file、想定される `/mcp` の401 challenge、匿名による `/api/projects` の拒否、初回Owner登録にAccessが適用されることを確認する。OAuth authorization code flowは完了しないため、その確認には使い捨てOAuth integration acceptanceを使う。
 <<<
 
 [[/SECTION]]

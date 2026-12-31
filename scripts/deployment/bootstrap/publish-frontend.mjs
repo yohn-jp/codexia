@@ -57,7 +57,7 @@ export async function publishInitialFrontend({
     // upload and before the deployment; the deployment is bound to the ingress observed after that.
     if (ensureWorkerRoutes) {
       await ensureWorkerRoutes();
-      observed = await edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
+      observed = await edge.observeLifecycle({ backendExpected: false });
     }
     stagedVersionId = staged.versionId;
     await edge.deployForOwnerEnrollment({ observed, staged, artifactDigest });
@@ -75,7 +75,7 @@ export async function publishInitialFrontend({
     if (isDeepStrictEqual(frontend, candidate.identity)) return versionId === stagedVersionId;
     return frontend !== null && !isDeepStrictEqual(frontend, previousFrontend);
   };
-  const after = await observeUntil(() => edge.observeLifecycle({ backendExpected: false, ownerSetup: true }), promoted, wait);
+  const after = await observeUntil(() => edge.observeLifecycle({ backendExpected: false }), promoted, wait);
   assertInitialFrontendReady(after, candidate.identity, candidate.artifactDigest);
   // The bound may end the wait on the previous state: only the promoted version is ever recorded.
   assert.equal(

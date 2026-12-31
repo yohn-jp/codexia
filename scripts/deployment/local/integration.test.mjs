@@ -10,7 +10,7 @@ import { approvalDigest, createGrantApprover } from './approvals.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { h, outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
-import { EXIT, migratePublicProtocol, NeedsAction, runLocalBootstrap } from './session.mjs';
+import { EXIT, runLocalBootstrap } from './session.mjs';
 
 const approvePlan = (_s, sink) => async request => {
   sink.push(request);
@@ -131,16 +131,13 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
           stepsDigest: `sha256:${h('9')}`,
         };
       }
-      world.edge = { ...world.edge, publicProtocolEnabled: true, ingressConverged: false };
+      world.edge = { ...world.edge, ingressConverged: false };
       fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
-      s.deps.protocol = { enabled: () => true, paths: () => ['/mcp'] };
       const approvals = [];
       s.deps.ui.approve = async request => {
         approvals.push(request.id);
-        if (!['public-protocol', 'r8', 'r8-without-backup'].includes(request.id)) return false;
-        if (request.id === 'public-protocol') assert.ok(request.binding.planDigest);
-        else assert.match(request.binding, /^[a-f0-9]{64}$/u);
-        return blocker !== 'backup' && (request.id !== 'r8-without-backup' || blocker === 'destructive');
+        if (!['cloudflare-change', 'cloudflare-r8', 'r8', 'r8-without-backup'].includes(request.id)) return false;
+        return blocker !== 'backup' && (blocker === 'destructive' || approvals.length === 1 || request.id !== 'r8-without-backup');
       };
       s.deps.infrastructure = {
         prepare: async () => {},
@@ -160,16 +157,16 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
           return { status: 'APPLIED' };
         },
       };
-      assert.equal(
-        await runLocalBootstrap({ command: 'run', deps: s.deps }),
-        ['normal', 'destructive'].includes(blocker) ? EXIT.OK : EXIT.NEEDS_ACTION,
-        s.notices.join('\n'),
-      );
+      const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
+      assert.equal(status, ['normal', 'destructive'].includes(blocker) ? EXIT.OK : EXIT.NEEDS_ACTION, s.notices.join('\n'));
+      // One batched approval covers the ingress drift and the update it unblocks; only a world that changed in between asks again.
       assert.deepEqual(
         approvals,
-        blocker === 'backup'
-          ? ['public-protocol']
-          : ['public-protocol', ['changed', 'destructive'].includes(blocker) ? 'r8-without-backup' : 'r8'],
+        {
+          backup: ['r8-without-backup'],
+          destructive: ['r8-without-backup'],
+          changed: ['cloudflare-r8', 'r8-without-backup'],
+        }[blocker] ?? ['cloudflare-r8'],
       );
       if (blocker === 'destructive') {
         assert.equal(s.calls()[0].vars.codexia_backup_omission_approved, true);
@@ -556,7 +553,6 @@ test('R4 runs host configuration (connector deferred), then approved Cloudflare 
     assert.equal(calls[1].locked, true, 'the connector stage runs under the host lock');
     assert.equal(calls[1].vars.codexia_connector_approved, true);
     assert.equal(calls[1].vars.codexia_connector_token, 'tunnel-secret-token', 'the credential comes from the approved State output');
-    assert.deepEqual(s.probe, { clientId: 'probe-id', clientSecret: 'probe-secret' }, 'the probe credential is handed over in memory');
     assert.deepEqual(approvals, ['r4', 'connector-install']);
     assert.equal(s.uploads.length, 0, 'no Frontend publication under the R4 approval');
     assert.equal(s.readWorld().host.backend.state, 'absent', 'no activation under the R4 approval');
@@ -696,16 +692,8 @@ test('R4 connector completion never advances on unknown or mismatched retained h
 });
 
 test('[TEST-OPS-001-004] guided run completes a fresh installation in one invocation, and resumes registration after a refusal', async t => {
-  for (const [resume, unverified] of [
-    [false, false],
-    [true, false],
-    [false, true],
-  ]) {
-    const name = unverified
-      ? 'keeps the verified activation when the publication cannot be verified'
-      : resume
-        ? 'resumes registration after refusal'
-        : 'completes fresh installation in one invocation';
+  for (const resume of [false, true]) {
+    const name = resume ? 'resumes registration after refusal' : 'completes fresh installation in one invocation';
     await t.test(name, async () => {
       const s = scenario('r4');
       try {
@@ -720,30 +708,6 @@ test('[TEST-OPS-001-004] guided run completes a fresh installation in one invoca
         s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
         r4Infrastructure(s, { outputs: outputsOf });
         s.deps.summaryFacts = () => ({ origin: 'https://example.test' });
-        let requested = false;
-        let enabled = false;
-        s.deps.protocol = {
-          enabled: () => enabled,
-          request: () => {
-            requested = true;
-          },
-          paths: () => ['/mcp'],
-        };
-        const { changeInfrastructure } = s.deps.engine;
-        s.deps.engine = {
-          ...s.deps.engine,
-          changeInfrastructure: async (lock, config, input) => {
-            if (!requested) return changeInfrastructure(lock, config, input);
-            if (!(await input.confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } })))
-              return { status: 'NOT_APPROVED' };
-            const world = s.readWorld();
-            world.edge.publicProtocolEnabled = true;
-            if (unverified) world.host.backend = { state: 'absent' };
-            fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
-            enabled = true;
-            return { status: 'APPLIED' };
-          },
-        };
         let registers = !resume;
         s.deps.ui.approve = async request => {
           ids.push(request.id);
@@ -758,13 +722,6 @@ test('[TEST-OPS-001-004] guided run completes a fresh installation in one invoca
           return registers;
         };
 
-        if (unverified) {
-          assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
-          const output = s.notices.join('\n');
-          assert.match(output, /この実行で通常 Backend の有効化を確認済み。現在の状態は再観測で確認する/u);
-          assert.doesNotMatch(output, /通常利用は未開始|この実行で未実施・未検証: 通常 Backend の有効化|執筆を始める:/u);
-          return;
-        }
         assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
         if (resume) {
           assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup', 'owner-registered']);
@@ -781,13 +738,10 @@ test('[TEST-OPS-001-004] guided run completes a fresh installation in one invoca
           'owner-registered',
           'r5-prepare-activation',
           'r6',
-          'public-protocol',
         ]);
         assert.match(s.notices.join('\n'), /執筆を始める: https:\/\/example\.test\/desktop\//u);
         assert.equal(selections, resume ? 2 : 1);
         assert.equal(s.readWorld().host.backend.state, 'running');
-        assert.equal(s.readWorld().edge.publicProtocolEnabled, true);
-        assert.equal(enabled, true);
         assert.ok(hostLockFree(s.state));
       } finally {
         s.cleanup();
@@ -1140,9 +1094,6 @@ test('R5 only confirms the expected protected publication and the same installat
     'missing routes': world => {
       world.edge.routesReady = false;
     },
-    'public protocol opened': world => {
-      world.edge.publicProtocolEnabled = true;
-    },
     'unconverged ingress': world => {
       world.edge.ingressConverged = false;
     },
@@ -1233,9 +1184,6 @@ test('R5 does not reuse an issued-grant publication when its protection or certi
   const faults = {
     'missing routes': world => {
       world.edge.routesReady = false;
-    },
-    'public protocol opened': world => {
-      world.edge.publicProtocolEnabled = true;
     },
     'malformed grant binding': world => {
       world.host.database.ownerSetupCheckpoint.grantBindingSha256 = 'unknown';
@@ -1342,55 +1290,6 @@ test('an expired enrollment grant stops with the separately approved reissue and
   }
 });
 
-test('an unrecoverable probe secret names the exact token and grant; a usable or unidentified one does not', async () => {
-  const address = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
-  for (const [secret, identified, probeObservationFailed] of [
-    [undefined, true],
-    [undefined, true, true],
-    ['probe-secret', true],
-    [undefined, false],
-  ]) {
-    const s = scenario('r4');
-    try {
-      r4Infrastructure(s, {
-        outputs: { ...outputsOf, service_token_credentials: { probe: { client_id: 'probe-id', client_secret: secret } } },
-      });
-      const { observer } = s.deps.infrastructure;
-      s.deps.infrastructure.observer = token => ({
-        ...observer(token),
-        observe: async target => {
-          const observation = await observer(token).observe(target);
-          if (identified) observation.existing[address] = 'token-1';
-          return observation;
-        },
-      });
-      s.deps.probeTokenAddress = address;
-      s.deps.resumeCommand = ({ probeRepair } = {}) =>
-        `sudo /usr/bin/codexia-bootstrap run${probeRepair ? ` --allow-rotate '${address}'` : ''}`;
-      s.deps.ui.approve = async request => request.id !== 'owner-registered';
-      s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
-      const observe = s.deps.observeWorld;
-      s.deps.observeWorld = async () => {
-        const observed = await observe();
-        if (observed.host.H === 'ready') {
-          if (probeObservationFailed) throw new NeedsAction('PROBE_REPAIR_REQUIRED', 'probe secret unavailable', '資格を確認');
-          observed.edge.routesReady = false;
-        }
-        return observed;
-      };
-      const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
-      const output = s.notices.join('\n');
-      const unrecoverable = !secret && identified;
-      assert.equal(status, unrecoverable ? EXIT.NEEDS_ACTION : EXIT.UNKNOWN, output);
-      assert.equal(output.includes(`--allow-rotate '${address}'`), unrecoverable, output);
-      assert.doesNotMatch(output, /新しい VM へ建て直してください/u);
-      assert.doesNotMatch(output, /probe-secret|tunnel-secret-token/u);
-    } finally {
-      s.cleanup();
-    }
-  }
-});
-
 // ---- Adopting an existing Cloudflare Tunnel (R4): base → settle → import → connector, with the real engine functions ----
 // Real: session, engine (Admission, Preflight, host lock, settle), Cloudflare observer, OpenTofu import/plan/output
 // transactions and the connector installation. Substituted at the process boundary: `ansible-playbook`, `tofu` (a stateful
@@ -1408,24 +1307,11 @@ const ADOPT = {
 };
 
 function existingCloudflareWorld() {
-  const probes = adoptJson('identity-probes');
-  const publics = adoptJson('public-protocol-paths');
   const ui = adoptJson('ui-routes');
   const cname = { type: 'CNAME', content: `${ADOPT.tunnel}.cfargotunnel.com`, proxied: true };
   const apps = [
-    { id: 'app-product', domain: ADOPT.product, type: 'self_hosted' },
+    { id: 'app-product', domain: `${ADOPT.product}/console/setup`, type: 'self_hosted' },
     { id: 'app-management', domain: ADOPT.management, type: 'self_hosted' },
-    ...Object.keys(probes).map(key => ({ id: `app-probe-${key}`, domain: `${ADOPT.product}${probes[key].path}`, type: 'self_hosted' })),
-    ...Object.keys(publics)
-      .filter(key => !publics[key].nativeAccess)
-      .map(key => ({
-        id: `app-public-${key}`,
-        domain: `${ADOPT.product}${publics[key].path}`,
-        type: 'self_hosted',
-        name: publics[key].name,
-        tags: [`codexia-${ADOPT.repo}`],
-        policies: [{ id: 'pol-public' }],
-      })),
   ];
   const routes = [
     ...ui.routes.map(item => ({ script: 'codexia-frontend', pattern: `${ADOPT.product}${item}` })),
@@ -1435,15 +1321,13 @@ function existingCloudflareWorld() {
     tunnels: [{ id: ADOPT.tunnel, name: 'codexia', config_src: 'cloudflare', deleted_at: null }],
     tags: [{ name: `codexia-${ADOPT.repo}` }],
     policies: [
-      { id: 'pol-probe', name: `Codexia ${ADOPT.repo} identity-probe` },
       { id: 'pol-ssh', name: `Codexia SSH (${ADOPT.repo})` },
-      { id: 'pol-public', name: `Codexia ${ADOPT.repo} public-protocol`, decision: 'bypass' },
       { id: ADOPT.author, name: 'Shared author policy' },
     ],
     apps,
     workers: [{ id: 'worker-1', name: 'codexia-frontend', subdomain: { enabled: false, previews_enabled: false } }],
     routes,
-    tokens: [{ id: 'tok-probe', name: `codexia-${ADOPT.repo}-probe` }],
+    tokens: [],
     dns: {
       [ADOPT.product]: [{ id: 'dns-product', name: ADOPT.product, ...cname }],
       [ADOPT.management]: [{ id: 'dns-management', name: ADOPT.management, ...cname }],
@@ -1507,7 +1391,6 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
       JSON.stringify({
         tunnel_id: { value: ADOPT.tunnel },
         tunnel_token: { value: 'tunnel-secret-token' },
-        service_token_credentials: { value: { probe: { client_id: 'probe-id', client_secret: 'probe-secret' } } },
       }),
     );
     const world = existingCloudflareWorld();
@@ -1518,7 +1401,7 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
       management_hostname: ADOPT.management,
       tunnel_name: 'codexia',
       worker_name: 'codexia-frontend',
-      service_token_purposes: ['probe'],
+      service_token_purposes: [],
     };
     const contract = loadContract();
     const config = {
@@ -1546,9 +1429,6 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
         plannedImports: ({ observation, state }) => plannedImports({ observation, state, contract }),
       }),
     };
-    s.deps.rememberProbe = probe => {
-      s.probe = probe;
-    };
     s.deps.engine = { ...s.deps.engine, readSensitiveOutputs };
     const approvals = [];
     s.deps.ui.approve = async request => {
@@ -1564,7 +1444,6 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
     );
     assert.equal(s.calls()[1].locked, true);
     assert.equal(s.calls()[1].vars.codexia_connector_token, 'tunnel-secret-token');
-    assert.deepEqual(s.probe, { clientId: 'probe-id', clientSecret: 'probe-secret' });
     // the import is its own approval, bound to exactly the observed resources, and every one was imported through `tofu import`
     assert.deepEqual(
       approvals.map(request => request.id),
@@ -2038,369 +1917,10 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
   }
 });
 
-test('per-path Access resources are migrated only under the public-protocol approval, which lists every deletion', async () => {
-  const retired = [
-    'cloudflare_zero_trust_access_application.public_protocol["mcp"]',
-    'cloudflare_zero_trust_access_policy.public_protocol[0]',
-  ];
-  const asked = [];
-  const converged = [];
-  const deps = {
-    lifecycle: undefined,
-    ui: {
-      approve: async request => {
-        asked.push(request);
-        return false;
-      },
-    },
-    protocol: { paths: () => ['/mcp'], request: () => converged.push('requested') },
-  };
-  const target = { accountId: 'a', zoneId: 'z' };
-  await assert.rejects(migratePublicProtocol({ deps, target, command: 'plan', retired }), { code: 'PUBLIC_PATH_MIGRATION' });
-  assert.equal(asked.length, 0);
-  await assert.rejects(migratePublicProtocol({ deps, target, command: 'run', retired }), { code: 'NOT_APPROVED' });
-  assert.deepEqual(
-    asked.map(request => request.id),
-    ['public-protocol'],
-  );
-  for (const address of retired) assert.ok(asked[0].details.includes(`削除: ${address}`), address);
-  assert.deepEqual(converged, []);
-
-  // With a State too, the approval names real resources: the same name under another id stops before any import or plan.
-  Object.assign(deps, {
-    ui: { approve: async () => true, notice: () => {} },
-    cloudflare: { token: async () => 'token' },
-    infrastructure: {
-      variables: {},
-      prepare: async () => {},
-      prepared: async () => {},
-      observer: () => ({ observe: async () => ({ existing: { [retired[0]]: 'app-recreated' }, absent: [] }) }),
-      config: () => ({}),
-    },
-    engine: {
-      withPrivateDirectory,
-      withHostLock: async (_directory, body) => body({}),
-      importObservedResources: async () => assert.fail('nothing may be imported'),
-      changeInfrastructure: async () => assert.fail('nothing may be deleted'),
-    },
-  });
-  await assert.rejects(migratePublicProtocol({ deps, target, command: 'run', retired, retiredIds: { [retired[0]]: 'app' } }), /承認/u);
-
-  // Approved: the plan may only delete the listed resources and close their paths, whatever the operator granted otherwise.
-  const allowed = [];
-  Object.assign(deps, {
-    allow: { update: ['cloudflare_dns_record.product'], delete: ['cloudflare_dns_record.product'], rotate: ['rotated'] },
-    ui: { approve: async () => true, notice: () => {} },
-    cloudflare: { token: async () => 'token' },
-    infrastructure: {
-      variables: {},
-      prepare: async () => {},
-      prepared: async () => {},
-      reconcileProbeRotation: async ({ rotate }) => assert.deepEqual(rotate, [], 'the migration never rotates'),
-      observer: () => ({ observe: async () => ({ existing: {}, absent: ['cloudflare_dns_record.management'] }) }),
-      config: () => ({}),
-    },
-    engine: {
-      withPrivateDirectory,
-      withHostLock: async (_directory, body) => body({}),
-      importObservedResources: async () => ({ status: 'NOOP' }),
-      changeInfrastructure: async (_lock, _config, input) => {
-        allowed.push(input.allow.delete);
-        assert.deepEqual([input.allow.create, input.allow.rotate], [[], []]);
-        assert.ok(!input.allow.update.includes('cloudflare_dns_record.product'));
-        assert.deepEqual(input.allow.attributes['cloudflare_zero_trust_access_application.product'], []);
-        return { status: 'APPLIED' };
-      },
-    },
-  });
-  await migratePublicProtocol({ deps, target, command: 'run', retired });
-  assert.deepEqual(allowed, [retired]);
-  assert.deepEqual(converged, [], 'the migration never requests publication');
-  // What an interrupted deletion left behind is removed the same way.
-  await migratePublicProtocol({ deps, target, command: 'run', retired: retired.slice(1) });
-  assert.deepEqual(allowed.at(-1), retired.slice(1));
-  // Without the migration approval an ordinary convergence grants no deletion of what is retired.
-  const { convergeCloudflare } = await import('./session.mjs');
-  deps.infrastructure.observer = () => ({
-    observe: async () => ({ existing: { [retired[0]]: 'app' }, absent: [] }),
-    plannedImports: () => [],
-  });
-  deps.infrastructure.reconcileProbeRotation = async () => {};
-  deps.engine.changeInfrastructure = async (_lock, _config, input) => {
-    assert.deepEqual(input.allow.delete, ['cloudflare_dns_record.product']);
-    return { status: 'APPLIED' };
-  };
-  await convergeCloudflare({ deps, target });
-});
-
-test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; one approval covers the OpenTofu transaction that applies it and the edge is re-observed', async t => {
-  const protocol = { enabled: false, requested: false };
-  const deploy = s => {
-    s.deps.infrastructure = {
-      variables: {},
-      contract: { resources: {} },
-      config: () => ({}),
-      prepare: async () => {},
-      observer: () => ({ observe: async t => ({ target: t, existing: {}, absent: [] }), plannedImports: () => [] }),
-    };
-    s.deps.protocol = {
-      enabled: () => protocol.enabled,
-      request: () => {
-        protocol.requested = true;
-      },
-      paths: () => ['/mcp'],
-    };
-    const converge = [];
-    s.deps.engine = {
-      ...s.deps.engine,
-      importObservedResources: async () => ({ status: 'NOOP' }),
-      changeInfrastructure: async (lock, _config, input) => {
-        assert.ok(lock.held(), 'the transition runs under the engine host lock');
-        assert.equal(protocol.requested, true, 'the desired value is requested before the plan');
-        if (!(await input.confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } })))
-          return { status: 'NOT_APPROVED' };
-        converge.push({ update: [...input.allow.update] });
-        const world = s.readWorld();
-        world.edge = { ...world.edge, publicProtocolEnabled: true };
-        fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
-        protocol.enabled = true;
-        return { status: 'APPLIED' };
-      },
-    };
-    return converge;
-  };
-
-  // R5 (Owner registration pending): the publication is neither offered nor applied.
-  const early = scenario('r5');
-  try {
-    const converge = deploy(early);
-    const asked = [];
-    early.deps.ui.approve = async request => {
-      asked.push(request.id);
-      return false;
-    };
-    for (const command of ['plan', 'run']) await runLocalBootstrap({ command, deps: early.deps });
-    assert.ok(!asked.includes('public-protocol'));
-    assert.equal(converge.length, 0);
-    assert.equal(protocol.requested, false);
-  } finally {
-    early.cleanup();
-  }
-
-  // A converged runtime: a declined publication is not a failure; the approval then applies exactly the ingress update.
-  const s = scenario('r8');
-  try {
-    // converge the runtime first so that the plan is a no-op
-    let follows = 0;
-    s.deps.followBackupRelease = async () => {
-      follows += 1;
-    };
-    s.deps.ui.approve = async request => request.id !== 'owner-registered';
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.equal(follows, 1);
-    const converge = deploy(s);
-    s.deps.ui.approve = async () => assert.fail('a plan must not request approval to change the edge');
-    assert.equal(await runLocalBootstrap({ command: 'plan', deps: s.deps }), EXIT.OK);
-    assert.equal(converge.length, 0);
-    const asked = [];
-    s.deps.ui.approve = async request => {
-      asked.push(request);
-      return false;
-    };
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.deepEqual(
-      asked.map(request => request.id),
-      ['public-protocol'],
-    );
-    assert.ok(asked[0].impact.includes('公開path: /mcp'), 'the one approval names the public paths');
-    assert.equal(converge.length, 0, 'a refused approval applies nothing');
-    s.deps.ui.approve = async request => request.id !== 'owner-registered';
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.deepEqual(converge, [
-      {
-        update: ['cloudflare_zero_trust_access_application.product', 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia'],
-      },
-    ]);
-    assert.equal(s.readWorld().edge.publicProtocolEnabled, true);
-    // already enabled by observation: nothing is asked or applied again
-    s.notices.length = 0;
-    s.deps.ui.approve = async () => assert.fail('an enabled protocol is not re-approved');
-    follows = 0;
-    // A plan only reads; a converged run completes an executor switch that an interrupted rollout left behind.
-    assert.equal(await runLocalBootstrap({ command: 'plan', deps: s.deps }), EXIT.OK);
-    assert.equal(follows, 0);
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
-    assert.equal(follows, 1);
-    assert.doesNotMatch(s.notices.join('\n'), /✓ 公開プロトコル有効化/u, 'nothing changed in this run');
-    assert.equal(converge.length, 1);
-    assert.ok(hostLockFree(s.state));
-  } finally {
-    s.cleanup();
-  }
-
-  // A public edge alone is not success if the Backend drifts during the approved apply.
-  const changed = scenario('r8');
-  try {
-    protocol.enabled = false;
-    protocol.requested = false;
-    changed.deps.ui.approve = async () => true;
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: changed.deps }), EXIT.OK);
-    deploy(changed);
-    const apply = changed.deps.engine.changeInfrastructure;
-    changed.deps.engine.changeInfrastructure = async (...args) => {
-      const result = await apply(...args);
-      const world = changed.readWorld();
-      world.host.backend = { state: 'absent' };
-      fs.writeFileSync(path.join(changed.dir, 'world.json'), JSON.stringify(world));
-      return result;
-    };
-    changed.deps.wait = async () => assert.fail('runtime drift is not a propagation wait');
-    changed.deps.diagnostics = createDiagnostics({ command: 'run' });
-    changed.notices.length = 0;
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: changed.deps }), EXIT.UNKNOWN);
-    assert.equal(changed.deps.diagnostics.report({ exit: EXIT.UNKNOWN }).activation, 'UNKNOWN');
-    assert.doesNotMatch(changed.notices.join('\n'), /執筆を始める:|この実行では変更していない/u);
-  } finally {
-    changed.cleanup();
-  }
-
-  const unknown = scenario('r8');
-  try {
-    protocol.enabled = false;
-    protocol.requested = false;
-    unknown.deps.ui.approve = async () => true;
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: unknown.deps }), EXIT.OK);
-    deploy(unknown);
-    const apply = unknown.deps.engine.changeInfrastructure;
-    unknown.deps.engine.changeInfrastructure = async (...args) => {
-      const result = await apply(...args);
-      const world = unknown.readWorld();
-      world.edge.ingressConverged = null;
-      fs.writeFileSync(path.join(unknown.dir, 'world.json'), JSON.stringify(world));
-      return result;
-    };
-    unknown.deps.wait = async () => assert.fail('unknown evidence is not a propagation wait');
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: unknown.deps }), EXIT.UNKNOWN);
-    assert.match(unknown.notices.join('\n'), /観測が不明/u);
-  } finally {
-    unknown.cleanup();
-  }
-
-  // Tunnel ingress that is not converged is no converged runtime: only the public-path Plan (product overrides and Tunnel) may run, and success needs it to converge.
-  const drifted = scenario('r8');
-  try {
-    drifted.deps.ui.approve = async request => request.id !== 'owner-registered';
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.OK, drifted.notices.join('\n'));
-    const world = drifted.readWorld();
-    world.edge = { ...world.edge, publicProtocolEnabled: true, ingressConverged: false };
-    fs.writeFileSync(path.join(drifted.dir, 'world.json'), JSON.stringify(world));
-    drifted.deps.protocol = { enabled: () => true, paths: () => ['/mcp', '/.well-known/oauth-protected-resource/mcp'] };
-    const approvals = [];
-    drifted.deps.ui.approve = async request => {
-      approvals.push(request);
-      return true;
-    };
-    let applies = false;
-    let awaits = 0;
-    drifted.deps.wait = async () => {
-      awaits++;
-      if (applies) {
-        const reflected = drifted.readWorld();
-        reflected.edge.ingressConverged = true;
-        fs.writeFileSync(path.join(drifted.dir, 'world.json'), JSON.stringify(reflected));
-      }
-    };
-    drifted.deps.infrastructure = {
-      prepare: async () => {},
-      variables: {},
-      config: () => ({}),
-      observer: () => ({ observe: async () => ({ existing: {}, absent: [] }) }),
-    };
-    drifted.deps.engine = {
-      ...drifted.deps.engine,
-      importObservedResources: async () => ({ status: 'NOOP' }),
-      changeInfrastructure: async (_lock, _config, { allow, confirm }) => {
-        assert.ok(await confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } }));
-        assert.deepEqual(allow.update, [
-          'cloudflare_zero_trust_access_application.product',
-          'cloudflare_zero_trust_access_application.native[0]',
-          'cloudflare_zero_trust_tunnel_cloudflared_config.codexia',
-        ]);
-        return { status: 'APPLIED' };
-      },
-    };
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.UNKNOWN, drifted.notices.join('\n'));
-    assert.deepEqual(
-      approvals.map(request => request.id),
-      ['public-protocol'],
-    );
-    assert.ok(approvals[0].impact.includes('公開path: /.well-known/oauth-protected-resource/mcp'));
-    assert.ok(!drifted.notices.some(line => /変更なし: 収束済み/u.test(line)));
-    applies = true;
-    awaits = 0;
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.OK, drifted.notices.join('\n'));
-    assert.equal(awaits, 1);
-  } finally {
-    drifted.cleanup();
-  }
-
-  // The applied change may be observed late: the re-observation waits a bounded number of times and names what is missing.
-  for (const reflectedAfter of [1, null, 'deadline']) {
-    const late = scenario('r8');
-    let time = performance.now();
-    const clock = reflectedAfter === 'deadline' ? t.mock.method(performance, 'now', () => time) : null;
-    try {
-      protocol.enabled = false;
-      protocol.requested = false;
-      late.deps.ui.approve = async request => request.id !== 'owner-registered';
-      assert.equal(await runLocalBootstrap({ command: 'run', deps: late.deps }), EXIT.OK, late.notices.join('\n'));
-      const convergence = deploy(late);
-      const observe = late.deps.observeWorld;
-      let settleReads = 0;
-      late.deps.observeWorld = async options => {
-        if (convergence.length) {
-          settleReads++;
-          assert.equal(options?.settlingPublicProtocol, true);
-        }
-        return observe(options);
-      };
-      const apply = late.deps.engine.changeInfrastructure;
-      late.deps.engine.changeInfrastructure = async (...args) => {
-        const result = await apply(...args);
-        protocol.enabled = false;
-        const world = late.readWorld();
-        world.edge = { ...world.edge, publicProtocolEnabled: false, ingressConverged: false };
-        fs.writeFileSync(path.join(late.dir, 'world.json'), JSON.stringify(world));
-        return result;
-      };
-      const waits = [];
-      late.deps.wait = async milliseconds => {
-        waits.push(milliseconds);
-        if (clock) time += 5 * 60_000;
-        if (waits.length === reflectedAfter) {
-          protocol.enabled = true;
-          const world = late.readWorld();
-          world.edge = { ...world.edge, publicProtocolEnabled: true, ingressConverged: true };
-          fs.writeFileSync(path.join(late.dir, 'world.json'), JSON.stringify(world));
-        }
-      };
-      const exit = await runLocalBootstrap({ command: 'run', deps: late.deps });
-      assert.equal(exit, reflectedAfter === 1 ? EXIT.OK : EXIT.UNKNOWN, late.notices.join('\n'));
-      assert.equal(waits.length, reflectedAfter === 'deadline' ? 1 : (reflectedAfter ?? 7));
-      if (clock) assert.equal(settleReads, 1, 'no observation may start at the expired deadline');
-      assert.equal(convergence.length, 1, 'read-only settling may never reapply');
-      if (reflectedAfter !== 1) assert.match(late.notices.join('\n'), /公開プロトコルの有効状態とTunnel ingressの収束を確認できない/u);
-    } finally {
-      clock?.mock.restore();
-      late.cleanup();
-    }
-  }
-});
-
-test('a rebuild deletes only approved resources: a recreated or newly appeared one stops before any import', async () => {
+test('a rebuild imports only approved resources: a recreated or newly appeared one stops before any import', async () => {
   const { convergeCloudflareWith } = await import('./session.mjs');
-  const app = 'cloudflare_zero_trust_access_application.public_protocol["mcp"]';
-  const added = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
+  const app = 'cloudflare_zero_trust_access_application.product';
+  const added = 'cloudflare_zero_trust_access_application.management';
   const record = 'cloudflare_dns_record.management';
   const adoption = { tunnel: 'tunnel-1', existing: { [app]: 'app-1' } };
   const run = (existing, engine, options = {}) => {
@@ -2446,10 +1966,10 @@ test('a rebuild deletes only approved resources: a recreated or newly appeared o
   assert.equal(await resume(recorded('dns-1')), 'NOOP');
 
   // A Service Token the approved plan replaced has a new id on resume; without that record the change is refused.
-  const token = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
+  const token = 'cloudflare_zero_trust_access_service_token.purpose["ssh_production"]';
   const stateWith = id => {
     const resource = { mode: 'managed', type: 'cloudflare_zero_trust_access_service_token', name: 'purpose' };
-    return id ? [{ ...resource, instances: [{ index_key: 'probe', attributes: { id } }] }] : [];
+    return id ? [{ ...resource, instances: [{ index_key: 'ssh_production', attributes: { id } }] }] : [];
   };
   const reissued = (created, recordedId = 'token-new') =>
     run(

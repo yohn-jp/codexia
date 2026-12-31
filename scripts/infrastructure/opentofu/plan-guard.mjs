@@ -7,9 +7,8 @@
 //                                                      [--allow-rotate ADDR,...] [--allow-delete ADDR,...] [--contract FILE]
 //
 // STOP (exit 3) when the plan would
-//   - replace any resource (except a requested reissue of a contract-declared instance approved with --allow-rotate), or delete one
-//     that is not a declared transition resource approved with --allow-delete
-//     (a dedicated optional resource such as the public-protocol Bypass when its input goes true -> false);
+//   - replace any resource, or delete one that is not a declared transition resource approved with --allow-delete
+//     (a retired resource of an earlier Access topology, still recorded in the State);
 //   - touch a resource outside the import contract (including a shared policy body);
 //   - create a resource the caller did not attest as observed-absent (a lost State must never duplicate resources);
 //   - update a resource the caller did not approve (import residue, drift), or, on an address the caller limited to
@@ -41,7 +40,6 @@ export function guard(
     allowRotate = new Set(),
     allowDelete = new Set(),
     limitUpdates = {},
-    removePublicIngressOnly = new Set(),
     // Uninstall: an approved address of the contract may be deleted; nothing else about the rules changes.
     removal = false,
   },
@@ -64,16 +62,12 @@ export function guard(
     if (actions.includes('delete')) {
       if (actions.includes('create')) {
         summary.replace += 1;
-        // Only a replacement asked for by address, of an instance the contract declares reissuable, under its rotation grant.
-        const reissue =
-          change.action_reason === 'replace_by_request' &&
-          contract.resources[baseAddress(address)]?.reissuable?.includes(address) &&
-          allowRotate.has(address);
-        if (!reissue) note('replacement', address, 'replacing a resource is never admitted by this guard');
+        note('replacement', address, 'replacing a resource is never admitted by this guard');
       } else {
         summary.delete += 1;
         const entry = contract.resources[baseAddress(address)];
-        if (!removal && !entry?.transitionDelete) note('deletion', address, 'only declared transition resources may be deleted');
+        if (!removal && !entry?.transitionDelete && !entry?.retiredInstances?.includes(address))
+          note('deletion', address, 'only declared transition resources may be deleted');
         else if (!allowDelete.has(address))
           note(
             'unapproved-deletion',
@@ -130,12 +124,6 @@ export function guard(
             !(before?.[name] === false && after?.[name] === null),
         );
         if (beyond.length) note('unapproved-attribute', address, `this transition may not change: ${beyond.sort().join(', ')}`);
-      }
-      // Closing public paths may only drop ingress rules that skip Access: every other rule and setting stays as it was, in order.
-      if (removePublicIngressOnly.has(address)) {
-        const kept = before?.config?.ingress?.filter(rule => !rule.path || rule.origin_request?.access);
-        if (unknown?.config === true || !kept || JSON.stringify({ ...before.config, ingress: kept }) !== JSON.stringify(after?.config))
-          note('unapproved-ingress', address, 'this transition may only remove public path rules');
       }
     } else {
       note('unknown-action', address, `unsupported actions: ${actions.join(',')}`);
