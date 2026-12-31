@@ -316,7 +316,7 @@ export class GoogleDriveDeviceFlow {
     return session;
   }
 
-  private async bindDriveFolder(session: DeviceSession, accessToken: string) {
+  protected async bindDriveFolder(session: DeviceSession, accessToken: string) {
     const headers = { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' };
     if (session.existingFolderId) {
       const response = await this.fetchImpl(
