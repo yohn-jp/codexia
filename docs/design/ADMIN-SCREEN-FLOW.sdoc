@@ -141,9 +141,9 @@ STATEMENT: >>>
 | `/console/setup` | **初回所有者だけ**の登録ウィザード。セットアップ状態の確認、初期登録キーの入力、Passkey作成、登録完了 | 正本DBが新規構築を承認済み、owner未登録、期限内の一回限りのキー |
 | `/console/security` | Passkey一覧、追加・名称変更・削除、セッション一覧と終了、再認証 | owner session。危険な操作にはfresh reauthenticationが必要 |
 | `/console/identity` | OIDCの登録・検証・有効化、OAuthクライアント・同意の参照／許可された取消し、MCPクライアントの許可と作品割当 | owner sessionと操作ごとの認可 |
-| `/console/backups` | S3バックアップ設定状態、検証済み保全点、手動ジョブ要求、運用状態 | owner session。操作ごとにfresh reauthenticationが必要 |
-| `/console/backups/destination` | S3互換接続先・暗号化済み資格情報のwrite-only設定、検証、有効化 | owner sessionと検証済み／active revision |
-| `/console/backups/verification` | draftのS3接続probeと適用結果の照合 | owner session。202は要求の受付を示す |
+| `/console/backups` | 保存先・認証・設定の状態、最新の実行と定期実行、手動ジョブ要求、設定変更と復元試験の入口 | owner session。操作ごとにfresh reauthenticationが必要 |
+| `/console/backups/destination` | 管理画面上の案内付きモーダルを開く。保存先の選択、接続、運用設定、write-only資格の入力と設定案の保存 | owner sessionと検証済み／active revision |
+| `/console/backups/verification` | 同じモーダルの確認と有効化の段階を開く。draftの接続probeと適用結果の照合 | owner session。202は要求の受付を示す |
 | `/console/backups/history` | 各実行、遠隔保全receipt、復旧演習結果への導線 | owner session。復元ボタンは提供しない |
 | `/console/backups/recovery` | 隔離復元の証拠と保護された運用復旧手順の表示 | owner session。実本番の復元はOPERATORだけが行う |
 | `/oauth/consent` | OAuthの同意。管理コンソールから**独立**した認可画面 | 既存のBetter Auth/OAuthプロトコル |
@@ -239,11 +239,13 @@ TITLE: バックアップ保管先と履歴の管理画面（/console/backups）
 [TEXT]
 MID: ab6bbff9cb215d0dce4c61d31f0f389e
 STATEMENT: >>>
-**目的:** ownerがSSHや環境変数を手入力せずに、**保護済みのS3保存先をUIで指定し、接続を検証して有効化**できるようにする。保全完了や復旧可能性を推測せず、ジョブ結果と証拠を区別する。画面ID `CON-30`〜`CON-34`、control ID、実際の認可は[LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面カタログ]、[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 状態遷移図]、[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップコンソール契約]が所有する。
+**目的:** ownerがSSHや環境変数を手入力せずに、**Google Drive・R2/S3互換・SFTPの保護済み保存先をUIで指定し、接続を検証して有効化**できるようにする。保全完了や復旧可能性を推測せず、ジョブ結果と証拠を区別する。画面ID `CON-30`〜`CON-34`、control ID、実際の認可は[LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面カタログ]、[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 状態遷移図]、[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップコンソール契約]が所有する。
 
 [ANCHOR: ATLAS-DIAGRAM-admin-6]
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/admin-6.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=admin-6)
+
+設定は「保存先」「接続」「運用設定」「確認と有効化」の4段階を持つ1つのモーダルで行う。モーダルの部品と段階表示は外部AIの追加と共通とする。外部サービスの準備手順は接続の段階に折りたたんで置き、画面内の手順を唯一の正本とする。選択した保存先以外の入力欄は持たず、保存先を変えると資格の入力と未保存の認可を破棄する。Google Driveの未保存の認可はページ内のメモリーにだけ保持し、モーダルを閉じても再利用できる。再読込、revisionの変化、保存要求の送信後は再認可を求める。
 
 画面の状態・回復を次のように区別する。
 

@@ -21,7 +21,7 @@ export interface GoogleDeviceCredential {
 
 export type GoogleDevicePoll =
   | { state: 'pending'; retryAfterSeconds: number }
-  | { state: 'authorized' }
+  | { state: 'authorized'; folderName: string; folderId: string }
   | { state: 'denied' }
   | { state: 'failed' }
   | { state: 'expired' };
@@ -76,6 +76,10 @@ function validToken(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 8 && value.length <= 16_384 && !/[^!-~]/u.test(value);
 }
 
+function authorizedResult({ folderName, folderId }: GoogleDeviceCredential): GoogleDevicePoll {
+  return { state: 'authorized', folderName, folderId };
+}
+
 export class GoogleDevicePendingError extends Error {}
 
 export class GoogleDriveDeviceFlow {
@@ -89,6 +93,10 @@ export class GoogleDriveDeviceFlow {
   ) {
     if ((clientId !== undefined || clientSecret !== undefined) && !this.validClient(clientId, clientSecret))
       throw new TypeError('Google OAuth client credentials are invalid');
+  }
+
+  get hasRegisteredClient() {
+    return this.clientId !== undefined;
   }
 
   private validClient(id?: string, secret?: string) {
@@ -186,7 +194,8 @@ export class GoogleDriveDeviceFlow {
     const session = this.get(ownerBinding, revision, id);
     const inactive = this.inactiveResult(session);
     if (inactive) return inactive;
-    if (session.status !== 'pending') return { state: session.status };
+    if (session.status === 'authorized' && session.credential) return authorizedResult(session.credential);
+    if (session.status !== 'pending') return { state: session.status === 'authorized' ? 'failed' : session.status };
     const now = this.now();
     if (session.polling || now < session.pollNotBefore) {
       return { state: 'pending', retryAfterSeconds: Math.max(1, Math.ceil((session.pollNotBefore - now) / 1000)) };
@@ -269,7 +278,7 @@ export class GoogleDriveDeviceFlow {
       };
       session.status = 'authorized';
       session.deviceCode = '';
-      return { state: 'authorized' };
+      return authorizedResult(session.credential);
     } catch (error) {
       const afterError = this.inactiveResult(session);
       if (afterError) return afterError;

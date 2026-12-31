@@ -369,6 +369,7 @@ export function registerBackupConsole(
         scheduleWindowAvailable:
           configuration().policy.ownerManagedDestinations === true || configuration().policy.scheduleWindowId !== undefined,
         googleDriveAvailable: configuration().googleDeviceFlow !== undefined,
+        googleClientRegistered: configuration().googleDeviceFlow?.hasRegisteredClient === true,
         ownerManagedDestinations: configuration().policy.ownerManagedDestinations === true,
       });
     });
@@ -477,6 +478,7 @@ export function registerBackupConsole(
         scheduleWindowAvailable:
           configuration().policy.ownerManagedDestinations === true || configuration().policy.scheduleWindowId !== undefined,
         googleDriveAvailable: configuration().googleDeviceFlow !== undefined,
+        googleClientRegistered: configuration().googleDeviceFlow?.hasRegisteredClient === true,
         ownerManagedDestinations: configuration().policy.ownerManagedDestinations === true,
       });
     });

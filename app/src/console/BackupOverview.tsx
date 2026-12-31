@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useId } from 'react';
 import { Button } from '../ui/Button';
 import { CheckInput, TextInput } from '../ui/Field';
+import type { BackupSetupStart } from './BackupSetupDialog';
 import {
   backupObservation,
   beginBackupAction,
@@ -12,6 +13,7 @@ import {
 } from './backup-actions';
 import { backupConsoleClient } from './backup-client';
 import * as styles from './backup-console.css';
+import { driveFolderUrl, providerLabels, repositoryPath, scheduleLabel } from './backup-destination';
 import {
   BackupDetails,
   BackupFeedback,
@@ -24,10 +26,26 @@ import {
 } from './backup-view';
 import * as consoleStyles from './console.css';
 
-export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; onReauthenticate: () => void }) {
+export function BackupOverview({
+  href,
+  onReauthenticate,
+  onSetup,
+}: {
+  href: BackupHref;
+  onReauthenticate: () => void;
+  onSetup: (start: BackupSetupStart) => void;
+}) {
   const uniqueElementId = useId();
   const load = useCallback(async (signal: AbortSignal) => {
-    const [status, config] = await Promise.all([backupConsoleClient.status(undefined, signal), backupConsoleClient.config(signal)]);
+    const [status, config, latestRun] = await Promise.all([
+      backupConsoleClient.status(undefined, signal),
+      backupConsoleClient.config(signal),
+      // The run history is secondary here: a failed read is shown as unobserved, not as "never run".
+      backupConsoleClient.runs(undefined, signal).then(
+        page => page.runs[0] ?? null,
+        () => undefined,
+      ),
+    ]);
     const disable = readBackupAction('disable');
     const manual = readBackupAction('manual');
     const [disableResult, manualResult] = await Promise.all([
@@ -47,11 +65,14 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
           )
         : null,
     ]);
-    return { status, config, disable, manual, disableResult, manualResult };
+    return { status, config, latestRun, disable, manual, disableResult, manualResult };
   }, []);
   const { read, refresh } = useBackupRead(load);
   const data = read.state === 'ready' ? read.value : null;
   const active = data?.config.active;
+  const draft = data?.config.draft;
+  const pendingDraft = draft && draft.revision !== active?.revision ? draft : null;
+  const shown = active ?? pendingDraft;
   const manual = data?.manual?.kind === 'manual' ? data.manual : null;
   const recordedRun = data?.manualResult?.value;
   const unresolvedRun = manual && !recordedRun;
@@ -112,9 +133,44 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
                 '実行サービス',
                 data.status.degraded ? '保全に必要な稼働状態を確認できません' : data.status.enabled ? '劣化の報告なし' : '未確認',
               ],
-              ['保存先', active ? [active.bucket, active.prefix].join(' / ') : '未設定'],
-              ['資格情報', active?.credentialConfigured ? '設定済み' : '未確認'],
-              ['遠隔保全の方針', active?.offVmPolicy === 'required' ? '必須' : active?.offVmPolicy === 'secondary' ? '補助' : '未設定'],
+              ['保存先設定', active ? '有効' : pendingDraft ? '設定案（未適用）' : '未設定'],
+              ['保存先の種類', shown ? providerLabels[shown.provider] : '未設定'],
+              ['保存先', shown ? backupValue(repositoryPath(shown.provider, { ...shown, bucket: shown.bucket ?? shown.host })) : '未設定'],
+              ...(shown?.folderId
+                ? ([
+                    [
+                      'Drive のフォルダー',
+                      <a
+                        key="drive-folder"
+                        className={`codexia-console__link ${consoleStyles.link}`}
+                        href={driveFolderUrl(shown.folderId)}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                      >
+                        {shown.folderName} を開く
+                      </a>,
+                    ],
+                  ] as const)
+                : []),
+              ['資格情報', shown ? (shown.credentialConfigured ? '設定済み' : '未確認') : '未設定'],
+              ['遠隔保全の方針', shown ? (shown.offVmPolicy === 'required' ? '必須' : '補助') : '未設定'],
+              ['定期実行', active ? scheduleLabel(active) : '未設定'],
+              [
+                '最新の実行',
+                data.latestRun ? (
+                  <a
+                    key="latest-run"
+                    className={`codexia-console__link ${consoleStyles.link}`}
+                    href={backupQuery(href, 'history', { run: data.latestRun.runId })}
+                  >
+                    {backupTime(data.latestRun.createdAt)} {backupStateLabel(data.latestRun.status)}
+                  </a>
+                ) : data.latestRun === null ? (
+                  '実行記録なし'
+                ) : (
+                  '未確認'
+                ),
+              ],
               ['ステージング', '未観測'],
               [
                 '最新の遠隔暗号文照合',
@@ -142,11 +198,19 @@ export function BackupOverview({ href, onReauthenticate }: { href: BackupHref; o
               ],
             ]}
           />
-          {!active && (
-            <a className={`codexia-console__link ${consoleStyles.link}`} href={href('/console/backups/destination')}>
-              保存先を設定
+          <div className={consoleStyles.actions}>
+            <Button tone={active ? 'outline' : undefined} type="button" onClick={() => onSetup('destination')}>
+              {active ? '設定を変更' : '保存先を設定'}
+            </Button>
+            {pendingDraft != null && (
+              <Button type="button" onClick={() => onSetup('verification')}>
+                設定案の検証と有効化を続ける
+              </Button>
+            )}
+            <a className={`codexia-console__link ${consoleStyles.link}`} href={href('/console/backups/recovery')}>
+              復元試験の証拠と手順
             </a>
-          )}
+          </div>
 
           <section className={styles.section} aria-labelledby={`${uniqueElementId}-manual-backup-heading`}>
             <h3 id={`${uniqueElementId}-manual-backup-heading`}>手動バックアップ</h3>

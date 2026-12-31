@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { signInLabels } from '../../app/src/sign-in-labels.js';
 import { BackupConsoleExecutor } from '../../packages/api/src/backup-console-executor.js';
 import type { BackupPolicy } from '../../packages/api/src/backup-console-routes.js';
@@ -37,30 +37,9 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
   context,
   page,
 }, testInfo) => {
-  const server = createServer((request, response) => {
-    const path = new URL(request.url ?? '/', 'http://localhost').pathname;
-    const asset = /^\/desktop\/assets\/([A-Za-z0-9_.-]+)$/u.exec(path)?.[1];
-    const file = asset ? resolve(desktop, 'assets', asset) : resolve(desktop, 'index.html');
-    const type = !asset
-      ? 'text/html'
-      : asset.endsWith('.js')
-        ? 'text/javascript'
-        : asset.endsWith('.css')
-          ? 'text/css'
-          : 'application/octet-stream';
-    void readFile(file).then(
-      bytes => {
-        response.writeHead(200, { 'Content-Type': type });
-        response.end(bytes);
-      },
-      () => response.writeHead(404).end(),
-    );
-  });
-  await once(server.listen(0, '127.0.0.1'), 'listening');
+  const server = await serveDesktop();
   try {
-    const address = server.address();
-    if (!address || typeof address === 'string') throw new Error('Fixture listener unavailable');
-    const origin = `http://127.0.0.1:${address.port}`;
+    const { origin } = server;
     const config = {
       provider: 's3-compatible' as const,
       endpoint: 'https://backup.example.test',
@@ -246,15 +225,15 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     await page.goto(`${origin}/console/backups`);
     await expect(page.getByRole('heading', { name: '保全状況' })).toBeVisible();
     await expect(page.locator('form[aria-labelledby$="-manual-backup-heading"]')).toHaveCount(0);
-    const nav = page.getByRole('navigation', { name: 'バックアップ管理' });
-    const destinationLink = nav.locator('a[href$="/console/backups/destination"]');
-    await expect(destinationLink).toBeVisible();
-    await destinationLink.click();
+    const dialog = page.getByRole('dialog', { name: 'バックアップの設定' });
+    const next = dialog.getByRole('button', { name: '次へ' });
+    await page.getByRole('button', { name: '保存先を設定' }).click();
+    await next.click();
     await expect(page.getByLabel('アクセスキー ID')).toHaveValue('');
     await expect(page.getByLabel('シークレットアクセスキー')).toHaveValue('');
     await expect(page.getByLabel('バケット（必須）')).toHaveValue('');
     await page.screenshot({ path: testInfo.outputPath('destination.png') });
-    await nav.getByRole('link', { name: '接続検証' }).click();
+    await page.goto(`${origin}/console/backups/verification`);
     const probeButton = page.getByRole('button', { name: '接続検証を要求' });
     await probeButton.focus();
     await page.keyboard.press('Enter');
@@ -268,12 +247,12 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     ).toBeVisible();
     expect(postedProbeIds).toHaveLength(1);
     probeAvailable = true;
-    await page.getByRole('button', { name: '状態を更新' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '状態を更新' }).click();
     await expect(page.getByText('受付済み', { exact: true })).toBeVisible();
     expect(probeLookupIds).toContain(postedProbeIds[0]);
     if (!probe) throw new Error('Expected a submitted probe');
     (probe as { status: 'QUEUED' | 'PASSED' }).status = 'PASSED';
-    await page.getByRole('button', { name: '状態を更新' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '状態を更新' }).click();
     await expect(page.getByText('接続検証に合格', { exact: true })).toBeVisible();
     expect(postedProbeIds).toHaveLength(1);
     await expect(page.getByText(`${requestedDays} 日 / 世代数の指定なし`, { exact: true })).toBeVisible();
@@ -287,12 +266,15 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     await expect(page.getByText('現在は未適用', { exact: true })).toBeVisible();
     await expect(page.getByText('この設定を適用済み', { exact: true })).toHaveCount(0);
 
-    await nav.getByRole('link', { name: '保存先設定' }).click();
+    await page.goto(`${origin}/console/backups/destination`);
+    await next.click();
     await page.getByLabel('許可された HTTPS オリジン（必須）').fill('https://backup.example.test');
-    await page.getByLabel('Restic 復旧パスワード（必須）').fill('R'.repeat(43));
     await page.getByLabel('バケット（必須）').fill('codexia-fixture');
     await page.getByLabel('アクセスキー ID').fill('fixture-input-id');
     await page.getByLabel('シークレットアクセスキー').fill('fixture-input-key');
+    await next.click();
+    await page.getByLabel('Restic 復旧パスワード（必須）').fill('R'.repeat(43));
+    await next.click();
     const save = page.getByRole('button', { name: 'パスキーで再認証して設定案を保存' });
     await save.click();
     await expect(page.getByRole('alert')).toHaveText('別の操作で設定案が更新されました。最新の設定を確認してください。');
@@ -306,7 +288,9 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     await page.getByRole('button', { name: 'このリビジョンに対して入力を使う' }).click();
     await page.getByLabel('アクセスキー ID').fill('fixture-new-id');
     await page.getByLabel('シークレットアクセスキー').fill('fixture-new-key');
+    await next.click();
     await page.getByLabel('Restic 復旧パスワード（必須）').fill('R'.repeat(43));
+    await next.click();
     await save.click();
     await expect(page.getByRole('alert')).toHaveText('所有者セッションまたは操作の権限を確認できませんでした。');
     expect(draftWrites).toBe(2);
@@ -314,6 +298,7 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     await page.goto(`${origin}/console/backups/history?run=${runId}`);
     await expect(page.getByRole('heading', { name: '実行の詳細' })).toBeVisible();
     await expect(page.getByText('独立した保全証拠の SHA-256')).toBeVisible();
+    const nav = page.getByRole('navigation', { name: 'バックアップ管理' });
     await nav.getByRole('link', { name: '復旧の証拠' }).click();
     await expect(page.getByText('最新の保全点からの独立した復元試験')).toBeVisible();
     await expect(page.getByRole('button', { name: /本番の復元/u })).toHaveCount(0);
@@ -321,10 +306,206 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     try {
       await context.close();
     } finally {
-      await new Promise<void>((resolveClose, reject) => server.close(error => (error ? reject(error) : resolveClose())));
+      await server.close();
     }
   }
 });
+
+/** Fresh Passkey and owner session as the browser sees them; API behaviour comes from the test's own routes. */
+async function passkeyFixture(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.credentials, 'get', {
+      value: async () => {
+        // Synthetic assertion for this browser state-machine fixture only.
+        const bytes = new Uint8Array([1, 2, 3]).buffer;
+        return {
+          id: 'AQID',
+          rawId: bytes,
+          authenticatorAttachment: 'platform',
+          type: 'public-key',
+          getClientExtensionResults: () => ({}),
+          response: { authenticatorData: bytes, clientDataJSON: bytes, signature: bytes },
+        };
+      },
+    });
+  });
+}
+
+test('Backup setup dialog authorizes Google Drive and saves only Drive fields', async ({ context, page }, testInfo) => {
+  const server = await serveDesktop();
+  try {
+    const { origin } = server;
+    const flowId = '00000000-0000-4000-8000-000000000006';
+    const folderName = 'codexia-00000000-0000-4000-8000-000000000007';
+    const folderId = 'fixtureFolderId123';
+    let authSequence = 0;
+    let saved: Record<string, unknown> | null = null;
+    const config = () => ({
+      provider: null,
+      endpoint: null,
+      region: null,
+      bucket: null,
+      prefix: null,
+      credentialConfigured: false,
+      scheduleWindowAvailable: true,
+      googleDriveAvailable: true,
+      googleClientRegistered: false,
+      ownerManagedDestinations: true,
+      revision: saved ? 1 : 0,
+      draft: saved
+        ? {
+            provider: 'google-drive',
+            endpoint: null,
+            region: null,
+            bucket: null,
+            prefix: 'codexia',
+            addressing: null,
+            folderName,
+            folderId,
+            credentialMode: 'google-device',
+            credentialConfigured: true,
+            offVmPolicy: 'required',
+            schedule: 'disabled',
+            revision: 1,
+          }
+        : null,
+      active: null,
+    });
+    await passkeyFixture(page);
+    await page.route(`${origin}/api/**`, async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path === '/api/auth/codexia/owner-session') await route.fulfill({ json: { authenticated: true } });
+      else if (path === '/api/auth/get-session') {
+        await route.fulfill({
+          json: authSequence === 0 ? null : { session: { token: `fixture-session-${authSequence}` }, user: { id: 'fixture' } },
+        });
+      } else if (path === '/api/auth/passkey/generate-authenticate-options') {
+        await route.fulfill({ json: { challenge: 'AQID', rpId: '127.0.0.1', allowCredentials: [] } });
+      } else if (path === '/api/auth/passkey/verify-authentication') {
+        authSequence += 1;
+        await route.fulfill({ json: { session: { token: `fixture-session-${authSequence}` }, user: { id: 'fixture' } } });
+      } else if (path === '/api/console/backups/config') await route.fulfill({ json: config() });
+      else if (path === '/api/console/backups/google/device') {
+        await route.fulfill({
+          status: 202,
+          json: { flowId, verificationUrl: 'https://www.google.com/device', userCode: 'ABCD-EFGH', expiresAt: now, intervalSeconds: 5 },
+        });
+      } else if (path === `/api/console/backups/google/device/${flowId}/poll`) {
+        await route.fulfill({ json: { state: 'authorized', folderName, folderId } });
+      } else if (path === '/api/console/backups/config/draft') {
+        saved = request.postDataJSON() as Record<string, unknown>;
+        await route.fulfill({ json: config() });
+      } else if (path === '/api/console/backups/status') {
+        await route.fulfill({
+          json: {
+            enabled: false,
+            status: 'DISABLED',
+            activeRevision: null,
+            degraded: false,
+            appliedAt: null,
+            staging: 'unknown',
+            lastVerifiedOffVmBackup: 'unknown',
+            restoreDrill: 'unknown',
+          },
+        });
+      } else if (path === '/api/console/backups/runs') await route.fulfill({ json: { runs: [], nextCursor: null } });
+      else await route.fulfill({ status: 404, json: { error: 'FIXTURE_UNEXPECTED_REQUEST' } });
+    });
+
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.goto(`${origin}/console/backups`);
+    await page.getByRole('button', { name: '保存先を設定' }).click();
+    const dialog = page.getByRole('dialog', { name: 'バックアップの設定' });
+    const next = dialog.getByRole('button', { name: '次へ' });
+    const fits = () => dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 2);
+    await dialog.getByRole('radio', { name: 'Google Drive' }).check();
+    await next.click();
+    await expect(dialog.getByLabel('アクセスキー ID')).toHaveCount(0);
+    await expect(dialog.getByLabel('SSH 秘密鍵')).toHaveCount(0);
+    await next.click();
+    await expect(dialog.getByRole('alert')).toContainText('Google Drive への接続を完了してください');
+    await dialog.getByText('Google Cloud で OAuth クライアントを用意する手順').click();
+    await expect(dialog.getByText('https://www.googleapis.com/auth/drive.file')).toBeVisible();
+    expect(await fits()).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('google-guide.png') });
+    await dialog.getByLabel('Google OAuth クライアント ID').fill('fixture-client-id');
+    await dialog.getByLabel('Google OAuth クライアントシークレット').fill('fixture-client-secret');
+    await dialog.getByRole('button', { name: 'パスキーで再認証して Google Drive に接続' }).click();
+    await dialog.getByRole('button', { name: '認証状態を確認' }).click();
+    await expect(dialog.getByRole('link', { name: 'Google Drive で確認' })).toHaveAttribute(
+      'href',
+      `https://drive.google.com/drive/folders/${folderId}`,
+    );
+    await expect(dialog.getByText(`${folderName}/codexia`, { exact: true })).toBeVisible();
+
+    // Leaving the step, and the dialog, keeps the unsaved authorization.
+    await dialog.getByRole('button', { name: '戻る' }).click();
+    await next.click();
+    await dialog.getByRole('button', { name: 'キャンセル' }).click();
+    await page.getByRole('button', { name: '保存先を設定' }).click();
+    await dialog.getByRole('radio', { name: 'Google Drive' }).check();
+    await next.click();
+    await expect(dialog.getByText('まだ保存していません', { exact: false })).toBeVisible();
+    await next.click();
+    await dialog.getByRole('button', { name: '復旧パスワードを生成' }).click();
+    await next.click();
+    await expect(dialog.getByText('認可済み・未保存')).toBeVisible();
+    await dialog.getByRole('checkbox', { name: 'この保存先と認証情報の利用を承認する' }).check();
+    expect(await fits()).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('google-confirm.png') });
+    await dialog.getByRole('button', { name: 'パスキーで再認証して設定案を保存' }).click();
+    await expect(dialog.getByRole('button', { name: '接続検証を要求' })).toBeVisible();
+    expect(Object.keys(saved ?? {}).sort()).toEqual([
+      'confirmed',
+      'credentialMode',
+      'googleFlowId',
+      'maintenanceWindow',
+      'offVmPolicy',
+      'prefix',
+      'provider',
+      'resticPassword',
+      'schedule',
+    ]);
+    await expect(page).toHaveURL(`${origin}/console/backups/verification`);
+    await page.screenshot({ path: testInfo.outputPath('google-verification.png') });
+  } finally {
+    try {
+      await context.close();
+    } finally {
+      await server.close();
+    }
+  }
+});
+
+async function serveDesktop() {
+  const server = createServer((request, response) => {
+    const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+    const asset = /^\/desktop\/assets\/([A-Za-z0-9_.-]+)$/u.exec(path)?.[1];
+    const file = asset ? resolve(desktop, 'assets', asset) : resolve(desktop, 'index.html');
+    const type = !asset
+      ? 'text/html'
+      : asset.endsWith('.js')
+        ? 'text/javascript'
+        : asset.endsWith('.css')
+          ? 'text/css'
+          : 'application/octet-stream';
+    void readFile(file).then(
+      bytes => {
+        response.writeHead(200, { 'Content-Type': type });
+        response.end(bytes);
+      },
+      () => response.writeHead(404).end(),
+    );
+  });
+  await once(server.listen(0, '127.0.0.1'), 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Fixture listener unavailable');
+  return {
+    origin: `http://127.0.0.1:${address.port}`,
+    close: () => new Promise<void>((resolveClose, reject) => server.close(error => (error ? reject(error) : resolveClose()))),
+  };
+}
 
 type BackupDatabase = ConstructorParameters<typeof BackupConsoleStore>[0];
 
@@ -474,7 +655,7 @@ realBackupTest(
     await expect(page.getByText('受付済み', { exact: true })).toBeVisible();
     await expect(page.getByText('現在は未適用', { exact: true })).toBeVisible();
     expect(await executor.processNext()).toBe(true);
-    await page.getByRole('button', { name: '状態を更新' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '状態を更新' }).click();
     await expect(page.getByText('接続検証に合格', { exact: true })).toBeVisible();
     expect(posted).toHaveLength(1);
     const { rows } = await admin.query('SELECT id, request_id, state FROM codexia_backup.operations');
@@ -488,26 +669,37 @@ realBackupTest(
     const { origin, scope, admin } = backup;
     const root = '/console/backups';
     const routes = [
-      [`${root}/destination`, '保存先設定', '/config'],
-      [`${root}/verification`, '接続検証', '/config'],
       [`${root}/history`, '保全履歴', '/runs'],
       [`${root}/recovery`, '復旧の証拠', '/recovery'],
       [root, '保全状況', '/status'],
     ] as const;
     await page.setViewportSize({ width: 320, height: 760 });
     const nav = page.getByRole('navigation', { name: 'バックアップ管理' });
+    const dialog = page.getByRole('dialog', { name: 'バックアップの設定' });
+    const fitsViewport = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2);
+    for (const [url, step] of [
+      [`${root}/destination`, '保存先を選んでください'],
+      [`${root}/verification`, '内容を確認して有効化します'],
+    ] as const) {
+      await page.goto(origin + url);
+      await expect(dialog.getByRole('heading', { name: step, exact: true })).toBeVisible();
+      expect(await fitsViewport()).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expect(page).toHaveURL(origin + root);
+    }
     for (const [url, name, read] of routes) {
       const loaded = page.waitForResponse(response => new URL(response.url()).pathname === scope + read);
       await page.goto(origin + url);
       expect((await loaded).status()).toBe(200);
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
       await expect(nav.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2)).toBe(true);
+      expect(await fitsViewport()).toBe(true);
     }
 
     await nav.getByRole('link', { name: '保全状況', exact: true }).focus();
     await page.keyboard.press('Tab');
-    const destination = nav.getByRole('link', { name: '保存先設定', exact: true });
+    const destination = nav.getByRole('link', { name: '保全履歴', exact: true });
     await expect(destination).toBeFocused();
     await expect(destination).toBeInViewport();
     const keyboardTarget = await destination.evaluate(link => {
@@ -537,8 +729,8 @@ realBackupTest(
     expect(keyboardTarget.targetSize).toBeGreaterThanOrEqual(24);
     expect(keyboardTarget.textContrast).toBeGreaterThanOrEqual(4.5);
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(`${origin + root}/destination`);
-    await expect(page.getByRole('form', { name: 'バックアップ保存先設定案' }).getByLabel('バケット（必須）')).toBeVisible();
+    await expect(page).toHaveURL(`${origin + root}/history`);
+    await expect(page.getByRole('heading', { name: '保全履歴', exact: true })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(origin + root);
     await expect(nav.getByRole('link', { name: '保全状況', exact: true })).toHaveAttribute('aria-current', 'page');

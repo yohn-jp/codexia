@@ -134,6 +134,11 @@ const googleDevice = z.object({
 const googleDevicePoll = z.object({
   state: z.enum(['pending', 'authorized', 'denied', 'failed', 'expired']),
   retryAfterSeconds: z.number().int().min(1).max(60).optional(),
+  folderName: z.string().optional(),
+  folderId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{10,256}$/u)
+    .optional(),
 });
 
 export type BackupDraftInput = Parameters<typeof backupConsoleConfigDraftPut>[0];

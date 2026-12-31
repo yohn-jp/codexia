@@ -25,7 +25,7 @@ MID: a5afe269fb0ce42db122925f399d1451
 STATEMENT: >>>
 1. Bootstrapは固定版Restic/rcloneと制限付き実行主体・保護設定を宣言配備する。外部保存先が未設定なら休止する。公開のhost管理入口を追加しない。
 2. 保存先のbucket/prefixまたはSFTP/Driveの独立資源・資格と削除耐性を準備する。R2/S3は専用bucket/prefixの明示資格、SFTPはhost keyを利用する。新規配備ではOwnerの再認証と明示承認を保存先境界とし、通常の所有者設定はConsole上でwrite-onlyに行い、ターミナルでのage鍵生成・交換を求めない。
-3. Consoleで候補設定を作り、接続検証・Restic repository IDの固定と有効化を行う。失敗時は既存activeを維持する。定期実行はsystemd timer、手動・更新前は同じ固定操作とhost lockに従う。
+3. 保存先ごとの準備手順（Google CloudのOAuthクライアント、R2/S3の資格、SFTPのホスト鍵とSSH鍵）は、Consoleの「保存先を設定」の接続段階に表示する。Consoleで候補設定を作り、接続検証・Restic repository IDの固定と有効化を行う。失敗時は既存activeを維持する。定期実行はsystemd timer、手動・更新前は同じ固定操作とhost lockに従う。
 4. Restic password、provider独立資格、repository ID、VM秘密等はVM外で保護して独立復元する。旧age保全物は元releaseの独立復旧資料として保持し、通常運用に並存させない。
 <<<
 

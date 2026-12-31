@@ -30,6 +30,10 @@ const errorMessages: Readonly<Record<string, string>> = {
   BACKUP_CREDENTIAL_UNAVAILABLE: '実行サービスがこの保存先の資格情報を利用できません。',
   BACKUP_RETENTION_UNVERIFIED: '要求した保持条件を保存先で確認できませんでした。',
   BACKUP_REQUEST_REUSED: '同じ要求 ID に対して異なる入力は使用できません。',
+  BACKUP_GOOGLE_AUTHORIZATION_REQUIRED: 'Google の認可が失効しているか使用済みです。接続の手順で再接続してください。',
+  BACKUP_GOOGLE_OAUTH_UNAVAILABLE: 'Google Drive への接続はこの環境で利用できません。',
+  BACKUP_RESTIC_PASSWORD_REQUIRED: 'Restic 復旧パスワードは空白を含まない半角 32 文字以上で入力してください。',
+  BACKUP_EXECUTOR_KEY_UNAVAILABLE: 'バックアップ実行サービスの暗号鍵を確認できません。',
 };
 
 function backupErrorText(error: unknown): string {
