@@ -33,6 +33,7 @@ export const shelf = style({
   padding: 0,
   listStyle: 'none',
 });
+export const shelfItem = style({ display: 'grid', gridTemplateRows: 'minmax(0, 1fr) auto', gap: '4px' });
 export const card = style({
   display: 'grid',
   alignContent: 'space-between',

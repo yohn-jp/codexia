@@ -447,7 +447,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
     if (runtime) await runtime.pool.end().catch(() => undefined);
     if (adminPool) {
       await adminPool.query('DROP SCHEMA IF EXISTS codexia_auth CASCADE').catch(() => undefined);
-      for (const schema of ['codexia_job_history', 'codexia_activity', 'codexia_speaker_state'])
+      for (const schema of ['codexia_job_history', 'codexia_activity', 'codexia_speaker_state', 'codexia_drive_sync'])
         await adminPool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`).catch(() => undefined);
       if (createdAuthRole) await adminPool.query(`DROP ROLE IF EXISTS ${authRuntimeRole}`).catch(() => undefined);
       await adminPool.end().catch(() => undefined);
@@ -460,10 +460,10 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   adminPool = new Pool({ connectionString: databaseUrl });
   await adminPool.query('DROP SCHEMA IF EXISTS codexia_auth CASCADE');
   // The author API uses a stub manuscript store here but a real host job history schema.
-  for (const schema of ['codexia_job_history', 'codexia_activity', 'codexia_speaker_state'])
+  for (const schema of ['codexia_job_history', 'codexia_activity', 'codexia_speaker_state', 'codexia_drive_sync'])
     await adminPool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
   // This fixture uses only the host-state namespaces, not a complete application database.
-  for (const schema of ['codexia_job_history', 'codexia_activity', 'codexia_speaker_state']) {
+  for (const schema of ['codexia_job_history', 'codexia_activity', 'codexia_speaker_state', 'codexia_drive_sync']) {
     const sql = await readFile(new URL(`../../persistence-postgres/schema/${schema}.sql`, import.meta.url), 'utf8');
     await adminPool.query(`BEGIN; CREATE SCHEMA ${schema}; SET LOCAL search_path TO ${schema}, pg_catalog; ${sql} COMMIT;`);
   }

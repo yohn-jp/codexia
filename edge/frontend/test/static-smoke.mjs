@@ -15,6 +15,7 @@ const base = `http://127.0.0.1:${port}`;
     ['/desktop', '/desktop/assets/'],
     ['/desktop/help/writing', '/desktop/assets/'],
     ['/desktop/projects/a/scenes/b?x=1', '/desktop/assets/'],
+    ['/desktop/projects/a/drive-sync?document=b', '/desktop/assets/'],
     ['/r/story/123e4567-e89b-12d3-a456-426614174000/reader', '/assets/'],
     ['/console', '/desktop/assets/'],
     ['/console/setup', '/desktop/assets/'],

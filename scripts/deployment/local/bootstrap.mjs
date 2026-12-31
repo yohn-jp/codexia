@@ -1065,7 +1065,7 @@ export async function buildDeps(
         variables,
         env: baseEnvironment,
         onProgress,
-        followBackup: () => ports.ansible.playbook('follow-backup-release.yml', { target: deploymentTarget }),
+        provisionBackupRuntime: () => ports.ansible.playbook('follow-backup-release.yml', { target: deploymentTarget }),
       }),
     lifecycle: lifecyclePort({
       stateDirectory,
@@ -1107,10 +1107,11 @@ export async function buildDeps(
     progress,
     acquireRelease,
     configureTarget,
-    // The existing playbook converges an absent or incomplete dormant runtime and follows an enabled executor.
+    // An enabled executor follows the release through the same target program used by protected SSH and lifecycle CI.
     async followBackupRelease({ onStart }) {
       onStart();
-      await ports.ansible.playbook('follow-backup-release.yml', { target });
+      const followed = await runHostProgram({ operation: 'backup-release', request: { target }, env: baseEnvironment });
+      if (followed.provisioningPending) await ports.ansible.playbook('follow-backup-release.yml', { target });
       return true;
     },
     enableBackup: () =>

@@ -44,7 +44,7 @@ TITLE: 復元したバックアップで候補schemaを検証する
 [TEXT]
 MID: b3c62c577b49ba3b9c3ab863bc035cfb
 STATEMENT: >>>
-独立復旧ホストでRestic repositoryとsnapshot IDを固定し、選択した製品DB dumpを隔離PostgreSQLに復元する。保護された候補Full image、runtime設定・Auth秘密を利用する場合は、最新宣言と実catalogの直接DB planおよびAPI readinessを確認する。操作は `restore-drill` stage（[LINK: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT, Ansible]）から行い、本番DBを書き換えない。
+独立復旧ホストでRestic repositoryとsnapshot IDを固定し、選択した製品DB dumpを隔離PostgreSQLに復元する。保護された候補Full image、runtime設定・Auth秘密を利用する場合は、最新宣言と実catalogの直接DB planおよびAPI readinessを確認する。操作は `scripts/deployment/recovery/restore-drill.mjs` から行い、唯一のproducer/helperである `deploy/backup/backup.sh restic-drill` に復元とscratch cleanupを委譲する。本番DBを書き換えず、legacy age復元readerを通常ランタイムへ持ち込まない。
 <<<
 
 [[/SECTION]]
@@ -136,6 +136,8 @@ TITLE: 実装の簡素化
 MID: bcbb2f73941355d78bcdbb1403f58e30
 STATEMENT: >>>
 PostgreSQL・Restic・rclone・systemdを利用し、独自暗号、転送、commit marker、実行履歴DB、常駐queue executorを置かない。Consoleは同じ固定型操作を呼ぶ。復旧用の既存配備journalと独立復元照合、設定revision、host lockの責務は維持する。
+
+Backend releaseの追従は、選択済みrelease symlinkだけでは基盤構築の完了と判定しない。executor unitが未作成、または稼働実績のないdisabledなら、追従せず既存の初回構築を再開する。稼働中executorは待機中の回復確認でhost lockを短時間取得するため、配備とrelease追従は上限付きで取得を待ち、保持が続けば停止する。
 <<<
 
 [[/SECTION]]

@@ -104,6 +104,7 @@ const APPROVED_TRUST_BOUNDARIES = new Set([
   'host-operations',
   'operations',
   'offsite-storage',
+  'external-provider',
 ]);
 const PRODUCT_REQUEST_BOUNDARIES = new Set(['client', 'edge', 'application-host', 'application']);
 const PROTECTED_OPERATIONS_BOUNDARIES = new Set(['operations', 'host-operations']);

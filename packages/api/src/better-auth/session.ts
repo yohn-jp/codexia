@@ -2,7 +2,7 @@ import { isCimdClientIdUrlCandidate } from '@better-auth/cimd';
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
 import { MCP_CLIENT_SCOPES } from '@codexia/contracts';
 import { parseCookies } from 'better-auth/cookies';
-import { isOwnerSessionFresh } from '../owner-security.js';
+import { hasOwnerPasskeySession, isOwnerSessionFresh } from '../owner-security.js';
 import { SUPPORTED_OAUTH_SCOPES } from './oauth-provider.js';
 
 export interface OAuthConsentContext {
@@ -31,6 +31,7 @@ interface SessionAuth {
     getOAuthClient(input: { headers: Headers; query: { client_id: string } }): Promise<{ scope?: string | null }>;
   };
   readonly $context: Promise<{
+    readonly internalAdapter: Parameters<typeof hasOwnerPasskeySession>[0];
     readonly authCookies: { readonly sessionToken: { readonly name: string } };
     readonly adapter: {
       findMany<T>(args: { model: string; where?: { field: string; value: unknown }[] }): Promise<T[]>;
@@ -63,7 +64,7 @@ export function createSessionOperations(
   /** `members` additionally admits active members; owner-only callers leave it unset. */
   async function admitOwnerSession(
     headers: Headers,
-    policy?: { write: boolean; fresh: boolean; members?: boolean },
+    policy?: { write: boolean; fresh: boolean | 'passkey'; members?: boolean },
   ): Promise<OwnerSessionAdmission> {
     const requestOrigin = headers.get('origin');
     const fetchSite = headers.get('sec-fetch-site');
@@ -89,6 +90,11 @@ export function createSessionOperations(
       return { status: 403 };
     const expiresAt = new Date(session.session.expiresAt).getTime();
     if (!session.session.id || !Number.isFinite(expiresAt)) return { status: 401 };
+    if (
+      policy?.fresh === 'passkey' &&
+      !(await hasOwnerPasskeySession((await auth.$context).internalAdapter, session.session.id, session.user.id))
+    )
+      return { status: 403 };
     return { status: 200, ownerId: session.user.id, member, sessionId: session.session.id, expiresAt };
   }
 
@@ -116,7 +122,7 @@ export function createSessionOperations(
       return parseCookies(cookie).has(context.authCookies.sessionToken.name);
     },
     /** Confirms only the configured owner session. The caller decides which response fields to expose. */
-    async checkOwnerSession(headers: Headers, policy?: { write: boolean; fresh: boolean }): Promise<OwnerSessionCheck> {
+    async checkOwnerSession(headers: Headers, policy?: { write: boolean; fresh: boolean | 'passkey' }): Promise<OwnerSessionCheck> {
       const result = await admitOwnerSession(headers, policy);
       return result.status === 200 ? { status: 200, ownerId: result.ownerId } : result;
     },

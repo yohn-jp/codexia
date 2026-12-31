@@ -2,6 +2,7 @@
 // Fixed entry of the target programs: `main.mjs <operation>` with the JSON request on stdin, one JSON result line on stdout.
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { followBackupRelease } from './backup-release.mjs';
 import { account, HostFailure, run } from './common.mjs';
 import { configureHost, installConnector, verifyConnector } from './configure.mjs';
 import { deployBackend } from './deploy.mjs';
@@ -16,6 +17,7 @@ const operations = {
   'configure-host': configureHost,
   connector: installConnector,
   'verify-connector': verifyConnector,
+  'backup-release': followBackupRelease,
 };
 
 async function readStdin() {

@@ -512,7 +512,7 @@ test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_ge
 schema_directory="$repo_root/packages/persistence-postgres/schema"
 {
   printf 'BEGIN;\nSET LOCAL ROLE codexia_owner;\n'
-  for schema in public codexia_job_history codexia_activity codexia_speaker_state; do
+  for schema in public codexia_job_history codexia_activity codexia_speaker_state codexia_drive_sync; do
     if [[ "$schema" != public ]]; then printf 'CREATE SCHEMA %s;\n' "$schema"; fi
     printf 'SET LOCAL search_path TO %s, pg_catalog;\n' "$schema"
     cat "$schema_directory/$schema.sql"

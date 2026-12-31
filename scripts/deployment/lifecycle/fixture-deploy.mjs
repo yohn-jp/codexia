@@ -3,9 +3,7 @@
 // Backend deployment as production as the rootless fixture account.
 // Usage: fixture-deploy.mjs <inventory.yml> <variables.json> [overrides.json]
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deployBackendRelease } from '../engine/backend-deployment.mjs';
 import { outcomeMessage } from '../engine/backend-outcome.mjs';
@@ -63,19 +61,6 @@ export function fixtureVariables(input, evidence, env) {
   };
 }
 
-function followBackup(inventory, image) {
-  return new Promise((resolve, reject) => {
-    const playbook = join(dirname(fileURLToPath(import.meta.url)), '../../../deploy/ansible/follow-backup-release.yml');
-    const child = spawn(
-      process.env.ANSIBLE_PLAYBOOK ?? 'ansible-playbook',
-      ['-i', inventory, playbook, '--extra-vars', 'codexia_lifecycle_profile_backup=true'],
-      { stdio: 'inherit' },
-    );
-    child.on('error', reject);
-    child.on('close', code => (code === 0 ? resolve() : reject(new Error(`The backup executor did not follow ${image}`))));
-  });
-}
-
 async function main() {
   assert.equal(process.env.GITHUB_ACTIONS, 'true', 'The fixture deployment runs only in disposable GitHub Actions');
   assert.ok(['pull_request', 'workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME), 'Unsupported fixture event');
@@ -95,7 +80,19 @@ async function main() {
     // sudo's own secure PATH applies unless a fault binary is injected for this run.
     targetEnvironment: { CODEXIA_DISPOSABLE_HOST: 'push-app-lifecycle', ...(fault && { PATH: `${fault}:${process.env.PATH}` }) },
     onProgress: ({ task }) => console.log(`STEP [${task}]`),
-    followBackup: () => followBackup(inventory, variables.codexia_image),
+    provisionBackupRuntime: async () => {
+      assert.ok(inventory, 'Initial backup runtime provisioning requires the disposable fixture inventory');
+      const { spawn } = await import('node:child_process');
+      await new Promise((resolve, reject) => {
+        const child = spawn(
+          process.env.ANSIBLE_PLAYBOOK ?? 'ansible-playbook',
+          ['-i', inventory, 'deploy/ansible/follow-backup-release.yml', '--extra-vars', 'codexia_lifecycle_profile_backup=true'],
+          { stdio: 'inherit' },
+        );
+        child.on('error', reject);
+        child.on('close', code => (code === 0 ? resolve() : reject(new Error(`Initial backup runtime provisioning failed (${code})`))));
+      });
+    },
   });
   console.log(outcomeMessage(result));
 }

@@ -1154,7 +1154,7 @@ UID: OBL-REQ-EXT-001-O01
 TITLE: REQ-EXT-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [配備](../deployment/DEPLOYMENT-REFERENCE.sdoc)、[システム基本設計](../architecture/SYSTEM-DESIGN.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/cloudflare/ui-routes.json
-SURFACE_IDENTIFIERS: iacResource=cloudflareRoute.static:/*; iacResource=cloudflareRoute.origin:/api*; iacResource=cloudflareRoute.origin:/health*; iacResource=cloudflareRoute.origin:/mcp*; iacResource=cloudflareRoute.origin:/.well-known/*; iacResource=cloudflareAccess.protocol:/mcp; iacResource=cloudflareAccess.protocol:/.well-known/oauth-protected-resource/mcp; iacResource=cloudflareAccess.protocol:/.well-known/oauth-authorization-server/api/auth; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/authorize; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/token; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/introspect; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/revoke; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/consent; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/consent-context; iacResource=cloudflareAccess.protocol:/api/auth/codexia/auth-methods; iacResource=cloudflareAccess.protocol:/api/auth/get-session; iacResource=cloudflareAccess.protocol:/api/auth/passkey/generate-authenticate-options; iacResource=cloudflareAccess.protocol:/api/auth/passkey/verify-authentication; iacResource=cloudflareAccess.protocol:/api/auth/sign-in/sso; iacResource=cloudflareAccess.protocol:/api/auth/sso/callback/codexia-owner-oidc; iacResource=cloudflareAccess.protocol:/oauth/login; iacResource=cloudflareAccess.protocol:/oauth/consent; iacResource=cloudflareAccess.protocol:/oauth/assets/*; iacResource=cloudflareAccess.protocol:/api/browser/version; iacResource=cloudflareAccess.protocol:/api/projects; iacResource=cloudflareAccess.protocol:/api/projects/*/actions/*; iacResource=cloudflareAccess.protocol:/api/projects/*/modules; iacResource=cloudflareAccess.protocol:/api/projects/*/search; iacResource=cloudflareAccess.protocol:/api/projects/events; iacResource=cloudflareAccess.protocol:/api/session; iacResource=cloudflareAccess.protocol:/api/v1/persistence/*
+SURFACE_IDENTIFIERS: iacResource=cloudflareRoute.static:/*; iacResource=cloudflareRoute.origin:/api*; iacResource=cloudflareRoute.origin:/health*; iacResource=cloudflareRoute.origin:/mcp*; iacResource=cloudflareRoute.origin:/.well-known/*; iacResource=cloudflareAccess.protocol:/mcp; iacResource=cloudflareAccess.protocol:/api/drive-sync/google/notifications; iacResource=cloudflareAccess.protocol:/.well-known/oauth-protected-resource/mcp; iacResource=cloudflareAccess.protocol:/.well-known/oauth-authorization-server/api/auth; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/authorize; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/token; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/introspect; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/revoke; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/consent; iacResource=cloudflareAccess.protocol:/api/auth/oauth2/consent-context; iacResource=cloudflareAccess.protocol:/api/auth/codexia/auth-methods; iacResource=cloudflareAccess.protocol:/api/auth/get-session; iacResource=cloudflareAccess.protocol:/api/auth/passkey/generate-authenticate-options; iacResource=cloudflareAccess.protocol:/api/auth/passkey/verify-authentication; iacResource=cloudflareAccess.protocol:/api/auth/sign-in/sso; iacResource=cloudflareAccess.protocol:/api/auth/sso/callback/codexia-owner-oidc; iacResource=cloudflareAccess.protocol:/oauth/login; iacResource=cloudflareAccess.protocol:/oauth/consent; iacResource=cloudflareAccess.protocol:/oauth/assets/*; iacResource=cloudflareAccess.protocol:/api/browser/version; iacResource=cloudflareAccess.protocol:/api/projects; iacResource=cloudflareAccess.protocol:/api/projects/*/actions/*; iacResource=cloudflareAccess.protocol:/api/projects/*/modules; iacResource=cloudflareAccess.protocol:/api/projects/*/search; iacResource=cloudflareAccess.protocol:/api/projects/events; iacResource=cloudflareAccess.protocol:/api/session; iacResource=cloudflareAccess.protocol:/api/v1/persistence/*
 TEST_IDS: TEST-EXT-001-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-EXT-001, 親要求] の成立を確認する。
@@ -1401,7 +1401,7 @@ UID: REQ-OPS-003
 TITLE: バックアップと隔離復元
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [バックアップ](../deployment/BACKUP.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `deploy/ansible/restore-drill.yml
+IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `scripts/deployment/recovery/restore-drill.mjs
 STATEMENT: >>>
 バックアップと隔離復元でPostgreSQL正本と運用状態の復旧を検証する。
 Resticによる暗号化済みsnapshotの取得、検証、独立隔離復元をサポートする。
@@ -1412,29 +1412,28 @@ RELATIONS:
 - TYPE: File
   PATH: deploy/backup/backup.sh
 - TYPE: File
-  PATH: deploy/ansible/restore-drill.yml
+  PATH: scripts/deployment/recovery/restore-drill.mjs
 
 [OBLIGATION]
 MID: c2b97bf1e5ffaeba8abf5c29e5729378
 UID: OBL-REQ-OPS-003-O01
 TITLE: REQ-OPS-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [バックアップ](../deployment/BACKUP.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/ansible/restore-drill.yml
-SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/restore-drill.yml
+IMPLEMENTATION_IDENTIFIERS: scripts/deployment/recovery/restore-drill.mjs
 TEST_IDS: TEST-OPS-003-001
 STATEMENT: バックアップと隔離復元でPostgreSQL正本と運用状態の復旧を検証する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-003
 - TYPE: File
-  PATH: deploy/ansible/restore-drill.yml
+  PATH: scripts/deployment/recovery/restore-drill.mjs
 
 [OBLIGATION]
 MID: 3b0d4955a5e6732c8786dc25527f603a
 UID: OBL-REQ-OPS-003-O02
 TITLE: REQ-OPS-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [バックアップ](../deployment/BACKUP.sdoc)、[バックアップコンソール契約](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `restore-drill.yml
+IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `scripts/deployment/recovery/restore-drill.mjs
 STATEMENT: Resticによる暗号化済みsnapshotの取得、検証、独立隔離復元をサポートする。
 RELATIONS:
 - TYPE: Parent
@@ -1442,7 +1441,7 @@ RELATIONS:
 - TYPE: File
   PATH: deploy/backup/backup.sh
 - TYPE: File
-  PATH: deploy/ansible/restore-drill.yml
+  PATH: scripts/deployment/recovery/restore-drill.mjs
 
 [REQUIREMENT]
 MID: 4c77b2e2f9b1aa8aef0dd51ae3d35222

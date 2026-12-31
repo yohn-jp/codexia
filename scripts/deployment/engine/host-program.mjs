@@ -14,6 +14,7 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   ...['candidate-identity', 'common', 'db-container', 'deploy', 'main', 'observe', 'schema-plan'].map(
     name => `scripts/deployment/host/${name}.mjs`,
   ),
+  'scripts/deployment/host/backup-release.mjs',
   'scripts/deployment/host/configure.mjs',
   'scripts/deployment/admission/validate.mjs',
   'scripts/deployment/engine/target.mjs',
@@ -35,6 +36,7 @@ export const HOST_PROGRAM_FILES = Object.freeze([
     'provision-auth-database.sh',
   ].map(name => `deploy/ansible/${name}`),
   ...['backup-control.sh', 'backup-runner.sh', 'backup.sh', 'entrypoints.json'].map(name => `deploy/backup/${name}`),
+  ...['backup-extract-runtime.sh', 'follow-release.sh'].map(name => `deploy/backup/${name}`),
   ...[
     'codexia-backup-deploy@.service',
     'codexia-backup-executor.service',
@@ -62,6 +64,7 @@ const labels = {
   'configure-host': 'host setup',
   connector: 'connector setup',
   'verify-connector': 'connector verification',
+  'backup-release': 'backup release follow',
 };
 const readOnlyOperations = ['observe', 'inspect', 'verify-connector'];
 // The staged run needs Node on the target; a host that has none yet is retried once with the controller's own binary.

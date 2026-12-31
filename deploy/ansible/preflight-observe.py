@@ -603,9 +603,9 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     db = json_sql("codexia", """SELECT json_build_object(
         'authExists', EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_auth'),
         'managedSchemas', (SELECT count(*) FROM pg_namespace
-          WHERE nspname IN ('codexia_job_history','codexia_activity','codexia_speaker_state')),
+          WHERE nspname IN ('codexia_job_history','codexia_activity','codexia_speaker_state','codexia_drive_sync')),
         'appRelations', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname IN ('public','codexia_job_history','codexia_activity','codexia_speaker_state')
+          WHERE n.nspname IN ('public','codexia_job_history','codexia_activity','codexia_speaker_state','codexia_drive_sync')
             AND c.relkind IN ('r','p','v','m','f','S'))) ;""")
     if db["appRelations"] == 0 and db["managedSchemas"] == 0 and not db["authExists"]:
         pristine = {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}

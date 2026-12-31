@@ -8,7 +8,7 @@ export { targetEnvironment };
 // that the Frontend switches before `backend` publishes the new pair.
 export const PHASES = Object.freeze(['host-config', 'backend-hold', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
 /** Every Ansible stage that remains after native host and connector operations moved to the Node host program. */
-export const SITE_STAGES = Object.freeze(['bootstrap', 'secrets', 'base', 'auth-runtime', 'restore-drill']);
+export const SITE_STAGES = Object.freeze(['bootstrap', 'secrets', 'base', 'auth-runtime']);
 
 /** Select the phases one change needs. */
 export function selectPhases({ changes }) {
