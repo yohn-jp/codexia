@@ -119,7 +119,8 @@ async function inspectDatabaseSecrets(service) {
   check(
     Array.isArray(secrets) &&
       secrets.length === databaseSecretNames.length &&
-      secrets.every(secret => /^[a-f0-9]{64}$/u.test(secret.ID ?? '')) &&
+      secrets.every(secret => typeof secret.ID === 'string' && secret.ID.trim().length > 0) &&
+      new Set(secrets.map(secret => secret.ID)).size === secrets.length &&
       databaseSecretNames.every(name => secrets.filter(secret => secret.Spec?.Name === name).length === 1),
     'The PostgreSQL administrator or application secret is unavailable',
   );

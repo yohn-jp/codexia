@@ -190,7 +190,14 @@ async function bootstrap(ctx) {
   const deployState = join(home, '.local/state/codexia-deploy');
   const hostLock = join(deployState, 'host.lock');
   await ctx.rootless('install', ['-d', '-m', '0700', deployState]);
-  if (!(await exists(hostLock))) await ctx.rootless('install', ['-m', '0600', '/dev/null', hostLock]);
+  const lockInfo = await sudo(ctx, ['/usr/bin/stat', '--format=%F:%u:%g:%a', '--', hostLock], { allowFailure: true });
+  if (lockInfo.code === 0) {
+    if (lockInfo.stdout.trim() !== `regular file:${uid}:${ctx.fixtureGid}:600`) fail('pre-existing fixture host lock is unsafe');
+  } else if (lockInfo.stderr.includes('No such file or directory')) {
+    await ctx.rootless('install', ['-m', '0600', '/dev/null', hostLock]);
+  } else {
+    fail('fixture host lock could not be inspected safely');
+  }
   const quadlet = await read(join(ctx.repoRoot, 'deploy/quadlet/codexia-db.container'));
   const operation = join(ctx.repoRoot, 'deploy/ansible/test-base-runtime-operation.mjs');
   const request = {
