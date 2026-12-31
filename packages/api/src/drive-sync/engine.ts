@@ -272,14 +272,22 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     const head = await readRevision(row, row.headRevisionId);
     if (!head) return;
     let unsettled = false;
+    let unexplained = row.attention === 'unexplained';
     if (row.upload) {
       if (settled(row.upload, content.file)) {
-        await store.saveUpload(row, null);
         if (row.upload.sha256 === remote.sha256) {
           await store.markSynced(row, row.upload.revisionId, remote);
+          await store.saveUpload(row, null);
           await store.record(row.projectId, row.documentId, 'codexia', 'uploaded', row.upload.revisionId, DRIVE_SYNC_ACTOR);
           return;
         }
+        if (row.upload.expectedVersion !== undefined) {
+          // The write is over, but its result no longer matches. Persist the stop before clearing the upload.
+          unexplained = true;
+          await store.markAttention(row, 'unexplained', null, null);
+          await store.record(row.projectId, row.documentId, 'drive', 'unexplained', row.upload.revisionId, DRIVE_SYNC_ACTOR);
+        }
+        await store.saveUpload(row, null);
       } else {
         // The request may still arrive, so nothing is sent again. Other content is still kept below.
         unsettled = true;
@@ -291,7 +299,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       }
     }
     // A version change the update did not explain stays stopped until the Owner has looked at it.
-    const stopped = unsettled || row.attention === 'unexplained';
+    const stopped = unsettled || unexplained;
     if (remote.sha256 === head.sha256) {
       if (stopped) return;
       await supersede(row);
