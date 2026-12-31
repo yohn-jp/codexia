@@ -1,84 +1,62 @@
-/** The subset of Drive v3 used by drive sync: files, changes and push channels. */
-import { randomBytes } from 'node:crypto';
+/** Drive v3 implementation of the sync engine's DriveClient: files, changes and push channels. */
+import { createHash, randomBytes } from 'node:crypto';
+import type { DriveChangePage, DriveChannel, DriveClient, DriveContent, DriveFile, DriveUpdateResult } from '../drive-client.js';
 import { GoogleDriveError } from './errors.js';
 import type { GoogleHttp, GoogleRequest } from './http.js';
 
 const apiBase = 'https://www.googleapis.com/drive/v3';
 const uploadBase = 'https://www.googleapis.com/upload/drive/v3';
-const fileFields = 'id,name,mimeType,parents,trashed,version,headRevisionId,md5Checksum,size,modifiedTime,appProperties';
-export const markdownMimeType = 'text/markdown';
-export const folderMimeType = 'application/vnd.google-apps.folder';
+const fileFields = 'id,name,mimeType,parents,trashed,version,md5Checksum,appProperties';
+const markdownMimeType = 'text/markdown';
+const folderMimeType = 'application/vnd.google-apps.folder';
 const defaultMaxContentBytes = 8 * 1024 * 1024;
+const readAttempts = 3;
 
-export interface DriveFile {
-  id: string;
-  name: string;
-  mimeType: string;
+interface GoogleFile {
+  id?: string;
+  name?: string;
+  mimeType?: string;
   parents?: string[];
   trashed?: boolean;
   version?: string;
-  headRevisionId?: string;
   md5Checksum?: string;
-  size?: string;
-  modifiedTime?: string;
   appProperties?: Record<string, string>;
 }
 
-/** A file together with the HTTP validator of the response, when Google sent one. */
-export interface DriveFileState {
-  file: DriveFile;
-  etag?: string;
-}
-
-export interface DriveChange {
-  fileId: string;
-  removed: boolean;
-  file?: DriveFile;
-}
-
-export interface DriveChangePage {
-  changes: DriveChange[];
-  nextPageToken?: string;
-  newStartPageToken?: string;
-}
-
-export interface DriveChannel {
-  channelId: string;
-  resourceId: string;
-  /** Milliseconds since the epoch. */
-  expiration: number;
-}
-
-export interface NewDriveFile {
-  /** From `generateIds`, so that a lost response can be reconciled instead of creating a duplicate. */
-  id: string;
-  name: string;
-  parentId?: string;
-  appProperties?: Record<string, string>;
+function toDriveFile(file: GoogleFile & { id: string }, validator?: string | null): DriveFile {
+  return {
+    id: file.id,
+    name: file.name ?? '',
+    mimeType: file.mimeType ?? '',
+    version: file.version ?? '0',
+    ...(validator ? { validator } : {}),
+    trashed: file.trashed === true,
+    parents: file.parents ?? [],
+    appProperties: file.appProperties ?? {},
+  };
 }
 
 function fileUrl(base: string, fileId: string, query: Record<string, string>) {
-  if (!/^[A-Za-z0-9_-]{1,256}$/u.test(fileId)) throw new GoogleDriveError('invalid', 'Google Drive file ID is invalid');
+  if (!/^[A-Za-z0-9_-]{1,256}$/u.test(fileId)) throw new GoogleDriveError('not_found', 'Google Drive file ID is invalid');
   return `${base}/files/${fileId}?${new URLSearchParams(query)}`;
 }
 
-async function fileState(response: Response): Promise<DriveFileState> {
-  const file = (await response.json().catch(() => undefined)) as DriveFile | undefined;
+async function readFileResponse(response: Response) {
+  const file = (await response.json().catch(() => undefined)) as GoogleFile | undefined;
   // A successful write with an unreadable response has still been applied.
   if (typeof file?.id !== 'string') throw new GoogleDriveError('ambiguous', 'Google Drive file response is invalid');
-  const etag = response.headers.get('etag');
-  return etag ? { file, etag } : { file };
+  return { md5Checksum: file.md5Checksum, file: toDriveFile({ ...file, id: file.id }, response.headers.get('etag')) };
 }
 
-export class GoogleDriveApi {
+export class GoogleDriveClient implements DriveClient {
   constructor(
     private readonly http: GoogleHttp,
     private readonly accessToken: GoogleRequest['accessToken'],
     private readonly maxContentBytes = defaultMaxContentBytes,
   ) {}
 
-  private read(url: string, init: RequestInit = {}) {
-    return this.http.send({ url, init, accessToken: this.accessToken, effect: 'read' });
+  private read(url: string) {
+    return this.http.send({ url, init: {}, accessToken: this.accessToken, effect: 'read' });
   }
 
   private write(url: string, init: RequestInit) {
@@ -89,70 +67,121 @@ export class GoogleDriveApi {
     return this.write(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   }
 
+  private async readJson<T>(url: string): Promise<T> {
+    const body = (await (await this.read(url)).json().catch(() => undefined)) as T | undefined;
+    if (!body) throw new GoogleDriveError('unavailable', 'Google Drive response is invalid');
+    return body;
+  }
+
   async generateFileId(): Promise<string> {
-    const body = (await (await this.read(`${apiBase}/files/generateIds?count=1&space=drive`)).json()) as { ids?: string[] };
-    const id = body.ids?.[0];
-    if (!id) throw new GoogleDriveError('invalid', 'Google Drive did not generate a file ID');
-    return id;
+    const { ids } = await this.readJson<{ ids?: string[] }>(`${apiBase}/files/generateIds?count=1&space=drive`);
+    if (!ids?.[0]) throw new GoogleDriveError('unavailable', 'Google Drive did not generate a file ID');
+    return ids[0];
   }
 
-  async getFile(fileId: string): Promise<DriveFileState> {
-    return fileState(await this.read(fileUrl(apiBase, fileId, { fields: fileFields })));
+  private async fetchFile(fileId: string) {
+    return readFileResponse(await this.read(fileUrl(apiBase, fileId, { fields: fileFields })));
   }
 
-  async downloadContent(fileId: string): Promise<Uint8Array> {
+  async getFile(fileId: string): Promise<DriveFile | undefined> {
+    try {
+      return (await this.fetchFile(fileId)).file;
+    } catch (error) {
+      if (error instanceof GoogleDriveError && error.kind === 'not_found') return undefined;
+      throw error;
+    }
+  }
+
+  private async download(fileId: string): Promise<Uint8Array> {
     const response = await this.read(fileUrl(apiBase, fileId, { alt: 'media' }));
     const chunks: Uint8Array[] = [];
     let length = 0;
     try {
       for await (const chunk of response.body ?? []) {
         length += chunk.byteLength;
-        if (length > this.maxContentBytes) throw new GoogleDriveError('invalid', 'Google Drive file is too large');
+        if (length > this.maxContentBytes) throw new GoogleDriveError('unavailable', 'Google Drive file is too large');
         chunks.push(chunk);
       }
     } catch (error) {
       if (error instanceof GoogleDriveError) throw error;
-      throw new GoogleDriveError('transient', 'Google Drive download was interrupted');
+      throw new GoogleDriveError('unavailable', 'Google Drive download was interrupted');
     }
     return Buffer.concat(chunks);
   }
 
-  async createFolder(folder: NewDriveFile): Promise<DriveFileState> {
-    return fileState(await this.writeJson(`${apiBase}/files?fields=${fileFields}`, metadata(folder, folderMimeType)));
+  /** The returned metadata, including the validator, describes exactly the returned bytes. */
+  async readFile(fileId: string): Promise<DriveContent> {
+    for (let attempt = 0; attempt < readAttempts; attempt += 1) {
+      const bytes = await this.download(fileId);
+      const { file, md5Checksum } = await this.fetchFile(fileId);
+      if (md5Checksum === createHash('md5').update(bytes).digest('hex')) return { file, bytes };
+    }
+    throw new GoogleDriveError('unavailable', 'Google Drive file kept changing while it was read');
   }
 
-  async createMarkdownFile(file: NewDriveFile, content: Uint8Array): Promise<DriveFileState> {
+  async createFolder(name: string, appProperties: Record<string, string>): Promise<DriveFile> {
+    const id = await this.generateFileId();
+    const response = await this.writeJson(`${apiBase}/files?fields=${fileFields}`, {
+      id,
+      name,
+      mimeType: folderMimeType,
+      appProperties,
+    });
+    return (await readFileResponse(response)).file;
+  }
+
+  async createMarkdownFile(input: {
+    id: string;
+    name: string;
+    parentId: string;
+    markdown: string;
+    appProperties: Record<string, string>;
+  }): Promise<DriveFile> {
     const boundary = `codexia-${randomBytes(18).toString('hex')}`;
-    const body = Buffer.concat([
-      Buffer.from(
-        `--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata(file, markdownMimeType))}\r\n` +
-          `--${boundary}\r\ncontent-type: ${markdownMimeType}; charset=UTF-8\r\n\r\n`,
-      ),
-      content,
-      Buffer.from(`\r\n--${boundary}--\r\n`),
-    ]);
-    return fileState(
-      await this.write(`${uploadBase}/files?uploadType=multipart&fields=${fileFields}`, {
+    const metadata = {
+      id: input.id,
+      name: input.name,
+      mimeType: markdownMimeType,
+      parents: [input.parentId],
+      appProperties: input.appProperties,
+    };
+    const body = [
+      `--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}`,
+      `--${boundary}\r\ncontent-type: ${markdownMimeType}; charset=UTF-8\r\n\r\n${input.markdown}`,
+      `--${boundary}--`,
+    ].join('\r\n');
+    try {
+      const response = await this.write(`${uploadBase}/files?uploadType=multipart&fields=${fileFields}`, {
         method: 'POST',
         headers: { 'content-type': `multipart/related; boundary=${boundary}` },
         body,
-      }),
-    );
+      });
+      return (await readFileResponse(response)).file;
+    } catch (error) {
+      // The ID already exists: an earlier attempt with this generated ID was applied.
+      if (error instanceof GoogleDriveError && error.status === 409) return (await this.fetchFile(input.id)).file;
+      throw error;
+    }
   }
 
   /**
-   * Replaces the content only while the file still matches `etag`. Drive does not document this condition, so
-   * call it for existing files only after `probeConditionalUpdate` has proven that it is enforced.
+   * Drive does not document `If-Match`, so update existing files only after `probeConditionalUpdate` has proven
+   * that it is enforced.
    */
-  async updateContent(fileId: string, content: Uint8Array, etag: string): Promise<DriveFileState> {
-    if (!etag || etag === '*') throw new GoogleDriveError('invalid', 'Google Drive update requires a file validator');
-    return fileState(
-      await this.write(fileUrl(uploadBase, fileId, { uploadType: 'media', fields: fileFields }), {
+  async updateMarkdownFile(fileId: string, markdown: string, validator: string | undefined): Promise<DriveUpdateResult> {
+    const refused = { updated: false, reason: 'precondition_failed' } as const;
+    if (!validator || validator === '*') return refused;
+    try {
+      const response = await this.write(fileUrl(uploadBase, fileId, { uploadType: 'media', fields: fileFields }), {
         method: 'PATCH',
-        headers: { 'content-type': `${markdownMimeType}; charset=UTF-8`, 'if-match': etag },
-        body: Buffer.from(content),
-      }),
-    );
+        headers: { 'content-type': `${markdownMimeType}; charset=UTF-8`, 'if-match': validator },
+        body: markdown,
+      });
+      return { updated: true, file: (await readFileResponse(response)).file };
+    } catch (error) {
+      if (error instanceof GoogleDriveError && error.status === 412) return refused;
+      throw error;
+    }
   }
 
   async trashFile(fileId: string): Promise<void> {
@@ -160,9 +189,9 @@ export class GoogleDriveApi {
   }
 
   async getStartPageToken(): Promise<string> {
-    const body = (await (await this.read(`${apiBase}/changes/startPageToken`)).json()) as { startPageToken?: string };
-    if (!body.startPageToken) throw new GoogleDriveError('invalid', 'Google Drive change token is missing');
-    return body.startPageToken;
+    const { startPageToken } = await this.readJson<{ startPageToken?: string }>(`${apiBase}/changes/startPageToken`);
+    if (!startPageToken) throw new GoogleDriveError('unavailable', 'Google Drive change token is missing');
+    return startPageToken;
   }
 
   async listChanges(pageToken: string): Promise<DriveChangePage> {
@@ -173,18 +202,18 @@ export class GoogleDriveApi {
       restrictToMyDrive: 'false',
       fields: `nextPageToken,newStartPageToken,changes(changeType,fileId,removed,file(${fileFields}))`,
     });
-    const body = (await (await this.read(`${apiBase}/changes?${query}`)).json()) as {
-      changes?: (Partial<DriveChange> & { changeType?: string })[];
+    const body = await this.readJson<{
+      changes?: { changeType?: string; fileId?: string; removed?: boolean; file?: GoogleFile }[];
       nextPageToken?: string;
       newStartPageToken?: string;
-    };
+    }>(`${apiBase}/changes?${query}`);
     if (!body.nextPageToken && !body.newStartPageToken) {
-      throw new GoogleDriveError('invalid', 'Google Drive change page has no continuation token');
+      throw new GoogleDriveError('unavailable', 'Google Drive change page has no continuation token');
     }
-    const changes = (body.changes ?? []).flatMap(change =>
-      change.changeType === 'drive' || typeof change.fileId !== 'string'
+    const changes = (body.changes ?? []).flatMap(({ changeType, fileId, removed, file }) =>
+      changeType === 'drive' || !fileId
         ? []
-        : [{ fileId: change.fileId, removed: change.removed === true, ...(change.file ? { file: change.file } : {}) }],
+        : [{ fileId, removed: removed === true, ...(file ? { file: toDriveFile({ ...file, id: fileId }) } : {}) }],
     );
     return {
       changes,
@@ -193,40 +222,23 @@ export class GoogleDriveApi {
     };
   }
 
-  /** `channelToken` is the secret that the webhook compares with `X-Goog-Channel-Token`. */
-  async watchChanges(input: {
-    pageToken: string;
-    channelId: string;
-    channelToken: string;
-    address: string;
-    expiration?: number;
-  }): Promise<DriveChannel> {
+  /** `token` is the secret that the webhook compares with `X-Goog-Channel-Token`. */
+  async watchChanges(input: { pageToken: string; channelId: string; token: string; address: string }): Promise<DriveChannel> {
     const response = await this.writeJson(`${apiBase}/changes/watch?${new URLSearchParams({ pageToken: input.pageToken })}`, {
       id: input.channelId,
       type: 'web_hook',
       address: input.address,
-      token: input.channelToken,
-      ...(input.expiration === undefined ? {} : { expiration: String(input.expiration) }),
+      token: input.token,
     });
-    const body = (await response.json()) as { id?: string; resourceId?: string; expiration?: string };
-    const expiration = Number(body.expiration);
-    if (body.id !== input.channelId || !body.resourceId || !Number.isFinite(expiration)) {
-      throw new GoogleDriveError('invalid', 'Google Drive channel response is invalid');
+    const body = (await response.json().catch(() => undefined)) as { id?: string; resourceId?: string; expiration?: string } | undefined;
+    const expiration = Number(body?.expiration);
+    if (body?.id !== input.channelId || !body.resourceId || !Number.isFinite(expiration)) {
+      throw new GoogleDriveError('ambiguous', 'Google Drive channel response is invalid');
     }
-    return { channelId: body.id, resourceId: body.resourceId, expiration };
+    return { channelId: body.id, resourceId: body.resourceId, expiresAt: new Date(expiration).toISOString() };
   }
 
   async stopChannel(channel: Pick<DriveChannel, 'channelId' | 'resourceId'>): Promise<void> {
     await this.writeJson(`${apiBase}/channels/stop`, { id: channel.channelId, resourceId: channel.resourceId });
   }
-}
-
-function metadata(file: NewDriveFile, mimeType: string) {
-  return {
-    id: file.id,
-    name: file.name,
-    mimeType,
-    ...(file.parentId ? { parents: [file.parentId] } : {}),
-    ...(file.appProperties ? { appProperties: file.appProperties } : {}),
-  };
 }

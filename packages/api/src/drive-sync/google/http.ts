@@ -1,3 +1,4 @@
+import type { DriveErrorKind } from '../drive-client.js';
 import { GoogleDriveError } from './errors.js';
 
 export interface GoogleRetryPolicy {
@@ -43,18 +44,23 @@ async function errorReason(response: Response): Promise<string | undefined> {
 async function classify(response: Response, effect: GoogleRequest['effect'], now: number): Promise<GoogleDriveError> {
   const { status } = response;
   const after = retryAfterMs(response.headers.get('retry-after'), now);
-  const fail = (kind: GoogleDriveError['kind']) => new GoogleDriveError(kind, `Google Drive request failed: ${kind}`, status, after);
-  if (status === 429) return fail('rate_limited');
+  const fail = (kind: DriveErrorKind, retryable = false) =>
+    new GoogleDriveError(
+      kind,
+      `Google Drive request failed with status ${status}`,
+      status,
+      after === undefined ? undefined : Math.ceil(after / 1_000),
+      retryable,
+    );
+  if (status === 429) return fail('rate_limited', true);
   if (status === 403) {
     const reason = await errorReason(response);
-    return fail(reason && rateLimitReasons.has(reason) ? 'rate_limited' : 'permission');
+    return reason && rateLimitReasons.has(reason) ? fail('rate_limited', reason !== 'dailyLimitExceeded') : fail('forbidden');
   }
-  if (status === 401) return fail('authorization');
+  if (status === 401) return fail('unauthorized');
   if (status === 404) return fail('not_found');
-  if (status === 409) return fail('conflict');
-  if (status === 412) return fail('precondition');
-  if (status === 408 || status >= 500) return fail(effect === 'read' ? 'transient' : 'ambiguous');
-  return fail('invalid');
+  if (status === 408 || status >= 500) return effect === 'read' ? fail('unavailable', true) : fail('ambiguous');
+  return fail('unavailable');
 }
 
 export class GoogleHttp {
@@ -72,7 +78,7 @@ export class GoogleHttp {
     this.sleep = options.sleep ?? (milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)));
   }
 
-  /** Returns a successful response. Every failure is a classified GoogleDriveError. */
+  /** Returns a successful response. Every failure is a classified DriveError. */
   async send(request: GoogleRequest): Promise<Response> {
     let refreshed = false;
     let forceRefresh = false;
@@ -92,16 +98,17 @@ export class GoogleHttp {
         if (response.ok) return response;
         failure = await classify(response, request.effect, this.now());
       } catch {
-        failure = new GoogleDriveError(request.effect === 'read' ? 'transient' : 'ambiguous', 'Google Drive did not respond');
+        const read = request.effect === 'read';
+        failure = new GoogleDriveError(read ? 'unavailable' : 'ambiguous', 'Google Drive did not respond', undefined, undefined, read);
       }
       if (failure.status === 401 && !refreshed) {
         refreshed = true;
         forceRefresh = true;
         continue;
       }
-      if ((failure.kind !== 'rate_limited' && failure.kind !== 'transient') || attempt >= this.retry.attempts) throw failure;
+      if (!failure.retryable || attempt >= this.retry.attempts) throw failure;
       const backoff = this.retry.baseDelayMs * 2 ** (attempt - 1) * (0.5 + this.random() / 2);
-      const delay = Math.max(failure.retryAfterMs ?? 0, Math.min(backoff, this.retry.maxDelayMs));
+      const delay = Math.max((failure.retryAfterSeconds ?? 0) * 1_000, Math.min(backoff, this.retry.maxDelayMs));
       if (delay > this.retry.maxDelayMs) throw failure;
       await this.sleep(delay);
       attempt += 1;

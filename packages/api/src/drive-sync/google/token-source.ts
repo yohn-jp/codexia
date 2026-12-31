@@ -47,10 +47,10 @@ export class GoogleDriveTokenSource {
       token = await oauth.processRefreshTokenResponse(authorizationServer, client, response);
     } catch (error) {
       const revoked = error instanceof oauth.ResponseBodyError && error.error === 'invalid_grant';
-      throw new GoogleDriveError(revoked ? 'authorization' : 'transient', 'Google Drive authorization could not be refreshed');
+      throw new GoogleDriveError(revoked ? 'unauthorized' : 'unavailable', 'Google Drive authorization could not be refreshed');
     }
     if (typeof token.expires_in !== 'number' || token.expires_in <= 0) {
-      throw new GoogleDriveError('invalid', 'Google Drive token response is invalid');
+      throw new GoogleDriveError('unavailable', 'Google Drive token response is invalid');
     }
     const now = this.options.now?.() ?? Date.now();
     await this.options.save({

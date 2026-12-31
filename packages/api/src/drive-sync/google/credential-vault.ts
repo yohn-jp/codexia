@@ -1,9 +1,8 @@
 /**
  * Encryption at rest of the Google grant used by drive sync. Unlike backup credentials, which only the executor
- * can open, the sync worker has to use these, so they are sealed with a symmetric key read from a protected file.
+ * can open, the sync worker has to use these, so they are sealed with a symmetric key derived for this purpose only.
  */
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 
 export interface GoogleDriveCredential {
   clientId: string;
@@ -33,16 +32,16 @@ export class GoogleDriveCredentialVault {
     this.keyId = `sha256:${createHash('sha256').update(key).digest('hex')}`;
   }
 
-  /** The file holds 32 random bytes in base64. */
-  static async fromKeyFile(path: string): Promise<GoogleDriveCredentialVault> {
-    return new GoogleDriveCredentialVault(Buffer.from((await readFile(path, 'utf8')).trim(), 'base64'));
+  /** Derives the key from the deployment's authentication secret, separated from every other use of it. */
+  static fromSecret(secret: string): GoogleDriveCredentialVault {
+    if (secret.length < 32) throw new TypeError('Drive sync credential secret is too short');
+    return new GoogleDriveCredentialVault(Buffer.from(hkdfSync('sha256', secret, '', 'codexia-drive-sync-credential/v1', 32)));
   }
 
-  /** `binding` identifies the owning row, so an envelope copied to another connection does not open. */
-  seal(credential: GoogleDriveCredential, binding: string): SealedGoogleDriveCredential {
+  seal(credential: GoogleDriveCredential): SealedGoogleDriveCredential {
     const nonce = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', this.key, nonce);
-    cipher.setAAD(this.additionalData(binding));
+    cipher.setAAD(this.additionalData());
     const plaintext = JSON.stringify(Object.fromEntries(credentialFields.map(field => [field, credential[field]])));
     const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
     return {
@@ -55,18 +54,18 @@ export class GoogleDriveCredentialVault {
     };
   }
 
-  open(envelope: SealedGoogleDriveCredential, binding: string): GoogleDriveCredential {
+  open(envelope: SealedGoogleDriveCredential): GoogleDriveCredential {
     if (envelope?.version !== 1 || envelope.algorithm !== 'A256GCM' || envelope.keyId !== this.keyId) {
       throw new TypeError('Unsupported drive sync credential envelope');
     }
     const decipher = createDecipheriv('aes-256-gcm', this.key, Buffer.from(envelope.nonce, 'base64url'), { authTagLength: 16 });
-    decipher.setAAD(this.additionalData(binding));
+    decipher.setAAD(this.additionalData());
     decipher.setAuthTag(Buffer.from(envelope.tag, 'base64url'));
     const plaintext = Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext, 'base64url')), decipher.final()]);
     return JSON.parse(plaintext.toString('utf8')) as GoogleDriveCredential;
   }
 
-  private additionalData(binding: string) {
-    return Buffer.from(`codexia-drive-sync-credential/v1:${this.keyId}:${binding}`, 'utf8');
+  private additionalData() {
+    return Buffer.from(`codexia-drive-sync-credential/v1:${this.keyId}`, 'utf8');
   }
 }
