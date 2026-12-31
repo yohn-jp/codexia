@@ -1531,7 +1531,8 @@ export function PersistenceWorkspace({
                     ).then(opened => {
                       if (opened) {
                         setSearchOrigin(current => (current === origin ? undefined : current));
-                        requestPanel({ id: 'editor', keepReference: true });
+                        // Resume restores the model caret; the workspace must focus the existing editor, not its frame.
+                        requestPanel({ id: 'editor', keepReference: true, getFocusTarget: () => editorRef.current ?? undefined });
                       }
                     });
                   }}
