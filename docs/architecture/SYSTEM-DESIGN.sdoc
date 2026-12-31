@@ -135,7 +135,7 @@ STATEMENT: >>>
 | ドメイン | `packages/core`、`packages/contracts`、`packages/persistence-contracts` | Domain ID・snapshot・提案・操作の規約。任意実装へ依存しない |
 | 永続化 | `packages/persistence-postgres` | SQL・スキーマ・履歴・冪等処理・トランザクション |
 | 任意機能 | `packages/module-runtime`、`modules/*` | 宣言された capability の範囲内での遅延起動と監督された計算 |
-| デプロイ | `deploy/ansible`、`deploy/postgres`、`deploy/quadlet`、`deploy/systemd`、`scripts/deployment/host/base-runtime.mjs`、`.github/workflows` | host/secrets/auth/backupは既存Ansible、PostgreSQL/State/API gate基盤はNode adapterから既存SQL/helperとQuadlet/systemdへ委譲、検証済みイメージは承認済み適用 |
+| デプロイ | `deploy/ansible`、`deploy/postgres`、`deploy/quadlet`、`deploy/systemd`、`scripts/deployment/host/base-runtime.mjs`、`.github/workflows` | host/secrets/auth/OwnerはNode host program、Backupの宣言的構成のみAnsible、PostgreSQL/State/API gate基盤はNode adapterから既存SQL/helperとQuadlet/systemdへ委譲、検証済みイメージは承認済み適用 |
 <<<
 
 [[/SECTION]]

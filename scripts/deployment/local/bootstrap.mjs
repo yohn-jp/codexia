@@ -1029,17 +1029,18 @@ export async function buildDeps(
           );
         return withStagePrivilege(stage, run, { assertRunning: () => lifecycle.assertRunning() });
       },
-      // Protected backup provisioners run against an inventory carrying only the service account identity; their
-      // approvals come from the approved exact plan through extra-vars.
-      playbook: (playbook, ...rest) => {
+      // Initial dormant provisioning uses the same Backup entry as the protected SSH handoff.
+      prepareDormantBackup: deploymentTarget => {
         stageRuns += 1;
         const file = seam.localInventory({
           scratch,
           target,
           ...seam.serviceIdentity({ userInfo: () => os.userInfo() }),
-          name: `inventory-playbook-${stageRuns}.yml`,
+          name: `inventory-backup-${stageRuns}.yml`,
         });
-        return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).playbook(playbook, ...rest);
+        return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run('backup-dormant', {
+          target: deploymentTarget,
+        });
       },
     },
     deployBackend: (variables, { target: deploymentTarget }) =>
@@ -1048,7 +1049,7 @@ export async function buildDeps(
         variables,
         env: baseEnvironment,
         onProgress,
-        provisionBackupRuntime: () => ports.ansible.playbook('prepare-dormant-backup.yml', { target: deploymentTarget }),
+        provisionBackupRuntime: () => ports.ansible.prepareDormantBackup(deploymentTarget),
       }),
     lifecycle: lifecyclePort({
       stateDirectory,
@@ -1094,7 +1095,7 @@ export async function buildDeps(
     async followBackupRelease({ onStart }) {
       onStart();
       const followed = await runHostProgram({ operation: 'backup-release', request: { target }, env: baseEnvironment });
-      if (followed.provisioningPending && !followed.fenced) await ports.ansible.playbook('prepare-dormant-backup.yml', { target });
+      if (followed.provisioningPending && !followed.fenced) await ports.ansible.prepareDormantBackup(target);
       return true;
     },
     enableBackup: () =>

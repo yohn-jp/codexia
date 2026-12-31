@@ -3,21 +3,89 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { baseEnvironment, check, HostFailure, run, statOf, step, targetEnvironment, userEnvironment } from './common.mjs';
+import {
+  baseEnvironment,
+  check,
+  HostFailure,
+  imagePattern,
+  installProtectedFile,
+  privateDirectory,
+  readProtectedFile,
+  run,
+  statOf,
+  step,
+  targetEnvironment,
+  userEnvironment,
+} from './common.mjs';
 
 const asset = name => fileURLToPath(new URL(`../../../deploy/backup/${name}`, import.meta.url));
 const stateDirectory = home => `${home}/.local/state/codexia-deploy`;
 const backupRoot = home => `${home}/.local/share/codexia-backup`;
 const digest = value => createHash('sha256').update(value).digest('hex');
 
+export const backupEntrypoints = async () => JSON.parse(await readFile(asset('entrypoints.json'), 'utf8'));
+
+/** First backend install and explicit Backup provisioning install exactly the same files. No enable/start here. */
+export async function installBackupEntrypoints(home, definitions, execute, env) {
+  const commands = `${home}/.local/bin`;
+  const units = `${home}/.config/systemd/user`;
+  await Promise.all([privateDirectory(commands, process.getuid()), privateDirectory(units, process.getuid())]);
+  for (const [name, source] of Object.entries(definitions.commands))
+    await installProtectedFile(`${commands}/${name}`, await readFile(asset(source)), 0o700);
+  let changedUnit = false;
+  for (const name of [definitions.executorUnit, ...definitions.oneshotUnits])
+    if (await installProtectedFile(`${units}/${name}`, await readFile(asset(name)), 0o600)) changedUnit = true;
+  if (changedUnit) await execute('systemctl', ['--user', 'daemon-reload'], { env });
+}
+
+/** A disabled executor is provisionable only if it never ran, not merely because an administrator stopped it. */
+async function neverStarted(env, execute) {
+  const { stdout: password } = await execute(
+    'podman',
+    ['secret', 'inspect', '--showsecret', '--format', '{{.SecretData}}', 'codexia-postgres-admin-password'],
+    { env },
+  );
+  check(/^[a-f0-9]{64}$/iu.test(password), 'The PostgreSQL administrator credential is invalid');
+  const { stdout: state } = await execute(
+    'psql',
+    [
+      '-XqAtw',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-h',
+      `${env.HOME}/.local/share/codexia-backup-postgres/socket`,
+      '-U',
+      'codexia_admin',
+      '-d',
+      'codexia',
+      '-f',
+      asset('dormant-state.sql'),
+    ],
+    {
+      env: { ...env, PGPASSWORD: password, PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=10000' },
+    },
+  );
+  if (state === 't' || state === 'f') return state === 't';
+  check(state === 'absent', 'The disabled backup executor database state is not recognized');
+  const { code } = await execute('podman', ['secret', 'exists', 'codexia-backup-api-database-url'], { env, allow: [0, 1] });
+  check(
+    code === 1 && !(await statOf(`${env.HOME}/.config/codexia-backup/database.env`)),
+    'A backup database credential remains without its journal',
+  );
+  return true;
+}
+
 export async function followBackupRelease(
-  { target, profile = false, resumeEnabled = true, provision = false, home = process.env.HOME } = {},
+  { target, profile = false, resumeEnabled = true, provision = false, inspectDormant = false, home = process.env.HOME } = {},
   { execute = run } = {},
 ) {
   const identity = targetEnvironment(target);
   check(process.getuid() === process.geteuid(), 'Backup release follow requires the rootless deployment identity');
   check(typeof home === 'string' && home.startsWith('/'), 'The rootless deployment home is unavailable');
-  check(typeof provision === 'boolean', 'Backup runtime provisioning must be an explicit boolean');
+  check(
+    typeof provision === 'boolean' && typeof inspectDormant === 'boolean' && !(inspectDormant && provision),
+    'Backup runtime provisioning must be an explicit boolean',
+  );
   const state = stateDirectory(home);
   const current = await statOf(`${backupRoot(home)}/current`);
   if (current) check(current.isSymbolicLink(), 'The selected backup runtime is not a canonical release symlink');
@@ -29,18 +97,7 @@ export async function followBackupRelease(
   );
   check(['', 'enabled', 'disabled', 'masked'].includes(enablement), 'Unrecognized backup executor enablement');
   if (enablement === 'masked') return { selected: Boolean(current), provisioningPending: false, changed: false, fenced: true };
-  if (!current && !provision) return { selected: false, provisioningPending: true, changed: false, fenced: false };
-  // The existing provisioning transaction owns heartbeat inspection for an absent or still-disabled unit.
-  if (!provision && (enablement === '' || (resumeEnabled && enablement === 'disabled')))
-    return { selected: Boolean(current), provisioningPending: true, changed: false, fenced: false };
-
-  const recordPath = `${state}/deployed-release.json`;
-  const recordStat = await statOf(recordPath);
-  check(
-    recordStat?.isFile() && !recordStat.isSymbolicLink() && (recordStat.mode & 0o777) === 0o600 && recordStat.uid === process.getuid(),
-    'The committed release record is missing or unsafe',
-  );
-  const recordBytes = await readFile(recordPath);
+  const recordBytes = await readProtectedFile(`${state}/deployed-release.json`, process.getuid(), 0o600);
   let record;
   try {
     record = JSON.parse(recordBytes);
@@ -54,12 +111,19 @@ export async function followBackupRelease(
       record.ownerId === target.ownerId &&
       typeof record.image === 'string' &&
       identity.CODEXIA_IMAGE_REPOSITORY &&
-      record.image.startsWith(`${identity.CODEXIA_IMAGE_REPOSITORY}@sha256:`) &&
+      imagePattern(identity.CODEXIA_IMAGE_REPOSITORY).test(record.image) &&
       record.identity?.format === 'codexia-backend-identity/v1' &&
       record.identity.profile === 'full' &&
       /^[a-f0-9]{40}$/u.test(record.identity.sourceSha ?? ''),
     'The committed release is not an admitted Full release for this deployment target',
   );
+  if (inspectDormant || (!provision && (enablement !== 'enabled' || !current))) {
+    if (enablement === 'enabled') check(current, 'An enabled backup executor has no selected release');
+    const pending =
+      record.recoveryOperationId == null &&
+      (enablement === '' || (enablement === 'disabled' && (await neverStarted(environment, execute))));
+    return { selected: Boolean(current), provisioningPending: pending, changed: false, fenced: false };
+  }
   step('Verify the committed Backend release and selected backup executor');
   const result = await execute('bash', [asset('follow-release.sh')], {
     env: {
@@ -79,6 +143,7 @@ export async function followBackupRelease(
   const fenced = lines.includes('BACKUP_EXECUTOR_FENCED');
   const changed = lines.some(line => line === 'BACKUP_RELEASE_SELECTED' || line === 'BACKUP_EXECUTOR_RESUMED');
   check(!changed || selectedRelease, 'The Backup helper reported a release selection without an installed runtime');
+  if (provision && selectedRelease && !fenced) await installBackupEntrypoints(home, await backupEntrypoints(), execute, environment);
   return {
     selected: Boolean(selectedRelease),
     provisioningPending: false,

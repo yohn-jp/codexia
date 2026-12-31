@@ -73,7 +73,6 @@ test('an Ansible failure keeps the failing task and a redacted message instead o
       `#!/bin/sh\nprintf 'TASK [Create user]\\n'\nprintf 'fatal: [h]: FAILED! => {"msg": "uid 1001 is taken"}\\n' >&2\nexit 2\n`,
       { mode: 0o700 },
     );
-    fs.writeFileSync(path.join(dir, 'v.json'), JSON.stringify({ codexia_bootstrap_stages: ['host'] }));
     const runner = ansibleRunner({
       binary,
       repositoryRoot: dir,
@@ -81,7 +80,7 @@ test('an Ansible failure keeps the failing task and a redacted message instead o
       baseEnvironment: { PATH: process.env.PATH },
     });
     await assert.rejects(
-      runner.run('bootstrap', { target: { repository: 'o/r', repositoryId: 1, ownerId: 2 }, extraVarsFile: path.join(dir, 'v.json') }),
+      runner.run('backup-dormant', { target: { repository: 'o/r', repositoryId: 1, ownerId: 2 } }),
       error => {
         assert.ok(error instanceof AnsibleFailure);
         assert.equal(error.code, 'ANSIBLE_STAGE_FAILED');

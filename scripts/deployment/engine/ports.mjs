@@ -9,7 +9,7 @@ import { publishInitialFrontend } from '../bootstrap/publish-frontend.mjs';
 import { AnsibleFailure, runAnsibleProcess, summarizeAnsibleOutput, targetEnvironment } from './ansible-process.mjs';
 import { runHostProgram } from './host-program.mjs';
 import { authSecretInputs, baseSecretInputs } from './host-secret-inputs.mjs';
-import { ansibleCommand, playbookCommand } from './phases.mjs';
+import { ansibleCommand } from './phases.mjs';
 
 export { AnsibleFailure, summarizeAnsibleOutput };
 
@@ -130,8 +130,6 @@ export function ansibleRunner({
     if (stages.includes('auth-runtime') && source.codexia_auth_runtime_approved === true) await runAuth(target, source, lockHolderPid);
   };
   return {
-    playbook: (playbook, { target, extraVarsFile }, lock) =>
-      spawnPlaybook(playbook, playbookCommand({ inventory, playbook, target, extraVarsFile }), lock),
     run(stage, { target, extraVarsFile, variables: defaults = {} }, lock) {
       const variables = { ...defaults, ...(extraVarsFile && JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'))) };
       if (stage === 'bootstrap') return bootstrap(target, variables);

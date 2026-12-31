@@ -16,14 +16,10 @@ on:
       - .github/workflows/production-bootstrap.yml
       - deploy/product-contract.json
       - deploy/ansible/*managed*secret*
-      - deploy/ansible/test_preflight_observe.py
       - deploy/ansible/prepare-production-bootstrap.py
       - deploy/ansible/test_production_bootstrap.py
       - deploy/ansible/owner-setup*
       - deploy/ansible/test_owner_setup.py
-      - scripts/deployment/host/auth-runtime.mjs
-      - scripts/deployment/host/secrets.mjs
-      - scripts/deployment/engine/host-program.mjs
       - scripts/deployment/engine/ports.mjs
       - deploy/ansible/preflight-observe.py
       - deploy/ansible/test_preflight_observe.py
@@ -35,7 +31,6 @@ on:
       - scripts/deployment/bootstrap/**
       - scripts/deployment/preflight/**
       - deploy/ansible/site.yml
-      - scripts/deployment/host/configure.mjs
       - deploy/systemd/codexia-cloudflared.service
       - deploy/connector.json
       - scripts/deployment/ssh/install-cloudflared.sh
@@ -73,9 +68,7 @@ jobs:
           for fixture in test_production_bootstrap.py test_managed_bootstrap_secrets.py test_owner_setup.py test_preflight_observe.py; do
             PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/codexia-ansible/bin/python" -m unittest discover -s deploy/ansible -p "$fixture" -v
           done
-          for playbook in site prepare-dormant-backup; do
-            "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i deploy/ansible/inventory.example.yml "deploy/ansible/$playbook.yml" --syntax-check
-          done
+          "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i deploy/ansible/inventory.example.yml deploy/ansible/site.yml --syntax-check
 
       - name: Verify read-only writer observation
         run: bash deploy/ansible/test-preflight-writer-observe.sh

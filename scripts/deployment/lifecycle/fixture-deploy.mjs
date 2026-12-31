@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { deployBackendRelease } from '../engine/backend-deployment.mjs';
 import { outcomeMessage } from '../engine/backend-outcome.mjs';
+import { ansibleCommand } from '../engine/phases.mjs';
 
 const candidateKeys = [
   'head',
@@ -84,11 +85,11 @@ async function main() {
       assert.ok(inventory, 'Initial backup runtime provisioning requires the disposable fixture inventory');
       const { spawn } = await import('node:child_process');
       await new Promise((resolve, reject) => {
-        const child = spawn(
-          process.env.ANSIBLE_PLAYBOOK ?? 'ansible-playbook',
-          ['-i', inventory, 'deploy/ansible/prepare-dormant-backup.yml', '--extra-vars', 'codexia_lifecycle_profile_backup=true'],
-          { stdio: 'inherit' },
-        );
+        const { program, args, env } = ansibleCommand({ inventory, stage: 'backup-dormant', target });
+        const child = spawn(process.env.ANSIBLE_PLAYBOOK ?? program, [...args, '--extra-vars', 'codexia_lifecycle_profile_backup=true'], {
+          stdio: 'inherit',
+          env: { ...process.env, ...env },
+        });
         child.on('error', reject);
         child.on('close', code => (code === 0 ? resolve() : reject(new Error(`Initial backup runtime provisioning failed (${code})`))));
       });

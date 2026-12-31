@@ -70,7 +70,7 @@ TITLE: 運用サイクルと実行主体（全操作の責務境界）
 [TEXT]
 MID: 9d4d6a6788912b5183e04d17a07cae5a
 STATEMENT: >>>
-新規VMの初回登録は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] を正本とする。R4〜R6は専用VM上のNode.js/TypeScript Bootstrapと共通配備処理のみで完結させる。OS標準機能とNode.js host programがhost基盤・Connectorを所有し、残るAnsible責務がsecrets、DB/Auth、API gate等を収束する。R8もローカルを先行し、将来Actionsは同一Preflight、承認、host lock、固定host program、残るAnsible、公開・復旧処理を起動する。初回にGitHub App、保護Environment、管理SSH Tunnel経由のRunner接続を要求しない。認定済みsource/Full成果物と配備先identityの照合、外部資源権限・明示承認は維持する。
+新規VMの初回登録は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] を正本とする。R4〜R6は専用VM上のNode.js/TypeScript Bootstrapと共通配備処理のみで完結させる。OS標準機能とNode.js host programがhost基盤・Connector・secrets・DB/Auth・API gateを所有し、残るAnsible責務はBackupの宣言的な初回・明示承認済み構成に限る。R8もローカルを先行し、将来Actionsは同一Preflight、承認、host lock、固定host program、残るAnsible、公開・復旧処理を起動する。初回にGitHub App、保護Environment、管理SSH Tunnel経由のRunner接続を要求しない。認定済みsource/Full成果物と配備先identityの照合、外部資源権限・明示承認は維持する。
 
 以下は運用の規範的な目標契約であり、実装済みとは主張しない。実装は本表に従う。新しいWorkflow・Environment・秘密情報管理経路・バックアップ形式を暗黙に追加する許可ではない。個々の詳細はリンク先の既存正本に従う。人が同一でも役割と資格情報は混同しない。
 

@@ -417,6 +417,7 @@ async function mkdirRoot(directory, mode) {
   }
   await fs.mkdir(directory, { mode });
   await fs.chown(directory, 0, 0);
+  await fs.chmod(directory, mode);
 }
 
 async function installNewFile(file, bytes, mode) {
@@ -507,7 +508,7 @@ export async function installConnector({ token } = {}) {
   );
   step('Validate connector parents and existing files');
   for (const directory of ['/usr/bin', '/etc/systemd/system']) await protectedPath(directory, 'directory');
-  if (!(await protectedPath('/etc/codexia', 'directory'))) await mkdirRoot('/etc/codexia', 0o755);
+  await mkdirRoot('/etc/codexia', 0o755);
   const unitFile = path.join(root, 'deploy/systemd/codexia-cloudflared.service');
   const unit = await fs.readFile(unitFile);
   const unitTarget = '/etc/systemd/system/codexia-cloudflared.service';

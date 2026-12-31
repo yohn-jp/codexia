@@ -59,7 +59,7 @@ export const HOST_PROGRAM_FILES = Object.freeze([
     'verify-roles.sql',
   ].map(name => `deploy/postgres/${name}`),
   ...['backup-control.sh', 'backup-runner.sh', 'backup.sh', 'entrypoints.json'].map(name => `deploy/backup/${name}`),
-  ...['backup-extract-runtime.sh', 'follow-release.sh'].map(name => `deploy/backup/${name}`),
+  ...['backup-extract-runtime.sh', 'follow-release.sh', 'dormant-state.sql'].map(name => `deploy/backup/${name}`),
   ...[
     'codexia-backup-deploy@.service',
     'codexia-backup-executor.service',

@@ -35,7 +35,7 @@ export async function deployBackendRelease({
       onProgress,
     });
     // An absent or incomplete runtime is finished by the existing provisioning transaction, not by release-follow.
-    if (followed.provisioningPending && !followed.fenced) await provisionBackupRuntime?.();
+    if (followed.provisioningPending && !followed.fenced) await provisionBackupRuntime();
   }
   return result;
 }

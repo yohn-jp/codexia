@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { assertPushDeploymentAdmission, validatePushDeploymentCertificate } from '../admission/validate.mjs';
+import { backupEntrypoints, installBackupEntrypoints } from './backup-release.mjs';
 import { readCandidateIdentity } from './candidate-identity.mjs';
 import {
   baseEnvironment,
@@ -219,16 +220,11 @@ export async function deployBackend(
   const heldInput = v.codexia_expected_held_schema_change;
   const held = heldInput !== undefined && !recovery.split('\n').includes('CLEANED_COMMITTED_TRANSACTION');
   const apiPresent = exists || held;
-  const helpers = JSON.parse(await text('deploy/backup/entrypoints.json'));
+  const helpers = await backupEntrypoints();
   const running = apiPresent && !held;
   if (!apiPresent) {
     step('Install backup entrypoints on a clean API slot');
-    for (const [name, source] of Object.entries(helpers.commands))
-      await installFile(`${home}/.local/bin/${name}`, await text(`deploy/backup/${source}`), 0o700);
-    const changed = [];
-    for (const unit of [helpers.executorUnit, ...helpers.oneshotUnits])
-      changed.push(await installFile(`${home}/.config/systemd/user/${unit}`, await text(`deploy/backup/${unit}`), 0o600));
-    if (changed.includes(true)) await sh('systemctl', ['--user', 'daemon-reload']);
+    await installBackupEntrypoints(home, helpers, execute, env);
   } else {
     step('Stage the certified source backup and auth helpers for the locked update');
     // Inert until lifecycle.mjs verifies them against this source's digests and swaps them in under the host lock.

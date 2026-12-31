@@ -4,25 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { followBackupRelease } from './backup-release.mjs';
+import { HostFailure } from './common.mjs';
 
-test('backup release follow leaves a host without an opted-in executor untouched', async t => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-backup-release-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const commands = [];
-  const result = await followBackupRelease(
-    { target: { repository: 'yohn-jp/codexia', repositoryId: 401, ownerId: 502 }, home },
-    {
-      execute: async file => {
-        commands.push(file);
-        return { stdout: '' };
-      },
-    },
-  );
-  assert.deepEqual(result, { selected: false, provisioningPending: true, changed: false, fenced: false });
-  assert.deepEqual(commands, ['systemctl']);
-});
-
-test('a selected release without a built executor is left to initial provisioning', async t => {
+test('dormant provisioning distinguishes interrupted installs from operator-disabled or recovered executors', async t => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-backup-release-'));
   t.after(() => rm(home, { recursive: true, force: true }));
   const target = { repository: 'yohn-jp/codexia', repositoryId: 401, ownerId: 502 };
@@ -30,32 +14,47 @@ test('a selected release without a built executor is left to initial provisionin
   const runtime = path.join(home, '.local/share/codexia-backup');
   await mkdir(state, { recursive: true });
   await mkdir(runtime, { recursive: true });
-  await symlink('releases/none', path.join(runtime, 'current'));
+  const pathToRecord = path.join(state, 'deployed-release.json');
   const record = {
     ...target,
     format: 'codexia-push-deployment/v1',
     image: `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}`,
     identity: { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: 'b'.repeat(40) },
   };
-  await writeFile(path.join(state, 'deployed-release.json'), JSON.stringify(record), { mode: 0o600 });
-
-  for (const [enablement, provisioningPending, fenced] of [
-    ['', true, false],
-    ['disabled', true, false],
-    ['enabled', false, false],
-    ['masked', false, true],
-  ]) {
-    const commands = [];
-    const execute = async file => {
-      commands.push(file);
-      return { stdout: file === 'systemctl' ? enablement : '' };
-    };
-    const result = await followBackupRelease({ target, home }, { execute });
-    assert.equal(result.provisioningPending, provisioningPending, `unit state "${enablement}"`);
-    assert.equal(result.fenced, fenced, `unit state "${enablement}"`);
-    assert.equal(result.selected, true, `unit state "${enablement}"`);
-    assert.deepEqual(commands, provisioningPending || fenced ? ['systemctl'] : ['systemctl', 'bash'], `unit state "${enablement}"`);
-  }
+  const secret = 'a'.repeat(64);
+  const probe = (unit, database, secretPresent = false) =>
+    followBackupRelease(
+      { target, home },
+      {
+        execute: async (program, args, options) => {
+          if (program === 'systemctl') return { stdout: unit };
+          if (program === 'psql') {
+            assert.equal(options.env.PGPASSWORD, secret);
+            assert.equal(args.includes(secret), false);
+            return { stdout: database };
+          }
+          if (program === 'podman') return args[1] === 'exists' ? { code: secretPresent ? 0 : 1 } : { stdout: secret };
+          throw new Error('No deployment or activation should run');
+        },
+      },
+    );
+  await writeFile(pathToRecord, JSON.stringify(record), { mode: 0o600 });
+  assert.equal((await probe('')).provisioningPending, true);
+  await symlink('releases/selected', path.join(runtime, 'current'));
+  for (const [database, expected] of [
+    ['t', true],
+    ['f', false],
+    ['absent', true],
+  ])
+    assert.equal((await probe('disabled', database)).provisioningPending, expected);
+  for (const result of ['', 'orphaned']) await assert.rejects(probe('disabled', result), HostFailure);
+  await assert.rejects(probe('disabled', 'absent', true), HostFailure);
+  const config = path.join(home, '.config/codexia-backup');
+  await mkdir(config, { recursive: true });
+  await symlink('missing', path.join(config, 'database.env'));
+  await assert.rejects(probe('disabled', 'absent'), HostFailure);
+  await writeFile(pathToRecord, JSON.stringify({ ...record, recoveryOperationId: 'restored' }));
+  for (const unit of ['', 'disabled']) assert.equal((await probe(unit)).provisioningPending, false);
 });
 
 test('masked Backup unit fences a missing release without requesting provisioning', async t => {

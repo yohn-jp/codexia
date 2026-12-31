@@ -47,8 +47,6 @@ const runtimeEntries = [
 const runtimeAssets = [
   ...[
     'backup-database.yml',
-    'backup-helpers.yml',
-    'prepare-dormant-backup.yml',
     'backup-runtime.yml',
     'host-program.yml',
     'host-lock-held.py',
@@ -81,6 +79,7 @@ const runtimeAssets = [
     'codexia-backup-run@.service',
     'codexia-backup-scheduled@.service',
     'verify-console-roles.sql',
+    'dormant-state.sql',
   ].map(name => `deploy/backup/${name}`),
   ...[
     'cloudflare/.terraform.lock.hcl',

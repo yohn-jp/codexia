@@ -344,9 +344,6 @@
           - backup_env_file.stat.checksum == backup_managed_env | hash('sha256')
         fail_msg: Existing executor settings differ. Reconcile them under protected maintenance without replacing credentials.
 
-- name: Install the canonical producer, launcher and user unit
-  ansible.builtin.include_tasks: backup-helpers.yml
-
 - name: Observe the database clock before enabling the executor
   ansible.builtin.command:
     argv: "{{ backup_admin_command }}"

@@ -100,7 +100,7 @@ async function grantTraversal(ctx) {
   }
 }
 
-// The fixed host operations that follow the Ansible host stage, with the identities the Bootstrap uses for them.
+// The fixed operations that follow native host setup, with the identities the Bootstrap uses for them.
 async function convergeSecretsAndBase(ctx, { admin, app }, { databaseInitializationApproved = true } = {}) {
   const lock = join(ctx.fixtureHome, '.local/state/codexia-deploy/host.lock');
   await ctx.rootless('install', ['-d', '-m', '0700', dirname(lock)]);
@@ -251,20 +251,6 @@ async function bootstrap(ctx) {
     fail(`native host setup failed: ${detail || nativeHost.signal || nativeHost.error?.code || nativeHost.code}`);
   }
   s.runtimeReady = true;
-  const vars = join(tmp, 'bootstrap.yml');
-  await put(
-    vars,
-    [
-      'codexia_stage: bootstrap',
-      'codexia_bootstrap_stages: [secrets, base]',
-      'codexia_secrets_approved: true',
-      `codexia_postgres_admin_password_file: ${JSON.stringify(admin)}`,
-      `codexia_postgres_app_password_file: ${JSON.stringify(app)}`,
-      'codexia_base_approved: true',
-      'codexia_database_initialization_approved: true',
-      '',
-    ].join('\n'),
-  );
   s.systemConfigCreated = true;
   await grantTraversal(ctx);
   await ctx.startManagement();
@@ -274,8 +260,6 @@ async function bootstrap(ctx) {
     { input: '{}', allowFailure: true },
   );
   must(connectorVerification, 'native connector verification');
-  const result = await ctx.runPlaybook(vars, 'bootstrap');
-  if (result?.code !== 0 || result.signal || result.error) fail('host bootstrap playbook failed');
   await convergeSecretsAndBase(ctx, { admin, app });
   s.reapplyBase = () => convergeSecretsAndBase(ctx, { admin, app }, { databaseInitializationApproved: false });
   if ((await output(ctx.rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status']))) !== 'closed')
