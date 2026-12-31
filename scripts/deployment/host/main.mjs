@@ -6,8 +6,9 @@ import { account, HostFailure, run } from './common.mjs';
 import { deployBackend } from './deploy.mjs';
 import { inspectHost, observeHost } from './observe.mjs';
 import { planSchema } from './schema-plan.mjs';
+import { followBackupRelease } from './backup-release.mjs';
 
-const operations = { inspect: () => inspectHost(), observe: observeHost, 'schema-plan': planSchema, deploy: deployBackend };
+const operations = { inspect: () => inspectHost(), observe: observeHost, 'schema-plan': planSchema, deploy: deployBackend, 'backup-release': followBackupRelease };
 
 async function readStdin() {
   const parts = [];

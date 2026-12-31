@@ -236,7 +236,7 @@ jobs:
           CODEXIA_EXPECTED_BACKEND_API_EPOCH: ${{ needs.verify-handoff.outputs.certified-full-api-epoch }}
         run: node scripts/release/frontend/verify-compatibility.mjs backend-preflight
       - name: Install the pinned Ansible control environment
-        if: steps.freshness.outputs.current == 'true'
+        if: steps.freshness.outputs.current == 'true' && vars.CODEXIA_INITIAL_INSTALL_APPROVED == 'true'
         shell: bash
         run: |
           set -euo pipefail

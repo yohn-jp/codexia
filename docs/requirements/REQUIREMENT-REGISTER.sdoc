@@ -1401,7 +1401,7 @@ UID: REQ-OPS-003
 TITLE: バックアップと隔離復元
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [バックアップ](../deployment/BACKUP.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `deploy/ansible/restore-drill.yml
+IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `scripts/deployment/recovery/restore-drill.mjs
 STATEMENT: >>>
 バックアップと隔離復元でPostgreSQL正本と運用状態の復旧を検証する。
 Resticによる暗号化済みsnapshotの取得、検証、独立隔離復元をサポートする。
@@ -1412,29 +1412,29 @@ RELATIONS:
 - TYPE: File
   PATH: deploy/backup/backup.sh
 - TYPE: File
-  PATH: deploy/ansible/restore-drill.yml
+  PATH: scripts/deployment/recovery/restore-drill.mjs
 
 [OBLIGATION]
 MID: c2b97bf1e5ffaeba8abf5c29e5729378
 UID: OBL-REQ-OPS-003-O01
 TITLE: REQ-OPS-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [バックアップ](../deployment/BACKUP.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/ansible/restore-drill.yml
-SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/restore-drill.yml
+IMPLEMENTATION_IDENTIFIERS: scripts/deployment/recovery/restore-drill.mjs
+SURFACE_IDENTIFIERS: nodeSource=scripts/deployment/recovery/restore-drill.mjs
 TEST_IDS: TEST-OPS-003-001
 STATEMENT: バックアップと隔離復元でPostgreSQL正本と運用状態の復旧を検証する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-003
 - TYPE: File
-  PATH: deploy/ansible/restore-drill.yml
+  PATH: scripts/deployment/recovery/restore-drill.mjs
 
 [OBLIGATION]
 MID: 3b0d4955a5e6732c8786dc25527f603a
 UID: OBL-REQ-OPS-003-O02
 TITLE: REQ-OPS-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [バックアップ](../deployment/BACKUP.sdoc)、[バックアップコンソール契約](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `restore-drill.yml
+IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `scripts/deployment/recovery/restore-drill.mjs
 STATEMENT: Resticによる暗号化済みsnapshotの取得、検証、独立隔離復元をサポートする。
 RELATIONS:
 - TYPE: Parent
@@ -1442,7 +1442,7 @@ RELATIONS:
 - TYPE: File
   PATH: deploy/backup/backup.sh
 - TYPE: File
-  PATH: deploy/ansible/restore-drill.yml
+  PATH: scripts/deployment/recovery/restore-drill.mjs
 
 [REQUIREMENT]
 MID: 4c77b2e2f9b1aa8aef0dd51ae3d35222

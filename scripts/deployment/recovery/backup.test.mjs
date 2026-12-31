@@ -88,7 +88,7 @@ test('mounted backup extraction preserves the canonical tree and only falls back
     ['#!/bin/sh', '/usr/bin/tar "$@" || exit $?', 'if [ "$FAULT" = archive ] && [ "$1" = -cf ]; then exit 2; fi', ''].join('\n'),
     { mode: 0o700 },
   );
-  const script = path.join(root, 'deploy/ansible/backup-extract-runtime.sh');
+  const script = path.join(root, 'deploy/backup/backup-extract-runtime.sh');
   const digest = `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}`;
   for (const fault of ['none', 'unsupported', 'denied', 'archive', 'unmount', 'symlink-directory']) {
     const target = path.join(fixture.directory, fault);
@@ -256,16 +256,8 @@ esac
 test('a stopped enabled backup executor resumes before and after the release symlink switch', async t => {
   const fixture = await createFixture();
   t.after(() => rm(fixture.directory, { recursive: true, force: true }));
-  const playbook = await readFile(path.join(root, 'deploy/ansible/backup-release.yml'), 'utf8');
-  // This workflow also runs from a checkout without installed workspace packages.
-  const shell = /^ {2}ansible\.builtin\.shell: \|\n((?: {4}[^\n]*\n|\n)+)/mu.exec(playbook)?.[1];
-  assert.ok(shell, 'The backup release task must provide its Bash program');
-  const extractor = await readFile(path.join(root, 'deploy/ansible/backup-extract-runtime.sh'), 'utf8');
-  const installer = shell
-    .replace(/^ {4}/gmu, '')
-    .replaceAll('{% raw %}', '')
-    .replaceAll('{% endraw %}', '')
-    .replace("{{ lookup('ansible.builtin.file', playbook_dir + '/backup-extract-runtime.sh') }}", () => extractor);
+  const installer = path.join(root, 'deploy/backup/follow-release.sh');
+  const extractor = path.join(root, 'deploy/backup/backup-extract-runtime.sh');
   const digest = 'a'.repeat(64);
   const identity = { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: 'b'.repeat(40) };
   const record = JSON.stringify({ image: `ghcr.io/yohn-jp/codexia-backend@sha256:${digest}`, identity });
@@ -344,7 +336,7 @@ test('a stopped enabled backup executor resumes before and after the release sym
     await rm(current, { force: true });
     await symlink(selected, current);
     await writeFile(workerState, `${active}\n`);
-    const result = spawnSync('bash', ['-c', installer], {
+    const result = spawnSync('bash', [installer], {
       encoding: 'utf8',
       env: {
         ...process.env,
@@ -354,6 +346,7 @@ test('a stopped enabled backup executor resumes before and after the release sym
         BACKUP_RECORD_SHA: createHash('sha256').update(record).digest('hex'),
         BACKUP_PROFILE: 'true',
         BACKUP_RESUME_ENABLED: 'true',
+        BACKUP_EXTRACTOR: extractor,
         FIXTURE_DIGEST: digest,
         FIXTURE_WORKER_ENABLED: enabled,
         FIXTURE_WORKER_STATE: workerState,
@@ -382,7 +375,7 @@ test('a stopped enabled backup executor resumes before and after the release sym
   await symlink(previous, current);
   for (const extractionCode of [125, 0]) {
     await rm(timings, { force: true });
-    const result = spawnSync('bash', ['-c', installer], {
+    const result = spawnSync('bash', [installer], {
       encoding: 'utf8',
       env: {
         ...process.env,
@@ -392,6 +385,7 @@ test('a stopped enabled backup executor resumes before and after the release sym
         BACKUP_RECORD_SHA: createHash('sha256').update(record).digest('hex'),
         BACKUP_PROFILE: 'true',
         BACKUP_RESUME_ENABLED: 'false',
+        BACKUP_EXTRACTOR: extractor,
         FIXTURE_DIGEST: digest,
         FIXTURE_WORKER_STATE: workerState,
         FIXTURE_JOURNAL_READY: 't',

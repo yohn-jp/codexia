@@ -1,5 +1,4 @@
-// One Backend deployment, the same for the local Bootstrap, the protected SSH handoff and the disposable fixture:
-// the target program admits and applies the certified image, then the (still Ansible-owned) backup runtime follows.
+// One Backend deployment, the same for the local Bootstrap, the protected SSH handoff and the disposable fixture.
 import { runHostProgram } from './host-program.mjs';
 
 /** When the committed release still has to reach the managed backup executor. */
@@ -16,7 +15,7 @@ export async function deployBackendRelease({
   env,
   targetEnvironment,
   onProgress = null,
-  followBackup,
+  provisionAbsentBackupRuntime = null,
 }) {
   const result = await runHostProgram({
     operation: 'deploy',
@@ -26,6 +25,17 @@ export async function deployBackendRelease({
     targetEnvironment,
     onProgress,
   });
-  if (followsBackupRelease(variables, result)) await followBackup();
+  if (followsBackupRelease(variables, result)) {
+    const followed = await runHostProgram({
+      operation: 'backup-release',
+      request: { target, profile: variables.codexia_lifecycle_profile_backup === true || variables.codexia_lifecycle_fixture === true },
+      connection,
+      env,
+      targetEnvironment,
+      onProgress,
+    });
+    // A fresh install has no selected executor yet; that is an initial provisioning responsibility, not release-follow.
+    if (!followed.selected && variables.codexia_initial_install_approved === true) await provisionAbsentBackupRuntime?.();
+  }
   return result;
 }

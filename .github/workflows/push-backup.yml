@@ -8,7 +8,8 @@ on:
       - deploy/backup/**
       - deploy/quadlet/codexia-db.container
       - packages/persistence-postgres/schema/backup/codexia_backup.sql
-      - deploy/ansible/restore-drill.yml
+      - scripts/deployment/recovery/restore-drill.mjs
+      - scripts/deployment/recovery/restore-drill.test.mjs
       - deploy/ansible/site.yml
       - deploy/ansible/repository-vars.yml
       - deploy/ansible/requirements.txt
@@ -21,7 +22,8 @@ on:
       - deploy/backup/**
       - deploy/quadlet/codexia-db.container
       - packages/persistence-postgres/schema/backup/codexia_backup.sql
-      - deploy/ansible/restore-drill.yml
+      - scripts/deployment/recovery/restore-drill.mjs
+      - scripts/deployment/recovery/restore-drill.test.mjs
       - deploy/ansible/site.yml
       - deploy/ansible/repository-vars.yml
       - deploy/ansible/requirements.txt
@@ -50,6 +52,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node-pnpm
       - name: Verify backup runner and Restic service contract
-        run: node --test scripts/deployment/recovery/backup.test.mjs
+        run: node --test scripts/deployment/recovery/backup.test.mjs scripts/deployment/recovery/restore-drill.test.mjs scripts/deployment/host/backup-release.test.mjs
       - name: Check backup shell entrypoints
-        run: bash -n deploy/backup/backup.sh deploy/backup/backup-runner.sh deploy/backup/backup-control.sh
+        run: bash -n deploy/backup/backup.sh deploy/backup/backup-runner.sh deploy/backup/backup-control.sh deploy/backup/follow-release.sh
