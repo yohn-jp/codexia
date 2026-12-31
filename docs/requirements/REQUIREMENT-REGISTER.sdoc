@@ -1420,7 +1420,6 @@ UID: OBL-REQ-OPS-003-O01
 TITLE: REQ-OPS-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [バックアップ](../deployment/BACKUP.sdoc)
 IMPLEMENTATION_IDENTIFIERS: scripts/deployment/recovery/restore-drill.mjs
-SURFACE_IDENTIFIERS: identifier=scripts/deployment/recovery/restore-drill.mjs
 TEST_IDS: TEST-OPS-003-001
 STATEMENT: バックアップと隔離復元でPostgreSQL正本と運用状態の復旧を検証する。
 RELATIONS:
