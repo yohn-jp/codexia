@@ -144,6 +144,27 @@ STATEMENT: >>>
 [[/SECTION]]
 
 [[SECTION]]
+MID: c418f9a225114d328b30f2a011512511
+UID: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT-sftp鍵ライフサイクルと復旧情報
+TITLE: SFTP鍵ライフサイクルと復旧情報
+
+[TEXT]
+MID: 4c6f08a3251149afb14aa17be91c511
+STATEMENT: >>>
+この変更で実装する範囲は、保存済み SFTP host key の OpenSSH SHA256 fingerprint 表示、入力された host key を独立経路で確認したという Owner の申告、および Restic 復旧 password の VM 外保管申告と復旧案内である。申告は host key の真正性や独立復元の実証ではない。
+
+現行の SFTP 設定は Owner が host key と既存 private key を入力する手動経路である。API は host key fingerprint を保存済み key から計算して表示するが、SSH server へ接続して key を取得・照合しない。Codexia による鍵生成・authorized_keys 登録、初期 password/private key による一時認証、公開鍵 fingerprint、鍵更新操作は未実装である。入力された SFTP private key は既存の sealed credential path で保護し、秘密鍵の読み戻しは提供しない。
+
+鍵の自動発行・登録・更新を実装する場合は、既存の Owner/Passkey、revision、固定型 operation、executor、host lock、資格情報保護を使う。別の実行基盤、汎用 SSH/RPC、任意 remote command、任意 file editing は追加しない。初期認証情報を永続化せず、host key を独立信頼経路で確認する前に送信せず、旧鍵を新鍵の独立検証と revision 切替前に失効させない。安全な限定追記を保証できないサーバーは手動登録へ案内する。
+
+Restic password は暗号化 repository の復号に必要で、Codexia VM 喪失後も必要となる。設定時は保存前に生成値を VM 外へコピーでき、利用者が保管を申告したかを「確認済み/未確認」として表示する。この申告は独立復元成功の証拠ではない。password 平文の読み戻し/API は作らない。概要には独立復元に必要な repository ID、保存先、資格の再取得・host-key 再照合方法、標準 Restic による復元手順、および最新 restore drill の結果を案内する。有効な Restic password をすべて失った場合は復号不能であることを SSH key 再発行可能性と区別する。
+
+S3 と SFTP に共通する復旧説明は本画面の共通案内で所有し、provider 固有の接続案内とは重複させない。設定完了、初回保全成功、独立復元成功を別状態として扱う。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: 50a72a46db5ae97ea81f9ed0d16615f4
 UID: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT-画面状態と表示
 TITLE: 画面状態と表示

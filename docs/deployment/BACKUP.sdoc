@@ -31,6 +31,8 @@ MID: 249b6aa663bb1fa12b4e8464fd78f876
 STATEMENT: >>>
 [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model — REQ-DATA-005] が復旧対象を所有する。全確定状態をPostgreSQL製品DBとして保全し、派生cache・OpenTofu Stateは復旧入力としない。Restic repository ID、snapshot ID、論理DB fingerprintとdumpのSHA-256を正規の復元sourceに拘束する。独立復元に必要なRestic password、provider資格とVM秘密はVM外で保護する。
 
+Restic passwordは暗号化repositoryの復号に必要で、Codexia VM全損後も必要となる。Consoleは設定前にVM外への保管を促し、保管確認の利用者申告と独立restore drillの実績を分けて表示する。password平文の読み戻しAPIを設けない。SFTP client keyはbackup先の管理権限が残れば再発行できるが、利用可能なRestic passwordをすべて失うとrepositoryを復号できない。独立復元の案内は保存先、repository ID、資格の再取得、host keyの独立照合、標準Restic復元手順を含める。
+
 旧age v3/v4の保全物・復旧鍵は破棄しない。旧形式は取得時の署名済みBootstrap releaseとその独立復旧手順から復元する。新方式の通常ランタイムやConsoleに旧readerやproducerを恒久並存させない。独立Restic復元成功前に旧復旧資料を処分しない。
 <<<
 
@@ -57,7 +59,7 @@ TITLE: 採用済み目標: S3互換オブジェクトストレージへの暗号
 [TEXT]
 MID: 1b059c8067ed7125f4ca65990edb0fa5
 STATEMENT: >>>
-固定HTTPS OriginのR2/S3互換はRestic native S3（SDKがregionから接続先を再生成するAWS特有の経路は別途検証するまで対象外）、Google DriveとSFTPはrclone backendを利用する。SFTPはhost keyを固定する。Google Driveは公式TLS APIの応答を信頼し、標準OAuth通信をrcloneに委ね、drive.file権限と専用folder IDに限定する。独自DNS・リダイレクト制御は導入しない。復元先でもrepository IDを照合し、別repoへの暗黙再初期化を禁止する。保存先・資格・scheduleは [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, Console運用] に従う。
+固定HTTPS OriginのR2/S3互換はRestic native S3（SDKがregionから接続先を再生成するAWS特有の経路は別途検証するまで対象外）、Google DriveとSFTPはrclone backendを利用する。SFTPは独立信頼経路で承認したhost keyを固定し、接続ごとに照合する。鍵更新は候補keyの独立接続検証とrevision有効化の後に旧keyを撤去する。Google Driveは公式TLS APIの応答を信頼し、標準OAuth通信をrcloneに委ね、drive.file権限と専用folder IDに限定する。独自DNS・リダイレクト制御は導入しない。復元先でもrepository IDを照合し、別repoへの暗黙再初期化を禁止する。保存先・資格・scheduleは [LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, Console運用] に従う。
 <<<
 
 [[SECTION]]
@@ -97,7 +99,7 @@ TITLE: 接続・セキュリティ契約
 [TEXT]
 MID: 0b0347c4704d26c0e98f2de31cdcf56d
 STATEMENT: >>>
-送信先の本人性は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証・認可] に従う。R2/S3は承認済みHTTPS Origin、TLS証明書の検証、固定region・path-styleとredirect拒否、明示された資格を使用する。環境のプロキシ・メタデータ資格・Assume Roleを継承しない。SFTPはSSH host keyを照合する。Resticの復号能力を持つ通常VMが侵害された場合、保存先と過去snapshotの機密性も損なわれ得る。復元情報と独立資格をVM外で保護する。providerの削除耐性は暗号化とは別に確認する。
+送信先の本人性は [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証・認可] に従う。R2/S3は承認済みHTTPS Origin、TLS証明書の検証、固定region・path-styleとredirect拒否、明示された資格を使用する。環境のプロキシ・メタデータ資格・Assume Roleを継承しない。現行 SFTP 設定は Owner が独立経路で確認した known host key と既存 private key の入力を必要とする。Console の host-key fingerprint は入力 key から計算され、server identity の独立検証ではない。自動鍵登録・初期認証情報の一時利用は未実装である。Resticの復号能力を持つ通常VMが侵害された場合、保存先と過去snapshotの機密性も損なわれ得る。復元情報と独立資格をVM外で保護する。providerの削除耐性は暗号化とは別に確認する。
 <<<
 
 [[/SECTION]]

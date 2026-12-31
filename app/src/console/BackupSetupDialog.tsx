@@ -11,6 +11,7 @@ import { type BackupConfiguration, backupConsoleClient } from './backup-client';
 import * as styles from './backup-console.css';
 import {
   clearSecretInputs,
+  fingerprintSshHostKey,
   providerLabels,
   readDraft,
   readText,
@@ -53,6 +54,76 @@ const summaries: Readonly<Record<SelectableProvider, readonly [string, string]>>
   's3-compatible': ['専用バケット、エンドポイント、アクセスキーを用意します。', '削除への耐性はバケット側の設定に依存します。'],
   sftp: ['自分で管理する SSH サーバー、ホスト公開鍵、専用の秘密鍵を用意します。', 'サーバーの保守と容量は自分で管理します。'],
 };
+
+function HostKeyEntry({ currentFingerprint }: { currentFingerprint?: string }) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [value, setValue] = useState('');
+  const [fingerprint, setFingerprint] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    setFingerprint(null);
+    if (value.trim()) {
+      void fingerprintSshHostKey(value).then(result => {
+        if (current) {
+          setFingerprint(result);
+          input.current?.setCustomValidity(result ? '' : 'OpenSSH 公開鍵の形式を確認してください。');
+        }
+      });
+    } else {
+      input.current?.setCustomValidity('');
+    }
+    return () => {
+      current = false;
+    };
+  }, [value]);
+
+  return (
+    <>
+      <label className={styles.field}>
+        SSH サーバーのホスト公開鍵（独立した信頼経路で照合）
+        <TextArea
+          name="hostKey"
+          required
+          maxLength={16384}
+          rows={3}
+          spellCheck={false}
+          ref={input}
+          value={value}
+          onChange={event => {
+            setValue(event.target.value);
+            setConfirmed(false);
+            event.target.setCustomValidity(event.target.value.trim() ? 'ホスト鍵 fingerprint を計算しています。' : '');
+          }}
+        />
+      </label>
+      {value.trim() &&
+        (fingerprint ? (
+          <p className={styles.hint}>
+            入力したホスト鍵 fingerprint: <code>{fingerprint}</code>
+          </p>
+        ) : (
+          <p className={styles.hint}>ホスト鍵形式を確認できません。OpenSSH 公開鍵のアルゴリズムと鍵データを入力してください。</p>
+        ))}
+      {currentFingerprint ? (
+        <p className={styles.hint}>
+          現在固定しているホスト鍵 fingerprint: <code>{currentFingerprint}</code>
+        </p>
+      ) : null}
+      <label className={styles.check}>
+        <CheckInput
+          name="hostKeyConfirmed"
+          type="checkbox"
+          required
+          checked={confirmed}
+          onChange={event => setConfirmed(event.target.checked)}
+        />
+        サーバー管理画面など独立した信頼経路でホスト鍵 fingerprint を照合しました
+      </label>
+    </>
+  );
+}
 
 type Section = HTMLDivElement | null;
 
@@ -131,6 +202,7 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
     return [
       ['保存先の種類', providerLabels[provider]],
       ['保存先', path],
+      ...(provider === 'sftp' && readText(data, 'hostKey') ? ([['ホスト鍵', '独立した信頼経路で照合してから固定']] as const) : []),
       ['認証', '入力済み・未保存'],
       ['遠隔保全', readText(data, 'offVmPolicy') === 'required' ? '必須' : '補助'],
       ['定期実行', scheduleLabel({ schedule, maintenanceWindow: window })],
@@ -174,7 +246,7 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
     void mutation.submit({ kind: 'draft' }, async () => {
       // Nothing leaves the form before the Passkey succeeds, so a cancelled prompt keeps the input.
       await requireFreshBackupOwner();
-      const body = readDraft(data);
+      const body = readDraft(data, config.ownerManagedDestinations === true);
       clearSecretInputs(target);
       if (!body) throw new TypeError('Backup draft is incomplete');
       setRevision((await backupConsoleClient.saveDraft(body, revision)).revision);
@@ -329,11 +401,16 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
                       defaultValue={current?.provider === 'sftp' ? current.host : ''}
                     />
                   </label>
-                  {config.ownerManagedDestinations === true && (
-                    <label className={styles.field}>
-                      SSH サーバーのホスト公開鍵
-                      <TextArea name="hostKey" required maxLength={16384} rows={3} spellCheck={false} />
-                    </label>
+                  {config.ownerManagedDestinations === true ? (
+                    <>
+                      <HostKeyEntry currentFingerprint={current?.provider === 'sftp' ? current.hostKeyFingerprint : undefined} />
+                      <p className={styles.hint}>
+                        取得・入力したホスト鍵だけでは信頼しません。独立した信頼経路で照合できない場合や fingerprint
+                        が一致しない場合は設定を中止してください。
+                      </p>
+                    </>
+                  ) : (
+                    <p className={styles.hint}>この接続先は運用担当者が事前承認したホスト鍵へ固定されます。</p>
                   )}
                   <label className={styles.field}>
                     ポート
@@ -619,8 +696,8 @@ function ResticPassword() {
         />
       </label>
       <p className={styles.hint}>
-        バックアップを復号する唯一の鍵です。失うと復元できません。VM
-        の外のパスワード管理ツールなどに保管してください。保存後は読み戻せません。
+        バックアップを復号する唯一の鍵です。失うと復元できません。生成した値は保存前に VM
+        外のパスワード管理ツールなどへコピーしてください。保存後は読み戻せません。
       </p>
       <div className={styles.inline}>
         <Button
@@ -643,6 +720,11 @@ function ResticPassword() {
           パスワードを表示
         </Button>
       </div>
+      <label className={styles.check}>
+        <CheckInput name="resticPasswordStoredExternally" type="checkbox" required />
+        復旧パスワードを VM 外の安全な場所へ保存しました
+      </label>
+      <p className={styles.hint}>この確認は利用者の申告を記録します。独立した復元試験の成功を示すものではありません。</p>
     </>
   );
 }

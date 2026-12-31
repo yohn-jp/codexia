@@ -38,15 +38,44 @@ export function readText(data: FormData, key: string) {
   return typeof value === 'string' ? value : '';
 }
 
+/** Returns an OpenSSH SHA256 fingerprint for a public-key line before it is submitted. */
+export async function fingerprintSshHostKey(value: string): Promise<string | null> {
+  const parts = value.trim().split(/\s+/u);
+  if (parts.length !== 2 || !/^ssh-(?:ed25519|rsa|ecdsa-sha2-nistp256)$/u.test(parts[0] ?? '')) return null;
+  const encoded = parts[1] ?? '';
+  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded)) return null;
+  let bytes: Uint8Array;
+  try {
+    const decoded = atob(encoded);
+    bytes = Uint8Array.from(decoded, character => character.charCodeAt(0));
+  } catch {
+    return null;
+  }
+  if (btoa(String.fromCharCode(...bytes)).replace(/=+$/u, '') !== encoded.replace(/=+$/u, '') || bytes.length < 4) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const algorithmLength = view.getUint32(0);
+  if (algorithmLength === 0 || algorithmLength > 64 || algorithmLength + 4 > bytes.length) return null;
+  const algorithm = new TextDecoder().decode(bytes.subarray(4, 4 + algorithmLength));
+  if (algorithm !== parts[0]) return null;
+  const digestInput = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(digestInput).set(bytes);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', digestInput));
+  return `SHA256:${btoa(String.fromCharCode(...digest)).replace(/=+$/u, '')}`;
+}
+
 /** Builds the request for the selected provider only; no other provider's field can reach the payload. */
-export function readDraft(data: FormData): BackupDraftInput | null {
+export function readDraft(data: FormData, ownerManagedDestinations = true): BackupDraftInput | null {
   const days = readText(data, 'days');
   const generations = readText(data, 'generations');
   const provider = readText(data, 'provider');
   const credentialMode = readText(data, 'credentialMode');
   const offVmPolicy = readText(data, 'offVmPolicy');
   const schedule = readText(data, 'schedule');
-  if ((offVmPolicy !== 'required' && offVmPolicy !== 'secondary') || (schedule !== 'disabled' && schedule !== 'maintenance-window')) {
+  if (
+    !data.has('resticPasswordStoredExternally') ||
+    (offVmPolicy !== 'required' && offVmPolicy !== 'secondary') ||
+    (schedule !== 'disabled' && schedule !== 'maintenance-window')
+  ) {
     return null;
   }
   const windowId = readText(data, 'maintenanceWindowId');
@@ -55,6 +84,7 @@ export function readDraft(data: FormData): BackupDraftInput | null {
     offVmPolicy,
     schedule,
     resticPassword: readText(data, 'resticPassword'),
+    resticPasswordStoredExternally: true,
     ...(data.get('destinationConfirmed') ? { confirmed: true as const } : {}),
     ...(windowId
       ? {
@@ -75,6 +105,7 @@ export function readDraft(data: FormData): BackupDraftInput | null {
     const port = Number(readText(data, 'port'));
     const sftpKeyPassphrase = readText(data, 'sftpKeyPassphrase');
     if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+    if (ownerManagedDestinations && !data.has('hostKeyConfirmed')) return null;
     return {
       ...common,
       provider,
@@ -82,6 +113,7 @@ export function readDraft(data: FormData): BackupDraftInput | null {
       port,
       username: readText(data, 'username').trim(),
       ...(readText(data, 'hostKey') ? { hostKey: readText(data, 'hostKey').trim() } : {}),
+      ...(ownerManagedDestinations ? { hostKeyConfirmed: true as const } : {}),
       credentialMode: 'sealed-sftp-key',
       sftpPrivateKey: readText(data, 'sftpPrivateKey'),
       ...(sftpKeyPassphrase ? { sftpKeyPassphrase } : {}),

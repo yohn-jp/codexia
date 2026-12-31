@@ -1823,11 +1823,13 @@ model BackupDestinationView {
   host?: string;
   port?: int32;
   username?: string;
+  @pattern("^SHA256:[A-Za-z0-9+/]{43}$") hostKeyFingerprint?: string;
   folderName?: string;
   folderId?: string;
   credentialMode: "operator-role" | "sealed-access-key" | "sealed-sftp-key" | "google-device";
   credentialConfigured: boolean;
   offVmPolicy: "required" | "secondary";
+  resticPasswordStoredExternally: boolean;
   retentionRequest?: JsonObject;
   maintenanceWindow?: BackupMaintenanceWindow;
   schedule: "disabled" | "maintenance-window";
@@ -1906,6 +1908,8 @@ model CompatibleS3BackupConfigDraft {
   @extension("x-codexia-sensitive", "write-only; store outside this VM for independent restore; never return, persist in browser storage, or include in logs")
   @minLength(32) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
   resticPassword: string;
+  @doc("User confirmation that the recovery password was copied to an independent store before saving. This is not evidence of a successful restore.")
+  resticPasswordStoredExternally?: true;
   offVmPolicy: "required" | "secondary";
   retentionRequest?: BackupRetentionRequest;
   ...Record<never>;
@@ -1920,8 +1924,11 @@ scalar BackupSftpUsername extends string;
 model SftpBackupConfigDraft {
   confirmed?: true;
   maintenanceWindow?: BackupMaintenanceWindow;
+  @doc("OpenSSH host public key with a wire-format key type matching its leading algorithm; the server stores the key and returns only its SHA256 fingerprint.")
   @maxLength(16384) @pattern("^ssh-(?:ed25519|rsa|ecdsa-sha2-nistp256) [A-Za-z0-9+/]{32,}={0,2}$")
   hostKey?: string;
+  @doc("Required acknowledgement that the displayed/pasted SSH host key fingerprint was checked through an independent trusted channel.")
+  hostKeyConfirmed?: true;
   provider: "sftp";
   host: BackupSftpHost;
   @minValue(1) @maxValue(65535)
@@ -1942,6 +1949,8 @@ model SftpBackupConfigDraft {
   @extension("x-codexia-sensitive", "write-only; store outside this VM for independent restore; never return, persist in browser storage, or include in logs")
   @minLength(32) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
   resticPassword: string;
+  @doc("User confirmation that the recovery password was copied to an independent store before saving. This is not evidence of a successful restore.")
+  resticPasswordStoredExternally?: true;
   offVmPolicy: "required" | "secondary";
   retentionRequest?: BackupRetentionRequest;
   ...Record<never>;
@@ -1963,6 +1972,8 @@ model GoogleDriveBackupConfigDraft {
   @extension("x-codexia-sensitive", "write-only; store outside this VM for independent restore; never return, persist in browser storage, or include in logs")
   @minLength(32) @maxLength(512) @pattern("^[\\x21-\\x7e]+$")
   resticPassword: string;
+  @doc("User confirmation that the recovery password was copied to an independent store before saving. This is not evidence of a successful restore.")
+  resticPasswordStoredExternally?: true;
   offVmPolicy: "required" | "secondary";
   retentionRequest?: BackupRetentionRequest;
   ...Record<never>;

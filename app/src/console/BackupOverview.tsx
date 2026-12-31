@@ -136,6 +136,13 @@ export function BackupOverview({
               ['保存先設定', active ? '有効' : pendingDraft ? '設定案（未適用）' : '未設定'],
               ['保存先の種類', shown ? providerLabels[shown.provider] : '未設定'],
               ['保存先', shown ? backupValue(repositoryPath(shown.provider, shown)) : '未設定'],
+              ...(shown?.provider === 'sftp'
+                ? ([
+                    ['SFTP 接続先', `${shown.username}@${shown.host}:${shown.port}`],
+                    ['SSH ホスト鍵 fingerprint', shown.hostKeyFingerprint ?? '未確認'],
+                  ] as const)
+                : []),
+              ['Restic 復旧パスワードの VM 外保管', shown?.resticPasswordStoredExternally === true ? '利用者が保管を確認' : '未確認'],
               ...(shown?.folderId
                 ? ([
                     [

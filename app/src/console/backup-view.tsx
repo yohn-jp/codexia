@@ -32,6 +32,8 @@ const errorMessages: Readonly<Record<string, string>> = {
   BACKUP_REQUEST_REUSED: '同じ要求 ID に対して異なる入力は使用できません。',
   BACKUP_GOOGLE_DRIVE_SETUP_DISABLED: 'Google Drive を保存先にする新規・変更の設定は停止しています。別の保存先を設定してください。',
   BACKUP_RESTIC_PASSWORD_REQUIRED: 'Restic 復旧パスワードは空白を含まない半角 32 文字以上で入力してください。',
+  BACKUP_RECOVERY_PASSWORD_CONFIRMATION_REQUIRED: '復旧パスワードをVM外へ安全に保管したことを確認してください。',
+  BACKUP_SFTP_HOST_KEY_CONFIRMATION_REQUIRED: 'SSHホスト鍵fingerprintを独立した信頼経路で照合してください。',
   BACKUP_EXECUTOR_KEY_UNAVAILABLE: 'バックアップ実行サービスの暗号鍵を確認できません。',
 };
 

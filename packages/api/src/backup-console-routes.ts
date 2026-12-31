@@ -4,7 +4,13 @@ import { readFileSync } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Pool } from 'pg';
 import { z } from 'zod';
-import { BackupConsoleError, BackupConsoleStore, type BackupDestination, driveSetupDisabled } from './backup-console-store.js';
+import {
+  BackupConsoleError,
+  BackupConsoleStore,
+  type BackupDestination,
+  driveSetupDisabled,
+  sshHostKeyFingerprint,
+} from './backup-console-store.js';
 import {
   backupCredentialBinding,
   backupCredentialKeyId,
@@ -57,7 +63,17 @@ const sftpHost = z
   .string()
   .max(253)
   .regex(/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u);
-const sftpHostKey = z.string().regex(/^ssh-(?:ed25519|rsa|ecdsa-sha2-nistp256) [A-Za-z0-9+/]{32,}={0,2}$/u);
+const sftpHostKey = z
+  .string()
+  .regex(/^ssh-(?:ed25519|rsa|ecdsa-sha2-nistp256) [A-Za-z0-9+/]{32,}={0,2}$/u)
+  .refine(value => {
+    try {
+      sshHostKeyFingerprint(value);
+      return true;
+    } catch {
+      return false;
+    }
+  });
 const s3AllowedDestination = z.strictObject({
   provider: z.literal('s3-compatible'),
   endpoint: origin,
@@ -260,6 +276,7 @@ type DraftCommon = {
   retentionRequest?: BackupDestination['retentionRequest'];
   schedule?: BackupDestination['schedule'];
   resticPassword: string;
+  resticPasswordStoredExternally?: true;
   confirmed?: true;
   maintenanceWindow?: BackupDestination['maintenanceWindow'];
 };
@@ -280,6 +297,7 @@ type SftpDraftBody = DraftCommon & {
   port: number;
   username: string;
   hostKey?: string;
+  hostKeyConfirmed?: true;
   credentialMode: 'sealed-sftp-key';
   sftpPrivateKey: string;
   sftpKeyPassphrase?: string;
@@ -376,12 +394,24 @@ export function registerBackupConsole(
       if (ownerManaged && (confirmed !== true || !maintenanceWindow.safeParse(draft.maintenanceWindow).success)) return invalid();
       if (ownerManaged) await authorizeCredentialChange();
       if (!/^[\x21-\x7e]{32,512}$/u.test(draft.resticPassword)) return reject(422, 'BACKUP_RESTIC_PASSWORD_REQUIRED');
+      if (draft.resticPasswordStoredExternally !== true) return reject(422, 'BACKUP_RECOVERY_PASSWORD_CONFIRMATION_REQUIRED');
       const publicKey = configuration().publicKeyPem;
       if (!publicKey) return reject(503, 'BACKUP_EXECUTOR_KEY_UNAVAILABLE');
       let destination: BackupDestination;
       let credential: Parameters<typeof sealBackupCredential>[1];
       if (draft.provider === 'sftp') {
-        const { provider, resticPassword, schedule, sftpPrivateKey, sftpKeyPassphrase, hostKey, ...fields } = draft;
+        const {
+          provider,
+          resticPassword,
+          resticPasswordStoredExternally,
+          hostKeyConfirmed,
+          schedule,
+          sftpPrivateKey,
+          sftpKeyPassphrase,
+          hostKey,
+          ...fields
+        } = draft;
+        if (ownerManaged && hostKeyConfirmed !== true) return reject(422, 'BACKUP_SFTP_HOST_KEY_CONFIRMATION_REQUIRED');
         const matchingRule = configuration().policy.destinations.find(
           (rule): rule is Extract<BackupPolicy['destinations'][number], { provider: 'sftp' }> =>
             rule.provider === 'sftp' &&
@@ -394,16 +424,27 @@ export function registerBackupConsole(
         if (!approvedKey || !sftpHostKey.safeParse(approvedKey).success) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
         destination = {
           ...fields,
+          resticPasswordStoredExternally,
           provider,
           hostKey: approvedKey,
           schedule: schedule ?? 'disabled',
         };
         credential = { sftpPrivateKey, ...(sftpKeyPassphrase ? { sftpKeyPassphrase } : {}), resticPassword };
       } else {
-        const { accessKeyId, secretAccessKey, sessionToken, resticPassword, endpoint, region: inputRegion, ...fields } = draft;
+        const {
+          accessKeyId,
+          secretAccessKey,
+          sessionToken,
+          resticPassword,
+          resticPasswordStoredExternally,
+          endpoint,
+          region: inputRegion,
+          ...fields
+        } = draft;
         const destinationRegion = inputRegion ?? 'us-east-1';
         destination = {
           ...fields,
+          resticPasswordStoredExternally,
           region: destinationRegion,
           endpoint: endpoint ?? invalid(),
           addressing: 'path-style',
