@@ -875,7 +875,7 @@ export function Workspace({
           const allowed = await changeLayout(change, isCurrent);
           if (!allowed || !isCurrent()) return;
         }
-        if (panelId === 'editor' && (keepReference || referenceSuspended)) {
+        if (panelId === 'editor' && referenceId && (keepReference || referenceSuspended)) {
           setReferenceSuspended(true);
         } else {
           referenceOrigin.current = null;

@@ -3211,7 +3211,8 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
     restoreAnchorReads.filter(url => url.pathname === restoredAnchorPath && url.searchParams.get('revision') === restoredRevision.id),
   ).toHaveLength(1);
   await backlinks.getByRole('button', { name: /第一稿/u }).click();
-  await expect(page.locator('.pg-notice')).toContainText('現在位置が未確定の根拠です');
+  await expect(page.locator('.pg-notice')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');
   await expect.poll(readEditor).toBe('');
 
   // An independent browser profile has its own writer lock and recovery journal, but shares the PostgreSQL revision.
@@ -3574,7 +3575,12 @@ test('an evidence link opens Knowledge outside the current filter and ignores a 
   await requestedDetail;
   await expect(detail.getByRole('heading', { name: '絞り込み外の知識' })).toBeVisible();
   await showSubjectTab(page, '登場・参照');
-  await expect(page.getByRole('region', { name: persistenceLabels.nodeEvidence })).toContainText('最初の本文。');
+  const linkedEvidence = page.getByRole('region', { name: persistenceLabels.nodeEvidence });
+  await expect(linkedEvidence).toContainText('最初の本文。');
+  await linkedEvidence.getByRole('button').first().click();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().trim())).toBe('最初の本文。');
+  await expect(detail.getByRole('heading', { name: '絞り込み外の知識' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: '登場・参照' })).toHaveAttribute('aria-selected', 'true');
   await results.getByRole('button', { name: /一覧に表示する知識/ }).click();
 
   let release!: () => void;

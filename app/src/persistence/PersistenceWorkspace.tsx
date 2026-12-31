@@ -75,7 +75,7 @@ import { ProposalMarker, ProposalReadStatus, type SubjectMarkerMount, SubjectPro
 import { usePendingProposals } from './proposals/usePendingProposals';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage } from './saveMessages';
-import { type SubjectTab, sameSubject } from './subject/subject';
+import type { SubjectTab } from './subject/subject';
 import { useSubjectHub } from './subject/useSubjectHub';
 import { useWorkspaceJournal } from './use-workspace-journal';
 import { useWorkspaceSelection } from './use-workspace-selection';
@@ -142,7 +142,7 @@ export function PersistenceWorkspace({
     projectId: string;
     changeSetId: string;
     sequence: number;
-    returnTo?: { subject: SubjectReference; tab: SubjectTab };
+    returnTo?: { subject: SubjectReference; tab: SubjectTab; authorScope: string };
   }>();
   const [markerMounts, setMarkerMounts] = useState<readonly SubjectMarkerMount[]>([]);
   const mountProposalMarker = useCallback((element: HTMLElement, target: { path: string; label: string }) => {
@@ -814,7 +814,11 @@ export function PersistenceWorkspace({
         return;
       // Search and terminology may be shown in another workspace tab. Reveal the
       // selected manuscript through the existing guarded panel request path.
-      if (options?.keepReference && origin?.document.projectId === projectId && origin.document.id !== target.id) {
+      if (
+        options?.keepReference &&
+        origin?.document.projectId === projectId &&
+        (origin.document.id !== target.id || savedPosition?.sceneId === origin.document.id)
+      ) {
         setReferenceOrigin(previous =>
           previous?.projectId === projectId
             ? previous
@@ -823,6 +827,7 @@ export function PersistenceWorkspace({
       }
       requestPanel({ id: 'editor', keepReference: options?.keepReference });
       if (options?.range !== undefined) {
+        setReading(false);
         const range = options.range;
         const projection = selectPersistenceSaveProjection(coordinator.getSnapshot());
         const revision = range?.revision;
@@ -844,7 +849,6 @@ export function PersistenceWorkspace({
           setNotice('参照元の位置を確認できません。本文は開きましたが、位置は選択していません。必要なら参照元を再確認してください。');
           return;
         }
-        setReading(false);
         setEvidenceJump({
           projectId,
           documentId: target.id,
@@ -878,37 +882,22 @@ export function PersistenceWorkspace({
 
   async function openNodeEvidence(item: NodeEvidenceTarget): Promise<void> {
     const { anchor, quote } = item;
-    if (!project || anchor.projectId !== project.id || !documents.some(document => document.id === anchor.documentId)) {
+    if (!project || anchor.projectId !== projectId || !documentsById.has(anchor.documentId)) {
       setPageError('この作品の根拠文書が見つかりません。');
       return;
     }
-    // The same-document fast path of selectDocument does not perform a guard.
-    if (coordinator.readSession()?.document.id === anchor.documentId && !(await protectTransition())) return;
-    if (coordinator.selection()?.projectId !== project.id) return;
-    if (!(await selectDocument(anchor.documentId))) return;
-    if (coordinator.selection()?.projectId !== project.id || coordinator.selection()?.documentId !== anchor.documentId) return;
-    setReading(false);
-    requestPanel({ id: 'editor', keepReference: true });
-    // A position of another Revision, or of text that is not saved, is not offered as the current one.
-    const projection = selectPersistenceSaveProjection(coordinator.getSnapshot());
-    if (coordinator.readSession()?.revision.id !== anchor.revisionId || projection.dirty || projection.conflictRevisionId !== undefined) {
-      setNotice(EVIDENCE_POSITION_STALE);
-      return;
+    try {
+      await navigateReference(`documents/${anchor.documentId}.md`, {
+        documentId: anchor.documentId,
+        keepReference: true,
+        range: revealableEvidence(item)
+          ? { revision: { kind: 'id', value: anchor.revisionId }, start: anchor.fromUtf16, end: anchor.toUtf16, quote }
+          : null,
+      });
+    } catch (error) {
+      if (projectIdRef.current === projectId && !coordinator.isSessionBlocked())
+        setPageError(error instanceof Error ? error.message : '根拠文書を開けませんでした。');
     }
-    // An evidence whose position is not confirmed is reported here; a request is made only for one that can be revealed.
-    if (!revealableEvidence(item)) {
-      setNotice('現在位置が未確定の根拠です。本文の位置を再確認してください。');
-      return;
-    }
-    setEvidenceJump({
-      projectId: project.id,
-      documentId: anchor.documentId,
-      revisionId: anchor.revisionId,
-      from: anchor.fromUtf16,
-      to: anchor.toUtf16,
-      quote,
-      positionConfirmed: true,
-    });
   }
 
   const handleTermNavigate = useCallback(
@@ -1414,15 +1403,22 @@ export function PersistenceWorkspace({
           )}
           {nativeReviewRequest?.projectId === projectId &&
             nativeReviewRequest.returnTo !== undefined &&
-            sameSubject(hub.subject, nativeReviewRequest.returnTo.subject) && (
+            nativeReviewRequest.returnTo.authorScope === authorScope &&
+            !sessionBlocked && (
               <Button
                 type="button"
                 tone="quiet"
                 size="control"
                 onClick={() => {
                   const destination = nativeReviewRequest.returnTo;
-                  if (!destination || !sameSubject(hub.subject, destination.subject)) return;
-                  hub.setTab(destination.tab);
+                  if (
+                    !destination ||
+                    destination.authorScope !== authorScope ||
+                    coordinator.isSessionBlocked() ||
+                    projectIdRef.current !== projectId
+                  )
+                    return;
+                  hub.open(destination.subject, undefined, destination.tab);
                   requestPanel({ id: 'inspector' });
                 }}
               >
@@ -1468,7 +1464,7 @@ export function PersistenceWorkspace({
     const subject = hub.subject;
     const returnTo =
       subject && origin?.dataset.subjectKind === subject.kind && origin.dataset.subjectId === subject.id
-        ? { subject, tab: hub.tab }
+        ? { subject, tab: hub.tab, authorScope }
         : undefined;
     setNativeReviewRequest(previous => ({
       projectId,
@@ -1567,7 +1563,8 @@ export function PersistenceWorkspace({
                     ).then(opened => {
                       if (opened) {
                         setReferenceOrigin(current => (current === origin ? undefined : current));
-                        requestPanel({ id: 'editor', keepReference: true });
+                        // Resume restores the model caret; the workspace must focus the existing editor, not its frame.
+                        requestPanel({ id: 'editor', keepReference: true, getFocusTarget: () => editorRef.current ?? undefined });
                       }
                     });
                   }}
