@@ -1,6 +1,7 @@
 // Converge the fixed host baseline and management connector through Ubuntu's native tools.
 // Every operation is a fixed executable with an argument array; no Ansible or shell is involved.
 import { createHash, randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,6 +41,24 @@ const hostPackages = Object.freeze([
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const sameBytes = (a, b) => Buffer.from(a).equals(Buffer.from(b));
 const serviceStartPolicy = Buffer.from('#!/bin/sh\nexit 101\n');
+
+async function openRegularFileNoFollow(file, description) {
+  let handle;
+  try {
+    handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    if (error.code === 'ELOOP') throw new HostFailure(`${description} is linked`);
+    throw error;
+  }
+  try {
+    const info = await handle.stat();
+    check(info.isFile(), `${description} is not a regular file`);
+    return { info, bytes: await handle.readFile() };
+  } finally {
+    await handle.close();
+  }
+}
 
 export function validateServiceIdentityRecords({ byName, byUid, groupByGid, uid = serviceUid, gid = serviceGid, home = serviceHome }) {
   check(byName !== null && byUid !== null && byName === byUid, 'Service UID/name is absent, occupied or mismatched');
@@ -184,14 +203,15 @@ export async function withServiceStartsBlocked(file, operation) {
     return await operation();
   } finally {
     await handle?.close().catch(() => {});
-    const current = await fs.lstat(file).catch(error => (error.code === 'ENOENT' ? null : Promise.reject(error)));
+    const current = await openRegularFileNoFollow(file, 'Temporary package service-start policy');
     if (current) {
       check(
-        current.isFile() && current.ino === created.ino,
+        current.info.dev === created.dev && current.info.ino === created.ino,
         'Temporary package service-start policy changed; refusing to remove an unrecognized file',
       );
-      if (policyReady)
-        check(sameBytes(await fs.readFile(file), serviceStartPolicy), 'Temporary package service-start policy content changed');
+      if (policyReady) check(sameBytes(current.bytes, serviceStartPolicy), 'Temporary package service-start policy content changed');
+      const latest = await fs.lstat(file).catch(error => (error.code === 'ENOENT' ? null : Promise.reject(error)));
+      check(latest?.dev === created.dev && latest?.ino === created.ino, 'Temporary package service-start policy changed before cleanup');
       await fs.unlink(file);
     }
   }
@@ -313,17 +333,12 @@ async function authorizedKey(service, input) {
     'Existing SSH directory is not the private service directory',
   );
   const file = path.join(directory, 'authorized_keys');
-  const current = await fs.lstat(file).catch(error => (error.code === 'ENOENT' ? null : Promise.reject(error)));
+  const current = await openRegularFileNoFollow(file, 'Existing authorized_keys');
   check(
-    !current ||
-      (current.isFile() &&
-        !current.isSymbolicLink() &&
-        current.uid === service.uid &&
-        current.gid === service.gid &&
-        (current.mode & 0o777) === 0o600),
+    !current || (current.info.uid === service.uid && current.info.gid === service.gid && (current.info.mode & 0o777) === 0o600),
     'Existing authorized_keys is not a protected regular service file',
   );
-  const original = current ? await fs.readFile(file, 'utf8') : '';
+  const original = current ? current.bytes.toString('utf8') : '';
   const begin = '# BEGIN Codexia protected deployment key';
   const end = '# END Codexia protected deployment key';
   const begins = original.split('\n').filter(line => line === begin).length;
@@ -351,8 +366,14 @@ async function authorizedKey(service, input) {
       await handle.close();
     }
     await fs.chown(staged, service.uid, service.gid);
-    if (current) await fs.rename(staged, file);
-    else await fs.link(staged, file);
+    if (current) {
+      const latest = await fs.lstat(file).catch(error => (error.code === 'ENOENT' ? null : Promise.reject(error)));
+      check(
+        latest?.dev === current.info.dev && latest?.ino === current.info.ino,
+        'Existing authorized_keys changed during the protected update',
+      );
+      await fs.rename(staged, file);
+    } else await fs.link(staged, file);
   } finally {
     if (created) await fs.rm(staged, { force: true });
   }

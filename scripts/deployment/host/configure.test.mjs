@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -86,6 +86,25 @@ test('package convergence blocks implicit service starts and removes only its te
     );
     assert.equal(called, false);
     assert.equal(await readFile(file, 'utf8'), '#!/bin/sh\nexit 0\n');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('package convergence refuses to follow or remove a replaced policy symlink', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'codexia-policy-link-'));
+  const file = path.join(directory, 'policy-rc.d');
+  const moved = path.join(directory, 'policy-rc.d.original');
+  try {
+    await assert.rejects(
+      withServiceStartsBlocked(file, async () => {
+        await rename(file, moved);
+        await symlink(moved, file);
+      }),
+      /is linked/u,
+    );
+    assert.equal((await lstat(file)).isSymbolicLink(), true);
+    assert.equal(await readFile(moved, 'utf8'), '#!/bin/sh\nexit 101\n');
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
