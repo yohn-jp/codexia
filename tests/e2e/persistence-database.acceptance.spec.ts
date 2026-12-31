@@ -2038,7 +2038,686 @@ preparedAuthorTest(
   async ({ page, authorizeAuthor }) => {
     expect(databaseUrl).toBeTruthy();
     const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Outline ${crypto.randomUUID()}`);
-    const headers = { Origin: ne…8437 tokens truncated….failure() && !String(error).includes('Route is already handled')) throw error;
+    const headers = { Origin: new URL(page.url()).origin };
+    const create = async (parentId: string | undefined, kind: string, title: string, orderKey: string) => {
+      const response = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/documents`, {
+        method: 'POST',
+        headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() },
+        data: { ...(parentId ? { parentId } : {}), kind, title, orderKey, markdown: '' },
+      });
+      expect(response.status()).toBe(201);
+      return ((await response.json()) as { document: { id: string; title: string } }).document;
+    };
+    const volume = await create(undefined, 'volume', 'Volume One', '0');
+    const chapter = await create(volume.id, 'chapter', 'Chapter One', '0');
+    const nestedScene = await create(chapter.id, 'scene', `Outline scene ${crypto.randomUUID()}`, '0');
+    await authorizeAuthor('desktop', page, { path: `/desktop/projects/${fixture.project.id}/scenes/${nestedScene.id}` });
+    const outline = page.locator('[data-workspace-panel="outline"]');
+    const rows = outline.locator('.pg-outline-document');
+    await rows.first().focus();
+    await rows.first().press('ArrowDown');
+    await expect(rows.nth(1)).toBeFocused();
+    await rows.nth(1).press('Home');
+    await expect(rows.first()).toBeFocused();
+    const leaf = outline.getByRole('treeitem', { name: `${nestedScene.title} シーン` });
+    await leaf.focus();
+    await leaf.press('ArrowRight');
+    await expect(leaf).toBeFocused();
+    await outline.getByLabel('構成を検索').fill(nestedScene.title);
+    await expect(outline.locator('.pg-outline-document')).toHaveCount(3);
+    await expect(leaf).toBeVisible();
+    const chapterRow = outline.locator('.pg-outline-document').filter({ hasText: 'Chapter One' });
+    await chapterRow.focus();
+    await chapterRow.press('Tab');
+    await expect(outline.getByRole('button', { name: 'Chapter Oneを拡大' })).toBeFocused();
+    await outline.getByRole('button', { name: 'Chapter Oneを拡大' }).press('Enter');
+    await expect(outline.getByRole('navigation', { name: '構成の階層' })).toContainText('Chapter One');
+    const search = outline.getByLabel('構成を検索');
+    await search.fill('no matching outline item');
+    await expect(outline.locator('.pg-outline-document')).toHaveCount(0);
+    await expect(outline.getByText('一致する文書名はありません。')).toBeVisible();
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
+    await expect(leaf).toBeVisible();
+    await expect(outline.getByRole('navigation', { name: '構成の階層' })).toContainText(chapter.title);
+    await search.fill(volume.title);
+    await expect(outline.getByRole('status').filter({ hasText: 'この範囲にはありません。' })).toBeVisible();
+    await outline.getByRole('button', { name: '全体', exact: true }).click();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue(volume.title);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText(volume.title);
+    await expect(outline.getByText(/この範囲にはありません。/u)).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 900 });
+    await authorizeAuthor('desktop', page, { path: `/desktop/projects/${fixture.project.id}/scenes/${nestedScene.id}` });
+    await expect(page.getByRole('heading', { name: nestedScene.title, exact: true })).toBeVisible();
+    await expect(page.locator('.pg-outline-document').first()).toBeVisible();
+    await page.evaluate(() => {
+      document.body.style.zoom = '200%';
+    });
+    await expect(page.locator('.pg-outline-document').first()).toBeVisible();
+  },
+);
+
+preparedAuthorTest(
+  'Headless Tree reparent drag moves an unselected document through the canonical API',
+  async ({ page, authorizeAuthor }) => {
+    expect(databaseUrl).toBeTruthy();
+    const { project, scene, second, author } = await createOAuthWritingFixture(
+      authorizeAuthor,
+      page,
+      'desktop',
+      `Headless DnD ${crypto.randomUUID()}`,
+    );
+    const outline = page.locator('[data-workspace-panel="outline"]');
+    const source = outline.locator(`.pg-outline-item[data-document-id="${second.id}"] > .pg-outline-row > .pg-outline-drag`);
+    const target = outline.locator(`.pg-outline-item[data-document-id="${scene.id}"] > .pg-outline-row > .pg-outline-document`);
+    await expect(source).toBeVisible();
+    await source.dragTo(target);
+    await expect
+      .poll(async () => {
+        const response = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents/${second.id}`);
+        return response.ok() ? ((await response.json()) as { document: { parentId: string | null } }).document.parentId : null;
+      })
+      .toBe(scene.id);
+    await expect(
+      outline.locator(`.pg-outline-item[data-document-id="${scene.id}"] .pg-outline-item[data-document-id="${second.id}"]`),
+    ).toBeVisible();
+    await expect(target).toHaveAttribute('aria-current', 'page');
+  },
+);
+
+preparedAuthorTest(
+  'Headless Tree renames an unselected document without replacing the active manuscript',
+  async ({ page, authorizeAuthor }) => {
+    expect(databaseUrl).toBeTruthy();
+    const { project, scene, second, author } = await createOAuthWritingFixture(
+      authorizeAuthor,
+      page,
+      'desktop',
+      `Headless rename ${crypto.randomUUID()}`,
+    );
+    const outline = page.locator('[data-workspace-panel="outline"]');
+    await expect(outline.getByRole('tree', { name: '作品の構成' })).toBeVisible();
+    const row = outline.locator(`.pg-outline-item[data-document-id="${second.id}"] > .pg-outline-row`);
+    const item = row.getByRole('treeitem', { name: new RegExp(second.title, 'u') });
+    await item.focus();
+    await item.press('F2');
+    const editor = row.getByRole('textbox', { name: `${second.title}の名前を変更` });
+    await expect(editor).toBeVisible();
+    const title = 'アウトライン名称変更';
+    await editor.fill(title);
+    await editor.press('Enter');
+    await expect
+      .poll(async () => {
+        const response = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents/${second.id}`);
+        return response.ok() ? ((await response.json()) as { document: { title: string } }).document.title : '';
+      })
+      .toBe(title);
+    await expect(row.getByRole('treeitem', { name: new RegExp(title, 'u') })).toBeVisible();
+    await expect(page.getByRole('heading', { name: scene.title, exact: true })).toBeVisible();
+    await expect(outline.locator(`.pg-outline-item[data-document-id="${scene.id}"] .pg-outline-document`)).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  },
+);
+
+async function moveEditorIntoDesktopStack(page: Page): Promise<void> {
+  await useLayoutControl(page, '調査');
+  const toggle = page.getByRole('button', { name: workspaceLabels.layout, exact: true });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  // The research preset shows the inspector; the outline is its inactive tab and has no panel element.
+  await placeEditor(page, 0.5, 'inspector');
+  await expect(
+    page.getByRole('tablist', { name: workspaceLabels.panelTabs }).getByRole('tab', { name: '原稿', exact: true }),
+  ).toBeVisible();
+}
+
+async function holdNextDocumentSave(page: Page, projectId: string, documentId: string) {
+  let release!: () => void;
+  let reached!: () => void;
+  let captureBody!: (body: unknown) => void;
+  let closing = false;
+  let requestBodySettled = false;
+  const released = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const requestReached = new Promise<void>(resolve => {
+    reached = resolve;
+  });
+  const requestBody = new Promise<unknown>(resolve => {
+    captureBody = resolve;
+  });
+  const url = new URL(`/api/v1/persistence/projects/${projectId}/documents/${documentId}`, page.url()).toString();
+  const handler = async (route: import('@playwright/test').Route): Promise<void> => {
+    if (route.request().method() !== 'PATCH') {
+      await route.continue();
+      return;
+    }
+    const body = route.request().postDataJSON();
+    if (requestBodySettled) {
+      await route.continue();
+      return;
+    }
+    requestBodySettled = true;
+    reached();
+    captureBody(body);
+    await released;
+    if (!closing) await route.continue();
+  };
+  await page.route(url, handler);
+  return {
+    requestReached,
+    requestBody,
+    release,
+    async remove() {
+      closing = true;
+      if (!page.isClosed()) {
+        try {
+          await page.unroute(url, handler);
+        } catch {
+          /* Browser teardown already removed the route. */
+        }
+      }
+    },
+  };
+}
+
+async function createAdditionalScene(
+  fetch: AuthorApiFetch,
+  projectId: string,
+  title: string,
+  orderKey: string,
+  markdown: string,
+): Promise<{ id: string; title: string }> {
+  const response = await fetch(`/api/v1/persistence/projects/${projectId}/documents`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    data: { kind: 'scene', title, orderKey, markdown },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return ((await response.json()) as { document: { id: string; title: string } }).document;
+}
+
+async function readProjectDocuments(fetch: AuthorApiFetch, projectId: string): Promise<Array<{ id: string; title: string }>> {
+  const response = await fetch(`/api/v1/persistence/projects/${projectId}/documents`);
+  expect(response.ok(), await response.text()).toBe(true);
+  return ((await response.json()) as { documents: Array<{ id: string; title: string }> }).documents;
+}
+
+async function failPersistenceDraftWrites(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      if (this.name === 'persistenceDrafts') throw new DOMException('Acceptance quota failure', 'QuotaExceededError');
+      return key === undefined ? put.call(this, value) : put.call(this, value, key);
+    };
+  });
+}
+
+async function setPersistenceDraftWritesFailing(page: Page, fail: boolean): Promise<void> {
+  await page.evaluate(shouldFail => {
+    const state = window as Window & { __acceptanceDraftPut?: typeof IDBObjectStore.prototype.put; __acceptanceDraftFail?: boolean };
+    if (!state.__acceptanceDraftPut) {
+      const put = IDBObjectStore.prototype.put;
+      state.__acceptanceDraftPut = put;
+      IDBObjectStore.prototype.put = function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+        const current = window as Window & { __acceptanceDraftFail?: boolean };
+        if (this.name === 'persistenceDrafts' && current.__acceptanceDraftFail)
+          throw new DOMException('Acceptance quota failure', 'QuotaExceededError');
+        return key === undefined ? put.call(this, value) : put.call(this, value, key);
+      };
+    }
+    state.__acceptanceDraftFail = shouldFail;
+  }, fail);
+}
+
+const CARRIED = { unresolvedAnchors: 3, omittedRecords: 2 };
+/** Holds the committed import response; `carried` replaces the counts of what the import could not carry over. */
+async function holdNextWorkImport(
+  page: Page,
+  carried?: { unresolvedAnchors: number; omittedRecords: number },
+): Promise<{
+  committed: Promise<number>;
+  projectId: string;
+  release(): void;
+  remove(): Promise<void>;
+}> {
+  let openGate!: () => void;
+  let resolveCommitted!: (status: number) => void;
+  let rejectCommitted!: (error: unknown) => void;
+  let projectId = '';
+  let released = false;
+  const gate = new Promise<void>(resolve => {
+    openGate = resolve;
+  });
+  const committed = new Promise<number>((resolve, reject) => {
+    resolveCommitted = resolve;
+    rejectCommitted = reject;
+  });
+  const url = new URL('/api/v1/persistence/import', page.url()).toString();
+  const handler = async (route: import('@playwright/test').Route): Promise<void> => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+    try {
+      const response = await route.fetch();
+      const body = (await response.json()) as { project?: { id?: string } };
+      projectId = body.project?.id ?? '';
+      resolveCommitted(response.status());
+      await gate;
+      await route.fulfill(carried ? { response, json: { ...body, ...carried } } : { response });
+    } catch (error) {
+      rejectCommitted(error);
+      throw error;
+    }
+  };
+  await page.route(url, handler);
+  return {
+    committed,
+    get projectId() {
+      return projectId;
+    },
+    release() {
+      if (released) return;
+      released = true;
+      openGate();
+    },
+    async remove() {
+      try {
+        await page.unroute(url, handler);
+      } catch {
+        /* Browser teardown already removed the route. */
+      }
+    },
+  };
+}
+
+async function holdNextDocumentDelete(
+  page: Page,
+  projectId: string,
+  documentId: string,
+): Promise<{
+  committed: Promise<number>;
+  release(): void;
+  abort(): void;
+  remove(): Promise<void>;
+}> {
+  let openGate!: () => void;
+  let resolveCommitted!: (status: number) => void;
+  let rejectCommitted!: (error: unknown) => void;
+  let released = false;
+  let abortResponse = false;
+  const gate = new Promise<void>(resolve => {
+    openGate = resolve;
+  });
+  const committed = new Promise<number>((resolve, reject) => {
+    resolveCommitted = resolve;
+    rejectCommitted = reject;
+  });
+  const url = new URL(`/api/v1/persistence/projects/${projectId}/documents/${documentId}`, page.url()).toString();
+  const handler = async (route: import('@playwright/test').Route): Promise<void> => {
+    if (route.request().method() !== 'DELETE') {
+      await route.continue();
+      return;
+    }
+    try {
+      const response = await route.fetch();
+      resolveCommitted(response.status());
+      await gate;
+      if (abortResponse) await route.abort('failed');
+      else await route.fulfill({ response });
+    } catch (error) {
+      rejectCommitted(error);
+      throw error;
+    }
+  };
+  await page.route(url, handler);
+  const release = (): void => {
+    if (released) return;
+    released = true;
+    openGate();
+  };
+  return {
+    committed,
+    release,
+    abort() {
+      abortResponse = true;
+      release();
+    },
+    async remove() {
+      try {
+        await page.unroute(url, handler);
+      } catch {
+        /* Browser teardown already removed the route. */
+      }
+    },
+  };
+}
+
+function waitForDocumentSaveResponse(page: Page, projectId: string, documentId: string, markdown: string) {
+  const expectedHash = createHash('sha256').update(markdown).digest('hex');
+  const expectedPath = `/api/v1/persistence/projects/${projectId}/documents/${documentId}`;
+  return page.waitForResponse(
+    response => {
+      const request = response.request();
+      if (request.method() !== 'PATCH' || new URL(request.url()).pathname !== expectedPath) return false;
+      return (request.postDataJSON() as { resultingSha256?: string } | null)?.resultingSha256 === expectedHash;
+    },
+    { timeout: 15_000 },
+  );
+}
+
+async function storedDocumentMarkdown(
+  fetch: AuthorApiFetch,
+  projectId: string,
+  documentId: string,
+): Promise<{ markdown: string; revisionId: string }> {
+  const response = await fetch(`/api/v1/persistence/projects/${projectId}/documents/${documentId}`);
+  expect(response.ok(), await response.text()).toBe(true);
+  const result = (await response.json()) as { revision: { id: string; markdown: string } };
+  return { markdown: result.revision.markdown, revisionId: result.revision.id };
+}
+
+async function installMoveBeforeProbe(page: Page, forceAppendFallback: boolean): Promise<boolean> {
+  const supported = await page.evaluate(
+    () => typeof (HTMLElement.prototype as HTMLElement & { moveBefore?: unknown }).moveBefore === 'function',
+  );
+  await page.addInitScript(forceFallback => {
+    const prototype = HTMLElement.prototype as HTMLElement & { moveBefore?: (this: HTMLElement, node: Node, child: Node | null) => void };
+    const nativeMoveBefore = prototype.moveBefore;
+    const probeWindow = window as Window & { __codexiaMoveBeforeCount?: number };
+    probeWindow.__codexiaMoveBeforeCount = 0;
+    if (forceFallback || typeof nativeMoveBefore !== 'function') {
+      Object.defineProperty(prototype, 'moveBefore', { configurable: true, value: undefined });
+      return;
+    }
+    Object.defineProperty(prototype, 'moveBefore', {
+      configurable: true,
+      value(this: HTMLElement, node: Node, child: Node | null) {
+        probeWindow.__codexiaMoveBeforeCount = (probeWindow.__codexiaMoveBeforeCount ?? 0) + 1;
+        return nativeMoveBefore.call(this, node, child);
+      },
+    });
+  }, forceAppendFallback);
+  return supported && !forceAppendFallback;
+}
+
+for (const forceAppendFallback of [false, true]) {
+  preparedAuthorTest(
+    `CodeMirror undo, redo, selection, and scroll survive a guarded desktop panel switch during save (${forceAppendFallback ? 'append fallback' : 'moveBefore when supported'})`,
+    async ({ page, authorizeAuthor }) => {
+      expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
+      const usesMoveBefore = await installMoveBeforeProbe(page, forceAppendFallback);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const original = Array.from({ length: 72 }, (_, index) => `第${index + 1}行。作者が同じ文章を読み戻せます。`).join('\n');
+      const { project, scene, author } = await createOAuthWritingFixture(
+        authorizeAuthor,
+        page,
+        'desktop',
+        `Editor lifetime ${crypto.randomUUID()}`,
+        original,
+      );
+      await moveEditorIntoDesktopStack(page);
+
+      const editor = manuscriptEditor(page);
+      const inserted = 'X';
+      const heldSave = await holdNextDocumentSave(page, project.id, scene.id);
+      const changePanel = async (showEditor: boolean): Promise<void> => {
+        const tabs = page.getByRole('tablist', { name: workspaceLabels.panelTabs });
+        const tab = tabs.getByRole('tab', { name: showEditor ? '原稿' : '知識と根拠', exact: true });
+        await tab.click();
+        if (!showEditor) await expect(editor).toHaveCount(0);
+        else await expect(editor).toBeVisible();
+      };
+      await changePanel(true);
+      const retainedContent = await page.locator('.cm-content').elementHandle();
+      expect(retainedContent).not.toBeNull();
+
+      try {
+        const initialRevision = await storedDocumentMarkdown(author.fetch, project.id, scene.id);
+        expect(initialRevision.markdown).toBe(original);
+        await editor.click();
+        const caret = await editor.evaluate(element => {
+          const selection = element.ownerDocument.getSelection();
+          const focus = selection?.focusNode;
+          const line = (focus instanceof Element ? focus : focus?.parentElement)?.closest('.cm-line');
+          if (!selection?.isCollapsed || !focus || !line?.textContent || !element.contains(line)) {
+            throw new Error('Click must place a single caret within a rendered manuscript line');
+          }
+          const prefix = document.createRange();
+          prefix.selectNodeContents(line);
+          prefix.setEnd(focus, selection.focusOffset);
+          return { text: line.textContent, prefixLength: prefix.toString().length };
+        });
+        // Infer the expected position from the browser caret and the input fixture,
+        // independently of the save command built by the editor.
+        const lineStart = original.indexOf(caret.text);
+        expect(lineStart).toBeGreaterThanOrEqual(0);
+        const offset = lineStart + caret.prefixLength;
+        const beforeCaret = original.slice(0, offset);
+        const afterCaret = original.slice(offset);
+        const editedMarkdown = beforeCaret + inserted + afterCaret;
+        await editor.pressSequentially(inserted);
+        await expectDeviceDraft(page, editedMarkdown);
+        await heldSave.requestReached;
+        const saveBody = (await heldSave.requestBody) as {
+          changes: Array<{ fromUtf16: number; toUtf16: number; insert: string }>;
+          resultingSha256: string;
+        };
+        expect(saveBody.changes).toEqual([{ fromUtf16: offset, toUtf16: offset, insert: inserted }]);
+        expect(createHash('sha256').update(editedMarkdown).digest('hex')).toBe(saveBody.resultingSha256);
+
+        const scroller = page.locator('.cm-scroller');
+        const scrollTop = await scroller.evaluate(element => {
+          element.scrollTop = Math.min(300, element.scrollHeight - element.clientHeight);
+          return element.scrollTop;
+        });
+        const switchingAway = changePanel(false);
+        heldSave.release();
+        await switchingAway;
+        expect(
+          await present(retainedContent).evaluate(element => {
+            const container = element.closest<HTMLElement>('.pg-preserved-editor-container');
+            return {
+              connected: element.isConnected,
+              parked: container?.parentElement?.classList.contains('pg-preserved-editor-parking'),
+              parkingHidden: container?.parentElement instanceof HTMLElement ? container.parentElement.hidden : false,
+              hidden: container?.hidden,
+              inert: container?.inert,
+              ariaHidden: container?.getAttribute('aria-hidden'),
+            };
+          }),
+        ).toEqual({ connected: true, parked: true, parkingHidden: true, hidden: true, inert: true, ariaHidden: 'true' });
+        await expect.poll(async () => (await storedDocumentMarkdown(author.fetch, project.id, scene.id)).markdown).toBe(editedMarkdown);
+        const firstSaved = await storedDocumentMarkdown(author.fetch, project.id, scene.id);
+        expect(firstSaved.revisionId).not.toBe(initialRevision.revisionId);
+
+        await changePanel(true);
+        await expect.poll(() => present(retainedContent).evaluate(element => element.isConnected)).toBe(true);
+        expect(await page.locator('.cm-content').evaluate((element, previous) => element === previous, retainedContent)).toBe(true);
+        expect(
+          await present(retainedContent).evaluate(element => {
+            const container = element.closest<HTMLElement>('.pg-preserved-editor-container');
+            return { hidden: container?.hidden, inert: container?.inert, ariaHidden: container?.getAttribute('aria-hidden') };
+          }),
+        ).toEqual({ hidden: false, inert: false, ariaHidden: null });
+        const moveBeforeCalls = await page.evaluate(
+          () => (window as Window & { __codexiaMoveBeforeCount?: number }).__codexiaMoveBeforeCount ?? 0,
+        );
+        if (usesMoveBefore) expect(moveBeforeCalls).toBeGreaterThan(0);
+        else expect(moveBeforeCalls).toBe(0);
+        await expect.poll(() => scroller.evaluate(element => element.scrollTop)).toBe(scrollTop);
+        const undoResponse = waitForDocumentSaveResponse(page, project.id, scene.id, original);
+        await editor.press('Control+z');
+        await expect(editor).toBeFocused();
+        const focusContext = await editor.evaluate(element => ({
+          active: document.activeElement === element,
+          inert: Boolean(element.closest('[inert]')),
+          ariaHidden: Boolean(element.closest('[aria-hidden="true"]')),
+          modalCount: document.querySelectorAll('[role="dialog"][aria-modal="true"]').length,
+        }));
+        expect(focusContext).toEqual({ active: true, inert: false, ariaHidden: false, modalCount: 0 });
+        expect((await undoResponse).ok()).toBe(true);
+        await expect.poll(async () => (await storedDocumentMarkdown(author.fetch, project.id, scene.id)).markdown).toBe(original);
+        const undone = await storedDocumentMarkdown(author.fetch, project.id, scene.id);
+        expect(undone.revisionId).not.toBe(firstSaved.revisionId);
+
+        await changePanel(false);
+        await changePanel(true);
+        const redoResponse = waitForDocumentSaveResponse(page, project.id, scene.id, editedMarkdown);
+        await editor.press('Control+Shift+z');
+        expect((await redoResponse).ok()).toBe(true);
+        await expect.poll(async () => (await storedDocumentMarkdown(author.fetch, project.id, scene.id)).markdown).toBe(editedMarkdown);
+        const redone = await storedDocumentMarkdown(author.fetch, project.id, scene.id);
+        expect(redone.revisionId).not.toBe(undone.revisionId);
+        const nextEdit = `${beforeCaret}${inserted}……${afterCaret}`;
+        const paletteMenu = page.locator('.pg-editor-palette-menu');
+        if (!(await paletteMenu.evaluate(element => (element as HTMLDetailsElement).open))) await paletteMenu.locator('summary').click();
+        const symbolMenu = page.locator('.pg-editor-symbol-menu');
+        const symbolResponse = waitForDocumentSaveResponse(page, project.id, scene.id, nextEdit);
+        await symbolMenu.getByRole('button', { name: '三点リーダーを挿入' }).click();
+        expect((await symbolResponse).ok()).toBe(true);
+        await expect.poll(async () => (await storedDocumentMarkdown(author.fetch, project.id, scene.id)).markdown).toBe(nextEdit);
+        await expect(editor).toBeFocused();
+        const typedEdit = `${beforeCaret}${inserted}……y${afterCaret}`;
+        const typingResponse = page.waitForResponse(
+          response =>
+            response.request().method() === 'PATCH' &&
+            new URL(response.url()).pathname === `/api/v1/persistence/projects/${project.id}/documents/${scene.id}`,
+          { timeout: 15_000 },
+        );
+        await page.keyboard.press('y');
+        const typedSave = await typingResponse;
+        expect(typedSave.ok()).toBe(true);
+        expect((typedSave.request().postDataJSON() as { resultingSha256: string }).resultingSha256).toBe(
+          createHash('sha256').update(typedEdit).digest('hex'),
+        );
+        await expect.poll(async () => (await storedDocumentMarkdown(author.fetch, project.id, scene.id)).markdown).toBe(typedEdit);
+        await expect(paletteMenu).not.toHaveAttribute('open', '');
+
+        await openRevisionHistory(page);
+        const revisionsResponse = await author.fetch(
+          new URL(`/api/v1/persistence/projects/${project.id}/documents/${scene.id}/revisions?limit=50`, page.url()).toString(),
+        );
+        expect(revisionsResponse.ok(), await revisionsResponse.text()).toBe(true);
+        const revisions = ((await revisionsResponse.json()) as { revisions: Array<{ id: string }> }).revisions;
+        const originalRevisionIndex = revisions.findIndex(revision => revision.id === initialRevision.revisionId);
+        expect(originalRevisionIndex).toBeGreaterThanOrEqual(0);
+        const originalRevision = page.locator('.pg-revisions article').nth(originalRevisionIndex);
+        await originalRevision.getByRole('button', { name: persistenceLabels.restoreRevision }).click();
+        await confirmRevisionRestore(page);
+        await expect(page.locator('.pg-notice')).toContainText('新しいPostgreSQL Revisionとして復元しました');
+        const restoredRevision = await storedDocumentMarkdown(author.fetch, project.id, scene.id);
+        expect(restoredRevision.markdown).toBe(original);
+        await changePanel(false);
+        await changePanel(true);
+        await editor.focus();
+        await editor.press('Control+z');
+        await expect
+          .poll(async () => (await storedDocumentMarkdown(author.fetch, project.id, scene.id)).revisionId)
+          .toBe(restoredRevision.revisionId);
+      } finally {
+        await heldSave.remove();
+        heldSave.release();
+      }
+    },
+  );
+}
+
+test('an assertion supported from another document can be confirmed and its open evidence follows later changes', async ({
+  page,
+  authorizeAuthor,
+}) => {
+  expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
+  const { project, scene, second, author } = await seedOAuthWritingFixture(authorizeAuthor, 'desktop');
+  const root = `/api/v1/persistence/projects/${project.id}`;
+  const headers = { Origin: author.origin };
+  const write = async (method: 'PUT' | 'POST', path: string, data: object) => {
+    const response = await author.fetch(`${root}${path}`, { method, headers, data });
+    expect(response.ok(), await response.text()).toBe(true);
+  };
+  const nodeId = crypto.randomUUID();
+  const assertionId = crypto.randomUUID();
+  const sceneAnchor = crypto.randomUUID();
+  const otherAnchor = crypto.randomUUID();
+  await write('PUT', `/nodes/${nodeId}`, { type: 'place', name: '塔', attributes: {}, status: 'confirmed', expectedVersion: null });
+  const anchor = (id: string, revisionId: string) => ({ id, revisionId, fromUtf16: 0, toUtf16: 5, status: 'confirmed' });
+  await write('POST', `/documents/${scene.id}/anchors`, { ...anchor(sceneAnchor, present(scene.headRevisionId)), nodeId });
+  // The supporting anchor has no link to the node: only the assertion leads to it.
+  await write('POST', `/documents/${second.id}/anchors`, anchor(otherAnchor, present(second.headRevisionId)));
+  await write('PUT', `/assertions/${assertionId}`, {
+    proposition: { kind: 'knowledge-statement/v1', nodeId, statement: '塔は青い。' },
+    modality: 'fact',
+    perspective: 'author',
+    narrativeTime: {},
+    confidence: null,
+    status: 'proposed',
+    expectedVersion: null,
+  });
+  await write('POST', `/assertions/${assertionId}/evidence`, { evidenceId: sceneAnchor, role: 'context' });
+  await write('POST', `/assertions/${assertionId}/evidence`, { evidenceId: otherAnchor, role: 'supports' });
+
+  await openWritingProject(authorizeAuthor, page, 'desktop', project, scene);
+  await expect(manuscriptEditor(page)).toBeVisible();
+  await openResearchInspector(page);
+  await page.getByLabel('本文の根拠の知識先').selectOption(nodeId);
+  await showSubjectTab(page, '作中事実');
+  const statements = page.getByRole('region', { name: '保存済み命題' });
+  await statements.getByRole('button', { name: '命題を確定' }).click();
+  await expect(statements).toContainText('塔は青い。 · 世界の事実 · 作者 · 作者確定');
+  await statements.getByText('関連する根拠を確認', { exact: true }).click();
+  await expect(statements).toContainText(`支持 · ${second.title}`);
+  await expect(statements).toContainText(`文脈 · ${scene.title}`);
+
+  await statements.getByText('項目と値を編集', { exact: true }).click();
+  const preview = statements.getByRole('region', { name: '見直し候補' });
+  const other = preview.locator('details').filter({ hasText: second.title });
+  const first = preview.locator('details').filter({ hasText: scene.title });
+  const fillDraft = async (value: string) => {
+    await statements.getByRole('textbox', { name: '設定項目' }).fill('色');
+    await statements.getByRole('textbox', { name: '設定値' }).fill(value);
+    await statements.getByRole('button', { name: '変更の影響を確認' }).click();
+    await expect(preview).toContainText('変更案への判断は、変更を保存すると記録します。');
+  };
+  // A decision on the saved value stays as it was when a discarded change was judged differently.
+  await statements.getByRole('button', { name: '保存済みの設定を見直す' }).click();
+  await other.locator('summary').first().click();
+  await other.getByLabel('見直しの判断').selectOption('keep');
+  await expect(other).toContainText('未確認・要修正 0件');
+  await fillDraft('赤');
+  await other.locator('summary').first().click();
+  await other.getByLabel('見直しの判断').selectOption('revise');
+  await expect(other).toContainText('未確認・要修正 1件');
+  await statements.getByRole('button', { name: '入力を元に戻す' }).click();
+  await other.locator('summary').first().click();
+  await expect(other.getByLabel('見直しの判断')).toHaveValue('keep');
+  await expect(other).not.toContainText('再確認が必要です。');
+
+  await fillDraft('白');
+  await expect(preview).toContainText('支持 ·');
+  await other.locator('summary').first().click();
+  await other.getByLabel('見直しの判断').selectOption('checked');
+  await expect(other).toContainText('未確認・要修正 0件');
+  await first.locator('summary').first().click();
+  await first.getByLabel('見直しの判断').selectOption('keep');
+  await expect(first).toContainText('未確認・要修正 0件');
+  const save = statements.getByRole('button', { name: '変更を候補として保存' });
+  await expect(save).toBeEnabled();
+  const path = `**/assertions/${assertionId}/evidence*`;
+  let releaseEvidence!: () => void;
+  const pendingEvidence = new Promise<void>(resolve => {
+    releaseEvidence = resolve;
+  });
+  await page.route(path, async route => {
+    await pendingEvidence;
+    // A project refresh can also replace the node read and abort its earlier request.
+    if (!route.request().failure())
+      await route.continue().catch(error => {
+        if (!route.request().failure() && !String(error).includes('Route is already handled')) throw error;
       });
   });
 
