@@ -4,6 +4,7 @@
 import { lstat, readFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { baseEnvironment, check, HostFailure, installFile, run, targetEnvironment, userEnvironment } from './common.mjs';
 
 const digest = /^[a-f0-9]{64}$/u;
@@ -67,7 +68,7 @@ export async function runOwnerSetup(request, { execute = run, user = userInfo() 
     ...userEnvironment({ home: user.homedir, uid: user.uid }),
     ...identity,
     CODEXIA_HOST_LOCK_HOLDER_PID: lockHolderPid === null ? '' : `${lockHolderPid}`,
-    CODEXIA_HOST_LOCK_VERIFIER: '/usr/lib/codexia-bootstrap/deploy/ansible/host-lock-held.py',
+    CODEXIA_HOST_LOCK_VERIFIER: fileURLToPath(new URL('../../../deploy/ansible/host-lock-held.py', import.meta.url)),
     CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: request.privateAuthBeforeConnector === true ? '1' : '0',
   };
   if (request.operation !== 'initialize') {

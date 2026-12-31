@@ -51,6 +51,7 @@ const runtimeAssets = [
     'backup-helpers.yml',
     'prepare-dormant-backup.yml',
     'backup-runtime.yml',
+    'host-program.yml',
     'base-runtime.yml',
     'base-secrets.yml',
     'check_postgres_volume.py',

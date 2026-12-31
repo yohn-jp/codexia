@@ -1,7 +1,7 @@
 // Controller side of the target programs (`../host/main.mjs`). The connection is the only difference between origins:
 // local runs the reviewed checkout in place; `ssh` (pinned config) and `sudo` (disposable fixture) receive the same
 // fixed files over stdin into a private temporary directory. The operation is one of the program's fixed names.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -264,4 +264,9 @@ export async function runHostProgram({
   } catch {
     throw failed('failed', 'the program returned no machine-readable result');
   }
+}
+
+// `host-program.yml` packs the same file set for playbooks, which reach the target through Ansible's own connection.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  execFileSync('tar', ['-cf', process.argv[2], '-C', repositoryRoot, ...HOST_PROGRAM_FILES]);
 }

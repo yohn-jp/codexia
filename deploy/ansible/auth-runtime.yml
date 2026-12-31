@@ -516,24 +516,23 @@
 
 - name: Initialize the approved Owner installation through the fixed Node host operation
   when: owner_setup_requested
-  ansible.builtin.command:
-    argv: [/usr/lib/codexia-bootstrap/node/bin/node, /usr/lib/codexia-bootstrap/scripts/deployment/host/main.mjs, owner]
-    stdin: >-
-      {{ {'operation': 'initialize',
-          'target': {'repository': codexia_target_repository, 'repositoryId': codexia_target_repository_id | int,
-                     'ownerId': codexia_target_owner_id | int},
-          'image': codexia_auth_bootstrap_image,
-          'expectedOrigin': codexia_owner_setup_expected_origin | default(''),
-          'expectedIosClientId': codexia_owner_setup_expected_ios_client_id | default(''),
-          'privateAuthBeforeConnector': private_auth_precedes_connector | default(false) | bool,
-          'resumeBootstrap': ((resume.clusterId | string) ~ ':' ~ (resume.databaseOid | string)) if (codexia_expected_bootstrap_resume is defined) else none,
-          'lockHolderPid': codexia_host_lock_holder_pid | default('')} | to_json }}
-    stdin_add_newline: false
-    expand_argument_vars: false
+  ansible.builtin.include_tasks: host-program.yml
   vars:
     resume: "{{ codexia_expected_bootstrap_resume | default({}) }}"
-  register: codexia_owner_initialization
-  changed_when: (codexia_owner_initialization.stdout | from_json).output != ''
+    codexia_host_operation: owner
+    codexia_host_request:
+      operation: initialize
+      target:
+        repository: "{{ codexia_target_repository }}"
+        repositoryId: "{{ codexia_target_repository_id | int }}"
+        ownerId: "{{ codexia_target_owner_id | int }}"
+      image: "{{ codexia_auth_bootstrap_image }}"
+      expectedOrigin: "{{ codexia_owner_setup_expected_origin | default('') }}"
+      expectedIosClientId: "{{ codexia_owner_setup_expected_ios_client_id | default('') }}"
+      privateAuthBeforeConnector: "{{ private_auth_precedes_connector | default(false) | bool }}"
+      resumeBootstrap: >-
+        {{ ((resume.clusterId | string) ~ ':' ~ (resume.databaseOid | string)) if (codexia_expected_bootstrap_resume is defined) else none }}
+      lockHolderPid: "{{ codexia_host_lock_holder_pid | default('') }}"
 
 - name: Report staged auth role, schema and environment without enabling runtime
   when: not (codexia_owner_setup_approved | default(false))
