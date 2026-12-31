@@ -170,7 +170,7 @@ async function bootstrap(ctx) {
   ]);
   await sudo(ctx, ['/usr/bin/passwd', '--lock', user]);
   await sudo(ctx, ['/usr/bin/install', '-d', '-o', user, '-g', user, '-m', '0700', home]);
-  const nativeHost = await sudo(ctx, ['/usr/bin/node', join(ctx.repoRoot, 'scripts/deployment/host/main.mjs'), 'configure-host'], {
+  const nativeHost = await sudo(ctx, [process.execPath, join(ctx.repoRoot, 'scripts/deployment/host/main.mjs'), 'configure-host'], {
     input: JSON.stringify({ deployPublicKey: s.deployPublicKey }),
     allowFailure: true,
   });
@@ -194,7 +194,7 @@ async function bootstrap(ctx) {
   await grantTraversal(ctx);
   await ctx.startManagement();
   const connectorVerification = await sudo(ctx, [
-    '/usr/bin/node', join(ctx.repoRoot, 'scripts/deployment/host/main.mjs'), 'verify-connector',
+    process.execPath, join(ctx.repoRoot, 'scripts/deployment/host/main.mjs'), 'verify-connector',
   ], { input: '{}', allowFailure: true });
   must(connectorVerification, 'native connector verification');
   const result = await ctx.runPlaybook(vars, 'bootstrap');

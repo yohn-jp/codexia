@@ -98,7 +98,10 @@ for entry in "${skeleton_entries[@]}"; do
   [[ ! -e "$service_home/$entry" && ! -L "$service_home/$entry" ]] || fail 'The service home inherited a distribution skeleton entry.'
 done
 run_host() {
-  sudo /usr/bin/node "$source_dir/scripts/deployment/host/main.mjs" configure-host < /dev/null
+  local node_bin
+  node_bin=$(command -v node)
+  [[ -x "$node_bin" && "$node_bin" = /* ]] || fail 'Node.js must resolve to an executable absolute path.'
+  sudo "$node_bin" "$source_dir/scripts/deployment/host/main.mjs" configure-host < /dev/null
 }
 first=$(run_host | tee "$evidence_dir/host-convergence.log")
 second=$(run_host)
