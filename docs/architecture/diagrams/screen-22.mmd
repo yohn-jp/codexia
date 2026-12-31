@@ -1,16 +1,19 @@
 flowchart TD
-    ENTRY["/console/identity・/console/consents・/console/mcp"] --> OWNER{"owner sessionと再認証を確認"}
+    ENTRY["/console/identity・/console/consents・/console/mcp"] --> OWNER{"owner sessionを確認"}
     OWNER -->|拒否| LOGIN["安全に再認証"]
-    OWNER -->|OK| MENU["OIDC / OAuth client / grant管理"]
-    MENU -->|OIDC追加・変更| VALIDATE["issuer/discovery/redirect/subを検証"]
-    VALIDATE -->|失敗| FIX["未有効のまま修正・再試行"]
-    FIX --> VALIDATE
+    OWNER -->|IdP| OIDC["現在の設定・候補の状態"]
+    OWNER -->|同意| GRANTS["client/scope一覧"]
+    OWNER -->|外部AI| MCP["許可と作品割当の一覧"]
+    OIDC -->|登録・確認・有効化| FRESH["Passkeyで再認証"]
+    FRESH --> VALIDATE["issuer/discovery/redirect/subを検証"]
+    VALIDATE -->|失敗| OIDC
     VALIDATE -->|成功| LINK["同じownerへの検証済みlink"]
     LINK --> ACTIVATE["明示的に有効化"]
-    MENU -->|同意一覧| GRANTS["client/scope/resource一覧"]
-    GRANTS -->|revoke| CONFIRM["対象grantと影響を確認"]
+    ACTIVATE --> OIDC
+    OIDC -->|無効化・削除| REMOVE["対象と影響を確認・再認証"]
+    REMOVE --> OIDC
+    GRANTS -->|revoke| CONFIRM["対象grantと影響を確認・再認証"]
     CONFIRM --> REVOKE["server側で失効を確定"]
     REVOKE --> GRANTS
-    MENU -->|MCP client権限確認| MCP["サーバー側の許可リストとprojectの割当を照合"]
-    ACTIVATE --> MENU
-    MCP --> MENU
+    MCP -->|許可を変更| DELEGATE["対象作品と権限を確認・再認証"]
+    DELEGATE --> MCP
