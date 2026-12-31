@@ -649,6 +649,74 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   await control.reconcileRestoredAbsence(dispositionPath, dispositionSha);
   assert.deepEqual(await readRun(unknownRun), { state: 'FAILED', reason_code: 'restored_no_verified_transfer', manifest_sha256: null });
   assert.equal(await worker.processNext(), true);
+
+  // #2508: Drive cannot be newly set up or changed through the API, including a previously stored Drive draft.
+  const disabled = 'BACKUP_GOOGLE_DRIVE_SETUP_DISABLED';
+  const driveRevision = (await api.config()).revision;
+  // Authorization and activation require fresh Owner proof; the initial session is no longer fresh here.
+  const freshHeaders = { ...writeHeaders, cookie: await fixture.createFreshOwnerSession() };
+  const driveDraft = await put(
+    {
+      provider: 'google-drive',
+      prefix: 'codexia',
+      credentialMode: 'google-device',
+      googleFlowId: randomUUID(),
+      offVmPolicy: 'secondary',
+      resticPassword: draft.resticPassword,
+    },
+    `"${driveRevision}"`,
+    freshHeaders,
+  );
+  assert.equal(driveDraft.status, 409);
+  assert.equal((await driveDraft.json()).code, disabled);
+  const authorization = await fetch(`${base}/google/device`, {
+    method: 'POST',
+    headers: freshHeaders,
+    body: JSON.stringify({ revision: driveRevision }),
+  });
+  assert.equal(authorization.status, 409);
+  assert.equal((await authorization.json()).code, disabled);
+  const destination = {
+    provider: 'google-drive',
+    prefix: 'codexia',
+    folderId: 'fixtureFolderId123',
+    folderName: `codexia-${randomUUID()}`,
+    credentialMode: 'google-device',
+    offVmPolicy: 'secondary',
+    schedule: 'disabled',
+  } as const;
+  await api.saveDraft(
+    driveRevision,
+    destination,
+    async () => {},
+    sealBackupCredential(keys.publicKey, { resticPassword: draft.resticPassword }, backupCredentialBinding(destination)),
+  );
+  const driveConfig = await api.config();
+  const driveActivation = await fetch(`${base}/config/activate`, {
+    method: 'POST',
+    headers: { ...freshHeaders, 'idempotency-key': randomUUID() },
+    body: JSON.stringify({ revision: driveConfig.revision, probeId: randomUUID(), confirmed: true }),
+  });
+  assert.equal(driveActivation.status, 409);
+  assert.equal((await driveActivation.json()).code, disabled);
+
+  // A queued activation from the previous release must not enable a new Drive destination either.
+  const oldDriveProbe = randomUUID();
+  const oldDriveActivation = randomUUID();
+  await admin.query(
+    "INSERT INTO codexia_backup.operations (id, request_id, kind, revision, state) VALUES ($1, $1::uuid::text, 'probe', $2, 'PASSED')",
+    [oldDriveProbe, driveConfig.revision],
+  );
+  await admin.query(
+    "INSERT INTO codexia_backup.operations (id, request_id, kind, revision, probe_id) VALUES ($1, $1::uuid::text, 'activate', $2, $3)",
+    [oldDriveActivation, driveConfig.revision, oldDriveProbe],
+  );
+  assert.equal(await worker.processNext(), true);
+  const oldOperation = await workerPool.query('SELECT state, reason_code FROM codexia_backup.operations WHERE id = $1', [
+    oldDriveActivation,
+  ]);
+  assert.deepEqual(oldOperation.rows[0], { state: 'BLOCKED', reason_code: 'google_drive_setup_disabled' });
+  assert.deepEqual((await api.config()).active, driveConfig.active);
 });
 
 test('a manual backup that misses its window is blocked, a pre-admission runner failure is failed and an admitted interruption stays unknown', async t => {

@@ -1,6 +1,6 @@
-import { useCallback, useId } from 'react';
-import { BackupDestination, BackupVerification } from './BackupDestination';
+import { useCallback, useId, useState } from 'react';
 import { BackupOverview } from './BackupOverview';
+import { BackupSetupDialog, type BackupSetupStart } from './BackupSetupDialog';
 import { useBackupRead } from './backup-actions';
 import { type BackupRun, backupConsoleClient, backupId } from './backup-client';
 import * as styles from './backup-console.css';
@@ -19,33 +19,45 @@ import * as consoleStyles from './console.css';
 const root = '/console/backups';
 const pages = [
   [root, '保全状況'],
-  [`${root}/destination`, '保存先設定'],
-  [`${root}/verification`, '接続検証'],
   [`${root}/history`, '保全履歴'],
   [`${root}/recovery`, '復旧の証拠'],
 ] as const;
+const setupPaths: Readonly<Record<string, BackupSetupStart>> = {
+  [`${root}/destination`]: 'destination',
+  [`${root}/verification`]: 'verification',
+};
+
 export function BackupConsole({ href, onReauthenticate }: { href: BackupHref; onReauthenticate: () => void }) {
   const pathname = window.location.pathname.replace(/\/$/u, '');
+  const requested = setupPaths[pathname] ?? null;
+  const [setup, setSetup] = useState<BackupSetupStart | null>(requested);
+  const [closed, setClosed] = useState(0);
+  // The setup dialog opens over the overview; its two URLs stay as entry points to it.
+  const page = requested ? root : pathname;
+
+  function close() {
+    setSetup(null);
+    setClosed(count => count + 1);
+    window.history.replaceState(window.history.state, '', href(root));
+  }
+
   return (
     <div className={styles.content}>
       <nav className={styles.navigation} aria-label="バックアップ管理">
         {pages.map(([path, name]) => (
-          <a key={path} href={href(path)} aria-current={path === pathname ? 'page' : undefined} className={styles.navLink}>
+          <a key={path} href={href(path)} aria-current={path === page ? 'page' : undefined} className={styles.navLink}>
             {name}
           </a>
         ))}
       </nav>
-      {pathname === `${root}/destination` ? (
-        <BackupDestination href={href} onReauthenticate={onReauthenticate} />
-      ) : pathname === `${root}/verification` ? (
-        <BackupVerification href={href} onReauthenticate={onReauthenticate} />
-      ) : pathname === `${root}/history` ? (
+      {page === `${root}/history` ? (
         <BackupHistory href={href} onReauthenticate={onReauthenticate} />
-      ) : pathname === `${root}/recovery` ? (
+      ) : page === `${root}/recovery` ? (
         <BackupRecovery onReauthenticate={onReauthenticate} />
       ) : (
-        <BackupOverview href={href} onReauthenticate={onReauthenticate} />
+        <BackupOverview key={closed} href={href} onReauthenticate={onReauthenticate} onSetup={setSetup} />
       )}
+      {setup != null && <BackupSetupDialog start={setup} onReauthenticate={onReauthenticate} onClose={close} />}
     </div>
   );
 }
