@@ -538,15 +538,15 @@ TITLE: 初回配備の順序と状態遷移
 [TEXT]
 MID: ca309a68012bf3a351ef72b4f3a2229e
 STATEMENT: >>>
-操作の前に read-only で対象を確定し、外部変更の直前に意図・対象・差分を提示する。安全に並列できる読取り以外は次の順序を守る。step の成功をログの文字列や Workflow 全体の緑色から推定しない。Bootstrap 内の step は配備 R 経路の第二定義ではなく、その入力準備と共通 Deployment Engine の呼出しである。各段階は新しい実観測から作った別の Plan と digest に拘束する。runの段階継続と承認は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-entry, ローカルBootstrap入口の実装契約] に従う。
+操作の前に read-only で対象を確定し、外部変更の直前に意図・対象・差分を提示する。次の表は必要な依存と成果の境界を示す。独立観測・成果物準備は並列化し、変更は実際の依存・既存排他・承認を満たす場合に限って独立収束させる。step の成功をログの文字列や Workflow 全体の緑色から推定しない。Bootstrap 内の step は配備 R 経路の第二定義ではなく、その入力準備と共通 Deployment Engine の呼出しである。Plan と承認は対象・変更内容・必要な証拠に拘束する。同一の信頼境界と変更世代で観測済みの証拠は再利用し、適用直前には対象と依存先を再照合する。変更後・中断・外部変化・不明では必要な実状態を再観測し、全体の成功を推定しない。runの段階継続と承認は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-entry, ローカルBootstrap入口の実装契約] に従う。
 
-| 順番 | 操作と入力 | 成功・次への条件 |
+| 段階・依存 | 操作と入力 | 成功・次への条件 |
 | --- | --- | --- |
 | 01 環境・VM | `doctor`: 現在の SSH ユーザー、OS、非 root、Node.js、Ansible、Podman、flock、State 資格・Unix Socket・状態ディレクトリ、既存の connector・公開ゲート・Codexia 資源の非破壊観測 | 対象 VM の同一性が確認でき、独立に認証した管理経路が残る。root・service account を bootstrap 管理者にしない |
 | 02 認定 Release・対象 | 署名付き Bootstrap Release の署名・sha256・repository/owner identity・Backend OCI digest・Frontend archive を検証し、作業ツリーが署名済み main と一致することを確認。運用者が承認した repository ID・owner ID・管理 hostname・Account/Zone を認定 source と照合 | 一意に承認された対象に固定。他の repo の入力・証跡を利用しない。不一致・欠損・未認定は副作用より前に拒否 |
 | 03 実観測 | 公式 cf の Device Flow で認証し、Account/Zone、Tunnel、Access、Worker/routes、既存資格と不足を読取り専用の Token で観測 | 既存資源の同定が複数・不明・別 ownership なら停止。不在と観測失敗を区別。まだ書込まない |
 | 04 Plan・承認 | create/update/reuse/no-op/blocked/unknown の具体的差分を提示。Cloudflare の採用・変更は対象と保存 Plan digest に拘束して承認 | `plan` はここで終了し一切の構成変更を行わない。変更直前に対象・権限・公開遮断を再照合 |
-| 05 R4 | (1) host・secrets・base（State用 DB・role まで）→ (2) Cloudflare 収束（OpenTofu の承認付き import/plan/apply）→ (3) connector 配置・readiness・公開経路の検証。各段は host lock の下で別取引 | DB/API 不在でも管理接続基盤が成立。公開は閉鎖。実資源・鍵・保護を再観測 |
+| 05 R4 | 先行準備と独立観測を並行し、host・secrets・base（State用 DB・role まで）、承認付きOpenTofu収束、connector配置・readinessを依存順に実行。各変更取引は既存host lockの下で収束 | DB/API 不在でも管理接続基盤が成立。公開は閉鎖。実資源・鍵・保護を再観測 |
 | 06 R5 Frontend | 認定 Frontend archive の初回公開 | 通常 Worker で認定 Frontend identity を確認 |
 | 07 R5 Owner 登録開始 | Frontendと配備先を再観測し、Owner登録を始める | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-ux-owner-handoff, R5の端末と実行順序]に従い登録専用の公開と引渡しを確認 |
 | 08 引き渡し | 通常端末のブラウザーで /console/setup を開く案内を表示し、登録完了の確認を待つ | 確認後に再観測して同じrunで続行。確認しなければ一時認証を失効・消去して終了 |

@@ -1,35 +1,24 @@
 stateDiagram-v2
-    state "SSH接続準備済み" as SSHReady
-    state "ホスト準備済み" as HostReady
-    state "データ準備済み" as DataReady
-    state "State準備済み" as StateReady
-    state "Edge準備済み" as EdgeReady
-    state "初期設定待ち" as SetupPending
-    state "復旧待ち" as RestorePending
-    state "所有者準備済み" as OwnerReady
-    state "停止中" as Blocked
-    state "初期設定を公開済み" as SetupExposed
-    state "有効化待ち" as ActivationPending
+    state "共通前提確認済み" as Ready
+    state "基盤準備中" as Foundation
+    state "登録待ち" as Setup
+    state "本人登録済み" as Owner
+    state "初回有効化待ち" as Activation
+    state "安全停止・未完" as Blocked
+    state "独立復元" as Restore
     state "稼働中" as Active
     state "受入済み" as Accepted
-    [*] --> SSHReady
-    SSHReady --> HostReady : 一時Node.js初期設定・公式cf認証・初回承認
-    HostReady --> DataReady : VMローカルAnsible host/secrets/base・PostgreSQL 18
-    DataReady --> StateReady : pg専用DB/Roleを準備・既存Stateを確認
-    StateReady --> EdgeReady : cf短寿命Token・OpenTofu import/plan/承認済みapply
-    EdgeReady --> SetupPending : 空の製品DB・明示的な新規構築
-    EdgeReady --> RestorePending : 既存製品DB・復旧を要求
-    RestorePending --> OwnerReady : owner/認証/業務DBを同一性検証
-    RestorePending --> Blocked : バックアップ・secret不足
-    SetupPending --> SetupExposed : 認定Full Frontendのローカル配備・256-bit grant・setup-only API・edge保護確認
-    SetupExposed --> OwnerReady : Passkey + ownerを原子的に確定
-    SetupExposed --> Blocked : キー失効・不正な状態
-    OwnerReady --> ActivationPending : client照合・setup停止・認証設定確定
-    ActivationPending --> Active : VMローカル初回activation・既存互換Frontendを確認
-    Active --> Accepted : Console設定・保全 / 公開経路・再起動・独立restore実測
-    SSHReady --> Blocked : 接続・ホスト証明失敗
-    DataReady --> Blocked : 不明な製品DB・migration不一致
-    StateReady --> Blocked : Cloudflare資源の所有先不明・State不一致
-    ActivationPending --> Blocked : 証明・承認不足 / 既存データ復旧不整合
-    Blocked --> RestorePending : 既存データなら復旧専用
-    Blocked --> SetupPending : 新規と空DBを再確認・承認
+    [*] --> Ready
+    Ready --> Foundation : R4 / 新規意図・差分承認・基盤収束
+    Foundation --> Setup : R5 / 認定Frontend・限定API・grant
+    Setup --> Owner : 本人Passkey登録
+    Owner --> Activation : 登録結果検証・setup停止
+    Activation --> Active : R6 / 別承認・認定Backend・公開検証
+    Ready --> Restore : R2 / 既存復元意図
+    Restore --> Active : 保護R3 / 同一Owner・認定候補・公開検証
+    Foundation --> Blocked : 不明・不成立
+    Setup --> Blocked : 期限・不明・中断
+    Activation --> Blocked : 不成立
+    Restore --> Blocked : 不成立
+    Blocked --> Ready : 実状態・意図・既存journalを再照合
+    Active --> Accepted : 独立保全・復元・運用受入
