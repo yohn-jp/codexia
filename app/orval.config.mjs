@@ -28,6 +28,8 @@ export const operationIds = [
   'auth_list_consents_get',
   'auth_methods_get',
   ...backupConsoleOperationIds,
+  'drive_sync_candidate_apply_post',
+  'drive_sync_candidate_get',
   'inbox_item_read_post',
   'inbox_list_get',
   'inbox_read_all_post',
