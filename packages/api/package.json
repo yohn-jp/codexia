@@ -51,7 +51,6 @@
     "fast-json-stringify": "7.4.3",
     "fastify": "catalog:production",
     "jose": "6.3.1",
-    "node-diff3": "4.0.0",
     "oauth4webapi": "3.8.9",
     "pg": "catalog:production",
     "ssh2": "1.17.0",

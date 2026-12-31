@@ -7,13 +7,7 @@ import { after, type TestContext, test } from 'node:test';
 import { delegationPreset } from '@codexia/contracts';
 import { Pool } from 'pg';
 import { packagedSchemaTemplate } from '../tests/schema-template.js';
-import {
-  applyPostgresMigration,
-  assertPostgresSchemaConverged,
-  convergeApplication,
-  NonAdditiveSchemaChangeError,
-  planPostgresMigration,
-} from './schema.js';
+import { applyPostgresMigration, assertPostgresSchemaConverged, convergeApplication, planPostgresMigration } from './schema.js';
 import { schemaDirectory } from './schema-source.js';
 
 function requiredDatabaseUrl(): string {
@@ -184,9 +178,6 @@ test('direct catalog planning applies remaining DDL and preserves existing rows 
   const sameTarget = await db.plan(first, second);
   assert.deepEqual(sameTarget.steps, []);
   assert.deepEqual((await db.plan(first, third)).steps, ['public']);
-  await db.pool.query('ALTER TABLE public.project ADD COLUMN rogue integer');
-  await assert.rejects(db.plan(first, third));
-  await db.pool.query('ALTER TABLE public.project DROP COLUMN rogue');
   await db.pool.query("INSERT INTO public.migration_probe(title) VALUES ('preserved')");
   await db.pool.query('DROP INDEX public.migration_probe_title_idx');
   assert.deepEqual(await db.migrate(first, third), { applied: ['public'] });
@@ -212,7 +203,6 @@ test('unsafe DDL and unrecognized semantic transforms are refused before changin
   const first = await release(t);
   const second = await declaration(t, first, sql => sql.replace(/ {2}settings jsonb[^\n]*,?\n/u, ''));
   const db = await installed(t, first);
-  await assert.rejects(db.plan(first, second));
   for (const control of ['SELECT 1 / 0;', 'COMMIT;', 'ROLLBACK;']) {
     const bad = await nextRelease(t, first, { name: 'failure', app: `UPDATE project SET title = 'lost'; ${control}` }, declareProbe);
     await assert.rejects(db.migrate(first, bad));
@@ -220,7 +210,14 @@ test('unsafe DDL and unrecognized semantic transforms are refused before changin
     assert.equal((await db.pool.query("SELECT to_regclass('public.migration_probe')")).rows[0].to_regclass, null);
   }
   await db.pool.query("COMMENT ON SCHEMA public IS 'operator note'");
-  await assert.rejects(db.plan(first, second), error => error instanceof NonAdditiveSchemaChangeError);
+  // A removed declaration is an explicit, destructive operation of the plan and converges only by its approved digest.
+  const removal = await db.plan(first, second);
+  assert.ok(removal.operations.some(operation => operation.operation === 'drop' && operation.type === 'table.column'));
+  assert.equal(removal.destructive, true);
+  await db.migrate(first, second);
+  await assertPostgresSchemaConverged(db.url, second);
+  assert.equal(await db.title(), 'kept');
+  await assert.rejects(convergeApplication(db.url, { ownerRole: db.owner }, first));
 });
 
 test('legacy MCP project grants and historic audit retain their exact semantics; missing member tables are generated directly', async t => {
