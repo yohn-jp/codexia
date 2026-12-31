@@ -251,6 +251,9 @@ test('browser input proofs bind the Chromium image for every lane', async t => {
   await writeFile(digestsFile, digests.replace(PLAYWRIGHT_IMAGE_DIGESTS.chromium, `sha256:${'f'.repeat(64)}`));
   await mkdir(path.join(mutatedRoot, 'scripts/shared'), { recursive: true });
   await cp(new URL('../../shared/postgres-image.mjs', import.meta.url), path.join(mutatedRoot, 'scripts/shared/postgres-image.mjs'));
+  await cp(new URL('../../shared/aqua.mjs', import.meta.url), path.join(mutatedRoot, 'scripts/shared/aqua.mjs'));
+  await mkdir(path.join(mutatedRoot, 'deploy'), { recursive: true });
+  await cp(new URL('../../../deploy/tools/', import.meta.url), path.join(mutatedRoot, 'deploy/tools'), { recursive: true });
   await mkdir(path.join(mutatedRoot, 'scripts/architecture'), { recursive: true });
   await cp(new URL('../../architecture/constants.mjs', import.meta.url), path.join(mutatedRoot, 'scripts/architecture/constants.mjs'));
   await mkdir(path.join(mutatedRoot, 'scripts/strictdoc'), { recursive: true });
@@ -530,7 +533,10 @@ test('specification authority and native iOS and IaC sources select the existing
     'deploy/ansible/repository-vars.yml',
     'deploy/ansible/host-lock-held.py',
     'deploy/product-contract.json',
-    'deploy/connector.json',
+    'deploy/tools/aqua.yaml',
+    'deploy/tools/aqua-checksums.json',
+    'deploy/tools/bootstrap-pin.json',
+    'scripts/shared/aqua.mjs',
     'deploy/postgres/010-create-app-role.sh',
     'deploy/postgres/check-volume.py',
     'deploy/postgres/provision-state-database.sql',

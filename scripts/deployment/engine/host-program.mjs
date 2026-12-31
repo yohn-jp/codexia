@@ -36,7 +36,8 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   'scripts/release/components/version.mjs',
   'scripts/shared/api-epoch.mjs',
   'deploy/product-contract.json',
-  'deploy/connector.json',
+  'scripts/shared/aqua.mjs',
+  ...['aqua.yaml', 'aqua-checksums.json', 'bootstrap-pin.json'].map(name => `deploy/tools/${name}`),
   ...[
     'host-lock-held.py',
     'lifecycle.mjs',
@@ -60,7 +61,6 @@ export const HOST_PROGRAM_FILES = Object.freeze([
     'verify-roles.sql',
   ].map(name => `deploy/postgres/${name}`),
   ...['backup-control.sh', 'backup-runner.sh', 'backup.sh', 'entrypoints.json'].map(name => `deploy/backup/${name}`),
-  'deploy/backup/runtime-tools.json',
   ...['backup-extract-runtime.sh', 'follow-release.sh', 'dormant-state.sql'].map(name => `deploy/backup/${name}`),
   ...[
     'codexia-backup-deploy@.service',

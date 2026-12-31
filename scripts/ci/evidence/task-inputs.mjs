@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { THREAGILE_IMAGE } from '../../architecture/constants.mjs';
+import { aquaToolArchives } from '../../shared/aqua.mjs';
 import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 import { isTraceTestSource } from '../../strictdoc/test-source-path.mjs';
 import { browserRuntimeRequirements, CHROMIUM_SQUASHFS } from '../browser/image-digests.mjs';
@@ -52,7 +53,10 @@ export const BOOTSTRAP_TRACE_INPUTS = Object.freeze([
   'deploy/postgres/state-backend-files.py',
   'deploy/postgres/verify-roles.sql',
   'deploy/product-contract.json',
-  'deploy/connector.json',
+  'deploy/tools/aqua.yaml',
+  'deploy/tools/aqua-checksums.json',
+  'deploy/tools/bootstrap-pin.json',
+  'scripts/shared/aqua.mjs',
   'deploy/quadlet/codexia-db.container',
   'deploy/quadlet/codexia-postgres.volume',
   'deploy/quadlet/codexia.network',
@@ -354,12 +358,16 @@ function taskProducerRecipe(task, swiftToolchain, postgresImage) {
   if (task === 'biome-ci') external.push('@biomejs/biome@2.6.8');
   if (task === 'db-contract') {
     const toolchain = DB_CONTRACT_TOOLCHAIN;
-    const archive = entry => `${entry.url}#sha256=${entry.sha256}`;
+    const archive = entry => `${entry.url}#sha256=${entry.archiveSha256}`;
     external.push(
       'podman:ubuntu-24.04-host',
       `${toolchain.pgtap.archiveUrl}#sha256=${toolchain.pgtap.archiveSha256}`,
-      ...Object.values(toolchain.tbls.archives).map(archive),
-      ...Object.values(toolchain.restoreDrill.age.archives).map(archive),
+      ...aquaToolArchives('tbls')
+        .filter(entry => entry.platform === 'linux')
+        .map(archive),
+      ...aquaToolArchives('age')
+        .filter(entry => entry.platform === 'linux')
+        .map(archive),
     );
   }
   if (task.startsWith('oci-')) external.push('podman:ubuntu-26.04-host');

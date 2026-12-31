@@ -1,0 +1,32 @@
+{
+  "checksum": {
+    "enabled": true,
+    "require_checksum": true
+  },
+  "registries": [
+    {
+      "type": "standard",
+      "ref": "v4.611.0"
+    }
+  ],
+  "packages": [
+    {
+      "name": "restic/restic@v0.20.0"
+    },
+    {
+      "name": "rclone/rclone@v1.76.1"
+    },
+    {
+      "name": "cloudflare/cloudflared@2026.11.0"
+    },
+    {
+      "name": "pgplex/pgschema@v2.0.0"
+    },
+    {
+      "name": "k1LoW/tbls@v1.97.0"
+    },
+    {
+      "name": "FiloSottile/age@v1.3.2"
+    }
+  ]
+}

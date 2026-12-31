@@ -44,7 +44,7 @@ PostgreSQL persistence suiteは `pnpm test` に含まれ、`CODEXIA_TEST_DATABAS
 
 **導入済みDBの保守**は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, DB移行承認] の正規経路を用いる。
 
-**読み取り専用の確認**では、次のビルド後に目的に合うコマンドを選ぶ。ビルドは `packages/persistence-postgres/scripts/install-pgschema.mjs` を使い、[ツールチェーン定義](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/schema/toolchain.json)で固定したpgschemaを導入する。
+**読み取り専用の確認**では、次のビルド後に目的に合うコマンドを選ぶ。ビルドは `packages/persistence-postgres/scripts/install-pgschema.mjs` を使い、[ツールチェーン定義](https://github.com/yohn-jp/codexia/blob/main/deploy/tools/aqua.yaml)で固定したpgschemaを導入する。
 
 ```sh
 pnpm --filter @codexia/persistence-postgres build

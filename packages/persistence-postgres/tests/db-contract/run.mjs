@@ -11,6 +11,7 @@ import { Pool } from 'pg';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA, verifyAuthSchema } from '../../../../packages/api/dist/auth-schema.js';
 import { migrateBetterAuth, readBetterAuthMigrationConfig } from '../../../../packages/api/dist/migrate-auth.js';
 import { buildSourceIdentity, parseTapOutput } from '../../../../scripts/postgres-contract/contract-runner.mjs';
+import { aquaToolIdentity, prepareAquaTools } from '../../../../scripts/shared/aqua.mjs';
 import { parsePostgresImage } from '../../../../scripts/shared/postgres-image.mjs';
 import {
   assertPostgresSchemaConverged,
@@ -94,6 +95,10 @@ async function sourceIdentity() {
     'packages/persistence-postgres/tests/db-contract/toolchain.json',
     'deploy/quadlet/codexia-db.container',
     'scripts/shared/postgres-image.mjs',
+    'scripts/shared/aqua.mjs',
+    'deploy/tools/aqua.yaml',
+    'deploy/tools/aqua-checksums.json',
+    'deploy/tools/bootstrap-pin.json',
     'scripts/postgres-contract/contract-runner.mjs',
     'pnpm-lock.yaml',
   ];
@@ -109,7 +114,6 @@ async function sourceIdentity() {
     ...JSON.parse(await readFile(path.join(root, 'packages/persistence-postgres/schema/migrations/steps.json'), 'utf8')).map(
       step => `migrations/${step.id}.auth.sql`,
     ),
-    'toolchain.json',
     'backup/codexia_backup.sql',
   ];
   paths.push(...schemaFiles.map(name => `packages/persistence-postgres/schema/${name}`));
@@ -591,20 +595,18 @@ async function main() {
   try {
     const arch = process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'x64' : undefined;
     if (!arch) throw new Error(`Unsupported database contract runner architecture ${process.arch}`);
-    const tblsArchive = await download(toolchain.tbls.archives[arch], tempDirectory, 'tbls.tar.gz');
-    const tblsDirectory = path.join(tempDirectory, 'tbls');
-    await mkdir(tblsDirectory);
-    invoke('tar', ['-xzf', tblsArchive, '-C', tblsDirectory]);
-    const tblsPath = path.join(tblsDirectory, 'tbls');
-    await chmod(tblsPath, 0o755);
-    assert.equal(output(tblsPath, ['version']), toolchain.tbls.version);
-    const ageArchive = await download(toolchain.restoreDrill.age.archives[arch], tempDirectory, 'age.tar.gz');
-    const ageDirectory = path.join(tempDirectory, 'age');
-    await mkdir(ageDirectory);
-    invoke('tar', ['-xzf', ageArchive, '-C', ageDirectory]);
-    const agePath = path.join(ageDirectory, 'age/age');
-    await chmod(agePath, 0o755);
-    await chmod(path.join(ageDirectory, 'age/age-keygen'), 0o755);
+    const {
+      tbls: tblsPath,
+      age: agePath,
+      'age-keygen': ageKeygen,
+    } = await prepareAquaTools({
+      names: ['tbls', 'age', 'age-keygen'],
+      rootDirectory: path.join(tempDirectory, 'aqua'),
+    });
+    const { version: tblsVersion, archiveSha256: tblsArchiveSha256 } = aquaToolIdentity('tbls', { platform: process.platform, arch });
+    const { version: ageVersion, archiveSha256: ageArchiveSha256 } = aquaToolIdentity('age', { platform: process.platform, arch });
+    assert.equal(output(tblsPath, ['version']), tblsVersion);
+    assert.equal(path.dirname(agePath), path.dirname(ageKeygen));
 
     // Materialize the pinned pgTAP input with the existing checksum-verified downloader.
     // Only this archive is sent to the fixture image build context.
@@ -807,8 +809,8 @@ async function main() {
         postgresVersion,
         postgresMajor: toolchain.postgresMajor,
         pgTap: { version: toolchain.pgtap.version, extensionVersion: toolchain.pgtap.version },
-        tbls: { version: toolchain.tbls.version, archiveSha256: toolchain.tbls.archives[arch].sha256 },
-        age: { version: toolchain.restoreDrill.age.version, archiveSha256: toolchain.restoreDrill.age.archives[arch].sha256 },
+        tbls: { version: tblsVersion, archiveSha256: tblsArchiveSha256 },
+        age: { version: ageVersion, archiveSha256: ageArchiveSha256 },
         podman: restore.podman,
       },
       schema: { migrationFingerprint, authFingerprint, catalogFingerprint },
@@ -851,7 +853,7 @@ async function main() {
           authFingerprint,
           catalogFingerprint,
           postgresVersion,
-          generator: { name: 'tbls', version: toolchain.tbls.version, archiveSha256: toolchain.tbls.archives[arch].sha256 },
+          generator: { name: 'tbls', version: tblsVersion, archiveSha256: tblsArchiveSha256 },
           generatedFiles: { count: generatedTblsFiles.length, fingerprint: tblsArtifactFingerprint },
         },
         null,

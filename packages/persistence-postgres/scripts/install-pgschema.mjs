@@ -2,16 +2,22 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { aquaToolIdentity, prepareAquaTools } from '../../../scripts/shared/aqua.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const toolchain = JSON.parse(await readFile(path.join(root, 'schema/toolchain.json'), 'utf8'));
-// `--container` installs the Linux binary that `pnpm ui:preview` runs inside its PostgreSQL container on any OS.
-// pgschema has no Windows build, so a native Windows install has nothing to do.
+const workspace = fileURLToPath(new URL('../../../', import.meta.url));
+// Native Windows has no pgschema distribution. Preview uses the Linux executable in PostgreSQL's container.
 const container = process.argv.includes('--container');
-const platform = container ? 'linux' : process.platform;
-if (platform === 'win32') process.exit(0);
-const asset = toolchain.assets[`${platform}-${process.arch}`];
-if (!asset) throw new Error('pgschema requires a supported Linux/macOS build host');
+const os = container ? 'linux' : process.platform;
+if (os === 'win32') process.exit(0);
+const arch = process.arch === 'x64' ? 'amd64' : process.arch;
+const expectedHash = aquaToolIdentity('pgschema', { platform: os, arch }).archiveSha256;
+// Backend image verification consumes the same raw executable checksum.
+if (process.argv.includes('--checksum')) {
+  console.log(expectedHash);
+  process.exit(0);
+}
+
 const dir = path.join(root, 'bin');
 const binary = path.join(dir, container ? 'pgschema-linux' : 'pgschema');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -20,13 +26,17 @@ const installed = await readFile(binary).catch(error => {
   if (error.code !== 'ENOENT') throw error;
   return undefined;
 });
-if (installed && hash(installed) === asset.sha256) {
+if (installed && hash(installed) === expectedHash) {
   await chmod(binary, 0o755);
 } else {
-  const response = await fetch(asset.url, { signal: AbortSignal.timeout(120_000) });
-  if (!response.ok) throw new Error(`Pinned pgschema release download failed: ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (hash(bytes) !== asset.sha256) throw new Error('Pinned pgschema release checksum mismatch');
+  const tools = await prepareAquaTools({
+    names: ['pgschema'],
+    rootDirectory: path.join(workspace, 'node_modules/.cache/codexia-aqua'),
+    platform: { os, arch },
+  });
+  const bytes = await readFile(tools.pgschema);
+  // Unlike an archive, the pinned pgschema release asset is the executable itself.
+  if (hash(bytes) !== expectedHash) throw new Error('Pinned pgschema release checksum mismatch');
   const temporary = path.join(dir, `.pgschema-${randomUUID()}`);
   try {
     await writeFile(temporary, bytes, { mode: 0o755, flag: 'wx' });

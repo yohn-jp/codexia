@@ -10,7 +10,8 @@ on:
       - deploy/backup/**
       - deploy/quadlet/**
       - deploy/systemd/**
-      - deploy/connector.json
+      - deploy/tools/**
+      - scripts/shared/aqua.mjs
       - scripts/deployment/ssh/install-cloudflared.sh
       - deploy/postgres/**
       - deploy/opentofu/**

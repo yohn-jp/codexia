@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, lstat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { aquaToolIdentity } from '../../shared/aqua.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const backupProgram = `${root}deploy/backup/backup.sh`;
@@ -89,8 +90,9 @@ export async function runRestoreDrill(request, env = process.env) {
   for (const name of ['repository', 'password', 'repository-id']) await protectedPath(`${revisionDirectory}/${name}`, false);
 
   const restic = `${home}/.local/bin/restic`;
+  const approvedVersion = aquaToolIdentity('restic', { platform: 'linux', arch: 'x64' }).version;
   await access(restic, constants.X_OK).catch(() => {
-    throw new Error('Install the approved Restic 0.20.0 binary on the independent recovery host');
+    throw new Error(`Install the approved Restic ${approvedVersion} binary on the independent recovery host`);
   });
   const version = await new Promise((resolve, reject) => {
     const child = spawn(restic, ['version'], { env: { PATH: '/usr/bin:/bin', HOME: home }, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -101,7 +103,11 @@ export async function runRestoreDrill(request, env = process.env) {
       code === 0 ? resolve(Buffer.concat(chunks).toString('utf8').trim()) : reject(new Error('The approved Restic binary failed')),
     );
   });
-  assert.match(version, /^restic 0\.20\.0(?: |$)/u, 'The independent recovery Restic version is not admitted');
+  assert.equal(
+    version.split(' ', 3).slice(0, 2).join(' '),
+    `restic ${approvedVersion}`,
+    'The independent recovery Restic version is not admitted',
+  );
 
   const args = ['restic-drill', String(request.revision), request.snapshotId, '--approved'];
   if (candidate !== undefined) args.push('--candidate-full-image', candidate);

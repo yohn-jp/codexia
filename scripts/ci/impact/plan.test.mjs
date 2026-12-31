@@ -781,6 +781,17 @@ test('known operational inputs retain root proof and trace evidence for register
       assert.equal(selected.full_model_oci, true, file);
       continue;
     }
+    if (file === 'scripts/shared/aqua.mjs' || file.startsWith('deploy/tools/')) {
+      const required = VERIFICATION_TASKS.filter(
+        task =>
+          /^(unit-|browser-)/u.test(task) ||
+          ['db-contract', 'http-conformance', 'mcp-conformance', 'build-core', 'build-full', 'audit-core', 'oci-full', 'coverage', 'requirements-trace'].includes(task) ||
+          (file.endsWith('.mjs') && task === 'biome-ci'),
+      );
+      assert.deepEqual(selected.tasks, required, file);
+      assert.equal(selected.full_model_oci, true, file);
+      continue;
+    }
     if (SWIFT_LINUX_RECIPES.includes(file)) expected.push('swift-linux');
     assert.deepEqual(selected.tasks, expected, file);
     assert.equal(selected.full_model_oci, false, file);

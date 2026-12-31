@@ -2,6 +2,7 @@
 // Fixed entry of the target programs: `main.mjs <operation>` with the JSON request on stdin, one JSON result line on stdout.
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { AQUA_BOOTSTRAP_REMEDY } from '../../shared/aqua.mjs';
 import { prepareAuthRuntime } from './auth-runtime.mjs';
 import { followBackupRelease } from './backup-release.mjs';
 import { installBackupTools } from './backup-tools.mjs';
@@ -76,7 +77,12 @@ try {
   await main();
 } catch (error) {
   // Only messages authored by these programs leave the target; anything else may carry command output.
-  const message = error instanceof HostFailure ? error.message : `Unclassified host failure (${error?.code ?? error?.name ?? 'Error'})`;
+  const message =
+    error instanceof HostFailure
+      ? error.message
+      : error?.code === 'AQUA_BOOTSTRAP_REQUIRED'
+        ? AQUA_BOOTSTRAP_REMEDY
+        : `Unclassified host failure (${error?.code ?? error?.name ?? 'Error'})`;
   process.stderr.write(`CODEXIA_FAILURE ${JSON.stringify({ message })}\n`);
   process.exitCode = 1;
 }

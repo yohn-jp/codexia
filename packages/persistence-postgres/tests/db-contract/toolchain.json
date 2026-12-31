@@ -8,33 +8,5 @@
   "buildPackages": {
     "make": "4.3-4.1",
     "patch": "2.7.6-7"
-  },
-  "tbls": {
-    "version": "1.97.0",
-    "archives": {
-      "x64": {
-        "url": "https://github.com/k1LoW/tbls/releases/download/v1.97.0/tbls_v1.97.0_linux_amd64.tar.gz",
-        "sha256": "43c81f408495d9b626d0265a6ebb57c6d1c4a5e072d3eecc3e88825cc6c64e9a"
-      },
-      "arm64": {
-        "url": "https://github.com/k1LoW/tbls/releases/download/v1.97.0/tbls_v1.97.0_linux_arm64.tar.gz",
-        "sha256": "5fcb86bd466980785c96b41b3d3cf968ec8f6ebeb715511bb7c0b1eb992c0c31"
-      }
-    }
-  },
-  "restoreDrill": {
-    "age": {
-      "version": "1.3.2",
-      "archives": {
-        "x64": {
-          "url": "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-amd64.tar.gz",
-          "sha256": "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10"
-        },
-        "arm64": {
-          "url": "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-arm64.tar.gz",
-          "sha256": "6b8dc4333c53a5a57c9e5834e3a48f92605d7154014cd07269ff3327db5d37f4"
-        }
-      }
-    }
   }
 }

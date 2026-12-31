@@ -1,65 +1,21 @@
 // Shared primitives of the programs that run on the deployment target (locally, or staged over the pinned SSH).
 // Command output never leaves through an error: only the fixed messages authored here are reported.
 import { spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, lstat, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 
 export class HostFailure extends Error {}
 
-const pinnedAssetHosts = new Set(['github.com', 'release-assets.githubusercontent.com']);
-const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex');
-
 export function check(condition, message) {
   if (!condition) throw new HostFailure(message);
-}
-
-export function sha256Matches(bytes, expected) {
-  return /^[a-f0-9]{64}$/u.test(expected ?? '') && sha256Hex(bytes) === expected;
-}
-
-/** Fetch one fixed HTTPS asset, bound its size and verify its declared digest before returning any bytes. */
-export async function downloadPinnedAsset(url, expectedSha256, { fetchAsset = fetch, maxBytes } = {}) {
-  let declared;
-  try {
-    declared = new URL(url);
-  } catch {
-    throw new HostFailure('Pinned asset declaration is invalid');
-  }
-  check(
-    declared.protocol === 'https:' && pinnedAssetHosts.has(declared.hostname) && Number.isSafeInteger(maxBytes) && maxBytes > 0,
-    'Pinned asset declaration is invalid',
-  );
-  check(/^[a-f0-9]{64}$/u.test(expectedSha256 ?? ''), 'Pinned asset checksum declaration is invalid');
-  let response;
-  try {
-    response = await fetchAsset(url, { redirect: 'follow', signal: AbortSignal.timeout(120_000) });
-  } catch {
-    throw new HostFailure('Pinned asset download failed');
-  }
-  let finalUrl;
-  try {
-    finalUrl = new URL(response.url);
-  } catch {
-    throw new HostFailure('Pinned asset download failed');
-  }
-  check(response.ok && finalUrl.protocol === 'https:' && pinnedAssetHosts.has(finalUrl.hostname), 'Pinned asset download failed');
-  let bytes;
-  try {
-    bytes = Buffer.from(await response.arrayBuffer());
-  } catch {
-    throw new HostFailure('Pinned asset download failed');
-  }
-  check(bytes.length > 0 && bytes.length <= maxBytes, 'Pinned asset has an invalid size');
-  check(sha256Matches(bytes, expectedSha256), 'Pinned asset checksum differs');
-  return bytes;
 }
 
 export const step = name => process.stderr.write(`CODEXIA_STEP ${name}\n`);
 
 /** Fixed executable and argument array, no shell. `allow: null` returns every exit code to the caller. */
-export function run(file, args, { env = process.env, input, allow = [0], timeout = 0, binary = false } = {}) {
+export function run(file, args, { env = process.env, input, allow = [0], timeout = 0 } = {}) {
   const cwd = env.HOME ?? undefined;
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe'], timeout });
@@ -69,8 +25,7 @@ export function run(file, args, { env = process.env, input, allow = [0], timeout
     child.stderr.on('data', part => stderr.push(part));
     child.on('error', error => reject(new HostFailure(`${basename(file)} could not start (${error.code})`)));
     child.on('close', (code, signal) => {
-      const output = Buffer.concat(stdout);
-      const result = { code, stdout: binary ? output : output.toString('utf8').trim(), stderr: Buffer.concat(stderr).toString('utf8') };
+      const result = { code, stdout: Buffer.concat(stdout).toString('utf8').trim(), stderr: Buffer.concat(stderr).toString('utf8') };
       if (allow === null ? signal === null : allow.includes(code)) resolve(result);
       else reject(new HostFailure(`${basename(file)} ${args[0] ?? ''} failed (${signal ?? `exit ${code}`})`));
     });
@@ -244,7 +199,6 @@ export async function installNewFile(destination, content, mode, uid, gid, valid
     } finally {
       await handle.close();
     }
-    if (validate) await validate(temporary);
     await link(temporary, destination);
   } finally {
     await rm(temporary, { force: true });
@@ -253,20 +207,18 @@ export async function installNewFile(destination, content, mode, uid, gid, valid
 }
 
 /** Atomic replacement of a fixed helper only when its current path is a private regular file owned by this identity. */
-export async function installProtectedFile(destination, content, mode, uid = process.getuid(), validate) {
+export async function installProtectedFile(destination, content, mode, uid = process.getuid()) {
   if (await inspectProtectedFile(destination, uid, mode)) {
-    if (!validate && Buffer.from(content).equals(await readProtectedFile(destination, uid, mode))) return false;
+    if (Buffer.from(content).equals(await readProtectedFile(destination, uid, mode))) return false;
   }
   const temporary = `${destination}.${randomUUID()}.new`;
   let descriptor;
   try {
     descriptor = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
     await descriptor.writeFile(content);
-    await descriptor.chmod(mode);
     await descriptor.sync();
     await descriptor.close();
     descriptor = undefined;
-    if (validate) await validate(temporary);
     await rename(temporary, destination);
     await syncParent(destination);
   } finally {

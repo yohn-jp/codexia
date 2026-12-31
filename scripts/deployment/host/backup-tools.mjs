@@ -1,139 +1,65 @@
-// Install the approved Linux amd64 Restic and rclone releases for the rootless backup runtime.
-import { constants } from 'node:fs';
-import { access, readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import {
-  check,
-  downloadPinnedAsset,
-  HostFailure,
-  installProtectedFile,
-  privateDirectory,
-  readProtectedFile,
-  run,
-  sha256Matches,
-  statOf,
-} from './common.mjs';
+// Prepare approved rootless backup CLI binaries. The common aqua cache owns their bytes and versions.
+import { randomUUID } from 'node:crypto';
+import { lstat, readlink, rename, rm, symlink } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
+import { aquaToolIdentity, prepareAquaTools } from '../../shared/aqua.mjs';
+import { check, privateDirectory, run } from './common.mjs';
 
-const declarationPath = fileURLToPath(new URL('../../../deploy/backup/runtime-tools.json', import.meta.url));
-const backupDirectory = home => `${home}/.local/share/codexia-backup`;
-const executableDirectory = home => `${home}/.local/bin`;
-const maxArchiveSize = 200 * 1024 * 1024;
+const names = ['restic', 'rclone'];
 
-async function declarations() {
-  let config;
-  try {
-    config = JSON.parse(await readFile(declarationPath, 'utf8'));
-  } catch {
-    throw new HostFailure('The backup runtime tool declaration is invalid');
+async function approvedLink(destination, cache, uid) {
+  const info = await lstat(destination).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (!info) return null;
+  check(info.uid === uid, 'An existing backup executable has an unexpected owner');
+  if (info.isFile()) {
+    check((info.mode & 0o777) === 0o755, 'An existing backup executable has unsafe mode');
+    return null;
   }
+  check(info.isSymbolicLink(), 'An existing backup executable has an unexpected type');
+  const target = await readlink(destination);
+  const location = relative(cache, target);
   check(
-    config.format === 'codexia-backup-runtime-tools/v1' && config.platform === 'linux-amd64',
-    'The backup runtime tool declaration is unsupported',
+    target.startsWith(cache + sep) && location && !location.startsWith('..'),
+    'An existing backup tool points outside its managed cache',
   );
-  for (const name of ['restic', 'rclone']) {
-    const tool = config.tools?.[name];
-    let url;
-    try {
-      url = new URL(tool.url);
-    } catch {
-      throw new HostFailure('The backup runtime tool declaration is invalid');
-    }
-    check(
-      /^\d+\.\d+\.\d+$/u.test(tool?.version ?? '') &&
-        url.protocol === 'https:' &&
-        url.hostname === 'github.com' &&
-        url.pathname.includes(`/download/v${tool.version}/`) &&
-        /^[a-f0-9]{64}$/u.test(tool.sha256) &&
-        /^[a-zA-Z0-9._-]+$/u.test(tool.archive ?? '') &&
-        ['bz2', 'zip'].includes(tool.format) &&
-        (tool.entrypoint === null || (typeof tool.entrypoint === 'string' && !tool.entrypoint.startsWith('/'))),
-      'The backup runtime tool declaration is invalid',
-    );
-  }
-  check(config.tools.restic.format === 'bz2' && config.tools.restic.entrypoint === null, 'The Restic archive declaration is invalid');
-  check(config.tools.rclone.format === 'zip' && config.tools.rclone.entrypoint, 'The rclone archive declaration is invalid');
-  return config.tools;
+  return target;
 }
 
-async function fetchArchive(tool, fetchAsset) {
-  try {
-    return await downloadPinnedAsset(tool.url, tool.sha256, { fetchAsset, maxBytes: maxArchiveSize });
-  } catch {
-    throw new HostFailure('Pinned backup tool download failed');
-  }
-}
-
-async function archiveBytes(tool, archivePath, uid, fetchAsset) {
-  const present = await statOf(archivePath);
-  if (present) {
-    check(present.isFile() && present.uid === uid && (present.mode & 0o777) === 0o600, 'A cached backup tool archive is not protected');
-    const cached = await readProtectedFile(archivePath, uid, 0o600);
-    if (sha256Matches(cached, tool.sha256)) return cached;
-  }
-  const downloaded = await fetchArchive(tool, fetchAsset);
-  await installProtectedFile(archivePath, downloaded, 0o600, uid);
-  return downloaded;
-}
-
-async function extractedBinary(name, tool, archive, executable, execute) {
-  let extracted;
-  try {
-    const args = tool.format === 'bz2' ? ['-dc'] : ['-p', archive.path, tool.entrypoint];
-    const { stdout } = await execute(executable, args, {
-      ...(tool.format === 'bz2' ? { input: archive.bytes } : {}),
-      binary: true,
-    });
-    extracted = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
-  } catch {
-    throw new HostFailure(`Pinned ${name} archive could not be extracted`);
-  }
-  check(extracted.length > 0, `Pinned ${name} archive did not contain an executable`);
-  return extracted;
-}
-
-function versionMatches(name, version, output) {
-  return name === 'restic' ? output.startsWith(`restic ${version} compiled with go`) : output.split('\n', 1)[0] === `rclone v${version}`;
-}
-
-async function installedVersion(name, destination, declaration, uid, execute) {
-  const info = await statOf(destination);
-  if (!info) return false;
-  check(info.isFile() && info.uid === uid && (info.mode & 0o777) === 0o755, `The installed ${name} binary is not protected`);
-  try {
-    const { stdout } = await execute(destination, ['version']);
-    return versionMatches(name, declaration.version, stdout);
-  } catch {
-    return false;
-  }
-}
-
-/** Install missing or outdated pinned tools; a valid installed release needs no download or replacement. */
-export async function installBackupTools(
-  { home = process.env.HOME } = {},
-  { execute = run, fetchAsset = fetch, loadDeclarations = declarations } = {},
-) {
+/** Only publish after both fixed versions have been acquired and checked; failed acquisition leaves the active tools untouched. */
+export async function installBackupTools({ home = process.env.HOME } = {}, { execute = run, prepare = prepareAquaTools } = {}) {
   check(typeof home === 'string' && home.startsWith('/'), 'The rootless deployment home is unavailable');
   check(process.platform === 'linux' && process.arch === 'x64', 'Pinned backup tools require Linux amd64');
   const uid = process.getuid();
-  await privateDirectory(backupDirectory(home), uid);
-  await privateDirectory(executableDirectory(home), uid);
-  const tools = await loadDeclarations();
+  const backupDirectory = join(home, '.local/share/codexia-backup');
+  const cache = join(backupDirectory, 'aqua');
+  const bin = join(home, '.local/bin');
+  await privateDirectory(bin, uid);
+  await privateDirectory(backupDirectory, uid);
+  await privateDirectory(cache, uid);
+  const current = Object.fromEntries(await Promise.all(names.map(async name => [name, await approvedLink(join(bin, name), cache, uid)])));
+  const tools = await prepare({ names, rootDirectory: cache, host: true });
+  for (const name of names) {
+    const { version } = aquaToolIdentity(name);
+    const result = await execute(tools[name], ['version']);
+    check(
+      name === 'restic' ? result.stdout.startsWith(`restic ${version} `) : result.stdout.split('\n', 1)[0] === `rclone v${version}`,
+      `The acquired ${name} version differs from its pin`,
+    );
+  }
   let changed = false;
-  for (const name of ['restic', 'rclone']) {
-    const tool = tools[name];
-    const destination = `${executableDirectory(home)}/${name}`;
-    if (await installedVersion(name, destination, tool, uid, execute)) continue;
-    const archiveTool = tool.format === 'bz2' ? '/usr/bin/bzip2' : '/usr/bin/unzip';
-    await access(archiveTool, constants.X_OK).catch(() => {
-      throw new HostFailure('Backup archive tool is missing; complete the approved Bootstrap APT update first');
-    });
-    const archivePath = `${backupDirectory(home)}/${tool.archive}`;
-    const bytes = await archiveBytes(tool, archivePath, uid, fetchAsset);
-    const executable = await extractedBinary(name, tool, { path: archivePath, bytes }, archiveTool, execute);
-    await installProtectedFile(destination, executable, 0o755, uid, async staged => {
-      const { stdout } = await execute(staged, ['version']);
-      check(versionMatches(name, tool.version, stdout), `The extracted ${name} version differs from its pin`);
-    });
+  for (const name of names) {
+    if (current[name] === tools[name]) continue;
+    const destination = join(bin, name);
+    const stage = `${destination}.${randomUUID()}.new`;
+    try {
+      await symlink(tools[name], stage);
+      await rename(stage, destination);
+    } finally {
+      await rm(stage, { force: true });
+    }
     changed = true;
   }
   return { changed };

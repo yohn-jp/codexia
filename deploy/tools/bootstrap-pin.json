@@ -1,0 +1,11 @@
+{
+  "version": "v2.66.7",
+  "assets": {
+    "linux-amd64": "3b0b97bf537eb3d538687b9817af1c58bed8d7ccbf61bf97d5ab62884185aef4",
+    "linux-arm64": "cdc2dafc131a7166d900597116b93be5602a57772e87708fada24dace6682b61",
+    "darwin-amd64": "16d5587f5e085b4b9e01cb92f9454f5a216017635fba3f1ea4ae70bc4cef7b90",
+    "darwin-arm64": "c348eac49741df55ef39e13c36c2c028aead1300085198197e82efbf0c9dc07c",
+    "windows-amd64": "fa6ed3646448dba1444757d64e6a9a002e587d20baacf896b8a06b6d66030a9d",
+    "windows-arm64": "9c73b12ea6c102a6bb09844a670a55b769dbd984d57ceba52ad5a42d215ac107"
+  }
+}

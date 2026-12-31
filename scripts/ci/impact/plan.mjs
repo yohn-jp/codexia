@@ -39,6 +39,8 @@ export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'scripts/shared/python-env.sh',
   'scripts/shared/podman.sh',
   'scripts/shared/postgres-image.mjs',
+  'scripts/shared/aqua.mjs',
+  'deploy/tools/**',
   'deploy/quadlet/codexia-db.container',
   '.dockerignore',
   '.github/workflows/full-model-oci-acceptance.yml',
@@ -471,6 +473,10 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     }
     if (DB_CONTRACT_SOURCE_PATHS.has(file) || file.startsWith('packages/persistence-postgres/schema/')) add('db-contract');
     if (file === 'deploy/backup/backup.sh') add('db-contract');
+    if (file === 'scripts/shared/aqua.mjs' || file.startsWith('deploy/tools/')) {
+      // The common external CLI declaration drives production pgschema and isolated database fixtures.
+      add('unit-root', 'build-core', 'build-full', 'audit-core', 'oci-full', ...VERIFICATION_TASKS.filter(taskUsesPostgresFixture));
+    }
     if (file === 'deploy/quadlet/codexia-db.container') {
       add('oci-full', ...VERIFICATION_TASKS.filter(taskUsesPostgresFixture));
     }
