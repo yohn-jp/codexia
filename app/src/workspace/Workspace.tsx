@@ -1196,8 +1196,11 @@ export function Workspace({
         className={`${styles.panelMenu} st-workspace-panel-menu`}
         ref={panelMenuRef}
         onToggle={event => {
-          if (event.currentTarget.open) setLayoutEditing(false);
-          if (!event.currentTarget.open) setPanelQuery('');
+          if (event.currentTarget.open) {
+            setLayoutEditing(false);
+            // A filtered or scrolled list is a new visit when reopened.
+            event.currentTarget.querySelector<HTMLElement>('.st-workspace-panel-menu-list')?.scrollTo({ top: 0 });
+          } else setPanelQuery('');
         }}
         onKeyDown={event => {
           if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.open) return;
@@ -1217,7 +1220,10 @@ export function Workspace({
               className={styles.panelMenuSearchInput}
               type="search"
               value={panelQuery}
-              onChange={event => setPanelQuery(event.target.value)}
+              onChange={event => {
+                setPanelQuery(event.target.value);
+                event.currentTarget.closest<HTMLElement>('.st-workspace-panel-menu-list')?.scrollTo({ top: 0 });
+              }}
             />
           </label>
           {panelGroups.length === 0 && <p role="status">一致するパネルはありません。</p>}

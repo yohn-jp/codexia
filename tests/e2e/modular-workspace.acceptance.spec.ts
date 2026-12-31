@@ -1786,31 +1786,24 @@ test('full profile exposes optional lexical search and terminology without chang
   await expect(query).toHaveValue('submerged brass archive');
   await expect(hit.locator('strong')).toHaveText('Scene Two');
 
+  const savedLayout = (await workspaceStorage(page)).raw;
   await openPanelMenu(page);
   const menuSearch = toolbar.getByRole('searchbox', { name: 'パネルを検索' });
   await menuSearch.fill('用語辞典');
   await menuSearch.press('Tab');
   await page.keyboard.press('Enter');
-  const termsPanel = page.locator('[data-workspace-panel="module:search.terms"]');
+  const termsPanel = page.locator('[data-reference-panel="module:search.terms"]');
   await expect(termsPanel).toBeVisible();
-  const selectedResearchTab = page
-    .getByRole('tablist', { name: workspaceLabels.panelTabs })
-    .getByRole('tab', { name: '用語辞典', exact: true });
-  await expect
-    .poll(() =>
-      selectedResearchTab.evaluate(element => {
-        const tab = element.getBoundingClientRect();
-        const parent = element.parentElement?.getBoundingClientRect();
-        if (!parent) return false;
-        return tab.left >= parent.left - 1 && tab.right <= parent.right + 1;
-      }),
-    )
-    .toBe(true);
+  await expect(termsPanel).toBeInViewport({ ratio: 1 });
+  await expect(termsPanel).toBeFocused();
+  expect((await workspaceStorage(page)).raw).toBe(savedLayout);
   await closePanelMenu(page);
   await expect(termsPanel).toContainText('Lantern Harbor');
   await expect(termsPanel).toContainText('Beacon Quay');
   await termsPanel.getByRole('button', { name: '用語「Beacon Quay」の参照先を開く', exact: true }).click();
+  await expect(termsPanel).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Scene Two' })).toBeVisible();
+  expect((await workspaceStorage(page)).raw).toBe(savedLayout);
 
   const outline = page.locator('[data-workspace-panel="outline"]');
   await expect(outline).toBeVisible();
