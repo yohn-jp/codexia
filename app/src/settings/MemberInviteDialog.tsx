@@ -9,6 +9,7 @@ import * as styles from './identity-management.css';
 import { CopyValue } from './McpConnectionGuide';
 import { inviteMember, type MemberList } from './member-client';
 import { useMemberDialog } from './member-dialog';
+import { isRegistered, pendingInvitations } from './member-invitation';
 import { type MemberWrite, writeMembers } from './member-write';
 
 export type InvitationProvider =
@@ -26,12 +27,6 @@ const HEADINGS: Record<Step, string> = {
   issued: '招待URLを本人に渡してください',
   unknown: '招待の発行結果を確認できません',
 };
-
-function matchingInvitations(members: MemberList, kind: Kind, value: string) {
-  return members.invitations.filter(invitation =>
-    kind === 'email' ? invitation.email === value.toLowerCase() : invitation.subject === value,
-  );
-}
 
 export function MemberInviteDialog({
   provider,
@@ -52,8 +47,10 @@ export function MemberInviteDialog({
   const [refetched, setRefetched] = useState<MemberList | null>(null);
   const flow = useMemberDialog(step, false);
   const target = value.trim();
-  const pending = matchingInvitations(members, kind, target).length > 0;
-  const member = kind === 'subject' && members.members.some(item => item.subject === target);
+  // Without the issuer, nothing on the list can be said to name this person.
+  const invited = provider.state === 'active' ? { issuer: provider.issuer, kind, value: target } : null;
+  const pending = invited !== null && pendingInvitations(members, invited).length > 0;
+  const member = invited !== null && isRegistered(members, invited);
 
   function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -210,9 +207,11 @@ export function MemberInviteDialog({
         <p role="alert">
           {refetched === null
             ? '一覧も取得できません。閉じて一覧を再取得し、招待の有無を確認してください。'
-            : matchingInvitations(refetched, kind, target).length > 0
-              ? 'この対象の未使用の招待があります。招待URLは表示できないため、一覧で取り消してから発行し直してください。'
-              : 'この対象の招待は一覧にありません。閉じてから、もう一度招待してください。'}
+            : invited === null
+              ? '招待の有無を一覧で確認してください。招待URLは表示できないため、発行されていた場合は取り消してから発行し直してください。'
+              : pendingInvitations(refetched, invited).length > 0
+                ? 'この対象の未使用の招待があります。招待URLは表示できないため、一覧で取り消してから発行し直してください。'
+                : 'この対象の招待は一覧にありません。閉じてから、もう一度招待してください。'}
         </p>
       )}
     </Modal>

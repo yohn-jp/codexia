@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
-import { authClient } from '../auth-client';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -12,6 +11,7 @@ import { type InvitationProvider, MemberInviteDialog } from './MemberInviteDialo
 import { permissionLabels } from './member-access-draft';
 import { fetchMembers, type Member, type MemberList, revokeInvitation, revokeMemberSessions, setMemberActive } from './member-client';
 import type { MemberWrite } from './member-write';
+import { currentAccountProfile } from './owner-auth-client';
 import { fetchOwnerOidc, type OwnerOidcSummary } from './owner-security-client';
 
 /** `undefined` while reading, `null` when the read failed. */
@@ -36,11 +36,6 @@ async function allWorks(): Promise<Work[]> {
     cursor = page.nextCursor ?? undefined;
   } while (cursor);
   return works;
-}
-
-async function signedInOwner(): Promise<Owner | null> {
-  const user = (await authClient.getSession()).data?.user;
-  return user ? { name: user.name, email: user.email } : null;
 }
 
 function invitationProvider(summary: OwnerOidcSummary): InvitationProvider {
@@ -122,7 +117,7 @@ export function MembersPanel({ identityHref }: { identityHref: string }) {
       summary => setProvider(invitationProvider(summary)),
       () => setProvider({ state: 'unknown' }),
     );
-    void signedInOwner().then(setOwner, () => setOwner(null));
+    void currentAccountProfile().then(setOwner, () => setOwner(null));
   }, []);
 
   // The browser returns focus to the invoker. A changed row can leave none, which is only settled once it is redrawn.
