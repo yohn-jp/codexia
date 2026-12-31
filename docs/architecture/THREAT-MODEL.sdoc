@@ -58,6 +58,7 @@ STATEMENT: >>>
 - **アプリとデータ:** Fastify admission、Better Auth、MCP、共有domain action、信頼済み任意module runtime、PostgreSQL永続化adapterから構成し、PostgreSQLを確定済みアプリ状態の単一正本とする。
 - **ホスト運用:** 配備とInfrastructure as Codeは、製品runtimeとは分離された専用の運用経路で行う。ローカルと承認済みCIの各入口は既存の配備契約に従い、共通TunnelやSSHの利用主体を認証・制限する。製品公開gateは独立してfail closedとし、Cloudflareの障害は共通の可用性リスクとして扱う。有限期限のService Tokenと連携認証で使う一時identityを区別する。Web UI、API、MCPからSSH、Ansible、OpenTofu、State DBへアクセスさせない。
 - **バックアップと独立保存:** host lock下の `backup.sh` はPostgreSQL製品DBの確定データをResticにより暗号化し、承認済み保存先へ保全する。実snapshotとrepository identity、独立host復旧を検証する。通常VMが侵害されるとRestic passwordやprovider資格を通じ過去snapshotの機密性と保存が損なわれ得る。独立復元資料・削除耐性は別の境界で保護する。旧history形式は復旧入力としない。[LINK: DOC-DEPLOYMENT-BACKUP, バックアップ]
+- **SFTP初期設定と鍵更新:** 取得した host key は Owner が独立信頼経路で照合するまで信頼せず、認証情報は承認した host key に一致する接続にだけ送る。API は公開 address だけへ接続し、固定した操作（host key の取得、authorized_keys への一行追記、専用鍵の接続検証）だけを実行する。初期認証情報は要求の処理中だけ保持し、DB・queue・file・log へ保存しない。API プロセスが侵害された場合は要求中の認証情報が漏れ得るため、専用 account の使用を推奨する。専用秘密鍵は sealed credential だけに保持する。host key の変更は fail closed とし、再照合した新しい revision で切り替える。Restic復旧passwordはVM外で保護し、喪失すると復号できない。外部保管の利用者申告を復元成功証拠にしない。
 - **公開Pages:** Repository Audit Pagesはallowlistで許可した静的成果物のみを公開する。本番運用・保護Actionsとは別境界とし、G5はモデル入力・公開元の秘密らしき値を検知する。
 
 これは設計上の信頼関係である。Cloudflare、公開ゲート、SSH、PostgreSQL、secret store、S3、独立復旧hostの実設定は別途実証する。

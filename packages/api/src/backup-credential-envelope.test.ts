@@ -4,6 +4,12 @@ import test from 'node:test';
 import { backupCredentialBinding, backupCredentialKeyId, sealBackupCredential } from './backup-credential-envelope.js';
 import { openBackupCredential, openBackupCredentialWithKeyring } from './backup-credential-worker.js';
 
+function hostKey(fill: number) {
+  const algorithm = Buffer.from('ssh-ed25519');
+  const key = Buffer.alloc(32, fill);
+  return `ssh-ed25519 ${Buffer.concat([Buffer.from([0, 0, 0, algorithm.length]), algorithm, Buffer.from([0, 0, 0, key.length]), key]).toString('base64')}`;
+}
+
 test('sealed backup credentials round trip and bind to a key ID', () => {
   const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const publicPem = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
@@ -63,7 +69,7 @@ test('SFTP credentials bind the private key and passphrase to the pinned server 
     host: 'backup.example.test',
     port: 2222,
     username: 'codexia',
-    hostKey: 'ssh-ed25519 ' + 'A'.repeat(43) + '=',
+    hostKey: hostKey(7),
     prefix: 'codexia/restic',
   };
   const binding = backupCredentialBinding(destination);
@@ -74,9 +80,7 @@ test('SFTP credentials bind the private key and passphrase to the pinned server 
   };
   const envelope = sealBackupCredential(publicPem, credential, binding);
   assert.deepEqual(openBackupCredential(privatePem, envelope, binding), credential);
-  assert.throws(() =>
-    openBackupCredential(privatePem, envelope, backupCredentialBinding({ ...destination, hostKey: 'ssh-ed25519 ' + 'B'.repeat(43) + '=' })),
-  );
+  assert.throws(() => openBackupCredential(privatePem, envelope, backupCredentialBinding({ ...destination, hostKey: hostKey(8) })));
 });
 
 test('Google Drive refresh credentials are sealed and bound to the dedicated folder revision', () => {

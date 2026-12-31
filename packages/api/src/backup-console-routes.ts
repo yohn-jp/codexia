@@ -1,16 +1,31 @@
 /// <reference lib="esnext.temporal" />
 
 import { readFileSync } from 'node:fs';
+import rateLimit from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Pool } from 'pg';
 import { z } from 'zod';
-import { BackupConsoleError, BackupConsoleStore, type BackupDestination, driveSetupDisabled } from './backup-console-store.js';
+import {
+  BackupConsoleError,
+  BackupConsoleStore,
+  type BackupDestination,
+  driveSetupDisabled,
+  sshHostKeyFingerprint,
+} from './backup-console-store.js';
 import {
   backupCredentialBinding,
   backupCredentialKeyId,
   type SealedBackupCredential,
   sealBackupCredential,
 } from './backup-credential-envelope.js';
+import {
+  generateBackupSshKey,
+  type InitialSshCredential,
+  observeSshHostKey,
+  registerBackupSshKey,
+  SftpSetupError,
+  type SshAddressResolver,
+} from './backup-sftp-setup.js';
 import type { createBetterAuthRuntime } from './better-auth.js';
 import { readCodexiaEnvironment } from './environment.js';
 import { type ContractAdmission, httpContract, httpContractLiteralHeader } from './http-contract.js';
@@ -57,7 +72,17 @@ const sftpHost = z
   .string()
   .max(253)
   .regex(/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u);
-const sftpHostKey = z.string().regex(/^ssh-(?:ed25519|rsa|ecdsa-sha2-nistp256) [A-Za-z0-9+/]{32,}={0,2}$/u);
+const sftpHostKey = z
+  .string()
+  .regex(/^ssh-(?:ed25519|rsa|ecdsa-sha2-nistp256) [A-Za-z0-9+/]{32,}={0,2}$/u)
+  .refine(value => {
+    try {
+      sshHostKeyFingerprint(value);
+      return true;
+    } catch {
+      return false;
+    }
+  });
 const s3AllowedDestination = z.strictObject({
   provider: z.literal('s3-compatible'),
   endpoint: origin,
@@ -227,6 +252,8 @@ export interface BackupConsoleOptions {
   policy: BackupPolicy;
   publicKeyPem?: string;
   closeStoreOnShutdown?: boolean;
+  /** Replaces the public-address-only SSH resolver, for an isolated test server. */
+  resolveSshAddress?: SshAddressResolver;
 }
 
 export function loadBackupConsole(): BackupConsoleOptions | undefined {
@@ -260,6 +287,7 @@ type DraftCommon = {
   retentionRequest?: BackupDestination['retentionRequest'];
   schedule?: BackupDestination['schedule'];
   resticPassword: string;
+  resticPasswordStoredExternally: true;
   confirmed?: true;
   maintenanceWindow?: BackupDestination['maintenanceWindow'];
 };
@@ -280,9 +308,11 @@ type SftpDraftBody = DraftCommon & {
   port: number;
   username: string;
   hostKey?: string;
+  hostKeyConfirmed?: true;
   credentialMode: 'sealed-sftp-key';
-  sftpPrivateKey: string;
+  sftpPrivateKey?: string;
   sftpKeyPassphrase?: string;
+  sftpKeySetup?: { initialPassword?: string; initialPrivateKey?: string; initialPrivateKeyPassphrase?: string };
 };
 type GoogleDriveDraftBody = DraftCommon & {
   provider: 'google-drive';
@@ -294,6 +324,20 @@ const reject = (status: number, code: string): never => {
   throw new BackupConsoleError(status, code);
 };
 const invalid = () => reject(422, 'BACKUP_INPUT_INVALID');
+
+const sftpStep = <T>(action: Promise<T>) =>
+  action.catch(error => {
+    if (error instanceof SftpSetupError) return reject(422, `BACKUP_SFTP_${error.failure}`);
+    throw error;
+  });
+
+/** At most one initial credential; none means the Owner registers the public key by hand. */
+function initialSshCredential(setup: NonNullable<SftpDraftBody['sftpKeySetup']>): InitialSshCredential | null {
+  const { initialPassword: password, initialPrivateKey: privateKey, initialPrivateKeyPassphrase: passphrase } = setup;
+  if ((password && privateKey) || (passphrase && !privateKey)) return invalid();
+  if (password) return { password };
+  return privateKey ? { privateKey, ...(passphrase ? { passphrase } : {}) } : null;
+}
 
 function expectedRevision(request: FastifyRequest): number {
   const value = request.headers['if-match'];
@@ -309,6 +353,9 @@ export function registerBackupConsole(
   isDraining: () => boolean,
 ) {
   server.register(async app => {
+    // Both rate-limited routes may open outbound SSH connections on behalf of the request.
+    await app.register(rateLimit, { global: false });
+    const sshRateLimit = { max: 20, timeWindow: 60_000 };
     const wire = (operationId: string) => {
       const contract = httpContract.routes.find(route => route.operationId === `backup_console_${operationId}`);
       if (contract?.admission.kind !== 'backup' || contract.admission.reauth === undefined) {
@@ -321,11 +368,13 @@ export function registerBackupConsole(
       const failure =
         error instanceof BackupConsoleError
           ? error
-          : status === 413 || status === 415
-            ? new BackupConsoleError(status, 'BACKUP_INPUT_INVALID')
-            : status === 400
-              ? new BackupConsoleError(422, 'BACKUP_INPUT_INVALID')
-              : new BackupConsoleError(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
+          : status === 429
+            ? new BackupConsoleError(status, 'BACKUP_RATE_LIMITED')
+            : status === 413 || status === 415
+              ? new BackupConsoleError(status, 'BACKUP_INPUT_INVALID')
+              : status === 400
+                ? new BackupConsoleError(422, 'BACKUP_INPUT_INVALID')
+                : new BackupConsoleError(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
       void reply.code(failure.status).send({ error: failure.code, code: failure.code });
     });
     app.addHook('onRequest', async (request, reply) => {
@@ -358,9 +407,15 @@ export function registerBackupConsole(
         ownerManagedDestinations: configuration().policy.ownerManagedDestinations === true,
       });
     });
-    app.put<{ Body: DraftBody }>(`${path}/config/draft`, { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
+    const draftRoute = wire('config_draft_put');
+    const draftOptions = { ...draftRoute, config: { ...draftRoute.config, rateLimit: sshRateLimit }, bodyLimit: 16_384 };
+    app.put<{ Body: DraftBody }>(`${path}/config/draft`, draftOptions, async (request, reply) => {
       const expected = expectedRevision(request);
-      if (request.validationError) return invalid();
+      // The contract requires the confirmation; its absence keeps a distinct, actionable code.
+      if (request.validationError)
+        return (request.body as { resticPasswordStoredExternally?: unknown } | null)?.resticPasswordStoredExternally === true
+          ? invalid()
+          : reject(422, 'BACKUP_RECOVERY_PASSWORD_CONFIRMATION_REQUIRED');
       if (request.body.provider === 'google-drive') return reject(409, driveSetupDisabled);
       let freshlyAuthorized = false;
       const authorizeCredentialChange = async () => {
@@ -381,7 +436,20 @@ export function registerBackupConsole(
       let destination: BackupDestination;
       let credential: Parameters<typeof sealBackupCredential>[1];
       if (draft.provider === 'sftp') {
-        const { provider, resticPassword, schedule, sftpPrivateKey, sftpKeyPassphrase, hostKey, ...fields } = draft;
+        const {
+          provider,
+          resticPassword,
+          resticPasswordStoredExternally,
+          hostKeyConfirmed,
+          schedule,
+          sftpPrivateKey,
+          sftpKeyPassphrase,
+          sftpKeySetup,
+          hostKey,
+          ...fields
+        } = draft;
+        if (Boolean(sftpPrivateKey) === Boolean(sftpKeySetup) || (sftpKeySetup && (!ownerManaged || sftpKeyPassphrase))) return invalid();
+        if (ownerManaged && hostKeyConfirmed !== true) return reject(422, 'BACKUP_SFTP_HOST_KEY_CONFIRMATION_REQUIRED');
         const matchingRule = configuration().policy.destinations.find(
           (rule): rule is Extract<BackupPolicy['destinations'][number], { provider: 'sftp' }> =>
             rule.provider === 'sftp' &&
@@ -394,16 +462,41 @@ export function registerBackupConsole(
         if (!approvedKey || !sftpHostKey.safeParse(approvedKey).success) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
         destination = {
           ...fields,
+          resticPasswordStoredExternally,
           provider,
           hostKey: approvedKey,
           schedule: schedule ?? 'disabled',
         };
-        credential = { sftpPrivateKey, ...(sftpKeyPassphrase ? { sftpKeyPassphrase } : {}), resticPassword };
+        if (sftpKeySetup) {
+          const initialCredential = initialSshCredential(sftpKeySetup);
+          // Refuse a stale revision or a disallowed destination before anything changes on the server.
+          if ((await store().config()).revision !== expected) return reject(412, 'BACKUP_REVISION_CHANGED');
+          if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
+          const key = generateBackupSshKey();
+          if (initialCredential)
+            await sftpStep(
+              registerBackupSshKey({ ...fields, hostKey: approvedKey }, initialCredential, key, configuration().resolveSshAddress),
+            );
+          destination.publicKey = key.publicKey;
+          credential = { sftpPrivateKey: key.privateKey, resticPassword };
+        } else {
+          credential = { sftpPrivateKey: sftpPrivateKey ?? '', ...(sftpKeyPassphrase ? { sftpKeyPassphrase } : {}), resticPassword };
+        }
       } else {
-        const { accessKeyId, secretAccessKey, sessionToken, resticPassword, endpoint, region: inputRegion, ...fields } = draft;
+        const {
+          accessKeyId,
+          secretAccessKey,
+          sessionToken,
+          resticPassword,
+          resticPasswordStoredExternally,
+          endpoint,
+          region: inputRegion,
+          ...fields
+        } = draft;
         const destinationRegion = inputRegion ?? 'us-east-1';
         destination = {
           ...fields,
+          resticPasswordStoredExternally,
           region: destinationRegion,
           endpoint: endpoint ?? invalid(),
           addressing: 'path-style',
@@ -430,6 +523,18 @@ export function registerBackupConsole(
         ownerManagedDestinations: configuration().policy.ownerManagedDestinations === true,
       });
     });
+    const hostKeyRoute = wire('sftp_host_key_post');
+    app.post<{ Body: { host: string; port: number } }>(
+      `${path}/config/sftp/host-key`,
+      { ...hostKeyRoute, config: { ...hostKeyRoute.config, rateLimit: sshRateLimit }, bodyLimit: 4096 },
+      async request => {
+        if (request.validationError) return invalid();
+        // Only an Owner-managed installation chooses its own server; a fixed policy already pins the key.
+        if (!configuration().policy.ownerManagedDestinations) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
+        const hostKey = await sftpStep(observeSshHostKey(request.body, configuration().resolveSshAddress));
+        return { hostKey, hostKeyFingerprint: sshHostKeyFingerprint(hostKey) };
+      },
+    );
     // New Google Drive backup authorizations are not issued (#2508); existing Drive settings keep running.
     for (const [leaf, operationId] of [
       ['google/device', 'google_device_post'],

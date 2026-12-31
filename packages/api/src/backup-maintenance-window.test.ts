@@ -28,6 +28,12 @@ function assertInterval(timeZone: string, day: number, start: string, open: stri
   }
 }
 
+function hostKey(fill: number) {
+  const algorithm = Buffer.from('ssh-ed25519');
+  const key = Buffer.alloc(32, fill);
+  return `ssh-ed25519 ${Buffer.concat([Buffer.from([0, 0, 0, algorithm.length]), algorithm, Buffer.from([0, 0, 0, key.length]), key]).toString('base64')}`;
+}
+
 test('maintenance windows last their duration in elapsed time', () => {
   assertInterval('UTC', 0, '01:30', '2026-11-01T01:30:00Z', '2026-11-01T02:30:00Z');
   assertInterval('Asia/Tokyo', 0, '02:00', '2026-10-31T17:00:00Z', '2026-10-31T18:00:00Z');
@@ -43,8 +49,8 @@ test('a skipped start time moves forward by the length of the gap', () => {
 });
 
 test('SFTP destinations require the policy host key, account, port and prefix', () => {
-  const hostKey = 'ssh-ed25519 ' + 'A'.repeat(43) + '=';
-  const otherHostKey = 'ssh-ed25519 ' + 'B'.repeat(43) + '=';
+  const pinnedHostKey = hostKey(7);
+  const otherHostKey = hostKey(8);
   const policy = backupPolicySchema.parse({
     destinations: [
       {
@@ -52,7 +58,7 @@ test('SFTP destinations require the policy host key, account, port and prefix', 
         host: 'backup.example.test',
         port: 2222,
         username: 'codexia',
-        hostKey,
+        hostKey: pinnedHostKey,
         prefix: 'codexia/restic',
         credentialModes: ['sealed-sftp-key'],
       },
@@ -63,7 +69,7 @@ test('SFTP destinations require the policy host key, account, port and prefix', 
     host: 'backup.example.test',
     port: 2222,
     username: 'codexia',
-    hostKey,
+    hostKey: pinnedHostKey,
     prefix: 'codexia/restic/repository',
     credentialMode: 'sealed-sftp-key',
     offVmPolicy: 'required',
@@ -73,4 +79,19 @@ test('SFTP destinations require the policy host key, account, port and prefix', 
   assert.equal(allowedBackupDestination({ ...destination, hostKey: otherHostKey }, policy), false);
   assert.equal(allowedBackupDestination({ ...destination, port: 22 }, policy), false);
   assert.equal(allowedBackupDestination({ ...destination, prefix: 'outside' }, policy), false);
+  assert.throws(() =>
+    backupPolicySchema.parse({
+      destinations: [
+        {
+          provider: 'sftp',
+          host: 'backup.example.test',
+          port: 2222,
+          username: 'codexia',
+          hostKey: `ssh-rsa ${pinnedHostKey.split(' ')[1]}`,
+          prefix: 'codexia/restic',
+          credentialModes: ['sealed-sftp-key'],
+        },
+      ],
+    }),
+  );
 });

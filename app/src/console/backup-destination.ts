@@ -38,15 +38,62 @@ export function readText(data: FormData, key: string) {
   return typeof value === 'string' ? value : '';
 }
 
+/** Returns an OpenSSH SHA256 fingerprint for a public-key line before it is submitted. */
+export async function fingerprintSshHostKey(value: string): Promise<string | null> {
+  const parts = value.trim().split(/\s+/u);
+  if (parts.length !== 2 || !/^ssh-(?:ed25519|rsa|ecdsa-sha2-nistp256)$/u.test(parts[0] ?? '')) return null;
+  const encoded = parts[1] ?? '';
+  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded)) return null;
+  let bytes: Uint8Array;
+  try {
+    const decoded = atob(encoded);
+    bytes = Uint8Array.from(decoded, character => character.charCodeAt(0));
+  } catch {
+    return null;
+  }
+  if (btoa(String.fromCharCode(...bytes)).replace(/=+$/u, '') !== encoded.replace(/=+$/u, '') || bytes.length < 4) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const algorithmLength = view.getUint32(0);
+  if (algorithmLength === 0 || algorithmLength > 64 || algorithmLength + 4 > bytes.length) return null;
+  const algorithm = new TextDecoder().decode(bytes.subarray(4, 4 + algorithmLength));
+  if (algorithm !== parts[0]) return null;
+  const digestInput = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(digestInput).set(bytes);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', digestInput));
+  return `SHA256:${btoa(String.fromCharCode(...digest)).replace(/=+$/u, '')}`;
+}
+
+/** Either the Owner's own dedicated key, or a request to generate one with at most one initial credential. */
+function readSftpKey(data: FormData) {
+  const mode = readText(data, 'sftpKeyMode');
+  if (mode === 'password') return { sftpKeySetup: { initialPassword: readText(data, 'initialPassword') } };
+  if (mode === 'manual') return { sftpKeySetup: {} };
+  if (mode === 'privateKey') {
+    const passphrase = readText(data, 'initialPrivateKeyPassphrase');
+    return {
+      sftpKeySetup: {
+        initialPrivateKey: readText(data, 'initialPrivateKey'),
+        ...(passphrase ? { initialPrivateKeyPassphrase: passphrase } : {}),
+      },
+    };
+  }
+  const passphrase = readText(data, 'sftpKeyPassphrase');
+  return { sftpPrivateKey: readText(data, 'sftpPrivateKey'), ...(passphrase ? { sftpKeyPassphrase: passphrase } : {}) };
+}
+
 /** Builds the request for the selected provider only; no other provider's field can reach the payload. */
-export function readDraft(data: FormData): BackupDraftInput | null {
+export function readDraft(data: FormData, ownerManagedDestinations = true): BackupDraftInput | null {
   const days = readText(data, 'days');
   const generations = readText(data, 'generations');
   const provider = readText(data, 'provider');
   const credentialMode = readText(data, 'credentialMode');
   const offVmPolicy = readText(data, 'offVmPolicy');
   const schedule = readText(data, 'schedule');
-  if ((offVmPolicy !== 'required' && offVmPolicy !== 'secondary') || (schedule !== 'disabled' && schedule !== 'maintenance-window')) {
+  if (
+    !data.has('resticPasswordStoredExternally') ||
+    (offVmPolicy !== 'required' && offVmPolicy !== 'secondary') ||
+    (schedule !== 'disabled' && schedule !== 'maintenance-window')
+  ) {
     return null;
   }
   const windowId = readText(data, 'maintenanceWindowId');
@@ -55,6 +102,7 @@ export function readDraft(data: FormData): BackupDraftInput | null {
     offVmPolicy,
     schedule,
     resticPassword: readText(data, 'resticPassword'),
+    resticPasswordStoredExternally: true,
     ...(data.get('destinationConfirmed') ? { confirmed: true as const } : {}),
     ...(windowId
       ? {
@@ -73,8 +121,8 @@ export function readDraft(data: FormData): BackupDraftInput | null {
   } as const;
   if (provider === 'sftp') {
     const port = Number(readText(data, 'port'));
-    const sftpKeyPassphrase = readText(data, 'sftpKeyPassphrase');
     if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+    if (ownerManagedDestinations && !data.has('hostKeyConfirmed')) return null;
     return {
       ...common,
       provider,
@@ -82,9 +130,9 @@ export function readDraft(data: FormData): BackupDraftInput | null {
       port,
       username: readText(data, 'username').trim(),
       ...(readText(data, 'hostKey') ? { hostKey: readText(data, 'hostKey').trim() } : {}),
+      ...(ownerManagedDestinations ? { hostKeyConfirmed: true as const } : {}),
       credentialMode: 'sealed-sftp-key',
-      sftpPrivateKey: readText(data, 'sftpPrivateKey'),
-      ...(sftpKeyPassphrase ? { sftpKeyPassphrase } : {}),
+      ...readSftpKey(data),
     };
   }
   if (provider !== 's3-compatible' || (credentialMode !== 'operator-role' && credentialMode !== 'sealed-access-key')) {
@@ -107,11 +155,24 @@ export function readDraft(data: FormData): BackupDraftInput | null {
   };
 }
 
-const secretFields = ['accessKeyId', 'secretAccessKey', 'sessionToken', 'sftpPrivateKey', 'sftpKeyPassphrase', 'resticPassword'];
+const secretFields = [
+  'accessKeyId',
+  'secretAccessKey',
+  'sessionToken',
+  'sftpPrivateKey',
+  'sftpKeyPassphrase',
+  'initialPassword',
+  'initialPrivateKey',
+  'initialPrivateKeyPassphrase',
+  'resticPassword',
+];
 
 export function clearSecretInputs(form: HTMLFormElement) {
   for (const name of secretFields) {
     const input = form.elements.namedItem(name);
     if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) input.value = '';
   }
+  // A cleared recovery password has to be entered and confirmed again.
+  const stored = form.elements.namedItem('resticPasswordStoredExternally');
+  if (stored instanceof HTMLInputElement) stored.checked = false;
 }

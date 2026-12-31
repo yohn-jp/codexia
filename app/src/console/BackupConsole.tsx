@@ -4,6 +4,7 @@ import { BackupSetupDialog, type BackupSetupStart } from './BackupSetupDialog';
 import { useBackupRead } from './backup-actions';
 import { type BackupRun, backupConsoleClient, backupId } from './backup-client';
 import * as styles from './backup-console.css';
+import { providerLabels, repositoryPath } from './backup-destination';
 import {
   BackupDetails,
   BackupFeedback,
@@ -185,7 +186,15 @@ const missingConditions: Readonly<Record<string, string>> = {
 };
 
 function BackupRecovery({ onReauthenticate }: { onReauthenticate: () => void }) {
-  const { read, refresh } = useBackupRead(backupConsoleClient.recovery);
+  const load = useCallback(async (signal: AbortSignal) => {
+    const [recovery, status, config] = await Promise.all([
+      backupConsoleClient.recovery(signal),
+      backupConsoleClient.status(undefined, signal),
+      backupConsoleClient.config(signal),
+    ]);
+    return { recovery, status, config };
+  }, []);
+  const { read, refresh } = useBackupRead(load);
   return (
     <>
       <h2>復旧の証拠</h2>
@@ -200,32 +209,63 @@ function BackupRecovery({ onReauthenticate }: { onReauthenticate: () => void }) 
           items={[
             [
               '復元試験',
-              read.value.status === 'DRILL_PASSED'
+              read.value.recovery.status === 'DRILL_PASSED'
                 ? '最新の保全点で合格'
-                : read.value.status === 'stale'
+                : read.value.recovery.status === 'stale'
                   ? '以前の保全点の記録。最新の保全点は未確認'
-                  : read.value.status === 'partial'
+                  : read.value.recovery.status === 'partial'
                     ? '確認が一部未完了'
                     : '未確認',
             ],
             [
               '最新の遠隔保全',
-              read.value.lastVerifiedOffVmBackup === 'unknown' ? '未確認' : backupValue(read.value.lastVerifiedOffVmBackup.runId),
+              read.value.recovery.lastVerifiedOffVmBackup === 'unknown'
+                ? '未確認'
+                : backupValue(read.value.recovery.lastVerifiedOffVmBackup.runId),
             ],
-            ...(read.value.restoreDrill === 'unknown'
+            [
+              '最新の検証済み Restic repository ID',
+              read.value.status.lastVerifiedOffVmBackup === 'unknown'
+                ? '未確認'
+                : backupValue(read.value.status.lastVerifiedOffVmBackup.offVmConfirmation?.repositoryId ?? '未確認'),
+            ],
+            [
+              'Restic復旧パスワードのVM外保管',
+              read.value.config.active?.resticPasswordStoredExternally === true ? '利用者が保管を確認' : '未確認',
+            ],
+            ...(read.value.config.active
+              ? ([
+                  [
+                    '保存先',
+                    `${providerLabels[read.value.config.active.provider]} · ${backupValue(
+                      repositoryPath(read.value.config.active.provider, read.value.config.active),
+                    )}`,
+                  ],
+                  ...(read.value.config.active.provider === 'sftp'
+                    ? ([
+                        [
+                          'SFTP 接続先',
+                          `${read.value.config.active.username}@${read.value.config.active.host}:${read.value.config.active.port}`,
+                        ],
+                        ['SSH host-key fingerprint', read.value.config.active.hostKeyFingerprint ?? '未確認'],
+                      ] as const)
+                    : []),
+                ] as const)
+              : []),
+            ...(read.value.recovery.restoreDrill === 'unknown'
               ? []
               : ([
-                  ['試験対象の実行 ID', backupValue(read.value.restoreDrill.runId)],
-                  ['試験日時', backupTime(read.value.restoreDrill.observedAt)],
-                  ['マニフェスト SHA-256', backupValue(read.value.restoreDrill.manifestSha256)],
-                  ['復元証拠の SHA-256', backupValue(read.value.restoreDrill.receiptSha256)],
+                  ['試験対象の実行 ID', backupValue(read.value.recovery.restoreDrill.runId)],
+                  ['試験日時', backupTime(read.value.recovery.restoreDrill.observedAt)],
+                  ['マニフェスト SHA-256', backupValue(read.value.recovery.restoreDrill.manifestSha256)],
+                  ['復元証拠の SHA-256', backupValue(read.value.recovery.restoreDrill.receiptSha256)],
                 ] as const)),
-            ...(read.value.missingConditions.length
+            ...(read.value.recovery.missingConditions.length
               ? ([
                   [
                     '不足している確認',
                     <ul key="conditions">
-                      {read.value.missingConditions.map(condition => (
+                      {read.value.recovery.missingConditions.map(condition => (
                         <li key={condition}>
                           {Object.hasOwn(missingConditions, condition) ? missingConditions[condition] : '運用担当者による確認'}
                         </li>
@@ -237,6 +277,11 @@ function BackupRecovery({ onReauthenticate }: { onReauthenticate: () => void }) 
           ]}
         />
       )}
+      <p className={styles.hint}>
+        独立復元には保存先への資格情報、repository ID の照合、SFTPでは独立経路で確認した host key、Restic 復旧パスワードが必要です。SFTP
+        鍵は保存先の管理権限が残っていれば再発行できますが、復旧パスワードはVM外の保管先から回収してください。VM
+        を失った場合は保護された運用環境から標準 Restic で復元してください。復旧パスワードの保管申告は復元成功を示しません。
+      </p>
       <p className={styles.hint}>本番の復元は、復旧担当者が承認を受けて実施します。</p>
       <a
         className={`codexia-console__link ${consoleStyles.link}`}
