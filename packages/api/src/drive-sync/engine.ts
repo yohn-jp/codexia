@@ -62,15 +62,13 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
 
   async function activeConnection() {
     const connection = await store.connection();
-    if (!connection || connection.status !== 'active')
+    if (connection?.status !== 'active')
       throw new DriveSyncError(409, 'DRIVE_SYNC_NOT_CONNECTED', 'Google Drive is not connected');
     return { connection, client: clientFor(connection) };
   }
 
   const readRevision = (row: Pick<FileRow, 'projectId' | 'documentId'>, revisionId: string) =>
-    persistence.read(reader =>
-      reader.getRevision(row.projectId as ProjectId, row.documentId as DocumentId, revisionId as RevisionId),
-    );
+    persistence.read(reader => reader.getRevision(row.projectId as ProjectId, row.documentId as DocumentId, revisionId as RevisionId));
 
   async function withdrawProposal(candidate: CandidateRow, actorId: string) {
     if (!candidate.changeSetId) return;
@@ -94,13 +92,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
   }
 
   /** Commit reviewed text through the Core writer and record which side still has to follow. */
-  async function commitCandidate(
-    row: FileRow,
-    candidate: CandidateRow,
-    markdown: string,
-    expected: DocumentRevision,
-    actorId: string,
-  ) {
+  async function commitCandidate(row: FileRow, candidate: CandidateRow, markdown: string, expected: DocumentRevision, actorId: string) {
     const remote: RemoteState = {
       version: candidate.remoteVersion,
       sha256: candidate.sha256,
@@ -411,7 +403,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     async run(): Promise<void> {
       await store.exclusively(async () => {
         const connection = await store.connection();
-        if (!connection || connection.status !== 'active' || (connection.retryAt?.getTime() ?? 0) > now()) return;
+        if (connection?.status !== 'active' || (connection.retryAt?.getTime() ?? 0) > now()) return;
         const works = (await store.works()).filter(work => !work.paused);
         if (works.length === 0) return;
         try {
@@ -435,8 +427,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       // The cursor is taken before any upload so that edits made during the first upload are not missed.
       if (!connection.changesCursor) await store.saveCursor(await client.getStartPageToken());
       const folder = await client.createFolder(`Codexia - ${project.title}`.slice(0, 100), { codexiaProjectId: projectId });
-      if (connection.conditionalUpdate === 'unknown')
-        await store.saveCapability(await provider.probeConditionalUpdate(client, folder.id));
+      if (connection.conditionalUpdate === 'unknown') await store.saveCapability(await provider.probeConditionalUpdate(client, folder.id));
       await store.insertWork(projectId, folder.id, folder.name, autoApply);
       await store.requestRun();
     },

@@ -137,8 +137,7 @@ const sql = Object.fromEntries(
 );
 
 export function createDriveSyncStore(pool: Pool) {
-  const rows = async <T>(name: string, values: unknown[] = []): Promise<T[]> =>
-    (await pool.query(sql[name] as string, values)).rows as T[];
+  const rows = async <T>(name: string, values: unknown[] = []): Promise<T[]> => (await pool.query(sql[name] as string, values)).rows as T[];
   const changed = async (name: string, values: unknown[] = []): Promise<boolean> =>
     ((await pool.query(sql[name] as string, values)).rowCount ?? 0) > 0;
   const one = async <T>(name: string, values: unknown[] = []): Promise<T | undefined> => (await rows<T>(name, values))[0];

@@ -12,10 +12,10 @@ import Fastify, { type FastifyError, type FastifyInstance, type HTTPMethods } fr
 import type { Pool } from 'pg';
 import { WebSocketServer } from 'ws';
 import { verifyAuthSchema } from './auth-schema.js';
-import { createDriveSyncHandlers, type DriveSyncService } from './drive-sync/routes.js';
-import { createDriveSyncService } from './drive-sync/service.js';
 import { type BackupConsoleOptions, loadBackupConsole, registerBackupConsole } from './backup-console-routes.js';
 import type { createBetterAuthRuntime } from './better-auth.js';
+import { createDriveSyncHandlers, type DriveSyncService } from './drive-sync/routes.js';
+import { createDriveSyncService } from './drive-sync/service.js';
 import { readCodexiaEnvironment } from './environment.js';
 import { type EventStreamClock, EventStreams } from './event-streams.js';
 import { httpContract, httpContractSchemaController } from './http-contract.js';

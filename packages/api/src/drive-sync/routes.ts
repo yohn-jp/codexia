@@ -1,4 +1,4 @@
-import type { Persistence, ProjectId, RevisionId, DocumentId } from '@codexia/persistence-contracts';
+import type { DocumentId, Persistence, ProjectId, RevisionId } from '@codexia/persistence-contracts';
 import type { createBetterAuthRuntime } from '../better-auth.js';
 import type { Handler } from '../server/handler-context.js';
 import { DriveError, type DriveProvider } from './drive-client.js';
@@ -212,8 +212,7 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
       context.json(204, undefined);
     }),
     drive_sync_run_post: handle(async (service, context) => {
-      if (!(await service.store.work(project(context))))
-        return context.reject(404, 'DRIVE_SYNC_NOT_LINKED', 'The work is not linked');
+      if (!(await service.store.work(project(context)))) return context.reject(404, 'DRIVE_SYNC_NOT_LINKED', 'The work is not linked');
       await service.store.retryFiles(project(context));
       await service.store.requestRun();
       background(service.engine.rescan(project(context)).then(() => service.engine.run()));

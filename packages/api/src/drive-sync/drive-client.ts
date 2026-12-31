@@ -84,12 +84,7 @@ export interface DriveClient {
   updateMarkdownFile(fileId: string, markdown: string, validator: string | undefined): Promise<DriveUpdateResult>;
   getStartPageToken(): Promise<string>;
   listChanges(pageToken: string): Promise<DriveChangePage>;
-  watchChanges(input: {
-    pageToken: string;
-    channelId: string;
-    token: string;
-    address: string;
-  }): Promise<DriveChannel>;
+  watchChanges(input: { pageToken: string; channelId: string; token: string; address: string }): Promise<DriveChannel>;
   stopChannel(channel: Pick<DriveChannel, 'channelId' | 'resourceId'>): Promise<void>;
 }
 
