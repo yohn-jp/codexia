@@ -104,7 +104,13 @@
   when: codexia_rootless_podman is not defined
 
 - name: Verify the current database image, storage, network and admin secret identity
-  ansible.builtin.include_tasks: verify-base-db-container.yml
+  ansible.builtin.command:
+    argv: [node, --input-type=module, '-']
+    stdin: "{{ lookup('ansible.builtin.file', repo_root + '/scripts/deployment/host/db-container.mjs', rstrip=false) }}"
+  environment:
+    HOME: "{{ home }}"
+    CODEXIA_DB_IMAGE: "{{ codexia_db_image }}"
+  changed_when: false
 
 - name: Read protected Better Auth inputs into no-log task memory
   when: not (codexia_managed_bootstrap_secrets | default(false))

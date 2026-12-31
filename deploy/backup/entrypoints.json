@@ -1,0 +1,15 @@
+{
+  "commands": {
+    "codexia-backup": "backup.sh",
+    "codexia-backup-runner": "backup-runner.sh",
+    "codexia-backup-control": "backup-control.sh"
+  },
+  "executorUnit": "codexia-backup-executor.service",
+  "oneshotUnits": [
+    "codexia-backup-run@.service",
+    "codexia-backup-recover.service",
+    "codexia-backup-deploy@.service",
+    "codexia-backup-probe@.service",
+    "codexia-backup-scheduled@.service"
+  ]
+}

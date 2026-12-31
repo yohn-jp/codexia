@@ -91,7 +91,6 @@ async function main(stage, env) {
     'Reverified backend certificate differs from the verified deployment handoff',
   );
   const { host, hostPinSha256, authSchemaQuery } = await readLifecycleHost({
-    inventory: join(env.RUNNER_TEMP, 'codexia-first-activation-inventory.yml'),
     targetHost: env.CODEXIA_PREFLIGHT_TARGET_HOST,
     recovery,
     adoption,

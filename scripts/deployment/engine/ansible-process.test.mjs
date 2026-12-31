@@ -6,7 +6,6 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AnsibleFailure, runAnsibleProcess, summarizeAnsibleOutput, targetEnvironment } from './ansible-process.mjs';
-import { observeLifecycleHost } from './host-observation.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const hasAnsible = spawnSync('ansible-playbook', ['--version'], { stdio: 'ignore' }).status === 0;
@@ -42,7 +41,7 @@ test('the parser reads the multi-line fatal block, the failing task, the asserti
     '',
     'TASK [Require a single pinned target] ***',
     '[ERROR]: Task failed: Action failed: Assertion failed',
-    'Origin: /srv/codexia/deploy/ansible/preflight-observe.yml:26:7',
+    'Origin: /srv/codexia/deploy/ansible/site.yml:26:7',
     '',
     'fatal: [node]: FAILED! => {',
     '    "assertion": "codexia_image_repository | length > 0",',
@@ -58,7 +57,7 @@ test('the parser reads the multi-line fatal block, the failing task, the asserti
   assert.equal(summary.task, 'Require a single pinned target');
   assert.equal(summary.message, 'Assertion failed');
   assert.equal(summary.assertion, 'codexia_image_repository | length > 0');
-  assert.equal(summary.origin, 'deploy/ansible/preflight-observe.yml:26');
+  assert.equal(summary.origin, 'deploy/ansible/site.yml:26');
   assert.equal(summary.changed, 'NONE_REPORTED');
   assert.equal(summary.warnings, 1);
 });
@@ -265,83 +264,35 @@ function stopTestProcess(pid) {
   }
 }
 
-test(
-  'real ansible-playbook: without the target environment the first assertion fails and is reported with its task and condition',
-  real,
-  async () => {
-    const dir = scratch();
-    try {
-      const inventory = inventoryOf(dir);
-      const vars = path.join(dir, 'vars.json');
-      fs.writeFileSync(
-        vars,
-        JSON.stringify({
-          codexia_preflight_observation_file: path.join(dir, 'o.json'),
-          codexia_preflight_auth_schema_query: 'select 1',
-          codexia_preflight_system_units: {},
-          codexia_preflight_quadlets: {},
-        }),
-      );
-      await assert.rejects(
-        runAnsibleProcess({
-          label: 'observation',
-          program: 'ansible-playbook',
-          cwd: root,
-          env: closed,
-          readOnly: true,
-          args: ['-i', inventory, 'deploy/ansible/preflight-observe.yml', '--extra-vars', `@${vars}`],
-        }),
-        error => {
-          assert.equal(error.diagnostic.task, 'Require a single pinned target and controller output');
-          assert.equal(error.diagnostic.assertion, 'codexia_image_repository | length > 0');
-          assert.equal(error.diagnostic.exitCode, 2);
-          return true;
-        },
-      );
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  },
-);
-
-test(
-  'real ansible-playbook: the lifecycle observation passes the target assertion with only the explicit target (a closed environment)',
-  real,
-  async () => {
-    const dir = scratch();
-    fs.chmodSync(dir, 0o700);
-    try {
-      const inventory = inventoryOf(dir);
-      let failure = null;
-      try {
-        await observeLifecycleHost({
-          context: target,
-          inventory,
-          targetHost: 'localhost',
-          pin: 'p',
-          scratchRoot: dir,
-          authSchemaQuery: 'select 1',
-          environment: closed,
-        });
-      } catch (error) {
-        failure = error;
-      }
-      // On a supported VM the observation succeeds; elsewhere it stops later, at the host check, never at the target identity.
-      if (failure) {
-        assert.equal(failure.diagnostic?.label, 'observation');
-        assert.notEqual(failure.diagnostic?.task, 'Require a single pinned target and controller output', failure.message);
-        assert.equal(failure.diagnostic.readOnly, true);
-      }
-      assert.deepEqual(
-        fs.readdirSync(dir).filter(name => name.startsWith('codexia-lifecycle-')),
-        [],
-        'the scratch is removed on success and failure',
-      );
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  },
-);
+test('real ansible-playbook: a failed assertion is reported with its task, condition and exit status', real, async () => {
+  const dir = scratch();
+  try {
+    const inventory = inventoryOf(dir);
+    const playbook = path.join(dir, 'p.yml');
+    fs.writeFileSync(
+      playbook,
+      [
+        '- hosts: codexia',
+        '  gather_facts: false',
+        '  tasks:',
+        '    - name: Require an approved value',
+        '      ansible.builtin.assert: { that: [codexia_target_owner_id == 0] }',
+        '',
+      ].join('\n'),
+    );
+    await assert.rejects(
+      runAnsibleProcess({ label: 'stage host', program: 'ansible-playbook', cwd: root, env: closed, args: ['-i', inventory, playbook] }),
+      error => {
+        assert.equal(error.diagnostic.task, 'Require an approved value');
+        assert.equal(error.diagnostic.assertion, 'codexia_target_owner_id == 0');
+        assert.equal(error.diagnostic.exitCode, 2);
+        return true;
+      },
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('real ansible-playbook: a censored task, a stdout reason and stderr warnings are told apart in one run', real, async () => {
   const dir = scratch();

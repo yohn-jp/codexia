@@ -588,7 +588,7 @@ describe('Ansible stage contract', () => {
       .map(rule => /^codexia_stage\s+in\s+(\[[\s\S]*\])$/u.exec(rule.trim()))
       .find(Boolean);
     assert.ok(guard, 'site.yml must admit an explicit set of deployment stages');
-    const accepted = parse(guard[1]).filter(stage => stage !== 'deploy-lifecycle-fixture');
+    const accepted = parse(guard[1]);
     assert.deepEqual([...SITE_STAGES].sort(), accepted.sort());
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxst-'));
     fs.chmodSync(dir, 0o700);

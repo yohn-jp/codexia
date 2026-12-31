@@ -79,7 +79,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_access_only_needs_connection(self):
         target, values, runtime = self.prepare()
-        self.assertEqual(runtime["codexia_stage"], "inspect")
+        self.assertNotIn("codexia_stage", runtime)
         self.assertEqual(sorted(f.name for f in target.iterdir()), ["inventory.yml", "runtime-vars.json"])
         self.assertNotIn("codexia_secrets_approved", values)
 

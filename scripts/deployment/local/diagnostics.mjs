@@ -109,6 +109,7 @@ const STAGE_NAMES = {
   'stage connector': 'connector配置',
   'stage bootstrap': '登録用基盤の準備',
   'stage deploy': 'Backend配備',
+  'schema plan': 'DB schema計画（読み取り専用）',
   'prepare-owner-activation.yml': 'Owner有効化の準備',
   'follow-backup-release.yml': 'backup実行主体の追従',
 };
@@ -145,11 +146,13 @@ export function describeFailure(error) {
     };
   }
   const stage = STAGE_NAMES[failure.label] ?? failure.label;
+  // The target programs run on Node; the converging stages are still Ansible playbooks.
+  const node = failure.program === 'node';
   const lines = [`工程: ${stage}`];
   let next;
   if (failure.kind === 'start') {
-    lines.push(`起動失敗: ansible-playbook を起動できない (${failure.message ?? 'unknown'})`);
-    next = 'ansible-core の導入と PATH を確認する（doctor）。VM は変更していない';
+    lines.push(`起動失敗: ${node ? '対象VMのプログラム' : 'ansible-playbook'} を起動できない (${failure.message ?? 'unknown'})`);
+    next = `${node ? 'Node の導入と実行権限' : 'ansible-core の導入と PATH'} を確認する（doctor）。VM は変更していない`;
   } else if (failure.kind === 'timeout') {
     lines.push(`時間切れ: ${Math.round((failure.timeoutMs ?? 0) / 1000)} 秒で打ち切った（SIGTERM）`);
     if (failure.task) lines.push(`最後に開始した task: ${redactText(failure.task, 160)}`);
@@ -162,7 +165,7 @@ export function describeFailure(error) {
       lines.push(`理由: task 出力は no_log により秘匿${failure.origin ? `。task の定義: ${redactText(failure.origin, 120)}` : ''}`);
     else if (failure.message)
       lines.push(`理由: ${redactText(failure.message, 240)}${failure.assertion ? `（条件 ${redactText(failure.assertion, 120)}）` : ''}`);
-    else lines.push('理由: Ansible が理由を出力しなかった');
+    else lines.push(`理由: ${node ? '対象VMのプログラム' : 'Ansible '}が理由を出力しなかった`);
     if (failure.failures?.length > 1)
       lines.push(
         `他の失敗 task: ${failure.failures

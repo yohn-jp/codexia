@@ -102,18 +102,13 @@ assert.match(
   'the live database must use an immutable official PostgreSQL 18 image',
 );
 const dbBaseRuntime = await read('deploy/ansible/base-runtime.yml');
-const dbVerifier = await read('deploy/ansible/verify-base-db-container.yml');
+const dbVerifier = await read('scripts/deployment/host/db-container.mjs');
 assert.match(dbBaseRuntime, /codexia_db_image_valid \| bool/u);
-assert.match(dbVerifier, /codexia_db_image_valid \| bool/u);
-assert.match(
-  dbVerifier,
-  /base_runtime_db_container\.image in \[\s*codexia_db_image,\s*codexia_db_image \| regex_replace\(':\[\^@\]\+@', '@'\)\s*\]/u,
-  'database container verification must consume only canonical tagged/untagged image identities',
-);
+assert.match(dbVerifier, /databaseImage\(`Image=\$\{image\}`\)/u, 'the shared database verifier must reject a noncanonical image pin');
 assert.doesNotMatch(
   dbBaseRuntime + dbVerifier,
   /postgres(?::[0-9]+(?:\.[0-9]+)?-bookworm)?@sha256:[a-f0-9]{64}/u,
-  'Ansible database admission must not copy the canonical image digest',
+  'database admission must not copy the canonical image digest',
 );
 const backupHelper = await read('deploy/backup/backup.sh');
 assert.doesNotMatch(

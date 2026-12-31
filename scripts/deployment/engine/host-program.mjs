@@ -1,0 +1,257 @@
+// Controller side of the target programs (`../host/main.mjs`). The connection is the only difference between origins:
+// local runs the reviewed checkout in place; `ssh` (pinned config) and `sudo` (disposable fixture) receive the same
+// fixed files over stdin into a private temporary directory. The operation is one of the program's fixed names.
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
+
+/** Everything the target programs read; `host-program.test.mjs` runs them from exactly this set. */
+export const HOST_PROGRAM_FILES = Object.freeze([
+  ...['candidate-identity', 'common', 'db-container', 'deploy', 'main', 'observe', 'schema-plan'].map(
+    name => `scripts/deployment/host/${name}.mjs`,
+  ),
+  'scripts/deployment/admission/validate.mjs',
+  'scripts/deployment/engine/target.mjs',
+  'scripts/deployment/policy/decisions.mjs',
+  'scripts/github/repository.mjs',
+  'scripts/release/backend/update-identity.mjs',
+  'scripts/release/components/version.mjs',
+  'scripts/shared/api-epoch.mjs',
+  ...[
+    'check_postgres_volume.py',
+    'host-lock-held.py',
+    'lifecycle.mjs',
+    'observe-postgres-cluster.sql',
+    'preflight-observe.py',
+    'preflight-writer-observe.sh',
+    'provision-auth-database.sh',
+  ].map(name => `deploy/ansible/${name}`),
+  ...['backup-control.sh', 'backup-runner.sh', 'backup.sh', 'entrypoints.json'].map(name => `deploy/backup/${name}`),
+  ...[
+    'codexia-backup-deploy@.service',
+    'codexia-backup-executor.service',
+    'codexia-backup-probe@.service',
+    'codexia-backup-recover.service',
+    'codexia-backup-run@.service',
+    'codexia-backup-scheduled@.service',
+  ].map(name => `deploy/backup/${name}`),
+  ...[
+    'codexia-api.container',
+    'codexia-data.network',
+    'codexia-data.volume',
+    'codexia-db.container',
+    'codexia-postgres.volume',
+    'codexia.network',
+  ].map(name => `deploy/quadlet/${name}`),
+  ...['codexia-api-gate.service', 'codexia-api.socket', 'codexia-cloudflared.service'].map(name => `deploy/systemd/${name}`),
+]);
+
+const labels = { observe: 'observation', inspect: 'observation', 'schema-plan': 'schema plan', deploy: 'stage deploy' };
+const readOnlyOperations = ['observe', 'inspect'];
+// The staged run needs Node on the target; a host that has none yet is retried once with the controller's own binary.
+const NEEDS_NODE = 86;
+
+export class HostProgramFailure extends Error {
+  constructor({ operation, kind, exitCode = null, signal = null, task = null, message, timeoutMs = null }) {
+    const label = labels[operation];
+    super(
+      `Host ${label} ${kind === 'timeout' ? 'timed out' : kind === 'signal' ? `was stopped by ${signal}` : 'failed'}${task ? ` at step "${task}"` : ''}: ${message}`,
+    );
+    const readOnly = readOnlyOperations.includes(operation);
+    this.code =
+      { unreachable: 'HOST_UNREACHABLE', timeout: 'HOST_TIMEOUT', signal: 'HOST_SIGNALED', start: 'HOST_START_FAILED' }[kind] ??
+      'HOST_OPERATION_FAILED';
+    this.task = task;
+    this.diagnostic = Object.freeze({
+      program: 'node',
+      label,
+      kind,
+      exitCode,
+      signal,
+      task,
+      message,
+      censored: false,
+      changed: readOnly ? 'NONE_REPORTED' : 'UNKNOWN',
+      origin: null,
+      assertion: null,
+      failures: [],
+      warnings: 0,
+      timeoutMs,
+      readOnly,
+    });
+  }
+}
+
+function spawnProgram({ program, args, env, input, operation, timeoutMs, onProgress }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(program, args, { env, stdio: ['pipe', 'pipe', 'pipe'], detached: timeoutMs !== null });
+    const stdout = [];
+    let pending = '';
+    let task = null;
+    let failure = null;
+    let index = 0;
+    let timedOut = false;
+    const stop = signal => {
+      try {
+        process.kill(-child.pid, signal);
+      } catch {
+        /* already gone */
+      }
+    };
+    const timer =
+      timeoutMs === null
+        ? null
+        : setTimeout(() => {
+            timedOut = true;
+            stop('SIGTERM');
+            setTimeout(() => stop('SIGKILL'), 5000).unref();
+          }, timeoutMs);
+    child.stdout.on('data', part => stdout.push(part));
+    child.stderr.setEncoding('utf8').on('data', part => {
+      const rows = (pending + part).split('\n');
+      pending = rows.pop().slice(-4096);
+      for (const row of rows) {
+        if (row.startsWith('CODEXIA_STEP ')) {
+          task = row.slice('CODEXIA_STEP '.length);
+          index += 1;
+          try {
+            onProgress?.({ label: labels[operation], task, index });
+          } catch {
+            /* a display failure never changes the run */
+          }
+        } else if (row.startsWith('CODEXIA_FAILURE ')) {
+          try {
+            failure = JSON.parse(row.slice('CODEXIA_FAILURE '.length)).message;
+          } catch {
+            failure = null;
+          }
+        }
+      }
+    });
+    child.on('error', error => {
+      clearTimeout(timer);
+      reject(new HostProgramFailure({ operation, kind: 'start', message: error.code ?? 'spawn failed' }));
+    });
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(input);
+    // The run is finished only when every holder of its pipes has exited, so the host lock is never released early.
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal, stdout: Buffer.concat(stdout).toString('utf8'), task, failure, timedOut });
+    });
+  });
+}
+
+function archive(files, { directory, extra }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('tar', ['-cf', '-', '-C', repositoryRoot, ...files, '-C', directory, ...extra], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const parts = [];
+    child.stdout.on('data', part => parts.push(part));
+    child.on('error', reject);
+    child.on('close', code => (code === 0 ? resolve(Buffer.concat(parts)) : reject(new Error('The host program archive failed'))));
+  });
+}
+
+/** The only remote command: unpack the fixed files privately, run the fixed entry, remove them. */
+export const remoteScript = operation =>
+  [
+    'set -eu',
+    'umask 022',
+    'd=$(mktemp -d /tmp/codexia-host.XXXXXX)',
+    `trap 'rm -rf -- "$d"' EXIT`,
+    'chmod 0755 "$d"',
+    'tar -C "$d" -xf -',
+    'n=$(command -v node || true)',
+    'if [ -x "$d/node" ] && [ -z "$n" ]; then n="$d/node"; fi',
+    `[ -n "$n" ] || exit ${NEEDS_NODE}`,
+    `"$n" "$d/scripts/deployment/host/main.mjs" ${operation} < "$d/request.json"`,
+  ].join('; ');
+
+export async function remoteCommand({ connection, operation, env = {} }) {
+  if (connection.kind === 'ssh') return { program: 'ssh', args: ['-F', connection.config, connection.host, remoteScript(operation)] };
+  if (connection.kind === 'sudo')
+    return {
+      program: 'sudo',
+      args: [
+        '-n',
+        '-u',
+        connection.user,
+        '-H',
+        '--',
+        'env',
+        ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
+        'sh',
+        '-c',
+        remoteScript(operation),
+      ],
+    };
+  throw new Error('Unknown host connection');
+}
+
+/** Runs one operation on the target and returns its JSON result. */
+export async function runHostProgram({
+  operation,
+  request,
+  connection = { kind: 'local' },
+  env = process.env,
+  targetEnvironment = {},
+  timeoutMs = null,
+  onProgress = null,
+}) {
+  if (!Object.hasOwn(labels, operation)) throw new Error('Unknown host operation');
+  const run = async options => spawnProgram({ operation, timeoutMs, onProgress, ...options });
+  let result;
+  if (connection.kind === 'local') {
+    result = await run({
+      program: process.execPath,
+      args: [join(repositoryRoot, 'scripts/deployment/host/main.mjs'), operation],
+      env,
+      input: JSON.stringify(request),
+    });
+  } else {
+    const directory = await mkdtemp(join(tmpdir(), 'codexia-program-'));
+    try {
+      await writeFile(join(directory, 'request.json'), JSON.stringify(request), { mode: 0o644, flag: 'wx' });
+      const { program, args } = await remoteCommand({ connection, operation, env: targetEnvironment });
+      const attempt = async extra =>
+        run({
+          program,
+          args,
+          env,
+          input: await archive(extra ? [...HOST_PROGRAM_FILES, '-C', dirname(process.execPath), 'node'] : HOST_PROGRAM_FILES, {
+            directory,
+            extra: ['request.json'],
+          }),
+        });
+      result = await attempt(false);
+      if (result.code === NEEDS_NODE) result = await attempt(true);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+  const failed = (kind, message) =>
+    new HostProgramFailure({
+      operation,
+      kind,
+      message,
+      exitCode: result.code,
+      signal: result.signal,
+      task: result.task,
+      timeoutMs: kind === 'timeout' ? timeoutMs : null,
+    });
+  if (result.timedOut) throw failed('timeout', 'the time limit was exceeded');
+  if (connection.kind === 'ssh' && result.code === 255) throw failed('unreachable', 'the pinned SSH connection failed');
+  if (result.signal) throw failed('signal', result.failure ?? 'the program was stopped');
+  if (result.code !== 0) throw failed('failed', result.failure ?? 'the program ended without a reported cause');
+  try {
+    return JSON.parse(result.stdout.trim().split('\n').at(-1));
+  } catch {
+    throw failed('failed', 'the program returned no machine-readable result');
+  }
+}

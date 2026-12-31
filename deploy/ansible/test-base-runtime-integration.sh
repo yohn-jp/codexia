@@ -426,29 +426,9 @@ exec /usr/bin/podman "$@"
 MOCK_PODMAN
 as_service chmod 0700 "$db_verifier_bin/podman"
 for stale_secret in codexia-postgres-admin-password codexia-postgres-app-password; do
-cat > "$tmp/verify-db-stale-secrets.yml" <<YAML
----
-- hosts: localhost
-  connection: local
-  gather_facts: false
-  become: true
-  become_user: $service_user
-  vars_files: ["$repo_root/deploy/ansible/repository-vars.yml"]
-  vars:
-    home: "$service_home"
-    repo_root: "$repo_root"
-  environment:
-    PATH: "$db_verifier_bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-    HOME: "$service_home"
-    XDG_CONFIG_HOME: "$service_home/.config"
-    XDG_DATA_HOME: "$service_home/.local/share"
-    XDG_RUNTIME_DIR: "/run/user/$service_uid"
-    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/$service_uid/bus"
-    CODEXIA_TEST_REPLACED_DB_SECRET: "$stale_secret"
-  tasks:
-    - ansible.builtin.include_tasks: "$repo_root/deploy/ansible/verify-base-db-container.yml"
-YAML
-if "${ANSIBLE_PLAYBOOK:-ansible-playbook}" -i localhost, "$tmp/verify-db-stale-secrets.yml" > "$tmp/db-stale-secrets.log" 2>&1; then
+if as_service env PATH="$db_verifier_bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  CODEXIA_TEST_REPLACED_DB_SECRET="$stale_secret" CODEXIA_DB_IMAGE="$(sed -n 's/^Image=//p' "$repo_root/deploy/quadlet/codexia-db.container")" \
+  node --input-type=module - < "$repo_root/scripts/deployment/host/db-container.mjs" > "$tmp/db-stale-secrets.log" 2>&1; then
   echo "Database container verification accepted a stale $stale_secret secret ID" >&2
   exit 1
 fi

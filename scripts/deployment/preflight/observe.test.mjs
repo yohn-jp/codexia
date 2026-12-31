@@ -53,7 +53,11 @@ test('the host observation entrypoint loads from a clean checkout without eviden
       'scripts/deployment/preflight/edge-failure.mjs',
       'scripts/deployment/preflight/failure-cause.mjs',
       'scripts/deployment/engine/host-observation.mjs',
-      'scripts/deployment/engine/ansible-process.mjs',
+      'scripts/deployment/engine/host-program.mjs',
+      'scripts/deployment/engine/target.mjs',
+      'scripts/deployment/host/observe.mjs',
+      'scripts/deployment/host/common.mjs',
+      'scripts/deployment/host/db-container.mjs',
       'packages/api/src/auth-schema.ts',
       'packages/api/queries/auth-schema/auth-schema-fingerprint-with-pg-class.sql',
     ]) {
