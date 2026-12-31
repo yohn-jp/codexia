@@ -127,7 +127,7 @@ TITLE: MCPクライアントと作品割当の管理
 [TEXT]
 MID: b6bd7aa13d7faab1273a8423a3caafed
 STATEMENT: >>>
-**正本。** どのMCPクライアントがどの作品を扱えるかは、アプリ内の認可である。Ownerが `/console/identity` で管理し、認証用のPostgreSQL `codexia_auth` schemaに保存する。この保存済みの許可を唯一の正本とする。環境変数、Ansible変数、Bootstrap入力からは許可を与えず、併読や自動取り込みもしない。インフラの配備権限、外部公開の有効化、DNS・Tunnel・Accessはこの操作に含めない。
+**正本。** どのMCPクライアントがどの作品を扱えるかは、アプリ内の認可である。Ownerが `/console/mcp` で管理し、認証用のPostgreSQL `codexia_auth` schemaに保存する。この保存済みの許可を唯一の正本とする。環境変数、Ansible変数、Bootstrap入力からは許可を与えず、併読や自動取り込みもしない。インフラの配備権限、外部公開の有効化、DNS・Tunnel・Accessはこの操作に含めない。
 
 **許可の内容。** 1件の許可はクライアントIDと、作品IDをkeyとする委譲のmapからなる。作品ごとの値は分析可否と既存EffectClassの各分類に対する不可・提案・直接反映であり、共同執筆の別flagや作品ID配列は保存しない。閲覧は作品の割当を要する。クライアントIDは、前後の空白を持たないHTTPSのCIMD metadata document URLとし、公式 `@better-auth/cimd` の検証に通るものに限る。owner clientとintrospection clientのIDは登録できない。作品IDは重複させず、書込み時点で存在する作品に限る。作品の割当てをすべて外す操作は、許可の解除とする。操作scopeの上限は3つのMCP scopeのままとし、共同執筆は直接反映を許した分類を含む委譲から導出する。
 

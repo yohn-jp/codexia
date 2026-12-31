@@ -231,10 +231,11 @@
     },
     {
       "id": "screen-22",
-      "title": "CON-20・CON-21 — OIDCとOAuth client/同意",
+      "title": "CON-20・CON-21・CON-24 — ログイン方式・アプリ同意・外部AI",
       "screenIds": [
         "CON-20",
-        "CON-21"
+        "CON-21",
+        "CON-24"
       ]
     },
     {

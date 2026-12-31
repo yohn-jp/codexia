@@ -1,22 +1,14 @@
 import { useEffect, useState } from 'react';
 import { fetchMembers } from '../settings/member-client';
 import { listPasskeys, listSessions } from '../settings/owner-auth-client';
-import { fetchOwnerIdentity } from '../settings/owner-security-client';
+import { fetchMcpClients, fetchOwnerIdentity } from '../settings/owner-security-client';
 import { backupConsoleClient } from './backup-client';
 import * as styles from './console.css';
 import { backupReadiness, consentReadiness, identityReadiness, memberReadiness, securityReadiness } from './console-readiness';
+import { CONSOLE_SECTIONS } from './console-sections';
 import { CONNECTION_STATE_LABELS, driveConnectionApi } from './drive-connection-client';
 
-const GROUPS = [
-  { key: 'security', path: '/console/security', title: 'セキュリティ', description: 'パスキーとセッションを管理します。' },
-  { key: 'members', path: '/console/members', title: '利用者', description: '招待と作品ごとの権限を管理します。' },
-  { key: 'identity', path: '/console/identity', title: '連携ID', description: '外部IDプロバイダーの設定を管理します。' },
-  { key: 'apps', path: '/console/identity', title: 'アプリのアクセス', description: 'アプリの同意と外部AIの許可を管理します。' },
-  { key: 'drive', path: '/console/drive-sync', title: '原稿の外部公開', description: '公開先のGoogleアカウントを接続します。' },
-  { key: 'backups', path: '/console/backups', title: 'バックアップ', description: '保管先と保全状況を確認します。' },
-] as const;
-
-type Readiness = Partial<Record<(typeof GROUPS)[number]['key'], string>>;
+type Readiness = Partial<Record<(typeof CONSOLE_SECTIONS)[number]['key'], string>>;
 
 const UNCONFIRMED = '準備状況を確認できません。';
 
@@ -41,9 +33,10 @@ function useReadiness(): Readiness {
     settle(fetchMembers(), members => ({ members: memberReadiness(members) }), { members: UNCONFIRMED });
     settle(
       fetchOwnerIdentity(fetch, signal),
-      identity => ({ identity: identityReadiness(identity.provider), apps: consentReadiness(identity.consents.length) }),
-      { identity: UNCONFIRMED, apps: UNCONFIRMED },
+      identity => ({ identity: identityReadiness(identity.provider), consents: consentReadiness(identity.consents.length) }),
+      { identity: UNCONFIRMED, consents: UNCONFIRMED },
     );
+    settle(fetchMcpClients(fetch, signal), list => ({ mcp: `許可した外部AI ${list.clients.length}件` }), { mcp: UNCONFIRMED });
     settle(driveConnectionApi.connection(signal), connection => ({ drive: CONNECTION_STATE_LABELS[connection.state] }), {
       drive: UNCONFIRMED,
     });
@@ -57,7 +50,7 @@ export function ConsoleHome({ href }: { href: (path: string) => string }) {
   const readiness = useReadiness();
   return (
     <nav className={styles.cards} aria-label="設定項目">
-      {GROUPS.map(group => (
+      {CONSOLE_SECTIONS.map(group => (
         <a className={styles.card} key={group.key} href={href(group.path)}>
           <span className={styles.cardTitle}>{group.title}</span>
           <span>{group.description}</span>

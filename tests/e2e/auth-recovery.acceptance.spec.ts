@@ -152,7 +152,9 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   for (const [path, count] of [
     ['security', 1],
     ['members', 1],
-    ['identity', 2],
+    ['identity', 1],
+    ['mcp', 1],
+    ['consents', 1],
     ['drive-sync', 1],
     ['backups', 1],
   ] as const) {
@@ -219,8 +221,8 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
     });
     expect(deniedDeletion).toEqual({ status: 403, code: 'OWNER_SECURITY_LAST_PASSKEY' });
   }
-  await navigation.getByRole('link', { name: '連携ID' }).click();
-  await expect(page.getByRole('heading', { name: '連携ID', exact: true })).toBeVisible();
+  await navigation.locator('a[href^="/console/consents?return="]').click();
+  await expect(page).toHaveURL(/\/console\/consents\?return=/u);
   await expect(page.getByRole('list', { name: '保存したアプリ同意' })).toContainText('codexia:api');
   await page.reload();
   await expect(page.getByRole('list', { name: '保存したアプリ同意' })).toContainText('codexia:api');

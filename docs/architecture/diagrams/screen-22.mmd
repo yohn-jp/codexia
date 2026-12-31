@@ -1,5 +1,5 @@
 flowchart TD
-    ENTRY["/console/identity"] --> OWNER{"owner sessionと再認証を確認"}
+    ENTRY["/console/identity・/console/consents・/console/mcp"] --> OWNER{"owner sessionと再認証を確認"}
     OWNER -->|拒否| LOGIN["安全に再認証"]
     OWNER -->|OK| MENU["OIDC / OAuth client / grant管理"]
     MENU -->|OIDC追加・変更| VALIDATE["issuer/discovery/redirect/subを検証"]

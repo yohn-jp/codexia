@@ -292,7 +292,7 @@
     },
     {
       "id": "CON-21",
-      "title": "/console/identityのOAuth clientとgrant",
+      "title": "/console/consentsのOAuth clientとgrant",
       "principal": "OWNER-SESSION＋object/scope認可",
       "purpose": "clientと同意を参照し、許可されたgrantの失効を行ってCON-00へ戻る",
       "adoption": "adopted",
@@ -317,6 +317,17 @@
       "title": "/console/drive-sync",
       "principal": "OWNER-SESSION＋fresh（接続・切断時）",
       "purpose": "全作品共通のGoogleアカウント接続・再認可・切断と、OAuthクライアント準備の案内",
+      "adoption": "adopted",
+      "form": "page",
+      "platforms": [
+        "console"
+      ]
+    },
+    {
+      "id": "CON-24",
+      "title": "/console/mcp",
+      "principal": "OWNER-SESSION＋fresh確認（変更時）",
+      "purpose": "外部AIへの許可と作品権限を管理する",
       "adoption": "adopted",
       "form": "page",
       "platforms": [
