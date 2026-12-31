@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { runClientTransaction } from '@codexia/persistence-postgres';
 import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
 import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify, SignJWT } from 'jose';
@@ -202,8 +203,7 @@ export function createOwnerSetupApp(
   async function provisionClients(ownerId: string): Promise<void> {
     // Parallel setup-only replicas and operator retries share this PostgreSQL lock.
     const lock = await auth.pool.connect();
-    try {
-      await lock.query('BEGIN');
+    await runClientTransaction(lock, async () => {
       const claim = await lock.query<{ acquired: boolean }>(SQL_PROVISION_CLIENTS_SELECT_STATEMENT);
       if (!claim.rows[0]?.acquired) throw new Error('Client provisioning is already in progress');
       if ((await installedSetupOwner(auth.pool, undefined)) !== ownerId) throw new Error('Setup owner changed');
@@ -230,13 +230,7 @@ export function createOwnerSetupApp(
       } finally {
         await (await auth.auth.$context).internalAdapter.deleteSession(session.response.token);
       }
-      await lock.query('COMMIT');
-    } catch (error) {
-      await lock.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      lock.release();
-    }
+    });
   }
 
   // Anonymous requests see enough state to recover from a lost response, no owner

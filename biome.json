@@ -1006,6 +1006,31 @@
       }
     },
     {
+      "includes": ["packages/*/src/**/*.{ts,tsx}", "modules/*/src/**/*.{ts,tsx}", "!**/*.test.{ts,tsx}", "!**/*.spec.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noImportCycles": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/**/*.{ts,tsx}", "!app/src/**/*.test.{ts,tsx}", "!app/src/**/*.spec.{ts,tsx}", "!app/src/generated/**"],
+      "plugins": ["./scripts/ci/biome/plugins/no-direct-api-fetch.grit"]
+    },
+    {
+      "includes": [
+        "packages/{core,contracts,http-contract,module-runtime,persistence-contracts,persistence-postgres}/src/**/*.{test,spec}.{ts,tsx}",
+        "modules/*/src/**/*.{test,spec}.{ts,tsx}"
+      ],
+      "plugins": ["./scripts/ci/biome/plugins/no-node-assert-message-match.grit"]
+    },
+    {
+      "includes": ["packages/api/src/**/*.ts", "!packages/api/src/**/*.test.ts", "!packages/api/src/**/*.spec.ts"],
+      "plugins": ["./scripts/ci/biome/plugins/no-direct-postgres-transaction.grit"]
+    },
+    {
       "includes": ["app/src/**/*.css.ts"],
       "plugins": [
         "./scripts/ci/biome/plugins/no-important-outside-media.grit",
