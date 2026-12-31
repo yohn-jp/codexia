@@ -28,10 +28,12 @@ export async function verifyBetterAuthClientRegistrations(expectedAuthCatalogSha
       [config.oauthIntrospectionClientId]: [new URL('/oauth/introspection', runtime.audience).href],
     };
     await runtime.assertRegisteredClients(config.ownerSubject, redirects);
-    // With a supplied source catalog this runs before the schema migration. The introspection endpoint refuses a catalog that
-    // lacks the candidate's columns, so only the current schema can exercise it; the API verifies it again when it starts.
-    if (expectedAuthCatalogSha256 === undefined) await runtime.verifyIntrospectionCredentials();
-    process.stdout.write('Better Auth schema, public clients and introspection client verified.\n');
+    if (expectedAuthCatalogSha256 === undefined) {
+      await runtime.verifyIntrospectionCredentials();
+      process.stdout.write('Current Better Auth schema, Owner, client registrations and introspection credentials verified.\n');
+    } else {
+      process.stdout.write('Source Auth catalog, Owner and client registrations verified; introspection not checked.\n');
+    }
   } finally {
     await runtime.pool.end();
   }
