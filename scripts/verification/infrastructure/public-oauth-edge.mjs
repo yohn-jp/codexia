@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MCP_CLIENT_SCOPES } from '../../../packages/contracts/src/oauth-metadata.ts';
-import { IDENTITY_PROBE_PATHS } from './identity-probe-client.mjs';
+import { OWNER_SETUP_PATHS } from './identity-probe-client.mjs';
 
 // The MCP and discovery paths come from the public contract, so a path change cannot leave this probe behind.
 const PUBLIC_PATHS = JSON.parse(readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8'));
@@ -14,7 +14,7 @@ const PROTECTED_API_PATH = PUBLIC_PATHS.native_projects.path;
 const SENTINEL_PROJECT = '00000000-0000-4000-8000-000000000000';
 const VERSION_PATH = PUBLIC_PATHS.native_browser_version.path;
 const NATIVE_API_PROBES = Object.entries(PUBLIC_PATHS)
-  .filter(([, route]) => route.nativeAccess && route.path !== VERSION_PATH)
+  .filter(([key, route]) => key.startsWith('native_') && route.path !== VERSION_PATH)
   .map(([key, route]) => ({
     path:
       key === 'native_persistence'
@@ -22,10 +22,8 @@ const NATIVE_API_PROBES = Object.entries(PUBLIC_PATHS)
         : route.path.replace('*', SENTINEL_PROJECT).replace('*', 'edge-probe'),
     method: key === 'native_project_action' ? 'POST' : 'GET',
   }));
-// A syntactically valid sentinel UUID is sufficient: these protected paths must be rejected before reaching Codexia.
+// A syntactically valid sentinel UUID is sufficient: these protected paths are rejected by Codexia's authorization.
 const PROJECT_BOUNDARY = `${PROTECTED_API_PATH}/${SENTINEL_PROJECT}`;
-const PROJECT_MCP_PATH = `${PROJECT_BOUNDARY}/modules/mcp/streamable`;
-const PROTECTED_UI_PATH = '/desktop';
 const AUTH_METHODS_PATH = '/api/auth/codexia/auth-methods';
 const AUTH_SESSION_PATH = PUBLIC_PATHS.auth_session.path;
 const OAUTH_LOGIN_PATH = '/oauth/login';
@@ -212,8 +210,8 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
   if (version?.name !== 'codexia' || typeof version.version !== 'string' || !version.version)
     throw new Error(`${VERSION_PATH} did not return the Codexia version identity.`);
 
-  async function requireAccessBoundary(path, { method = 'GET', label = 'Access boundary' } = {}) {
-    const response = await request(path, { method, accept: 'text/html' });
+  async function requireAccessBoundary(path) {
+    const response = await request(path, { accept: 'text/html' });
     const redirect = [301, 302, 303, 307, 308].includes(response.status);
     let denied =
       [401, 403].includes(response.status) && !(response.headers.get('content-type') ?? '').toLowerCase().includes('application/json');
@@ -230,26 +228,25 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
     }
     await response.body?.cancel().catch(() => undefined);
     if (!denied || response.headers.get('cf-mitigated') === 'challenge') {
-      throw new Error(`${path} did not remain behind the ${label} (${evidence(response)}).`);
+      throw new Error(`${path} did not remain behind the first-owner setup Access boundary (${evidence(response)}).`);
     }
     return response.status;
   }
 
-  const [uiAccessBoundaryStatus] = await Promise.all([
-    requireAccessBoundary(PROTECTED_UI_PATH, { label: 'static UI Access boundary' }),
-    requireAccessBoundary('/api/console/backups/status'),
-    requireAccessBoundary(IDENTITY_PROBE_PATHS.backend),
-    requireAccessBoundary(`${PROJECT_BOUNDARY}/local-inference`),
-    requireAccessBoundary(PROJECT_MCP_PATH),
-    requireAccessBoundary(PROJECT_MCP_PATH, { method: 'POST' }),
-  ]);
+  const [setupAccessBoundaryStatus] = await Promise.all([...OWNER_SETUP_PATHS.map(requireAccessBoundary)]);
+  await Promise.all(
+    [
+      { path: '/api/console/backups/status', method: 'GET' },
+      { path: `${PROJECT_BOUNDARY}/local-inference`, method: 'GET' },
+    ].map(requireApiDenial),
+  );
 
   return {
     resource: resource.resource,
     issuer: authorizationServer.issuer,
     mcpUnauthorizedStatus: mcp.status,
     protectedApiUnauthorizedStatus,
-    uiAccessBoundaryStatus,
+    setupAccessBoundaryStatus,
     oauthLoginStatus: oauthLogin.status,
     oauthConsentStatus: oauthConsent.status,
     oauthStaticAssetCount: oauthLogin.assets + oauthConsent.assets,
@@ -261,7 +258,7 @@ async function main() {
   if (!origin) throw new Error('Set CODEXIA_PUBLIC_ORIGIN to the HTTPS production origin. No credentials are needed.');
   await probePublicOAuthEdge({ origin });
   console.log(
-    'Verified public OAuth metadata, dedicated login/consent HTML and assets, MCP challenge, protected API denial, and UI Access boundary.',
+    'Verified public OAuth metadata, dedicated login/consent HTML and assets, MCP challenge, protected API denial, and owner setup Access boundary.',
   );
 }
 

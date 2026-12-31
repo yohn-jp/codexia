@@ -20,6 +20,7 @@ VM、リリース、Cloudflare の運用は独立した運用プレーンが担�
 
 採用済みのDesktop Web画面契約は、管理トップと初回登録を含む。
 `/console/security` ではPasskeyとセッションを管理し、`/console/identity` では外部IdPの設定状態を確認して、保存済みOAuth同意を参照または取り消す。
+追加利用者の招待、作品権限、停止と失効は `/console/members` で管理する。
 原稿Shellの認証・セキュリティダイアログからも本人向け操作へ進める。
 所有者によるOIDC設定の登録、検証、有効化は採用目標である。[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, 所有者OIDC契約]
 
@@ -141,6 +142,7 @@ STATEMENT: >>>
 | `/console/setup` | **初回所有者だけ**の登録ウィザード。セットアップ状態の確認、初期登録キーの入力、Passkey作成、登録完了 | 正本DBが新規構築を承認済み、owner未登録、期限内の一回限りのキー |
 | `/console/security` | Passkey一覧、追加・名称変更・削除、セッション一覧と終了、再認証 | owner session。危険な操作にはfresh reauthenticationが必要 |
 | `/console/identity` | OIDCの登録・検証・有効化、OAuthクライアント・同意の参照／許可された取消し、MCPクライアントの許可と作品割当 | owner sessionと操作ごとの認可 |
+| `/console/members` | 追加利用者と未使用の招待の一覧、招待、作品権限の変更、停止・再開・セッション失効 | owner session。変更にはfresh reauthenticationが必要 |
 | `/console/backups` | 保存先・認証・設定の状態、最新の実行と定期実行、手動ジョブ要求、設定変更と復元試験の入口 | owner session。操作ごとにfresh reauthenticationが必要 |
 | `/console/backups/destination` | 管理画面上の案内付きモーダルを開く。保存先の選択、接続、運用設定、write-only資格の入力と設定案の保存 | owner sessionと検証済み／active revision |
 | `/console/backups/verification` | 同じモーダルの確認と有効化の段階を開く。draftの接続probeと適用結果の照合 | owner session。202は要求の受付を示す |
@@ -196,16 +198,21 @@ TITLE: 管理トップと日常的な設定変更のUX
 [TEXT]
 MID: b906562ae529a6c67dda2e42243d2f90
 STATEMENT: >>>
-`/console` は初回登録を終えたownerだけのホームであり、**セキュリティ**（Passkey・セッション）、**連携ID**（OIDC）、**アプリのアクセス**（OAuthクライアント・同意）、**バックアップ**（S3保管先・検証・保全履歴）の四つの操作群を区別する。旧Mobile React設定の再利用は要求しない。iOS NativeはSwiftUI独立UIと同じAPI契約を使用し、別の認証DB・権限正本を作らない。危険操作は対象を明示して確認、fresh reauthentication、サーバー書込結果、再取得の順とする。失敗後も最後の本人認証手段を維持する。
+`/console` は初回登録を終えたownerだけのホームであり、**セキュリティ**（Passkey・セッション）、**利用者**（招待・作品権限・停止）、**連携ID**（OIDC）、**アプリのアクセス**（OAuthクライアント・同意）、**バックアップ**（S3保管先・検証・保全履歴）の五つの操作群を区別する。旧Mobile React設定の再利用は要求しない。iOS NativeはSwiftUI独立UIと同じAPI契約を使用し、別の認証DB・権限正本を作らない。危険操作は対象を明示して確認、fresh reauthentication、サーバー書込結果、再取得の順とする。失敗後も最後の本人認証手段を維持する。
 
-管理トップは本人認証の確認結果を示し、四つの操作群ごとに導線と準備状況を一つずつ表示する。「連携ID」と「アプリのアクセス」はどちらも`/console/identity`へ進む。準備状況は各管理画面が使う既存の読取りだけから導出し、次の内容に限る。管理トップのための集約APIやダッシュボードは設けない。取得できない項目は未設定や0件とせず、確認できないことを示す。一つの読取りの失敗は、他の項目と導線に影響させない。
+管理トップは本人認証の確認結果を示し、五つの操作群ごとに導線と準備状況を一つずつ表示する。「連携ID」と「アプリのアクセス」はどちらも`/console/identity`へ進む。準備状況は各管理画面が使う既存の読取りだけから導出し、次の内容に限る。管理トップのための集約APIやダッシュボードは設けない。取得できない項目は未設定や0件とせず、確認できないことを示す。一つの読取りの失敗は、他の項目と導線に影響させない。
 
 | 操作群 | 準備状況 |
 | --- | --- |
 | セキュリティ | 登録済みPasskeyの件数と有効なセッションの件数 |
+| 利用者 | 登録済みの人数、停止中の人数、未使用の招待の件数 |
 | 連携ID | 外部IdPの設定状態。運用者設定だけの場合は連携が未確認であることを区別する |
 | アプリのアクセス | 保存済みOAuth同意の件数 |
 | バックアップ | 保存先が有効か、稼働状態を確認できるか |
+
+`/console/members` は登録済みの利用者と未使用の招待を分けて示し、主操作は「利用者を招待」とする。所有者は現在のセッションの表示名とメールアドレスで区別して示し、停止や招待の対象にしない。issuerとsubjectは利用者ごとの詳細に収める。招待には管理画面で有効化したIdPが必要で、ない場合は理由と`/console/identity`への導線を示し、状態の読取りに失敗した場合は無効と断定しない。利用者、作品一覧、IdP状態の読取りは個別に扱い、作品一覧を取得できない場合も停止とセッション失効は利用でき、権限の変更だけを止める。
+
+招待、権限の変更、取消・停止・再開・失効は、共通モーダルで対象と影響を確認してから、fresh reauthenticationの後に一度だけ書き込む。招待の対象はメールアドレスを既定とし、subjectは詳細設定で排他的に選ぶ。招待URLは発行の成功後に一度だけ表示し、ブラウザーに保存しない。権限は作品ごとに展開して選び、差分を確認してから保存する。未保存の変更がある間はEscや背景の操作で閉じず、破棄を確認する。拒否と再認証の中止では入力を保持する。結果を確認できない場合は一覧を再取得し、自動で再送しない。権限と失効の意味は[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約]が所有する。
 
 Desktop Webで本人管理へ進む正規ルートは`/console/security`とする。ログイン先と戻り先には、同一origin内の安全な既知ルートだけを許可する。
 <<<
@@ -222,7 +229,7 @@ TITLE: 管理コンソールの受入条件
 [TEXT]
 MID: 838c44c15ef239ecc1c30ce1dcf7a46a
 STATEMENT: >>>
-- Workersの`/console`、`/console/setup`、`/console/security`、`/console/identity`はDesktop Webで直接訪問・再読込でき、SPAの404にならない。iOS Nativeは別の画面/認証導線で実機受入を行い、Mobile React WebとのURL互換を要求しない。
+- Workersの`/console`、`/console/setup`、`/console/security`、`/console/members`、`/console/identity`はDesktop Webで直接訪問・再読込でき、SPAの404にならない。iOS Nativeは別の画面/認証導線で実機受入を行い、Mobile React WebとのURL互換を要求しない。
 - 新規DBではキー検証からPasskey確定、登録後の同一キー拒否、API応答不明からの状態照合、本人の通常ログインまで実ブラウザーで確認する。
 - 既存owner、復旧中、キー失効・期限切れ・競合、非owner、API/DB障害、WebAuthn不正origin/UV不備をすべて拒否し、公開経路が作業APIへの抜け道にならない。
 - セキュリティ設定はログイン維持・再認証・最後のPasskey削除拒否・セッション失効・原稿へ戻る際の下書き保護を通す。

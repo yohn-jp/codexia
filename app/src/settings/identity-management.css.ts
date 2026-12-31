@@ -56,6 +56,15 @@ export const currentLabel = style([note, { gridColumn: '1 / -1' }]);
 export const confirmText = style([plainText, { fontWeight: '600' }]);
 export const fieldLabel = style({ color: themeVars.ink, fontSize: '0.875rem', fontWeight: '600' });
 
+/** Label and control pairs stacked in one column, as inside the member dialogs. */
+export const fields = style([formGrid]);
+export const choices = style({ display: 'flex', flexWrap: 'wrap', gap: '0.5rem 1.25rem', margin: '0', padding: '0', border: '0' });
+export const choice = style({ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', minBlockSize: themeVars.controlHeight });
+export const work = style({ borderBlockStart: `1px solid ${themeVars.line}`, paddingBlock: '0.55rem' });
+export const workSummary = style([note, { display: 'block', marginInlineStart: '1rem' }]);
+export const facts = style({ display: 'grid', gap: '0.25rem', margin: '0 0 0.8rem' });
+export const fact = style({ display: 'grid', gap: '0.25rem' });
+
 export const addForm = style([
   formGrid,
   {

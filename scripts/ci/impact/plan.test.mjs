@@ -348,7 +348,6 @@ test('changes to trace inputs select the existing trace task without dropping do
     ['deploy/ansible/base-runtime.yml', 'unit-root'],
     ['deploy/ansible/site.yml', 'unit-root'],
     ['deploy/cloudflare/ui-routes.json', 'unit-root'],
-    ['deploy/cloudflare/identity-probes.json', 'unit-root'],
     ['deploy/cloudflare/public-protocol-paths.json', 'unit-root'],
     ['ios/CodexiaApp/Sources/CodexiaApp.swift', 'unit-root'],
     ['deploy/backup/backup.sh', 'db-contract'],

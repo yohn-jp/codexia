@@ -233,8 +233,6 @@ jobs:
         id: live-ui
         shell: bash
         env:
-          CODEXIA_ACCESS_CLIENT_ID: ${{ secrets.CODEXIA_ACCESS_CLIENT_ID }}
-          CODEXIA_ACCESS_CLIENT_SECRET: ${{ secrets.CODEXIA_ACCESS_CLIENT_SECRET }}
           CODEXIA_EXPECTED_BACKEND_API_EPOCH: ${{ needs.verify-handoff.outputs.certified-full-api-epoch }}
         run: node scripts/release/frontend/verify-compatibility.mjs backend-preflight
       - name: Install the pinned Ansible control environment
@@ -264,8 +262,6 @@ jobs:
           CODEXIA_FIRST_ACTIVATION_APPROVAL: ${{ inputs.approval_phrase }}
           CODEXIA_DEPLOYMENT_CERTIFICATE_B64: ${{ needs.verify-handoff.outputs.deployment-certificate }}
           CODEXIA_PREFLIGHT_TARGET_HOST: ${{ steps.target.outputs.host }}
-          CODEXIA_ACCESS_CLIENT_ID: ${{ secrets.CODEXIA_ACCESS_CLIENT_ID }}
-          CODEXIA_ACCESS_CLIENT_SECRET: ${{ secrets.CODEXIA_ACCESS_CLIENT_SECRET }}
           CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
           CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN: ${{ secrets.CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN }}
           CODEXIA_INITIAL_INSTALL_APPROVED: ${{ vars.CODEXIA_INITIAL_INSTALL_APPROVED }}

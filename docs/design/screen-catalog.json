@@ -302,6 +302,17 @@
       ]
     },
     {
+      "id": "CON-22",
+      "title": "/console/membersの利用者管理",
+      "principal": "OWNER-SESSION＋fresh確認（変更時）",
+      "purpose": "追加利用者を招待し、作品ごとの権限、停止、セッション失効を管理してCON-00へ戻る",
+      "adoption": "adopted",
+      "form": "page",
+      "platforms": [
+        "console"
+      ]
+    },
+    {
       "id": "CON-30",
       "title": "/console/backups",
       "principal": "OWNER-SESSION",
@@ -739,6 +750,22 @@
       "prerequisite": "OWNER-SESSION、owner＋client/scope対象",
       "success": "revoke receipt/状態再取得",
       "recovery": "Desktop Sessionの失効とiOS/MCP OAuth grantの失効を区別し、未確認の失効を成功と表示しない"
+    },
+    {
+      "id": "CON-22.A",
+      "screen": "CON-22",
+      "label": "利用者の招待と未使用招待の取消",
+      "prerequisite": "OWNER-SESSION＋fresh。招待の発行は有効なIdPが必要",
+      "success": "招待URLを一度だけ表示し、一覧を再取得",
+      "recovery": "結果不明は再送せず、一覧を再取得して取消と再発行を案内"
+    },
+    {
+      "id": "CON-22.B",
+      "screen": "CON-22",
+      "label": "作品権限の変更、停止、再開、セッション失効",
+      "prerequisite": "OWNER-SESSION＋fresh。対象は追加利用者だけ",
+      "success": "対象と結果が一致する一覧を再取得",
+      "recovery": "拒否・再認証の中止は入力を保持し、結果不明は確認なしで再送しない"
     },
     {
       "id": "CON-00.B",

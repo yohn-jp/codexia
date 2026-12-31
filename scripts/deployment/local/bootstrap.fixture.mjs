@@ -141,7 +141,6 @@ export function fixture() {
           target,
           existing: {},
           absent: ['cloudflare_zero_trust_tunnel_cloudflared.codexia'],
-          publicPathOverrides: [],
         }),
       };
     },

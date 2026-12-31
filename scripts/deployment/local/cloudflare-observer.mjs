@@ -5,13 +5,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  assertNativeAccess,
-  nativeAccessAddress,
-  nativeAccessName,
-  nativeDestinations,
-  publicOverridesOf,
-} from '../../release/frontend/initial-publication.mjs';
 import { stateResourceIds } from '../engine/tofu.mjs';
 
 const API = 'https://api.cloudflare.com/client/v4';
@@ -24,7 +17,7 @@ const defaultContractFile = path.join(repositoryRoot, 'deploy/opentofu/cloudflar
 const safeId = /^[A-Za-z0-9_.-]{1,128}$/u;
 const hex32 = /^[0-9a-f]{32}$/u;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-const purposeNames = ['probe', 'ssh_bootstrap', 'ssh_production'];
+const purposeNames = ['ssh_bootstrap', 'ssh_production'];
 
 /** Coded error. Codes: INVALID_INPUT, CONTRACT_MISMATCH, PERMISSION_DENIED, API_FAILED, AMBIGUOUS. */
 export class CloudflareObservationError extends Error {
@@ -128,28 +121,17 @@ function createClient({ token, fetchImpl }) {
   return { get, list, listUnpaginated };
 }
 
-/** Per-path Bypass Applications and their policy left by an earlier deployment, still present in Cloudflare. */
-export const retiredProtocolResources = observation =>
-  Object.keys(observation.existing).filter(address => /_access_(application|policy)\.public_protocol\[/u.test(address));
-
-/** Rebuild closes the published Native app as well; normal updates only retire the older per-path resources. */
-export const closingPublicResources = (observation, rebuilding = false) => [
-  ...retiredProtocolResources(observation),
-  ...(rebuilding && observation.existing[nativeAccessAddress] ? [nativeAccessAddress] : []),
-];
-
-/** Variables that give the retired resources a configuration for the duration of their import. */
-export function retiredImportVariables(addresses) {
-  const applications = addresses.flatMap(address => /_application\.public_protocol\["([a-z0-9_]+)"\]$/u.exec(address)?.[1] ?? []);
-  return {
-    retired_public_protocol_applications: JSON.stringify(applications.sort()),
-    retired_public_protocol_policy: String(addresses.some(address => address.includes('_policy.public_protocol['))),
-  };
-}
+/** Resources of the earlier Access topology. A State that records them deletes them by the ordinary approved Plan. */
+const RETIRED_PROBE_PATHS = Object.freeze({ backend: '/api/version', frontend: '/desktop/update-identity.json' });
+export const retiredAccessResources = (observation, contract = loadContract()) =>
+  Object.keys(observation.existing).filter(address => {
+    const rule = contract.resources[baseAddress(address)];
+    return rule?.retired === true || rule?.retiredInstances?.includes(address);
+  });
 
 /**
  * Creates the observer. `variables` carries the approved identity inputs (repository_id, hostnames, tunnel/worker
- * names, author_policy_id, service_token_purposes, public_protocol_enabled). `hcl.directory` is the shipped
+ * names, author_policy_id, service_token_purposes). `hcl.directory` is the shipped
  * deploy/opentofu/cloudflare directory; its resource addresses must equal the import contract exactly.
  */
 export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.fetch, contract, hcl, variables }) {
@@ -159,7 +141,7 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
   assert.ok(path.isAbsolute(hcl?.directory ?? ''), 'hcl.directory must be absolute');
   const declared = hclResourceAddresses(hcl.directory);
   const contracted = new Set(Object.keys(rules.resources));
-  // Retired resources are observed to be deleted; the HCL declares them only so that they can be imported first.
+  // Retired resources are observed so that a State recording them stays bound; the HCL no longer declares them.
   const current = Object.keys(rules.resources).filter(address => !rules.resources[address].retired);
   const extra = [...declared].filter(address => !contracted.has(address));
   const missing = current.filter(address => !declared.has(address));
@@ -175,12 +157,10 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
   const purposes = [...(v.service_token_purposes ?? [])];
   assert.ok(
     purposes.every(purpose => purposeNames.includes(purpose)),
-    'service_token_purposes accepts only probe, ssh_bootstrap and ssh_production',
+    'service_token_purposes accepts only ssh_bootstrap and ssh_production',
   );
   const contractDirectory = v.contract_directory ?? path.resolve(hcl.directory, '../../cloudflare');
-  const probes = readContractJson(contractDirectory, 'identity-probes');
   const uiRoutes = readContractJson(contractDirectory, 'ui-routes');
-  const publicPaths = readContractJson(contractDirectory, 'public-protocol-paths');
   const product = v.product_hostname;
   const management = v.management_hostname;
   const repo = v.repository_id;
@@ -216,7 +196,7 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         client.list('Worker inventory', `${account}/workers/workers`),
         // List Routes has no pagination parameters or result_info in the Cloudflare API contract.
         client.listUnpaginated('Worker routes', `${zone}/workers/routes`),
-        purposes.length > 0 ? client.list('Access service tokens', `${account}/access/service_tokens`) : [],
+        client.list('Access service tokens', `${account}/access/service_tokens`),
         dnsFor(product),
         dnsFor(management),
       ]);
@@ -289,15 +269,11 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
       const policyNames = {
         'cloudflare_zero_trust_access_policy.probe': `Codexia ${repo} identity-probe`,
         'cloudflare_zero_trust_access_policy.ssh': `Codexia SSH (${repo})`,
-        'cloudflare_zero_trust_access_policy.public_protocol[0]': `Codexia ${repo} public-protocol`,
       };
       for (const [address, name] of Object.entries(policyNames)) {
         const matches = policies.filter(policy => policy.name === name);
         if (matches.some(policy => policy.id === v.author_policy_id))
           fail('AMBIGUOUS', `${address}: the shared author policy carries a dedicated name`);
-        // The per-path policy is deleted by the migration: only a Bypass policy of that name is ours.
-        if (address.includes('.public_protocol') && matches.some(policy => policy.decision !== 'bypass'))
-          fail('AMBIGUOUS', `${address}: the dedicated name is not on a Bypass policy`);
         decide(
           address,
           matches.map(policy => ({ id: policy.id })),
@@ -305,59 +281,33 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         );
       }
 
-      // Access applications, identified by domain and self_hosted type.
-      decide('cloudflare_zero_trust_access_application.product', appsFor(product, 'product application'), 'product application');
-      for (const key of Object.keys(probes)) {
+      // Access applications, identified by domain and self_hosted type. The owner setup application was the whole-hostname
+      // application before: that one keeps its identity and is converged in place.
+      const setupDomain = `${product}/console/setup`;
+      const setup = appsFor(setupDomain, 'product application');
+      const earlier = apps.filter(app => app.domain === product && app.name === 'Codexia' && app.tags?.includes(tagName));
+      decide(
+        'cloudflare_zero_trust_access_application.product',
+        [...setup, ...earlier.map(app => ({ id: app.id }))],
+        'product application',
+      );
+      for (const [key, probePath] of Object.entries(RETIRED_PROBE_PATHS)) {
         const address = `cloudflare_zero_trust_access_application.probe["${key}"]`;
-        decide(address, appsFor(`${product}${probes[key].path}`, address), address);
+        decide(address, appsFor(`${product}${probePath}`, address), address);
       }
       decide(
         'cloudflare_zero_trust_access_application.management',
         appsFor(management, 'management application'),
         'management application',
       );
-      const nativeDomains = nativeDestinations(product, publicPaths);
-      const native = apps.filter(
-        app =>
-          app.name === nativeAccessName(repo) ||
-          [app.domain, ...(app.self_hosted_domains ?? []), ...(app.destinations ?? []).map(item => item.uri)].some(domain =>
-            nativeDomains.includes(domain),
-          ),
-      );
-      let nativeAccessPaths = [];
-      for (const app of native) {
-        try {
-          const appPolicies = await client.list('Native Access policies', `${account}/access/apps/${app.id}/policies`);
-          nativeAccessPaths = assertNativeAccess(app, appPolicies, product, repo, null);
-        } catch {
-          fail('AMBIGUOUS', 'Native Access application is not proven to belong to this deployment');
-        }
-      }
       decide(
-        nativeAccessAddress,
-        native.map(app => ({ id: app.id })),
+        'cloudflare_zero_trust_access_application.native[0]',
+        apps.filter(app => app.name === `Codexia ${repo} native-api`).map(app => ({ id: app.id })),
         'native API application',
       );
-      // Per-path public-protocol resources of an earlier deployment are observed so that the migration can delete them.
-      // Deleting needs proven ownership: besides the domain, the declared name, the repository tag and the dedicated policy.
-      const bypass = existing['cloudflare_zero_trust_access_policy.public_protocol[0]'];
-      for (const key of Object.keys(publicPaths).filter(key => !publicPaths[key].nativeAccess)) {
-        const address = `cloudflare_zero_trust_access_application.public_protocol["${key}"]`;
-        const domain = `${product}${publicPaths[key].path}`;
-        const matches = appsFor(domain, address);
-        for (const app of apps.filter(item => item.domain === domain)) {
-          const owned =
-            app.name === publicPaths[key].name &&
-            app.tags?.includes(tagName) &&
-            app.policies?.length === 1 &&
-            app.policies[0].id === bypass;
-          if (!owned) fail('AMBIGUOUS', `${address}: the application at the path is not proven to be ours`);
-        }
-        decide(address, matches, address);
-      }
 
-      // Service tokens: only the requested purposes are observed; the Secret is never read back.
-      for (const purpose of purposes) {
+      // Service tokens: the requested purposes and the retired probe token. The Secret is never read back.
+      for (const purpose of ['probe', ...purposes]) {
         const address = `cloudflare_zero_trust_access_service_token.purpose["${purpose}"]`;
         const name = `codexia-${repo}-${purpose.replace(/_/gu, '-')}`;
         decide(
@@ -409,18 +359,11 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         assert.ok(observedBases.has(base), `Observation is incomplete for ${base}`);
       }
       // The first version's existence decides when OpenTofu may declare the Worker routes.
-      // The public path overrides actually set on the product application (an empty list while the protocol is disabled).
-      const productApp = apps.find(app => app.domain === product);
-      const publicPathOverrides = productApp ? publicOverridesOf(productApp) : [];
       return {
         target: { accountId, zoneId },
         existing,
         absent: absent.sort(),
         workerNeverDeployed,
-        publicPathOverrides,
-        nativeAccessPaths,
-        productAccessAud: productApp?.aud,
-        nativeAccessAud: native[0]?.aud,
       };
     },
   };

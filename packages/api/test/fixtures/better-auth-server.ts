@@ -31,6 +31,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Pool } from 'pg';
 import { createBetterAuthRuntime } from '../../src/better-auth.js';
 import type { EventStreamClock } from '../../src/event-streams.js';
+import { PostgresMemberAccessStore } from '../../src/member-access.js';
 import { recordOwnerPasskeySession } from '../../src/owner-security.js';
 import type { ApiServerOptions } from '../../src/server.js';
 import { createServer } from '../../src/server.js';
@@ -547,6 +548,8 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       oauthIntrospectionClientSecret: 'fixture-introspector-secret-placeholder-32-long',
       ownerSubject: subject,
       ownerClientIds,
+      // As in the product runtime, the console's user management reads the application database.
+      memberAccess: new PostgresMemberAccessStore(() => required(hostDatabase, 'hostDatabase')),
       existingProjectIds: async (ids: readonly string[]) =>
         required(options.domain?.persistence ?? domainPersistence, 'domainPersistence').read(async reader => {
           const found = await required(reader.listProjectPage, 'listProjectPage').call(reader, ids.length, undefined, ids as ProjectId[]);

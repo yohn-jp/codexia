@@ -2,15 +2,13 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
-import { nativeAccessAddress } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupVerdict, registeredOwnerCheckpointReady } from '../engine/run.mjs';
 import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { heldChange, installedBackend, r4PublicationUnmet } from '../preflight/observe.mjs';
 import { deferredBackend, deferredBackendReasons } from '../preflight/plan.mjs';
 import { approvalDigest } from './approvals.mjs';
-import { closingPublicResources, retiredImportVariables, retiredProtocolResources } from './cloudflare-observer.mjs';
+import { retiredAccessResources } from './cloudflare-observer.mjs';
 import { describeFailure, redactText } from './diagnostics.mjs';
 import { environmentExit } from './environment.mjs';
 import {
@@ -81,9 +79,6 @@ export class NeedsAction extends Error {
 /** A stop whose real state could not be observed: exit 3 (UNKNOWN), never the safe-stop 2. */
 export class UnknownState extends NeedsAction {}
 
-export const probeRepairGuide = address =>
-  `同じVM・State・公開先の設定で --allow-rotate '${address}' のみを指定して再実行し、資格限定のPlanを別承認してください。旧Tokenとそれに依存するActions資格は失効します`;
-
 // The protected recovery roles have their own approvals and evidence. A normal bootstrap rerun cannot authorize them.
 const RECOVERY_HANDOFF = Object.freeze({
   R1: '管理SSHから復旧担当へ引き渡す。既知の配備journalと承認済み元releaseの照合後、host lockを使う既存deploy/ansible/lifecycle.mjsのrecoverを実行し、再観測する（docs/deployment/PROTECTED-RECOVERY.sdoc）。journalは削除しない。',
@@ -108,9 +103,7 @@ const FALLBACK_RESUME = 'sudo /usr/bin/codexia-bootstrap run';
 const resumeOf = (deps, stopCode) =>
   deps.resumeCommand?.({
     privileged: deps.resumePrivileged !== false,
-    ...(stopCode === 'PROBE_REPAIR_REQUIRED' && { probeRepair: true }),
     ...(stopCode === 'RECOVERY_STATE_RETAINED' && { stateRecovery: true }),
-    ...(['PROBE_ADOPTION_CREDENTIAL', 'PROBE_REPAIR_STATE'].includes(stopCode) && { probeRepair: false }),
   }) ?? FALLBACK_RESUME;
 
 /** Route → engine request shape. R4 never carries Frontend publication; R5 only the Frontend; R6 only the Backend. */
@@ -172,7 +165,7 @@ const ROUTES = Object.freeze({
     mode: 'activation',
     changes: { backend: true },
     impact: ['認定済み Backend を通常稼働で起動する', '公開経路の疎通を検証する'],
-    unchanged: ['Owner の登録内容', 'Cloudflare 資源（公開プロトコルは別承認）'],
+    unchanged: ['Owner の登録内容', 'Cloudflare 資源'],
   },
   R8: {
     label: 'R8 通常更新',
@@ -532,18 +525,8 @@ function reportVerdict(ui, result, diagnostics) {
  * what was observed absent and apply only the per-address changes the operator named. One engine transaction under the
  * host lock (host lock → State lock). A plan that needs anything else stops with the violations and no side effect.
  */
-export async function convergeCloudflare({
-  deps,
-  target,
-  allowUpdate = [],
-  allowDelete = [],
-  limitUpdates,
-  closing,
-  approvedDeletes,
-  assertHost,
-  approval,
-}) {
-  return convergeCloudflareWith({ deps, target, allowUpdate, allowDelete, limitUpdates, closing, approvedDeletes, assertHost, approval });
+export async function convergeCloudflare({ deps, target, allowUpdate = [], limitUpdates, assertHost, approval }) {
+  return convergeCloudflareWith({ deps, target, allowUpdate, limitUpdates, assertHost, approval });
 }
 
 const TUNNEL_CONFIG = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
@@ -556,25 +539,19 @@ export async function convergeCloudflareWith({
   deps,
   target,
   allowUpdate = [],
-  allowDelete = [],
   limitUpdates,
-  // Closing public paths: only the named updates and deletions. No create, rotation or operator grant joins that plan.
-  closing = false,
   lock: heldLock,
   adoption,
   resume = false,
   // What approved plans of this adoption set out to create (address → id once observed): the only unapproved resources a resume accepts.
   created = {},
   recordCreated,
-  // The ids named by the approval of the deletions, for a migration that has a State.
-  approvedDeletes,
   assertHost,
-  // A transition with its own gate (the public protocol) replaces the generic Cloudflare change approval.
+  // The caller may batch this change into its own approval.
   approval,
 }) {
   const { engine, infrastructure, ui } = deps;
   running(deps);
-  if (allowUpdate.includes(PRODUCT_APPLICATION)) deps.protocol?.acceptPlan?.(null);
   if (infrastructure.prepared) await infrastructure.prepare();
   else await runTask(ui, 'OpenTofu ツールチェーンを準備・検証', () => infrastructure.prepare());
   const token = await deps.cloudflare.token('infrastructure');
@@ -589,18 +566,11 @@ export async function convergeCloudflareWith({
     await assertHost?.();
     // 1. Adopt observed resources into the State: the approval is bound to exactly the pending (address, import id) list.
     const seen = await observer.observe(target);
-    const approvedIds = adoption?.existing ?? approvedDeletes;
     let creations = created;
     const assertApproved = existing => {
-      // Only approved resources are ever deleted: a retired one that was recreated or appeared after the approval stops.
-      if (approvedIds)
-        for (const address of closingPublicResources({ existing }, Boolean(adoption)))
-          assert.equal(existing[address], approvedIds[address], '承認していない削除対象がCloudflareにあります');
       if (!adoption) return;
-      // A rebuild may resume after part of it was applied: what was approved must still be there, except what it deletes.
-      const closing = new Set(closingPublicResources({ existing: adoption.existing }, true));
+      // A rebuild may resume after part of it was applied: what was approved must still be there.
       for (const [address, id] of Object.entries(adoption.existing)) {
-        if (existing[address] === undefined && closing.has(address)) continue;
         if (replacedBy(creations, address, existing[address])) continue;
         assert.equal(existing[address], id, '承認した資源とCloudflareの観測が一致しません');
       }
@@ -612,16 +582,11 @@ export async function convergeCloudflareWith({
         );
       }
     };
-    const retired = retiredProtocolResources(seen);
     assertApproved(seen.existing);
     if (adoption) await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     const imported = await engine.importObservedResources(lock, config, {
       dataDirectory,
-      variables: {
-        ...infrastructure.variables,
-        ...(retired.length ? retiredImportVariables(retired) : {}),
-        ...(adoption && seen.existing[nativeAccessAddress] ? { public_protocol_enabled: 'true' } : {}),
-      },
+      variables: infrastructure.variables,
       approvedTarget: target,
       observation: seen,
       imports: (observation, state) => {
@@ -658,35 +623,16 @@ export async function convergeCloudflareWith({
     if (adoption) {
       await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     }
-    const rotate = adoption ? [deps.probeTokenAddress] : deps.allow.rotate;
-    const obsolete = closingPublicResources(observation, Boolean(adoption));
-    const replace =
-      (await infrastructure.reconcileProbeRotation?.({
-        lock,
-        config,
-        observation,
-        rotate: closing ? [] : rotate,
-        rebuild: Boolean(adoption),
-      })) ?? [];
-    const allow = closing
-      ? {
-          create: [],
-          update: allowUpdate,
-          rotate: [],
-          delete: allowDelete,
-          attributes: limitUpdates,
-          removePublicIngressOnly: [TUNNEL_CONFIG],
-        }
-      : {
-          create: observation.absent,
-          // A rebuild converges every dedicated resource to this release: the approval shows the whole saved plan.
-          update: adoption
-            ? Object.keys(observation.existing).filter(address => !obsolete.includes(address))
-            : [...deps.allow.update, ...allowUpdate],
-          rotate,
-          delete: adoption ? obsolete : [...deps.allow.delete, ...allowDelete],
-          ...(limitUpdates ? { attributes: limitUpdates } : {}),
-        };
+    // Resources of the earlier Access topology that the State records: the same saved Plan deletes them, under its approval.
+    const retired = adoption ? [] : retiredAccessResources(observation, infrastructure.contract);
+    const allow = {
+      create: observation.absent,
+      // A rebuild converges every dedicated resource to this release: the approval shows the whole saved plan.
+      update: adoption ? Object.keys(observation.existing) : [...deps.allow.update, ...allowUpdate],
+      rotate: adoption ? [] : deps.allow.rotate,
+      delete: adoption ? [] : [...deps.allow.delete, ...retired],
+      ...(limitUpdates ? { attributes: limitUpdates } : {}),
+    };
     const applied = await engine.changeInfrastructure(lock, config, {
       initializedDataDirectory: dataDirectory,
       variables: infrastructure.variables,
@@ -694,7 +640,6 @@ export async function convergeCloudflareWith({
       observe: () => observer.observe(target),
       contract: infrastructure.contract,
       allow,
-      replace,
       confirm: async ({ digest, summary, plan }) => {
         const authorPolicy = await deps.cloudflare.verifyAuthorPolicy();
         const approved = await ui.approve({
@@ -711,12 +656,6 @@ export async function convergeCloudflareWith({
             ...(approval?.impact ?? []),
             'Codexia 専用の資源（DNS・Tunnel・Access アプリと専用 policy・Service Token・Worker route）だけを作成・変更する',
             `共有 Allow policy「${authorPolicy.name}」は Access アプリから参照するだけで、policy 自体は変更しない`,
-            ...(replace.length
-              ? [
-                  '秘密を取り出せない観測用 Service Token は削除して作り直す（旧 Token はその場で使えなくなる）',
-                  'GitHub の codexia-production の CODEXIA_ACCESS_CLIENT_ID/SECRET に旧資格を登録している場合、production-preflight・Frontend release・R8 の観測は失敗する。Actions 復旧前に新しい資格を再登録して疎通を確認する（この VM の配備は続行できる）',
-                ]
-              : []),
             '上に表示した変更以外は行わない',
           ],
           details: [
@@ -731,7 +670,6 @@ export async function convergeCloudflareWith({
         if (!approved) return false;
         await deps.cloudflare.verifyAuthorPolicy(authorPolicy);
         approval?.onApproved?.();
-        if (allowUpdate.includes(PRODUCT_APPLICATION)) deps.protocol?.acceptPlan?.(plan);
         if (adoption) {
           // Recorded before apply, so an interrupted apply can be told apart from a resource made by someone else.
           const planned = (plan.resource_changes ?? []).filter(item => item.change.actions.includes('create'));
@@ -756,8 +694,8 @@ export async function convergeCloudflareWith({
 
 /**
  * Install the management connector after the approved IaC: the credential comes only from the approved State outputs
- * (never the environment, argv or a prompt), is handed to Ansible through a private 0600 file that is removed
- * afterwards, and the probe Service Token of the same IaC is kept in memory for the later edge observation.
+ * (never the environment, argv or a prompt) and is handed to Ansible through a private 0600 file that is removed
+ * afterwards.
  */
 export async function installConnector({ deps, target, adoption, expected, assertHost }) {
   const { engine, infrastructure, ui } = deps;
@@ -794,7 +732,7 @@ export async function installConnector({ deps, target, adoption, expected, asser
       const observer = infrastructure.observer(await deps.cloudflare.token('observation'));
       await observer.assertTunnelConnectors(target.accountId, tunnelId);
     }
-    const outputs = await engine.readSensitiveOutputs(lock, config, { names: ['tunnel_id', 'tunnel_token', 'service_token_credentials'] });
+    const outputs = await engine.readSensitiveOutputs(lock, config, { names: ['tunnel_id', 'tunnel_token'] });
     if (outputs.tunnel_id !== tunnelId)
       throw new NeedsAction('CONNECTOR_TUNNEL_MISMATCH', 'Stateのtunnelが承認時に観測したTunnelと異なる。変更なし', '観測をやり直す');
     if (typeof outputs.tunnel_token !== 'string' || !outputs.tunnel_token) {
@@ -810,32 +748,18 @@ export async function installConnector({ deps, target, adoption, expected, asser
       (ui.step ?? ui.notice)('connector の配置（別途、一時 sudo の確認が表示されます）');
       await deps.ports.ansible.run('connector', { target: deps.target, extraVarsFile }, lock);
     });
-    const probe = outputs.service_token_credentials?.probe;
-    if (probe?.client_id && probe?.client_secret) deps.rememberProbe({ clientId: probe.client_id, clientSecret: probe.client_secret });
     // The reason is never dropped: a failed observation reports its own (fixed-text) message, an unmet condition is named.
     const unverified = reason =>
       new UnknownState(
         'CONNECTOR_UNVERIFIED',
         `connector と保護された公開経路の収束を確認できませんでした（${reason}）`,
-        'connector の稼働、公開ゲートの閉鎖、Cloudflare の経路と観測資格を確認し、実観測から再開する',
-      );
-    // A missing probe may prevent the observation itself; both paths name the same independently approved recovery.
-    const probeMissing = !probe?.client_secret && Boolean(observation.existing[deps.probeTokenAddress]);
-    const probeUnavailable = reason =>
-      new NeedsAction(
-        adoption ? 'PROBE_ADOPTION_CREDENTIAL' : 'PROBE_REPAIR_REQUIRED',
-        `観測用 Service Token の secret を State から復元できないため、公開経路を確認できませんでした（${reason}）。対象: ${deps.probeTokenAddress}`,
-        adoption
-          ? '取込み記録を保持し、同じ取込みを再観測して表示された保護再開の手順に従ってください'
-          : probeRepairGuide(deps.probeTokenAddress),
+        'connector の稼働、公開ゲートの閉鎖、Cloudflare の経路を確認し、実観測から再開する',
       );
     const verified = await deps.observeWorld({ inspectAdoption: !adoption && !deps.recoverRestored }).catch(error => {
-      if (probeMissing && ['PROBE_CREDENTIAL', 'PROBE_REPAIR_REQUIRED'].includes(error?.code)) throw probeUnavailable('観測資格の欠損');
       throw unverified(`観測に失敗: ${error instanceof Error ? error.message : String(error)}`);
     });
     await assertHost?.(verified);
     const unmet = r4PublicationUnmet(verified.host, verified.edge, expected);
-    if (unmet.length && probeMissing) throw probeUnavailable(unmet.join('、'));
     if (unmet.length) throw unverified(unmet.join('、'));
     deps.resumePrivileged = false;
     ui.notice('connector: 配置・起動・readiness と保護された公開経路を確認済み');
@@ -844,159 +768,14 @@ export async function installConnector({ deps, target, adoption, expected, asser
 }
 
 const PRODUCT_APPLICATION = 'cloudflare_zero_trust_access_application.product';
-/** The updates the public-protocol transition needs: the product Application gains the overrides, the Tunnel ingress the paths. */
-export const PROTOCOL_UPDATES = Object.freeze([PRODUCT_APPLICATION, TUNNEL_CONFIG]);
-/** The transition may change nothing else on the product Application (`self_hosted_domains` is computed from destinations). */
-export const PROTOCOL_ATTRIBUTES = Object.freeze({ [PRODUCT_APPLICATION]: ['destinations', 'self_hosted_domains'] });
 /**
- * What an approved ingress convergence on a published installation may change. Updating `config` makes Cloudflare assign a
+ * What an approved ingress convergence may change. Updating `config` makes Cloudflare assign a
  * new `version` and `created_at`, which every such plan reports as known only after apply.
  */
 export const INGRESS_ATTRIBUTES = Object.freeze({
-  ...PROTOCOL_ATTRIBUTES,
-  [nativeAccessAddress]: ['domain', 'destinations', 'self_hosted_domains'],
+  [PRODUCT_APPLICATION]: ['domain', 'destinations', 'self_hosted_domains', 'app_launcher_visible'],
   [TUNNEL_CONFIG]: ['config', 'created_at', 'version'],
 });
-// Explicit `false` left in the State by the earlier provider pin is observed as null: a one-time update with no effect, which
-// is all the migration may change on any Application.
-const MIGRATION_APPLICATIONS = Object.freeze([
-  PRODUCT_APPLICATION,
-  'cloudflare_zero_trust_access_application.management',
-  'cloudflare_zero_trust_access_application.probe["backend"]',
-  'cloudflare_zero_trust_access_application.probe["frontend"]',
-]);
-const MIGRATION_ATTRIBUTES = Object.freeze(Object.fromEntries(MIGRATION_APPLICATIONS.map(address => [address, []])));
-
-/**
- * Delete the per-path Bypass Applications of an already enabled deployment. This only narrows the public paths: publishing
- * them again as the product Application's overrides goes through the ordinary admission and approval afterwards.
- * It runs before any world observation (the edge topology is only readable without these resources) and lists every
- * resource it deletes. What an interrupted deletion left behind is removed the same way.
- */
-export async function migratePublicProtocol({ deps, target, command, retired, retiredIds = {} }) {
-  if (command !== 'run')
-    throw new NeedsAction(
-      'PUBLIC_PATH_MIGRATION',
-      'パス別の公開プロトコル用Access資源が残っている。製品Applicationの公開パス上書きへの移行が必要',
-      'codexia-bootstrap run で削除対象を確認して承認',
-    );
-  // The approval names the real resources, not just their addresses.
-  const resources = [...retired].sort().map(address => ({ address, id: retiredIds[address] ?? null }));
-  const approved = await deps.ui.approve({
-    id: 'public-protocol',
-    title: 'パス別の公開プロトコル用Access資源を削除（OpenTofu）',
-    binding: { target, transition: 'retire-path-applications', delete: resources },
-    details: [
-      `Account ${target.accountId} / Zone ${target.zoneId}`,
-      ...resources.map(({ address, id }) => `削除: ${address}${id ? ` (${id})` : ''}`),
-      '削除後、公開pathは利用できない。続けて通常の公開条件を確認し、別の承認で製品Applicationの公開パス上書きを追加する',
-      '公開条件を満たさない場合（未適用のreleaseがある等）は、満たして再実行するまで無効のまま',
-    ],
-  });
-  if (!approved) throw new NeedsAction('NOT_APPROVED', '公開パスの移行が承認されなかった。変更なし', '承認して再実行');
-  running(deps);
-  await convergeCloudflare({
-    deps,
-    target,
-    allowUpdate: [...MIGRATION_APPLICATIONS, TUNNEL_CONFIG],
-    allowDelete: retired,
-    limitUpdates: MIGRATION_ATTRIBUTES,
-    closing: true,
-    approvedDeletes: retiredIds,
-  });
-}
-
-const PROTOCOL_SETTLE_MS = Object.freeze([5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
-const PROTOCOL_SETTLE_DEADLINE_MS = 5 * 60_000;
-
-const publicProtocolImpact = protocol => [
-  '次の限定経路は Cloudflare Access のログインを通らずに届く。業務APIの認証・認可は Codexia が行う',
-  ...protocol.paths().map(item => `公開path: ${item}`),
-  'ほかのパスは Access とアプリ認可のまま。製品全体のAccess解除は行わない',
-];
-
-/**
- * Open the canonical MCP/OAuth paths with the same OpenTofu transaction and lock as other Cloudflare changes. The single
- * approval names the public paths and the saved Plan; declining leaves them closed and is not a failure. Callers offer it
- * only for a converged, activated runtime. Other paths keep their Access/application authorisation.
- */
-export async function enablePublicProtocol({ deps, target, onApproved }) {
-  const { ui } = deps;
-  running(deps);
-  deps.protocol.request();
-  try {
-    await convergeCloudflare({
-      deps,
-      target,
-      allowUpdate: PROTOCOL_UPDATES,
-      limitUpdates: PROTOCOL_ATTRIBUTES,
-      approval: {
-        id: 'public-protocol',
-        onApproved,
-        title: '外部 MCP・Native API の公開（任意。公開しなくてもDesktopで執筆できます）',
-        question: '次のパスをインターネットに公開しますか？',
-        impact: publicProtocolImpact(deps.protocol),
-      },
-    });
-  } catch (error) {
-    if (error?.code !== 'NOT_APPROVED') throw error;
-    ui.notice('外部 MCP・Native API は公開していません（変更なし）');
-    return false;
-  }
-  return awaitPublicProtocolConvergence(deps);
-}
-
-async function awaitPublicProtocolConvergence(deps) {
-  const { ui } = deps;
-  // The edge is re-observed with the same desired value: ingress, Access applications and the Worker/Backend boundary must agree.
-  // Cloudflare reflects an applied change with a delay, so the observation is repeated a bounded number of times.
-  const wait = deps.wait ?? delay;
-  const deadline = performance.now() + PROTOCOL_SETTLE_DEADLINE_MS;
-  for (let attempt = 0; ; attempt += 1) {
-    running(deps);
-    const after = await deps.observeWorld({ settlingPublicProtocol: true });
-    running(deps);
-    const edge = after.edge;
-    const enabled = deps.protocol.enabled();
-    // Only a definite not-yet-converged edge is waitable. Unknown observations, lost runtime, and protected
-    // probe failures are not propagation evidence. No additional apply or approval may be issued here.
-    if (typeof edge?.publicProtocolEnabled !== 'boolean' || typeof edge.ingressConverged !== 'boolean' || typeof enabled !== 'boolean')
-      throw new UnknownState('PROTOCOL_UNVERIFIED', '公開プロトコルの有効状態またはTunnel ingressの観測が不明です', '実観測から再実行');
-    if (
-      after.host.backend?.state !== 'running' ||
-      edge.frontendState !== 'running' ||
-      !edge.backend ||
-      Object.keys(edge.probeFailures ?? {}).length
-    )
-      throw new UnknownState(
-        'PUBLICATION_UNVERIFIED',
-        '公開適用後に通常Backend・Frontendまたは保護経路を確認できません',
-        '実観測から再実行',
-      );
-    const unmet = [
-      ...(edge.publicProtocolEnabled && enabled ? [] : ['公開プロトコルの有効状態']),
-      ...(edge.ingressConverged ? [] : ['Tunnel ingressの収束']),
-    ];
-    if (!unmet.length) return after;
-    const remaining = deadline - performance.now();
-    if (attempt < PROTOCOL_SETTLE_MS.length && remaining > 0) {
-      ui.notice(`Cloudflareへの反映を待って再観測します（未確認: ${unmet.join('、')}）`);
-      try {
-        await wait(Math.min(PROTOCOL_SETTLE_MS[attempt], remaining), undefined, { signal: deps.lifecycle?.signal });
-      } catch (error) {
-        running(deps);
-        throw error;
-      }
-      running(deps);
-      if (performance.now() < deadline) continue;
-    }
-    throw new UnknownState(
-      'PROTOCOL_UNVERIFIED',
-      `適用後の再観測で${unmet.join('と')}を確認できない。UNKNOWNとして扱う（終了値 3）`,
-      'Cloudflareの実状態を確認し、観測から再実行',
-    );
-  }
-}
 
 const describeSummary = summary =>
   summary && typeof summary === 'object'
@@ -1155,40 +934,10 @@ export async function runLocalBootstrap({ command, deps }) {
             withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: !deps.recoverRestored, assertResumable })),
           ));
         nextObservation = null;
-        if (deps.recoverRestored && (observed.retired || observed.adoption || Object.hasOwn(observed, 'probeRepair')))
+        if (deps.recoverRestored && observed.adoption)
           throw new NeedsAction('RECOVERY_NOT_READY', '復旧専用入口で基盤や State の変更は行いません', RECOVERY_HANDOFF.R3);
-        if (Object.hasOwn(observed, 'probeRepair')) {
-          if (observed.probeRepair === null) {
-            ui.notice(
-              observed.probeReachability
-                ? '既存の観測資格の実疎通を確認しました。再発行せず終了します'
-                : 'Stateの観測資格は取得済みです。Frontend・Backend不在のため実疎通は未証明。再発行せず終了します',
-            );
-            outcome = 'CONTINUES';
-            return EXIT.OK;
-          }
-          ui.notice('観測用Service Tokenの資格が欠損しています。同一State・VMでの資格限定修復です');
-          if (command !== 'run') {
-            ui.notice('製品の配備は行いません。runで資格修復のPlanを独立承認してください');
-            return EXIT.OK;
-          }
-          changeStarted = true;
-          const repaired = await deps.repairProbe(observed.probeRepair);
-          outcome = 'CONTINUES';
-          ui.notice(
-            repaired.probeReachability
-              ? '新しい観測資格の実疎通を確認しました。製品配備は別のrunで新しい観測と承認から進めてください'
-              : '新しい観測資格は取得済みです。Frontend・Backend不在のため実疎通は未証明。製品配備後に独立確認してください',
-          );
-          return EXIT.OK;
-        }
-        // The recorded image alone already decides: stop before any Cloudflare migration or adoption.
-        if (!observed.probeRepair) assertResumable(observed.host);
-        if (observed.retired) {
-          changeStarted = true;
-          await migratePublicProtocol({ deps, target, command, retired: observed.retired, retiredIds: observed.retiredIds });
-          observed = await deps.observeWorld();
-        }
+        // The recorded image alone already decides: stop before any adoption.
+        assertResumable(observed.host);
         if (observed.adoption) {
           const binding = observed.adoption;
           if (command !== 'run')
@@ -1211,8 +960,7 @@ export async function runLocalBootstrap({ command, deps }) {
               details: [`対象: ${binding.origin} / Tunnel ${binding.tunnel}`, ...Object.keys(binding.existing).sort()],
               impact: [
                 'この VM の PostgreSQL、空の State、Owner 登録用のスキーマを準備する。原稿・旧データは復元しない',
-                '既存資源を import し、現在の版の構成へ揃える（専用資源の作成・更新、廃止資源の削除、観測用 Service Token 資格の更新）。変更は Plan を確認して承認する',
-                '外部 MCP の公開は閉じる。必要なら後で別の承認で有効化する',
+                '既存資源を import し、現在の版の構成へ揃える（専用資源の作成・更新）。変更は Plan を確認して承認する',
                 '旧 VM の connector を停止し、自動起動しないようにしてください。接続がないという観測だけでは停止を保証できません',
               ],
               question: '旧 VM が再接続しないことを確認し、この VM に取り込みますか？',
@@ -1259,8 +1007,7 @@ export async function runLocalBootstrap({ command, deps }) {
         let ingressBatch = null;
         let first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
         // A protected restore has its own admission; it is never redirected to removal.
-        if (!observed.probeRepair && !deps.recoverRestored)
-          stopIfUnresumable({ plan: first.plan, host: observed.host, image: release.admission.certificate.image });
+        if (!deps.recoverRestored) stopIfUnresumable({ plan: first.plan, host: observed.host, image: release.admission.certificate.image });
         if (observed.host.database?.ownerGrant === 'expired')
           throw new NeedsAction(
             'OWNER_GRANT_EXPIRED',
@@ -1284,7 +1031,6 @@ export async function runLocalBootstrap({ command, deps }) {
           const reviewed = first.plan;
           const batch =
             reviewed.candidateRoute === 'R8' &&
-            !observed.edge?.publicProtocolEnabled &&
             reviewed.observation.changeAxes.length > 0 &&
             reviewed.blockers.every(code => ['approval-required', 'unconverged-tunnel-ingress'].includes(code))
               ? {
@@ -1305,19 +1051,10 @@ export async function runLocalBootstrap({ command, deps }) {
           await convergeCloudflare({
             deps,
             target,
-            // A changed public path converges only the owned protocol attributes of the parent, Native and Tunnel.
+            // Ingress drift converges only the owned attributes of the setup Application and the Tunnel.
             allowUpdate: Object.keys(INGRESS_ATTRIBUTES),
             limitUpdates: INGRESS_ATTRIBUTES,
             approval: {
-              // What bypasses Access on a published installation is never auto-approved.
-              ...(observed.edge?.publicProtocolEnabled
-                ? {
-                    id: 'public-protocol',
-                    title: '外部 MCP・Native API の公開経路の更新（OpenTofu apply）',
-                    question: '公開経路を次のパスに揃えますか？',
-                    impact: publicProtocolImpact(deps.protocol),
-                  }
-                : {}),
               ...(batch
                 ? {
                     id: batch.approvalId,
@@ -1332,7 +1069,7 @@ export async function runLocalBootstrap({ command, deps }) {
               },
             },
           });
-          observed = observed.edge?.publicProtocolEnabled ? await awaitPublicProtocolConvergence(deps) : await deps.observeWorld();
+          observed = await deps.observeWorld();
           if (observed.edge?.ingressConverged === true) completedStages.push('cloudflare');
           first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
         }
@@ -1486,37 +1223,7 @@ export async function runLocalBootstrap({ command, deps }) {
           // A rollout interrupted after its commit leaves the backup executor on the prior release; no plan axis shows it.
           const followed = await followBackupRelease();
           outcome = 'ACTIVATED';
-          if (command === 'run' && !deps.recoverRestored && deps.protocol?.enabled() === false) {
-            const published = await enablePublicProtocol({
-              deps,
-              target,
-              onApproved: () => {
-                changeStarted = true;
-                outcome = null;
-                diagnostics?.setActivation('UNKNOWN');
-              },
-            });
-            if (published) {
-              const { plan: afterPlan } = currentPlan({
-                deps,
-                release,
-                observed: published,
-                intent: intentOf(published),
-                window: null,
-                createPlan: deps.createPlan,
-              });
-              if (observedActivation(afterPlan, published.host) !== 'ACTIVE' || !afterPlan.noOp)
-                throw new UnknownState(
-                  'PUBLICATION_UNVERIFIED',
-                  '公開経路変更後の通常BackendとFrontendの収束を確認できません',
-                  '実観測から再実行',
-                );
-              diagnostics?.setActivation('ACTIVE');
-              outcome = 'ACTIVATED';
-              completedStages.push('public-protocol');
-              ui.notice('公開プロトコル: 有効化・再観測済み（実外部MCPクライアントの到達は実機受入 #168 C2で確認）');
-            }
-          } else ui.notice(followed ? '収束済み: backup 実行主体は確定済みreleaseを確認した' : '変更なし: 収束済み');
+          ui.notice(followed ? '収束済み: backup 実行主体は確定済みreleaseを確認した' : '変更なし: 収束済み');
           return EXIT.OK;
         }
         if (command === 'plan') {
@@ -1561,8 +1268,7 @@ export async function runLocalBootstrap({ command, deps }) {
               host.transaction !== null ||
               edge?.frontendState !== 'absent' ||
               edge.deployment !== null ||
-              edge.backend !== null ||
-              edge.publicProtocolEnabled !== false
+              edge.backend !== null
             )
               throw new NeedsAction(
                 'EDGE_REPAIR_STATE_CHANGED',
@@ -1684,7 +1390,13 @@ export async function runLocalBootstrap({ command, deps }) {
           // The deployment transaction above ran to its safe end; nothing further starts after a stop request.
           running(deps);
           ui.notice('R4のhost設定完了。続けて Cloudflare収束（変更内容を確認）→ connector配置');
-          const cloudflareResult = await convergeCloudflare({ deps, target, assertHost: assertEdgeRepairHost });
+          const cloudflareResult = await convergeCloudflare({
+            deps,
+            target,
+            allowUpdate: Object.keys(INGRESS_ATTRIBUTES),
+            limitUpdates: INGRESS_ATTRIBUTES,
+            assertHost: assertEdgeRepairHost,
+          });
           completedStages.push('cloudflare');
           diagnostics?.record({
             id: 'phase.cloudflare',
@@ -1877,7 +1589,6 @@ export async function runLocalBootstrap({ command, deps }) {
 }
 
 const STAGE_NAME = {
-  'public-protocol': '公開プロトコル有効化',
   'host-config': 'ホスト設定',
   cloudflare: 'Cloudflare 収束',
   connector: 'connector 配置',
@@ -1915,7 +1626,7 @@ function summarizeRun({
   const awaiting = outcome === 'AWAITING_OWNER';
   const activated = outcome === 'ACTIVATED';
   const readyToWrite = activated && status === EXIT.OK;
-  // Stopped after this run's own verified activation (e.g. at the external MCP publication): the start is history.
+  // Stopped after this run's own verified activation: the start is history.
   const activatedHere = !activated && completedStages.includes('R6');
   let reach = '';
   if (activatedHere) reach = '（この実行で通常 Backend の有効化を確認済み。現在の状態は再観測で確認する）';
@@ -1944,16 +1655,12 @@ function summarizeRun({
             : `利用 URL: ${facts.origin}${reach}`,
         ]
       : []),
-    ...(readyToWrite && deps.protocol?.enabled() === false
-      ? [`任意: 外部 MCP を使う場合は、run をもう一度実行して公開を承認する → ${resume()}`]
-      : []),
     ...(facts.managementHostname ? [`管理経路: ${facts.managementHostname}（Cloudflare Access で保護された SSH）`] : []),
     `この実行で未実施・未検証: ${[
       ...unfinishedStages,
       activated || activatedHere || unfinishedStages.length ? null : servingAtStart ? '通常 Backend の更新' : '通常 Backend の有効化',
-      activatedHere ? '外部 MCP 公開後の稼働確認' : null,
       '実環境の本番受入（#168 の独立確認。ここでは ACCEPTED としない）',
-      '外部 MCP クライアントの到達（公開プロトコルを有効化した場合の実機確認）',
+      '外部 MCP クライアントの到達（実機確認）',
       cleanupUnknown ? '後始末（不明）' : null,
     ]
       .filter(Boolean)

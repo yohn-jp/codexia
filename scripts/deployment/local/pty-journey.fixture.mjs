@@ -51,24 +51,6 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
     s.deps.diagnostics = createDiagnostics({ command: 'run' });
     s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
     r4Infrastructure(s, { outputs: outputsOf });
-    let requested = false;
-    s.deps.protocol = {
-      enabled: () => s.readWorld().edge.publicProtocolEnabled === true,
-      paths: () => ['/mcp'],
-      request: () => {
-        requested = true;
-      },
-    };
-    const changeInfrastructure = s.deps.engine.changeInfrastructure;
-    s.deps.engine.changeInfrastructure = async (lock, config, input) => {
-      if (!requested) return changeInfrastructure(lock, config, input);
-      if (!(await input.confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } })))
-        return { status: 'NOT_APPROVED' };
-      const world = s.readWorld();
-      world.edge.publicProtocolEnabled = true;
-      fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
-      return { status: 'APPLIED' };
-    };
     if (process.env.JOURNEY_FAIL_CONNECTOR === '1')
       s.deps.ports.ansible.run = async () => {
         throw Object.assign(new Error('x'), {
@@ -94,8 +76,7 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
     const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
     if (status === EXIT.OK && process.env.JOURNEY_NORMAL === '1') {
       const world = s.readWorld();
-      if (world.host.backend.state !== 'running' || world.edge.publicProtocolEnabled !== true)
-        throw new Error('通常稼働と外部MCPの公開が同一runで完了していない');
+      if (world.host.backend.state !== 'running') throw new Error('通常稼働が同一runで完了していない');
     }
     process.stdout.write(`\n[journey] 終了値 ${status}\n`);
     process.exitCode = finalExit(lifecycle.stopping, status);

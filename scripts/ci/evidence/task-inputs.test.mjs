@@ -526,7 +526,6 @@ test('specification authority and native iOS and IaC sources select the existing
     'ios/CodexiaApp/Sources/CodexiaApp.swift',
     'deploy/cloudflare/ui-routes.json',
     'deploy/cloudflare/public-protocol-paths.json',
-    'deploy/cloudflare/identity-probes.json',
     'deploy/ansible/site.yml',
     'packages/http-contract/src/routes-core.tsp',
     'packages/http-contract/src/fastify-schema.mjs',

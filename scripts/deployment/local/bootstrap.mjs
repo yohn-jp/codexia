@@ -6,16 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import {
-  createDeploymentEdge,
-  nativeDestinations,
-  priorProtocolOfPlan,
-  protocolAttributes,
-  protocolResourceAddresses,
-  publicOverridesOf,
-  publishedOverrides,
-  validPublicOverrides,
-} from '../../release/frontend/initial-publication.mjs';
+import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { deployBackendRelease } from '../engine/backend-deployment.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
@@ -29,7 +20,6 @@ import {
   importObservedResources,
   readDeploymentResources,
   readSensitiveOutputs,
-  readStateAttributes,
   recoverErroredState,
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
@@ -46,13 +36,7 @@ import { createAutoApprover, createGrantApprover, createTerminalApprover, create
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
-import {
-  closingPublicResources,
-  createCloudflareObserver,
-  loadContract,
-  plannedImports,
-  retiredProtocolResources,
-} from './cloudflare-observer.mjs';
+import { createCloudflareObserver, loadContract, plannedImports, retiredAccessResources } from './cloudflare-observer.mjs';
 import {
   CF_READ_SCOPES,
   CF_TOKEN_PROVISION_SCOPE,
@@ -76,7 +60,7 @@ import { createLifecycle } from './lifecycle.mjs';
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
 import { exchange, withStagePrivilege } from './privilege.mjs';
 import { acquireBootstrapRelease, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
-import { convergeCloudflareWith, EXIT, NeedsAction, probeRepairGuide, replacedBy, runLocalBootstrap, UnknownState } from './session.mjs';
+import { convergeCloudflareWith, EXIT, NeedsAction, replacedBy, runLocalBootstrap, UnknownState } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { showNote } from './ui-helpers.mjs';
 import { stateVolumeAbsent, uninstallCloudflare } from './uninstall.mjs';
@@ -130,10 +114,9 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backu
 R5のOwner登録開始: 登録キーをコンソールへ1回だけ表示（ログには残さない）。同じrunで登録完了の確認を待つ
 R3（独立復元後の保護公開）: plan/run --recover-restored（既存保護記録・期限・認定候補を照合。runは対話承認）
 R8（稼働中Backendを更新）: APT更新後に run を実行する。稼働中imageの認定証拠は配備記録から自動で照合する
-外部MCP/OAuth公開: 稼働後の run が public-protocol-paths.json の限定pathと変更内容を示して確認する（既定は公開しない）
 管理SSOの許可origin（R6完了後）: --oidc-allowed-origins <https-origin,...>（指定値に置換。空文字で解除。plan は差分表示のみ）
 機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
-承認: 対話では段階ごとに確認する。既存の --auto-approve も使用可（R5・probe-repair・public-protocol・Owner登録完了などは常に手動）
+承認: 対話では段階ごとに確認する。既存の --auto-approve も使用可（R5・Owner登録完了などは常に手動）
 非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）
 対象の明示（任意。観測済みの候補との一致を確認）: --account-id <id> --zone-id <id>
 個別承認（既定は変更しない）: --allow-update/--allow-rotate/--allow-delete <address>（対象を限定して許可）
@@ -219,50 +202,8 @@ const connectorPin = () => {
     unitSha256: sha(fs.readFileSync(path.join(repositoryRoot, 'deploy/systemd/codexia-cloudflared.service'))),
   };
 };
-const PROBE_PURPOSES = ['probe'];
 /** Longer than the longest single apply that uses one token. */
 const TOKEN_RENEWAL_MS = 15 * 60_000;
-const PROBE_TOKEN_ADDRESS = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
-const protocolPaths = () =>
-  Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8')))
-    .map(item => item.path)
-    .sort();
-
-export { retiredProtocolResources };
-/** Published intent is current live equality or independently bound State, never a guessed older path set. */
-export function protocolObserved(observation, recorded) {
-  const overrides = observation.publicPathOverrides;
-  if (publishedOverrides(overrides)) return true;
-  // An unknown observed path is never proof of enabled publication. Only an independently bound
-  // State's published intent may admit read-only drift for a new, explicitly approved Plan.
-  return Boolean(
-    recorded?.overrides?.length &&
-      isDeepStrictEqual(overrides, recorded.overrides) &&
-      (observation.nativeAccessPaths === undefined || isDeepStrictEqual(observation.nativeAccessPaths, recorded.native)),
-  );
-}
-
-export function boundProtocolState(attributes, observation, host, accountId) {
-  const { product, native, tunnel } = protocolResourceAddresses;
-  const app = attributes[product];
-  const connector = attributes[tunnel];
-  assert.ok(
-    app &&
-      connector &&
-      app.id === observation.existing[product] &&
-      app.domain === host &&
-      app.account_id === accountId &&
-      app.aud === observation.productAccessAud &&
-      connector.account_id === accountId &&
-      connector.id === observation.existing[tunnel] &&
-      connector.tunnel_id === observation.existing[tunnel] &&
-      (!observation.existing[native] ||
-        (attributes[native]?.id === observation.existing[native] && attributes[native]?.aud === observation.nativeAccessAud)),
-    '公開経路の旧 State と観測した管理資源の identity が一致しません',
-  );
-  assert.ok(validPublicOverrides(publicOverridesOf(app)), '公開経路の State に不正な上書きがあります');
-  return protocolAttributes(app, attributes[native], connector);
-}
 const sha = value => createHash('sha256').update(value).digest('hex');
 
 /** Absent-edge evidence: nothing is deployed in Cloudflare yet, so only the observed inventory binds the plan. */
@@ -435,9 +376,6 @@ export async function buildDeps(
     observer: null,
     edgeOptions: null,
     toolchain: null,
-    probe: null,
-    protocolEnabled: false,
-    protocolRequested: false,
     // Cloudflare accepts a Worker route only after the Worker's first version exists. Until the first candidate is uploaded
     // OpenTofu declares no Worker route; the publication then requests the transition.
     workerNeverDeployed: true,
@@ -565,11 +503,7 @@ export async function buildDeps(
           `--team-name ${organization.teamName} を確認して再実行`,
         );
       }
-      const dedicatedNames = new Set([
-        `Codexia ${target.repositoryId} identity-probe`,
-        `Codexia SSH (${target.repositoryId})`,
-        `Codexia ${target.repositoryId} public-protocol`,
-      ]);
+      const dedicatedNames = new Set([`Codexia SSH (${target.repositoryId})`]);
       const candidates = (await cloudflareSession.listAccessPolicies(accountId))
         .filter(policy => policy.decision === 'allow' && !dedicatedNames.has(policy.name))
         .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
@@ -704,18 +638,9 @@ export async function buildDeps(
     product_hostname: state.origin.hostname,
     management_hostname: managementHostname,
     author_policy_id: state.authorPolicyId,
-    // The local first run issues the probe Service Token so the public path can be observed without any manual credential.
-    service_token_purposes: JSON.stringify(PROBE_PURPOSES),
-    // The desired value follows the approved transition: requested for it, otherwise what the real resources show (never silently reverted).
-    // Rebuilding a VM closes the public paths: publication returns through its own admission and approval.
-    public_protocol_enabled: String(!state.rebuilding && (state.protocolEnabled || state.protocolRequested)),
+    // Access Service Tokens belong only to the later Actions recovery: the local first run issues none.
+    service_token_purposes: JSON.stringify([]),
     worker_routes_enabled: String(!state.workerNeverDeployed || state.workerRoutesRequested),
-    ...(state.probeRotation
-      ? {
-          service_token_secret_versions: JSON.stringify({ probe: state.probeRotation.version }),
-          service_token_previous_secret_expires_at: state.probeRotation.previousExpiresAt,
-        }
-      : {}),
   });
   const observerFor = token =>
     seam.createCloudflareObserver({
@@ -729,7 +654,7 @@ export async function buildDeps(
         management_hostname: managementHostname,
         tunnel_name: 'codexia',
         worker_name: 'codexia-frontend',
-        service_token_purposes: PROBE_PURPOSES,
+        service_token_purposes: [],
         // Unset: the Worker's own state decides. Requested: the publication declares the routes after the first candidate upload.
         worker_routes_enabled: state.workerRoutesRequested ? true : undefined,
       },
@@ -860,7 +785,6 @@ export async function buildDeps(
     return observed;
   };
 
-  // The probe credential exists only in the approved State (created once by the IaC); read under the host lock.
   const withObservedState = async read => {
     await toolchain();
     const config = sessionDeps.infrastructure.config(await cloudflare.token('observation'));
@@ -870,73 +794,6 @@ export async function buildDeps(
     return held ? readHeld(held) : withHostLock(stateDirectory, readHeld);
   };
   const readStateOutputs = names => withObservedState((lock, config) => readSensitiveOutputs(lock, config, { names }));
-  const readProbe = async () => {
-    const outputs = await readStateOutputs(['service_token_credentials']);
-    const probe = outputs.service_token_credentials?.probe;
-    state.probe = probe?.client_id && probe?.client_secret ? { clientId: probe.client_id, clientSecret: probe.client_secret } : null;
-    return state.probe;
-  };
-
-  const probeRepairRequested =
-    values['allow-rotate']?.length === 1 &&
-    values['allow-rotate'][0] === PROBE_TOKEN_ADDRESS &&
-    !values['allow-update']?.length &&
-    !values['allow-delete']?.length;
-  let probeRepairSettled = false;
-  const probeHostEvidence = ({ host, hostPinSha256 }) => ({
-    hostId: host?.hostId,
-    hostPinSha256,
-    retainedSha256: digestEvidence({
-      M: host?.M,
-      H: host?.H,
-      database: host?.database,
-      backend: host?.backend,
-      transaction: host?.transaction,
-      topology: host?.topology,
-    }),
-  });
-  const probeInventoryEvidence = ({ existing, absent, publicPathOverrides }) => {
-    const { [PROBE_TOKEN_ADDRESS]: _probeId, ...retained } = existing;
-    return digestEvidence({ existing: retained, absent: absent.filter(address => address !== PROBE_TOKEN_ADDRESS), publicPathOverrides });
-  };
-  const probeMatches = (record, id, probe) =>
-    Boolean(id && probe && record?.id === id && record.client_id === probe.clientId && record.client_secret === probe.clientSecret);
-  // The same observed writer class determines whether repair may begin and what its credential probe must prove.
-  const probeBackendExpectation = host => {
-    const { backend, database, topology } = host ?? {};
-    const gate = topology?.systemUnits?.gateState;
-    if (backend?.state === 'running' && gate === 'open' && backendExpectedByHost(host)) return true;
-    if (backend?.state === 'absent' && gate === 'closed') return false;
-    if (backend?.state !== 'setup' || !['closed', 'open'].includes(gate)) return null;
-    const candidate = state.release?.admission.certificate;
-    const certificate = candidate?.image === database?.setupImage && database?.schemaPlan?.steps === 0 ? candidate : null;
-    const checkpoint = database?.ownerSetupCheckpoint;
-    if (
-      !certificate ||
-      database.state !== 'initialized' ||
-      !certifiedAuthSchemas().includes(database.authSchemaSha256) ||
-      checkpoint?.setupMarkerPresent !== true ||
-      !/^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '') ||
-      !/^[a-f0-9]{64}$/u.test(backend.containerSha256 ?? backend.unitSha256 ?? '') ||
-      !['pending', 'unprepared'].includes(database.authState) ||
-      (database.authState === 'pending'
-        ? database.ownerBindingSha256 !== null
-        : !/^sha256:[a-f0-9]{64}$/u.test(database.ownerBindingSha256 ?? ''))
-    )
-      return null;
-    return false;
-  };
-  // A missing ordinary Backend can return an upstream error, but never a credential rejection.
-  const probeReachability = (host, edge) => {
-    const expectedBackend = probeBackendExpectation(host);
-    if (expectedBackend === null || !['absent', 'running'].includes(edge?.frontendState) || edge.probeFailures?.frontend) return null;
-    const backendFailure = edge.probeFailures?.backend;
-    if (expectedBackend) return edge.backend && !backendFailure ? true : null;
-    if (edge.backend !== null || (backendFailure && backendFailure !== 'edge-upstream-error')) return null;
-    if (host.backend.state === 'setup' && (edge.frontendState !== 'running' || edge.publicProtocolEnabled !== false)) return null;
-    return edge.frontendState === 'running';
-  };
-  const readProbeRecord = () => withObservedState((lock, config) => readStateAttributes(lock, config, PROBE_TOKEN_ADDRESS));
   const adoptionReceipt = path.join(stateDirectory, 'state-adoption.json');
   const preparingReceipt = path.join(stateDirectory, 'state-adoption-preparing.json');
   const creationsReceipt = path.join(stateDirectory, 'state-adoption-creates.json');
@@ -983,14 +840,10 @@ export async function buildDeps(
     const credentials = credentialDirectory && assertStateCredentials(serviceHome, { allowMissingFiles: true });
     return { socket, credentialDirectory, credentials, readable: Boolean(socket?.isSocket() && credentials) };
   };
-  /**
-   * Every recorded resource is still the same one; only the retired ones may have been deleted by the rebuild, and only
-   * what an approved plan set out to create may have appeared.
-   */
+  /** Every recorded resource is still the same one; only what an approved plan set out to create may have appeared. */
   const assertSameResources = (recorded, observed, created) => {
-    const retired = new Set(closingPublicResources({ existing: recorded }, true));
     for (const [address, id] of Object.entries(recorded))
-      if (!(retired.has(address) && observed[address] === undefined) && !replacedBy(created, address, observed[address]))
+      if (!replacedBy(created, address, observed[address]))
         assert.equal(observed[address], id, '記録した対象と Cloudflare 資源の観測結果が変わりました');
     for (const [address, id] of Object.entries(observed))
       if (!Object.hasOwn(recorded, address))
@@ -999,12 +852,7 @@ export async function buildDeps(
           '承認した適用計画が作成した記録のない資源があります',
         );
   };
-  const observeWorld = async ({
-    skipSchemaPlan = false,
-    inspectAdoption = false,
-    assertResumable,
-    settlingPublicProtocol = false,
-  } = {}) => {
+  const observeWorld = async ({ skipSchemaPlan = false, inspectAdoption = false, assertResumable } = {}) => {
     state.edgeOptions = null;
     // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
     const reused = takePreflight({ skipSchemaPlan });
@@ -1015,15 +863,15 @@ export async function buildDeps(
         return { observer, observation: await observer.observe(state.selection) };
       })(),
     ]);
-    // A newly observed older installation must not be hidden by an unreadable edge or missing probe.
-    if (!probeRepairRequested) assertResumable?.(host.host);
+    // A newly observed older installation must not be hidden by an unreadable edge.
+    assertResumable?.(host.host);
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     const preparing = inspectAdoption ? readAdoption(preparingReceipt) : null;
     const prepared = inspectAdoption ? readAdoption(adoptionReceipt) : null;
     assert.ok(!preparing || !prepared, 'State 取込みの準備記録が競合しています');
     const receipt = preparing ?? prepared;
-    const { socket, credentialDirectory, credentials, readable } = stateAccess();
+    const { socket, credentialDirectory, readable } = stateAccess();
     // Whether this VM rebuilds the State is decided by the VM alone, never by what the earlier deployment left in Cloudflare.
     const rebuilding =
       inspectAdoption &&
@@ -1032,66 +880,17 @@ export async function buildDeps(
       host.host.transaction === null &&
       (Boolean(receipt) ||
         (!socket && !credentialDirectory && host.host.topology?.storagePresent === false && host.host.database?.state === 'absent'));
-    const livePublished = publishedOverrides(observation.publicPathOverrides);
-    const liveClosed = isDeepStrictEqual(observation.publicPathOverrides, []);
-    const expectedNative = nativeDestinations(state.origin.hostname);
-    const nativeDiffers =
-      observation.nativeAccessPaths !== undefined && !isDeepStrictEqual(observation.nativeAccessPaths, livePublished ? expectedNative : []);
-    const drift = (!livePublished && !liveClosed) || nativeDiffers;
-    const settlingApproved = settlingPublicProtocol && state.priorProtocol !== undefined;
-    let prior;
-    if (
-      (drift || (liveClosed && host.host.backend?.state === 'running')) &&
-      !settlingApproved &&
-      readable &&
-      !rebuilding &&
-      !probeRepairRequested &&
-      observation.existing[protocolResourceAddresses.product]
-    ) {
-      const records = await withObservedState((lock, config) =>
-        readStateAttributes(lock, config, Object.values(protocolResourceAddresses)),
-      );
-      prior = boundProtocolState(records, observation, state.origin.hostname, state.selection.accountId);
-    }
-    // State intent permits an owned-drift Plan even if a restart lost the earlier Plan and the
-    // Cloudflare read still lags State. It is distinct from observing the exact published shape.
-    const ownedProtocolDrift = prior?.overrides?.length ? prior : null;
-    if (settlingApproved) {
-      // State can be ahead of the API reads. The accepted Plan, not an arbitrary read, supplies the old shape.
-      if (!livePublished && !isDeepStrictEqual(observation.publicPathOverrides, state.priorProtocol.overrides))
-        throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が承認済みPlanの前後と一致しません', '実観測から再実行');
-      state.protocolEnabled = livePublished || state.protocolEnabled || state.protocolRequested;
-    } else {
-      state.protocolEnabled =
-        protocolObserved(observation, prior) || Boolean(ownedProtocolDrift && validPublicOverrides(observation.publicPathOverrides));
-      if (drift && !state.protocolEnabled && !rebuilding && !probeRepairRequested)
-        throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が正規の有効・無効のどちらとも一致しません', '実観測から再実行');
-    }
-    if (inspectAdoption && probeRepairRequested && rebuilding && receipt)
-      throw new NeedsAction(
-        'PROBE_ADOPTION_CREDENTIAL',
-        'State取込みの記録を保持しています',
-        '--allow-rotateを外し、同じ取込みを再観測してください',
-      );
-    if (inspectAdoption && probeRepairRequested && (!readable || !tunnel || rebuilding))
-      throw new NeedsAction(
-        'PROBE_REPAIR_STATE',
-        'probe資格修復には同一VMの読取り可能なStateとTunnelが必要です',
-        'Stateの保護復旧を先に行い、通常の新規導入では--allow-rotateを外してください',
-      );
-    // The edge topology of an earlier per-path deployment cannot be read: with a State the session migrates it first;
-    // without one the rebuild imports and deletes those resources.
-    const retired = retiredProtocolResources(observation);
-    if (inspectAdoption && retired.length && !rebuilding && credentialDirectory) {
-      assert.ok(!probeRepairRequested, 'probe資格修復の承認では旧公開構成を変更しません');
-      // Reading the State outputs also restores the Service Token secret version, without which the migration plan would change it.
-      if (readable) await readProbe();
-      // The approval names the real resources, not just their addresses.
-      const retiredIds = Object.fromEntries(retired.map(address => [address, observation.existing[address]]));
-      return { ...host, retired, retiredIds };
-    }
     if (receipt) assertSameResources(receipt.existing, observation.existing, readAdoption(creationsReceipt) ?? {});
     if (rebuilding) {
+      // An adoption imports only what this release declares. Resources of the earlier Access topology are removed by the
+      // State that records them, never guessed without one.
+      const retired = retiredAccessResources(observation);
+      if (retired.length)
+        throw new NeedsAction(
+          'STATE_ADOPTION_RETIRED',
+          `State のない VM では、旧構成の Access 資源が残る配備を取り込めません。変更なし: ${retired.join(', ')}`,
+          '旧 VM の State を保護復旧してから run を再実行してください',
+        );
       state.rebuilding = true;
       const binding = {
         target: state.selection,
@@ -1108,152 +907,45 @@ export async function buildDeps(
       const settled = host.host.H === 'ready' || host.host.topology?.hostReadyExceptConnector === true;
       if (receipt && settled && readable && host.host.topology?.systemUnits?.connectorActive) {
         await verifyLocalConnector(binding, host.host.topology.systemUnits, observer);
-        if (state.probe ?? (await readProbe())) return { adoption: binding, connectorRunning: true, host: host.host };
-        assert.equal(host.host.topology.systemUnits.gateState, 'closed', '取込みの再開には公開ゲートの閉鎖が必要です');
-        throw new NeedsAction(
-          'PROBE_ADOPTION_CREDENTIAL',
-          '取込み記録と同一local connectorが存在しますが、観測資格が欠損しています',
-          '記録を保持し、旧VM再接続なし・別の管理接続を確保した上で対象VMだけ sudo systemctl stop codexia-cloudflared.service を実行し、同じ取込みを再開してください',
-        );
+        return { adoption: binding, connectorRunning: true, host: host.host };
       }
       await observer.assertTunnelConnectors(state.selection.accountId, tunnel);
       return { adoption: binding, host: host.host };
     }
     if (!tunnel) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
-    // The Tunnel exists but the probe credential cannot be read (State not yet established, or no stored probe). The Worker
-    // deployment is observable with the read token alone: if the Frontend is positively absent the world is the ordinary
-    // absent-Frontend one, so the approved R4 prepares the host and adopts/configures the existing Cloudflare resources first
-    // (an existing Service Token is never re-issued without approval). A Frontend that exists cannot be identified without the
-    // probe, so that stays a stop that names the missing credential; it is never guessed.
-    // State credentials are written before the State database: an unfinished host has no State to read a probe from.
+    // An unfinished installation (no State database yet, or Cloudflare only partly applied) whose Frontend is positively
+    // absent is the ordinary absent-Frontend world: the approved R4 converges it before anything is read from the edge.
     const hostSettled = host.host.H === 'ready' || host.host.topology?.hostReadyExceptConnector === true;
-    const probe = state.probe ?? (hostSettled && readable ? await readProbe() : null);
-    if (!probe || (inspectAdoption && probeRepairRequested && observation.absent.includes(PROBE_TOKEN_ADDRESS))) {
-      const observeUnprobedDeployment = async () => {
-        // Never query deployments of a script whose absence was positively observed.
-        if (observation.absent.includes('cloudflare_worker.frontend')) return null;
-        const unprobed = seam.createDeploymentEdge({
-          origin: state.origin.origin,
-          ...state.selection,
-          tunnelId: tunnel,
-          repositoryId: target.repositoryId,
-          authorPolicyId: state.authorPolicyId,
-          ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
-          sshHostname: managementHostname,
-          sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
-          tunnelTeamName: state.teamName,
-          publicProtocolEnabled: state.protocolEnabled,
-          readToken: await cloudflare.token('observation'),
-          accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin },
-        });
-        return unprobed.observeDeployment({ allowAbsent: true });
-      };
-      // This is an explicitly requested credential-only recovery, not R4 or a normal update.
-      // A State that still owns a usable secret is never replaced merely because a probe failed.
-      if (inspectAdoption && probeRepairRequested && readable) {
-        const binding = { target: state.selection, tunnel, ...probeHostEvidence(host) };
-        const { M, H, backend, transaction, topology } = host.host;
-        assert.ok(
-          M === 'ready' &&
-            transaction === null &&
-            /^[a-f0-9]{64}$/u.test(binding.hostId ?? '') &&
-            /^[a-f0-9]{64}$/u.test(binding.hostPinSha256 ?? ''),
-          'probe資格修復には同一VM・管理接続・未完了操作の不存在の証明が必要です',
-        );
-        const tokenId = observation.existing[PROBE_TOKEN_ADDRESS] ?? null;
-        const recorded = await readProbeRecord();
-        assert.ok(
-          tokenId !== null ? !recorded?.client_secret && recorded?.id === tokenId : observation.absent.includes(PROBE_TOKEN_ADDRESS),
-          'probe資格が欠損したStateと実Tokenの同一性を再確認できません',
-        );
-        assert.ok(
-          probeBackendExpectation(host.host) !== null,
-          'probe資格修復でBackend/setup-onlyの認定状態を証明できません。既存setup imageの認定候補と復旧経路を確認してください',
-        );
-        if (backend.state === 'setup') {
-          assert.deepEqual(observation.publicPathOverrides, [], 'setup-onlyの資格修復には保護された公開経路が必要です');
-          assert.ok(await observeUnprobedDeployment(), 'setup-onlyの資格修復には実配信Frontendが必要です');
-        }
-        if (H === 'ready') binding.connectorId = await verifyLocalConnector(binding, topology.systemUnits, observer);
-        else {
-          assert.ok(
-            H === 'partial' &&
-              topology?.hostReadyExceptConnector === true &&
-              topology.systemUnits?.gateState === 'closed' &&
-              topology.systemUnits?.connectorActive === false &&
-              backend?.state === 'absent',
-            'probe資格修復には認定connectorまたは閉鎖済みの空writer slotが必要です',
-          );
-          await observer.assertTunnelConnectors(state.selection.accountId, tunnel);
-          binding.connectorId = null;
-        }
-        return {
-          ...host,
-          probeRepair: {
-            ...binding,
-            tokenId,
-            inventorySha256: probeInventoryEvidence(observation),
-          },
-        };
-      }
-      if ((await observeUnprobedDeployment()) === null) {
-        return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
-      }
-      if (socket && !socket.isSocket()) throw new Error('State の接続先が Unix Socket ではありません。取り込みは行いません');
-      if (Boolean(socket) !== Boolean(credentialDirectory) || (credentialDirectory && !credentials))
-        throw new NeedsAction(
-          'STATE_INCOMPLETE',
-          'State の接続先と資格情報が揃っていません',
-          '既存 State の接続先・資格情報を確認してください',
-        );
-      throw new NeedsAction(
-        readable ? 'PROBE_REPAIR_REQUIRED' : 'PROBE_CREDENTIAL',
-        '公開経路の実観測に必要なprobe Service Tokenの資格がStateにない。無断で再発行しない',
-        readable
-          ? `${probeRepairGuide(PROBE_TOKEN_ADDRESS)}${values['recover-restored'] ? ' 資格修復後は --recover-restored を再度指定し、保護復旧を別承認してください。' : ''}`
-          : 'State復旧後にCloudflare収束（承認）からやり直す',
-      );
-    }
+    const unfinished =
+      !hostSettled ||
+      [
+        'cloudflare_zero_trust_access_application.product',
+        'cloudflare_zero_trust_access_application.management',
+        'cloudflare_dns_record.product',
+        'cloudflare_dns_record.management',
+      ].some(address => observation.absent.includes(address));
     const edgeOptions = {
       origin: state.origin.origin,
       ...state.selection,
       tunnelId: tunnel,
       repositoryId: target.repositoryId,
       authorPolicyId: state.authorPolicyId,
-      ciPolicyId: observation.existing['cloudflare_zero_trust_access_policy.probe'],
       sshHostname: managementHostname,
       sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
       tunnelTeamName: state.teamName,
-      publicProtocolEnabled: state.protocolEnabled,
-      ownedProtocolDrift,
-      ...(settlingApproved ? { priorProtocol: state.priorProtocol } : {}),
       readToken: await cloudflare.token('observation'),
-      accessEnv: {
-        CODEXIA_PUBLIC_ORIGIN: state.origin.origin,
-        CODEXIA_ACCESS_CLIENT_ID: probe.clientId,
-        CODEXIA_ACCESS_CLIENT_SECRET: probe.clientSecret,
-      },
+      accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin },
     };
     const edge = seam.createDeploymentEdge(edgeOptions);
+    // Never query deployments of a script whose absence was positively observed.
+    if (unfinished && (observation.absent.includes('cloudflare_worker.frontend') || !(await edge.observeDeployment({ allowAbsent: true }))))
+      return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
     state.edgeOptions = edgeOptions;
     const observedEdge = await edge.observeLifecycle({
       backendExpected: backendExpectedByHost(host.host),
-      ownerSetup: host.host.backend?.state === 'setup',
       // Read-only observation: stale ingress is for the approved OpenTofu phase to converge, which runs before any publication.
       tolerateStaleIngress: true,
-      settlingPublicProtocol: settlingApproved,
     });
-    if (inspectAdoption && probeRepairRequested && readable) {
-      const reachable = probeReachability(host.host, observedEdge);
-      if (!probeMatches(await readProbeRecord(), observation.existing[PROBE_TOKEN_ADDRESS], probe) || reachable === null)
-        throw new UnknownState(
-          'PROBE_REPAIR_UNVERIFIED',
-          '既存の観測資格と保護公開の一致を確認できません',
-          'Stateと実観測を確認してください',
-        );
-      probeRepairSettled = true;
-      return { ...host, edge: observedEdge, probeRepair: null, probeReachability: reachable };
-    }
     return { ...host, edge: observedEdge };
   };
 
@@ -1300,7 +992,7 @@ export async function buildDeps(
     if (!options) throw new NeedsAction('EDGE_UNAVAILABLE', 'Frontend公開に必要なCloudflare経路が未構成', 'R4のCloudflare収束後に再実行');
     // The engine calls this port only for the admitted publication phase, under its host lock.
     const edge = seam.createDeploymentEdge({ ...options, workerToken: await cloudflare.token('publication') });
-    const observeEdge = () => edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
+    const observeEdge = () => edge.observeLifecycle({ backendExpected: false });
     // A protected restore and a held API epoch step publish the certified Frontend while the Backend is stopped and the
     // gate is closed.
     const recovery = admitted.mode === 'recovery' || unpublished;
@@ -1501,16 +1193,14 @@ export async function buildDeps(
       }
     },
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
-    resumeCommand: ({ privileged = true, probeRepair, stateRecovery = false } = {}) => {
-      const repairOnly = probeRepair ?? (probeRepairRequested && !probeRepairSettled);
+    resumeCommand: ({ privileged = true, stateRecovery = false } = {}) => {
       const quote = value => (/^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`);
       // R4（host/connector の特権 Ansible）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
       const parts = [`${privileged ? 'sudo' : 'sudo -u codexia -H'} /usr/bin/codexia-bootstrap run`];
       // 導入時に確認した対象identityを失わない。インストール済みセットは再開時も指定不要。
       if (target.repository) parts.push('--repository', quote(target.repository));
       if (target.repositoryId) parts.push('--repository-id', String(target.repositoryId), '--owner-id', String(target.ownerId));
-      if (!repairOnly && values['oidc-allowed-origins'] !== undefined)
-        parts.push('--oidc-allowed-origins', quote(values['oidc-allowed-origins']));
+      if (values['oidc-allowed-origins'] !== undefined) parts.push('--oidc-allowed-origins', quote(values['oidc-allowed-origins']));
       if (values['release-dir']) parts.push('--release-dir', quote(values['release-dir']));
       else if (values['release-tag']) parts.push('--release-tag', quote(values['release-tag']));
       // Placement flags are non-secret and decide which State/window/diagnostics the resumed run reads: resume with the same ones.
@@ -1518,8 +1208,7 @@ export async function buildDeps(
         if (values[flag] !== undefined) parts.push(`--${flag}`, quote(values[flag]));
       if (state.origin) parts.push('--public-origin', quote(state.origin.origin));
       if (managementHostname) parts.push('--management-hostname', quote(managementHostname));
-      if (repairOnly) parts.push('--allow-rotate', quote(PROBE_TOKEN_ADDRESS));
-      if (!repairOnly && !stateRecovery && values['recover-restored']) parts.push('--recover-restored');
+      if (!stateRecovery && values['recover-restored']) parts.push('--recover-restored');
       return parts.join(' ');
     },
     // Confirmed, non-secret facts for the closing summary; unconfirmed values are null.
@@ -1533,9 +1222,8 @@ export async function buildDeps(
     // Local-only host observation (no Cloudflare, no credential): lets the session show the host state before authentication.
     preflightHost: async ({ assertResumable } = {}) => {
       const observed = await hostObserver();
-      // A normal run cannot continue this old image, regardless of its Cloudflare observation. The independent
-      // probe-only repair retains its own admission and never enters a product deployment.
-      if (!probeRepairRequested) assertResumable?.(observed.host);
+      // A normal run cannot continue this old image, regardless of its Cloudflare observation.
+      assertResumable?.(observed.host);
       // The first world observation of this run reuses it (nothing can change the VM between the two: only the read-only
       // Cloudflare sign-in and selection run in between). It is used once and only while recent; every later observation is fresh.
       preflight = { observed, at: clock().getTime(), stageRuns };
@@ -1544,86 +1232,6 @@ export async function buildDeps(
     cloudflare,
     observeWorld,
     interactiveAdoption: !nonInteractive && !values['auto-approve'],
-    probeTokenAddress: PROBE_TOKEN_ADDRESS,
-    async repairProbe(binding) {
-      return withHostLock(stateDirectory, async lock => {
-        const assertCurrent = async () => {
-          const current = await observeWorld({ inspectAdoption: true });
-          if (!isDeepStrictEqual(current.probeRepair, binding))
-            throw new NeedsAction('PROBE_REPAIR_CHANGED', '承認対象のVM・State・probe資格が変化しました', '再観測からやり直してください');
-        };
-        await assertCurrent();
-        const config = sessionDeps.infrastructure.config(await cloudflare.token('infrastructure'));
-        const observer = observerFor(await cloudflare.token('observation'));
-        const replacing = binding.tokenId !== null;
-        const result = await sessionDeps.engine.changeInfrastructure(lock, config, {
-          variables: variables(),
-          approvedTarget: binding.target,
-          observe: () => observer.observe(binding.target),
-          contract: sessionDeps.infrastructure.contract,
-          allow: { create: replacing ? [] : [PROBE_TOKEN_ADDRESS], update: [], rotate: replacing ? [PROBE_TOKEN_ADDRESS] : [], delete: [] },
-          replace: replacing ? [PROBE_TOKEN_ADDRESS] : [],
-          confirm: async ({ digest, plan }) => {
-            const changes = plan.resource_changes.filter(
-              change => change.mode !== 'data' && !change.change.actions.every(action => ['no-op', 'read'].includes(action)),
-            );
-            assert.equal(changes.length, 1, 'probe資格修復は1資源だけ変更できます');
-            assert.equal(changes[0].address, PROBE_TOKEN_ADDRESS);
-            assert.deepEqual([...changes[0].change.actions].sort(), replacing ? ['create', 'delete'] : ['create']);
-            const approved = await ui2.approve({
-              id: 'probe-repair',
-              title: '観測専用Access Service Tokenの保護修復',
-              binding: { observation: binding, planDigest: digest },
-              details: [PROBE_TOKEN_ADDRESS, `旧Token: ${binding.tokenId ?? '不在を確認済み'}`, `Tunnel: ${binding.tunnel}`],
-              impact: [
-                'この観測用Tokenだけを作り直す。旧Tokenは直ちに失効する。製品DB・Owner・他資格・共有資源は変更しない',
-                'GitHub codexia-production の CODEXIA_ACCESS_CLIENT_ID/SECRET をこのTokenに依存させていた場合は失効する。Actions復旧前に新資格を別承認で登録し疎通確認する',
-                '他のVMのconnectorを停止し再接続しないことを確認してください',
-              ],
-              question: '上記の影響を確認し、この資格の修復を承認しますか？',
-            });
-            if (approved) {
-              await assertCurrent();
-              await cloudflare.verifyAuthorPolicy(state.authorPolicy);
-            }
-            return approved;
-          },
-        });
-        if (result.status === 'NOT_APPROVED') throw new NeedsAction('NOT_APPROVED', 'probe資格修復は承認されませんでした', '変更なし');
-        // Read the new credential from State; never accept an apply response or output alone as recovery.
-        const inventory = await observer.observe(binding.target);
-        const { existing } = inventory;
-        const record = await readProbeRecord();
-        const probe = await readProbe();
-        const verified = await observeWorld();
-        const reachable = probeReachability(verified.host, verified.edge);
-        if (
-          !probeMatches(record, existing[PROBE_TOKEN_ADDRESS], probe) ||
-          probeInventoryEvidence(inventory) !== binding.inventorySha256 ||
-          record.id === binding.tokenId ||
-          !isDeepStrictEqual(probeHostEvidence(verified), {
-            hostId: binding.hostId,
-            hostPinSha256: binding.hostPinSha256,
-            retainedSha256: binding.retainedSha256,
-          }) ||
-          reachable === null
-        )
-          throw new UnknownState(
-            'PROBE_REPAIR_UNVERIFIED',
-            '修復後の同一State・資格・保護公開を確認できません',
-            '再観測してください。無断で再発行しません',
-          );
-        if (binding.connectorId === null) await observer.assertTunnelConnectors(binding.target.accountId, binding.tunnel);
-        else
-          assert.equal(
-            await verifyLocalConnector(binding, verified.host.topology.systemUnits, observer),
-            binding.connectorId,
-            '修復後のconnectorが承認対象と一致しません',
-          );
-        probeRepairSettled = true;
-        return { ...verified, probeReachability: reachable };
-      });
-    },
     async prepareStateForAdoption(binding) {
       return withHostLock(stateDirectory, async lock => {
         const fresh = await observeWorld({ inspectAdoption: true });
@@ -1745,16 +1353,6 @@ export async function buildDeps(
       );
     },
     recoverRestored: values['recover-restored'] === true,
-    protocol: {
-      enabled: () => state.protocolEnabled,
-      request: () => {
-        state.protocolRequested = true;
-      },
-      paths: protocolPaths,
-      acceptPlan: plan => {
-        state.priorProtocol = plan ? priorProtocolOfPlan(plan) : undefined;
-      },
-    },
     createPlan: input => planFromObservations(input),
     engine: {
       runDeployment: input => seam.runDeployment(input),
@@ -1867,37 +1465,6 @@ export async function buildDeps(
           token,
         };
       },
-      /** The addresses the plan must replace: a Service Token whose Secret this State cannot hand out. */
-      reconcileProbeRotation: async ({ lock, config, observation, rotate, rebuild }) => {
-        if (!observation.existing[PROBE_TOKEN_ADDRESS]) return [];
-        // The API returns neither the version nor the previous secret's expiry: the State's resource is their only record, and
-        // the configuration must carry both or the Provider default (version 1) replaces a rotated token's version.
-        const recorded = await readStateAttributes(lock, config, PROBE_TOKEN_ADDRESS);
-        const version = recorded?.client_secret_version;
-        const previousExpiresAt = recorded?.previous_client_secret_expires_at;
-        // An imported token has no secret, and an update can only rotate it with a version number that import never records.
-        // In this normal convergence path only State adoption may reissue it. Same-VM repair uses its separate, approved plan.
-        // The Access policy admits the new token by tag, not by id.
-        if (rotate.includes(PROBE_TOKEN_ADDRESS) && !recorded?.client_secret) {
-          if (!rebuild)
-            throw new NeedsAction(
-              'PROBE_REPAIR_REQUIRED',
-              `観測用 Service Token の秘密がありません。通常収束の承認では作り直しません。対象: ${PROBE_TOKEN_ADDRESS}`,
-              probeRepairGuide(PROBE_TOKEN_ADDRESS),
-            );
-          state.probeRotation = undefined;
-          return [PROBE_TOKEN_ADDRESS];
-        }
-        // A token that still has its secret is never destroyed to repair a record.
-        if (Number.isInteger(version) && version > 1 && !previousExpiresAt)
-          throw new NeedsAction(
-            'PROBE_ROTATION_UNKNOWN',
-            `State の観測用 Service Token に旧秘密の失効日時がなく、回転済みの版を維持できないため停止しました。対象: ${PROBE_TOKEN_ADDRESS}`,
-            'State の client_secret_version と previous_client_secret_expires_at を確認してください',
-          );
-        state.probeRotation = version > 0 && previousExpiresAt ? { version, previousExpiresAt } : undefined;
-        return [];
-      },
       prepare: toolchain,
       get prepared() {
         return Boolean(state.toolchain);
@@ -1905,9 +1472,6 @@ export async function buildDeps(
       get connectorPin() {
         return connectorPin();
       },
-    },
-    rememberProbe: probe => {
-      state.probe = probe;
     },
     dispose: async () => {
       lifecycle.requestStop();
