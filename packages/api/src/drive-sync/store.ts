@@ -124,6 +124,8 @@ const sql = Object.fromEntries(
       'unlock',
       'connection-get',
       'connection-guard',
+      'connection-lock',
+      'work-guard',
       'connection-put',
       'connection-credential',
       'connection-capability',
@@ -182,10 +184,10 @@ export function createDriveSyncStore(pool: Pool) {
   const bound = new AsyncLocalStorage<string>();
 
   /** Run `work` in a transaction while the connection of `generation` cannot be replaced. */
-  async function whileGeneration<T>(generation: string, work: (client: PoolClient) => Promise<T>): Promise<T> {
+  async function whileGeneration<T>(generation: string, commit: boolean, work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
     return runClientTransaction(client, async () => {
-      if (!(await client.query(sql['connection-guard'] as string, [generation])).rowCount) throw new DriveSyncSupersededError();
+      if (!(await client.query(sql['connection-guard'] as string, [generation, commit])).rowCount) throw new DriveSyncSupersededError();
       return work(client);
     });
   }
@@ -196,7 +198,7 @@ export function createDriveSyncStore(pool: Pool) {
     const result =
       generation === undefined
         ? await pool.query(sql[name] as string, values)
-        : await whileGeneration(generation, client => client.query(sql[name] as string, values));
+        : await whileGeneration(generation, false, client => client.query(sql[name] as string, values));
     return (result.rowCount ?? 0) > 0;
   };
   const one = async <T>(name: string, values: unknown[] = []): Promise<T | undefined> => (await rows<T>(name, values))[0];
@@ -205,7 +207,7 @@ export function createDriveSyncStore(pool: Pool) {
   async function advance(cursor: string, apply: (query: (name: string, values?: unknown[]) => Promise<unknown>) => Promise<void>) {
     const generation = bound.getStore();
     if (generation === undefined) throw new DriveSyncSupersededError();
-    await whileGeneration(generation, async client => {
+    await whileGeneration(generation, false, async client => {
       const query = (name: string, values: unknown[] = []) => client.query(sql[name] as string, values);
       await apply(query);
       await query('connection-cursor', [cursor]);
@@ -215,10 +217,24 @@ export function createDriveSyncStore(pool: Pool) {
   return {
     /** Every write inside `task` applies only while the connection of `generation` is still the current one. */
     boundTo: <T>(generation: string, task: () => Promise<T>): Promise<T> => bound.run(generation, task),
-    /** Keep that connection from being replaced while `task` writes manuscript state for it. */
-    async whileCurrent<T>(task: () => Promise<T>): Promise<T> {
+    /**
+     * Run a manuscript commit while the connection and the work settings it was decided under cannot change.
+     * Returns undefined without running it when the work no longer allows it. `task` must not write this store.
+     */
+    async commit<T>(projectId: string, automatic: boolean, task: () => Promise<T>): Promise<T | undefined> {
       const generation = bound.getStore();
-      return generation === undefined ? task() : whileGeneration(generation, () => task());
+      if (generation === undefined) throw new DriveSyncSupersededError();
+      return whileGeneration(generation, true, async client =>
+        (await client.query(sql['work-guard'] as string, [projectId, automatic])).rowCount ? task() : undefined,
+      );
+    },
+    /** Serialize authorization completion and disconnect, so that neither acts on a connection it did not see. */
+    async changingConnection<T>(task: () => Promise<T>): Promise<T> {
+      const client = await pool.connect();
+      return runClientTransaction(client, async () => {
+        await client.query(sql['connection-lock'] as string);
+        return task();
+      });
     },
     advanceFeed: (
       cursor: string,
@@ -262,6 +278,7 @@ export function createDriveSyncStore(pool: Pool) {
       changed('connection-failed', [status, retryAt, error]),
     saveChannel: (channel: StoredChannel | null) => changed('connection-channel', [channel && JSON.stringify(channel)]),
     requestRun: () => changed('connection-request'),
+    recheck: (fileId: string) => changed('file-check-mark', [[fileId]]),
     deleteConnection: () => changed('connection-delete'),
 
     works: () => rows<WorkRow>('work-list'),

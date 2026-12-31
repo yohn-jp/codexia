@@ -17,7 +17,7 @@ export interface PersistenceHandlerDependencies {
   persistence: Persistence;
   access: Pick<ProjectAccess, 'findAuthorizedProject'>;
   admit: AdmitRequest;
-  driveSync?: Pick<DriveSyncEngine, 'verifyProposal'>;
+  driveSync?: Pick<DriveSyncEngine, 'decideProposal'>;
 }
 
 const changeSetDecisions = new Set(['persistence_changeset_approve_post', 'persistence_changeset_apply_post']);
@@ -29,29 +29,31 @@ export function createPersistenceHandlers(deps: PersistenceHandlerDependencies) 
     (route: (typeof httpContract.routes)[number]): Handler =>
     async context => {
       const { limit: queryLimit } = context.reply.request.query as { limit?: number };
+      const operation = () =>
+        handlePersistenceOperation(route.operationId, {
+          persistence,
+          params: context.params,
+          query: context.query,
+          queryLimit,
+          body: context.parsedBody,
+          requestHeaders: context.request.headers,
+          canReviewPrivateChangeSets: context.canReviewPrivateChangeSets,
+          allowedProjectIds: context.allowedProjectIds,
+          memberUserId: context.member?.userId,
+          requireAuthor: context.requireAuthorSession,
+        });
       // Drive proposals are Owner-only, so another principal is left to the ordinary not-found answer.
+      let result: Awaited<ReturnType<typeof operation>>;
       if (deps.driveSync && !context.member && changeSetDecisions.has(route.operationId)) {
         await context.requireAuthorSession();
         try {
-          await deps.driveSync.verifyProposal(context.projectId, context.params.changeSetId as string);
+          result = await deps.driveSync.decideProposal(context.projectId, context.params.changeSetId as string, operation);
         } catch (error) {
           if (error instanceof DriveSyncError) return context.reject(error.status, error.code, error.message);
           if (error instanceof DriveError) return context.reject(503, 'DRIVE_UNAVAILABLE', 'Google Drive could not complete the request');
           throw error;
         }
-      }
-      const result = await handlePersistenceOperation(route.operationId, {
-        persistence,
-        params: context.params,
-        query: context.query,
-        queryLimit,
-        body: context.parsedBody,
-        requestHeaders: context.request.headers,
-        canReviewPrivateChangeSets: context.canReviewPrivateChangeSets,
-        allowedProjectIds: context.allowedProjectIds,
-        memberUserId: context.member?.userId,
-        requireAuthor: context.requireAuthorSession,
-      });
+      } else result = await operation();
       context.json(result.status, result.body);
     };
   const openWorkExport: Handler = async context => {

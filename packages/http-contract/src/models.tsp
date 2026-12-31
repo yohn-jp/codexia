@@ -2206,6 +2206,8 @@ model DriveSyncConnectionResponse {
   notifications: boolean;
   lastSuccessAt?: string;
   lastError?: string;
+  @doc("Google asked to wait until this time; nothing is requested from it before then.")
+  retryAt?: string;
 }
 
 model DriveSyncAuthorizationRequest {

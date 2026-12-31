@@ -42,7 +42,8 @@ CREATE TABLE file (
   remote_sha256 char(64),
   remote_validator text,
   -- Update recorded before it is sent: {operationId, revisionId, sha256, expectedVersion, startedAt}. Never resent
-  -- while its outcome is unknown.
+  -- while its outcome is unknown. It ends on Drive's answer or when the file carries operationId; content alone does
+  -- not show that the request is over.
   upload jsonb CHECK (upload IS NULL OR jsonb_typeof(upload) = 'object'),
   -- Condition that needs more than the Revision comparison: missing remote file, moved file, or a failed request.
   -- 'send_unknown': a sent update is not visible and may still arrive. 'unexplained': the file changed in a way the
@@ -64,10 +65,10 @@ CREATE TABLE file (
   PRIMARY KEY (project_id, document_id)
 );
 
--- External content that is not yet part of the manuscript. Kept until applied or rejected.
+-- External content that was taken from Drive. Rows outlive the link: unlinking a work never drops fetched text.
 CREATE TABLE candidate (
   id uuid PRIMARY KEY,
-  project_id uuid NOT NULL REFERENCES work(project_id) ON DELETE CASCADE,
+  project_id uuid NOT NULL,
   document_id uuid NOT NULL,
   kind text NOT NULL CHECK (kind IN ('change', 'conflict')),
   status text NOT NULL CHECK (status IN ('pending', 'applied', 'rejected', 'superseded')),

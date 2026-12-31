@@ -38,8 +38,11 @@ export type DriveSyncFileState =
 
 export function fileState(row: FileRow, overwriteEnabled: boolean): DriveSyncFileState {
   if (row.detached) return 'detached';
-  if (row.attention) return row.attention;
+  if (row.attention && row.attention !== 'failed') return row.attention;
   if (row.candidateKind) return row.candidateKind === 'conflict' ? 'conflict' : 'awaiting_approval';
+  // An update whose end is not confirmed is neither synced nor merely waiting to be sent.
+  if (row.upload) return 'send_unknown';
+  if (row.attention) return row.attention;
   if (row.remoteName) return 'remote_renamed';
   if (row.deleted) return 'synced';
   // Rejected external content stays in Drive, whether or not the manuscript has moved since.
@@ -78,7 +81,11 @@ async function connectionView({ store, provider, overwriteEnabled }: DriveSyncSe
     clientConfigured: provider.clientConfigured,
     conditionalUpdate: connection.conditionalUpdate,
     overwriteEnabled,
-    notifications: Boolean(connection.channel?.resourceId),
+    notifications:
+      connection.status === 'active' &&
+      Boolean(connection.channel?.resourceId) &&
+      Date.parse(connection.channel?.expiresAt ?? '') > Date.now(),
+    ...optional('retryAt', (connection.retryAt?.getTime() ?? 0) > Date.now() ? iso(connection.retryAt) : undefined),
     ...optional('lastSuccessAt', iso(connection.succeededAt)),
     ...optional('lastError', connection.lastError),
   };
@@ -178,7 +185,7 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
       const client = clientId && clientSecret ? { clientId, clientSecret } : undefined;
       if (!client && !service.provider.clientConfigured)
         return context.reject(409, 'DRIVE_SYNC_CLIENT_REQUIRED', 'Enter the Google OAuth client ID and secret');
-      context.json(200, await service.provider.startAuthorization(actorId, client));
+      context.json(200, await service.engine.startAuthorization(() => service.provider.startAuthorization(actorId, client)));
     }),
     drive_sync_device_poll_post: handle(async (service, context) => {
       const actorId = await context.requireAuthorSession();
@@ -186,8 +193,8 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
       if (!(await requireFreshOwner(context))) return;
       const result = await service.provider.pollAuthorization(actorId, context.params.flowId as string);
       if (result.state === 'authorized') {
-        await service.store.putConnection(result.credential);
-        return context.json(200, { state: result.state });
+        const stored = await service.engine.completeAuthorization(context.params.flowId as string, result.credential);
+        return context.json(200, { state: stored ? result.state : 'expired' });
       }
       context.json(200, result);
     }),
@@ -197,7 +204,6 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
     }),
     drive_sync_connection_delete: handle(async (service, context) => {
       if (!(await requireFreshOwner(context))) return;
-      service.provider.cancelAuthorizations();
       await service.engine.disconnect();
       context.json(204, undefined);
     }),
@@ -239,10 +245,7 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
       await respond(service, context);
     }),
     drive_sync_work_delete: handle(async (service, context) => {
-      // Unlinking removes the sync state, so external content must be decided first rather than dropped with it.
-      if ((await service.store.pendingCandidates(project(context))).length > 0)
-        return context.reject(409, 'DRIVE_SYNC_UNRESOLVED', 'Resolve the external changes before unlinking');
-      await service.store.deleteWork(project(context));
+      await service.engine.unlink(project(context));
       context.json(204, undefined);
     }),
     drive_sync_run_post: handle(async (service, context) => {

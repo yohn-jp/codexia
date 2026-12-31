@@ -139,6 +139,7 @@ export function DriveConnectionSection({
         </p>
       )}
       {connection.lastError ? <StatusMessage tone="error">{connection.lastError}</StatusMessage> : null}
+      {connection.retryAt ? <p className={styles.hint}>{formatDateTime(connection.retryAt)}まで、Googleへの要求を控えています。</p> : null}
       {error ? (
         <StatusMessage tone="error" role="alert">
           {error}

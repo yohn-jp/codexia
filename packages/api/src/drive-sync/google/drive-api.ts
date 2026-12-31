@@ -1,6 +1,14 @@
 /** Drive v3 implementation of the sync engine's DriveClient: files, changes and push channels. */
 import { createHash, randomBytes } from 'node:crypto';
-import type { DriveChangePage, DriveChannel, DriveClient, DriveContent, DriveFile, DriveUpdateResult } from '../drive-client.js';
+import {
+  type DriveChangePage,
+  type DriveChannel,
+  type DriveClient,
+  type DriveContent,
+  type DriveFile,
+  type DriveUpdateResult,
+  operationProperty,
+} from '../drive-client.js';
 import { GoogleDriveError } from './errors.js';
 import type { GoogleHttp, GoogleRequest } from './http.js';
 
@@ -46,6 +54,19 @@ async function readFileResponse(response: Response) {
   // A successful write with an unreadable response has still been applied.
   if (typeof file?.id !== 'string') throw new GoogleDriveError('ambiguous', 'Google Drive file response is invalid');
   return { md5Checksum: file.md5Checksum, file: toDriveFile({ ...file, id: file.id }, response.headers.get('etag')) };
+}
+
+/** Metadata and content in one request. */
+function multipart(metadata: object, markdown: string) {
+  const boundary = `codexia-${randomBytes(18).toString('hex')}`;
+  return {
+    headers: { 'content-type': `multipart/related; boundary=${boundary}` },
+    body: [
+      `--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}`,
+      `--${boundary}\r\ncontent-type: ${markdownMimeType}; charset=UTF-8\r\n\r\n${markdown}`,
+      `--${boundary}--`,
+    ].join('\r\n'),
+  };
 }
 
 export class GoogleDriveClient implements DriveClient {
@@ -154,23 +175,20 @@ export class GoogleDriveClient implements DriveClient {
     markdown: string;
     appProperties: Record<string, string>;
   }): Promise<DriveFile> {
-    const boundary = `codexia-${randomBytes(18).toString('hex')}`;
-    const metadata = {
-      id: input.id,
-      name: input.name,
-      mimeType: markdownMimeType,
-      parents: [input.parentId],
-      appProperties: input.appProperties,
-    };
-    const body = [
-      `--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}`,
-      `--${boundary}\r\ncontent-type: ${markdownMimeType}; charset=UTF-8\r\n\r\n${input.markdown}`,
-      `--${boundary}--`,
-    ].join('\r\n');
+    const { headers, body } = multipart(
+      {
+        id: input.id,
+        name: input.name,
+        mimeType: markdownMimeType,
+        parents: [input.parentId],
+        appProperties: input.appProperties,
+      },
+      input.markdown,
+    );
     try {
       const response = await this.write(`${uploadBase}/files?uploadType=multipart&fields=${fileFields}`, {
         method: 'POST',
-        headers: { 'content-type': `multipart/related; boundary=${boundary}` },
+        headers,
         body,
       });
       return (await readFileResponse(response)).file;
@@ -185,16 +203,19 @@ export class GoogleDriveClient implements DriveClient {
    * Drive does not document `If-Match`: it is sent when a validator exists but is not relied on. The engine reads
    * the file before and after, and overwrites only once that protocol is accepted.
    */
-  async updateMarkdownFile(fileId: string, markdown: string, validator: string | undefined): Promise<DriveUpdateResult> {
+  async updateMarkdownFile(
+    fileId: string,
+    markdown: string,
+    validator: string | undefined,
+    operationId: string,
+  ): Promise<DriveUpdateResult> {
     const refused = { updated: false, reason: 'precondition_failed' } as const;
+    const { headers, body } = multipart({ appProperties: { [operationProperty]: operationId } }, markdown);
     try {
-      const response = await this.write(fileUrl(uploadBase, fileId, { uploadType: 'media', fields: fileFields }), {
+      const response = await this.write(fileUrl(uploadBase, fileId, { uploadType: 'multipart', fields: fileFields }), {
         method: 'PATCH',
-        headers: {
-          'content-type': `${markdownMimeType}; charset=UTF-8`,
-          ...(validator && validator !== '*' ? { 'if-match': validator } : {}),
-        },
-        body: markdown,
+        headers: { ...headers, ...(validator && validator !== '*' ? { 'if-match': validator } : {}) },
+        body,
       });
       return { updated: true, file: (await readFileResponse(response)).file };
     } catch (error) {

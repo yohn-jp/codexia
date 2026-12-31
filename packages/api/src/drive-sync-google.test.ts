@@ -53,7 +53,7 @@ test('a write whose outcome is unknown is not sent again', async () => {
       calls += 1;
       return failure();
     });
-    await assert.rejects(api.updateMarkdownFile('file-1', 'x', '"v1"'), kind('ambiguous'));
+    await assert.rejects(api.updateMarkdownFile('file-1', 'x', '"v1"', 'op-1'), kind('ambiguous'));
     assert.equal(calls, 1);
   }
 });
@@ -68,10 +68,10 @@ test('permission failures are not retried and a validator is sent only when Driv
   });
   const refused = { updated: false, reason: 'precondition_failed' };
   await assert.rejects(api.getFile('file-1'), kind('forbidden'));
-  assert.deepEqual(await api.updateMarkdownFile('file-1', 'x', '"v1"'), refused);
+  assert.deepEqual(await api.updateMarkdownFile('file-1', 'x', '"v1"', 'op-1'), refused);
   assert.equal(calls, 2);
-  assert.deepEqual(await api.updateMarkdownFile('file-1', 'x', undefined), refused);
-  assert.deepEqual(await api.updateMarkdownFile('file-1', 'x', '*'), refused);
+  assert.deepEqual(await api.updateMarkdownFile('file-1', 'x', undefined, 'op-1'), refused);
+  assert.deepEqual(await api.updateMarkdownFile('file-1', 'x', '*', 'op-1'), refused);
   assert.deepEqual(conditions, ['"v1"', null, null]);
 });
 
@@ -146,13 +146,10 @@ function probeDrive(behaviour: 'enforced' | 'ignored' | 'no_etag') {
     if (target.pathname.endsWith('/generateIds')) return json({ ids: ['probe-1'] });
     if (target.searchParams.get('alt') === 'media') return new Response(content);
     if (target.searchParams.get('uploadType') === 'multipart') {
+      const update = init?.method === 'PATCH';
+      if (update && behaviour === 'enforced' && new Headers(init?.headers).get('if-match') !== `"${version}"`) return json({}, 412);
       content = String(init?.body).split('charset=UTF-8\r\n\r\n')[2]?.split('\r\n--')[0] ?? '';
-      return state();
-    }
-    if (target.searchParams.get('uploadType') === 'media') {
-      if (behaviour === 'enforced' && new Headers(init?.headers).get('if-match') !== `"${version}"`) return json({}, 412);
-      content = String(init?.body);
-      version += 1;
+      if (update) version += 1;
       return state();
     }
     if (init?.method === 'PATCH') trashed = true;

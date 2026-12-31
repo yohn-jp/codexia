@@ -40,6 +40,8 @@ export interface DriveChannel {
   expiresAt: string;
 }
 
+export const operationProperty = 'codexiaOperation';
+
 export type DriveUpdateResult = { updated: true; file: DriveFile } | { updated: false; reason: 'precondition_failed' };
 
 export type DriveErrorKind =
@@ -81,9 +83,10 @@ export interface DriveClient {
   readFile(fileId: string): Promise<DriveContent>;
   /**
    * Replace the content. `validator` is sent as an auxiliary condition; Drive is not proven to enforce it, so the
-   * caller verifies the result by reading the file.
+   * caller verifies the result by reading the file. `operationId` is stored on the file by the same request, under
+   * `appProperties[operationProperty]`, so that a later read shows whether this request was applied.
    */
-  updateMarkdownFile(fileId: string, markdown: string, validator: string | undefined): Promise<DriveUpdateResult>;
+  updateMarkdownFile(fileId: string, markdown: string, validator: string | undefined, operationId: string): Promise<DriveUpdateResult>;
   getStartPageToken(): Promise<string>;
   listChanges(pageToken: string): Promise<DriveChangePage>;
   watchChanges(input: { pageToken: string; channelId: string; token: string; address: string }): Promise<DriveChannel>;
@@ -115,8 +118,6 @@ export interface DriveProvider {
   /** `authorized` is returned once; the flow is consumed by it. */
   pollAuthorization(ownerBinding: string, flowId: string): Promise<DriveAuthorizationPoll>;
   cancelAuthorization(ownerBinding: string, flowId: string): void;
-  /** Forget every unfinished authorization, so that none of them can grant access later. */
-  cancelAuthorizations(): void;
   /** `persist` receives the credential again whenever the adapter rotates it. */
   client(credential: SealedDriveCredential, persist: (next: SealedDriveCredential) => Promise<void>): DriveClient;
   /**

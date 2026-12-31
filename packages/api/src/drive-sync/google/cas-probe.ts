@@ -23,8 +23,8 @@ export async function probeConditionalUpdate(
   try {
     const validator = created.validator ?? (await client.getFile(id))?.validator;
     // The current validator must be accepted, or every later write would be blocked.
-    if (!(await client.updateMarkdownFile(id, content('second'), validator)).updated) return 'unenforced';
-    if ((await client.updateMarkdownFile(id, content('stale'), validator)).updated) return 'unenforced';
+    if (!(await client.updateMarkdownFile(id, content('second'), validator, 'probe-current')).updated) return 'unenforced';
+    if ((await client.updateMarkdownFile(id, content('stale'), validator, 'probe-stale')).updated) return 'unenforced';
     const { bytes } = await client.readFile(id);
     return Buffer.from(bytes).toString('utf8') === content('second') ? 'enforced' : 'unenforced';
   } finally {

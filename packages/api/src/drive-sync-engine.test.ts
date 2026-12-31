@@ -34,7 +34,8 @@ function memoryDrive() {
       validator: `v${version}`,
       trashed: false,
       parents,
-      appProperties: {},
+      // Properties stay on a file across content changes, as in Drive.
+      appProperties: { ...files.get(id)?.file.appProperties },
     };
     files.set(id, { file, text });
     changes.push(id);
@@ -52,11 +53,13 @@ function memoryDrive() {
       assert.ok(found);
       return { file: found.file, bytes: new TextEncoder().encode(found.text) };
     },
-    updateMarkdownFile: async (id, markdown, validator) => {
+    updateMarkdownFile: async (id, markdown, validator, operationId) => {
       const found = files.get(id);
       assert.ok(found);
       if (found.file.validator !== validator) return { updated: false, reason: 'precondition_failed' };
-      return { updated: true, file: put(id, markdown, found.file.parents, found.file.name) };
+      const file = put(id, markdown, found.file.parents, found.file.name);
+      Object.assign(file.appProperties, { codexiaOperation: operationId });
+      return { updated: true, file };
     },
     getStartPageToken: async () => String(changes.length),
     listChanges: async token => ({
@@ -294,7 +297,7 @@ test('never resends an update of unknown outcome and keeps the proposal to the O
   await run();
   const unsettled = await store.file(project.id, created.document.id);
   assert.ok(unsettled?.upload, 'the recorded update stays');
-  assert.equal(unsettled.attention, 'send_unknown');
+  assert.equal(fileState(unsettled, true), 'conflict', 'the other content waits for the Owner');
   await assert.rejects(engine.resolveFile(project.id, created.document.id, 'acknowledge', saved.revision.id, 'owner'));
 
   // Recreating moves to a new File ID, so a late request cannot reach the document.
@@ -315,9 +318,12 @@ test('never resends an update of unknown outcome and keeps the proposal to the O
   assert.equal(await getNativeChangeSet(persistence, project.id, proposal.id, true), undefined);
 
   // Ordinary review checks Drive again before it approves the proposed text.
-  await engine.verifyProposal(project.id, proposal.id);
+  await engine.decideProposal(project.id, proposal.id, async () => {});
   drive.edit(recreated.fileId, 'さらに直した');
-  await assert.rejects(engine.verifyProposal(project.id, proposal.id), /review it again/u);
+  await assert.rejects(
+    engine.decideProposal(project.id, proposal.id, async () => assert.fail('must not commit')),
+    /review it again/u,
+  );
 
   // Work started for a replaced credential writes nothing.
   const previous = (await store.connection())?.generation as string;
@@ -392,4 +398,76 @@ test('keeps rejected external content and never writes without acceptance of the
   await assert.rejects(
     engine.resolveFile(project.id, created.document.id, 'delete_document', (await row()).headRevisionId as string, 'owner'),
   );
+
+  // Unlinking removes the link, never the external text that was fetched.
+  await engine.unlink(project.id);
+  const kept = await pool.query('SELECT markdown FROM codexia_drive_sync.candidate WHERE project_id = $1', [project.id]);
+  assert.deepEqual(
+    kept.rows.map(found => found.markdown),
+    ['外部の案'],
+  );
+});
+
+test('stores a credential only for the latest authorization and settles an update only by its own request', async () => {
+  const drive = memoryDrive();
+  const store = createDriveSyncStore(pool);
+  let clock = Date.now() + 90 * 86_400_000;
+  const engine = createDriveSyncEngine({ store, persistence, provider: drive.provider, overwriteVerified: true, now: () => clock });
+  const start = (flowId: string) =>
+    engine.startAuthorization(async () => ({ flowId, verificationUrl: '', userCode: '', expiresAt: '', intervalSeconds: 5 }));
+
+  await start('first');
+  await start('second');
+  assert.equal(await engine.completeAuthorization('first', { sealed: 'first' }), false);
+  await engine.disconnect();
+  assert.equal(await engine.completeAuthorization('second', { sealed: 'second' }), false, 'a disconnect ends every authorization');
+  assert.equal(await store.connection(), undefined);
+  await start('third');
+  assert.equal(await engine.completeAuthorization('third', { sealed: true }), true);
+
+  const project = await persistence.transaction(tx => tx.createProject({ title: `drive-${randomUUID()}` }));
+  const created = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: project.id,
+      kind: 'scene',
+      title: '場面',
+      orderKey: '1',
+      appendToEnd: true,
+      markdown: '初稿',
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const run = async () => {
+    await store.requestRun();
+    clock += 3_600_000;
+    await engine.run();
+  };
+  await engine.link(project.id, false);
+  await run();
+  const uploaded = await store.file(project.id, created.document.id);
+  assert.ok(uploaded);
+  const upload = {
+    operationId: randomUUID(),
+    revisionId: created.revision.id,
+    sha256: sha256Hex('送った本文'),
+    expectedVersion: uploaded.remoteVersion as string,
+    startedAt: new Date(clock).toISOString(),
+  };
+  await store.saveUpload(uploaded, upload);
+
+  drive.edit(uploaded.fileId, '送った本文');
+  await run();
+  const same = await store.file(project.id, created.document.id);
+  assert.ok(same?.upload, 'matching text does not show that the request is over');
+  assert.equal(fileState(same, true), 'awaiting_approval');
+  await engine.rejectCandidate(project.id, same.candidateId as string, 'owner');
+  const rejected = await store.file(project.id, created.document.id);
+  assert.ok(rejected);
+  assert.equal(fileState(rejected, true), 'send_unknown', 'an unconfirmed update is neither synced nor pending');
+
+  Object.assign(drive.files.get(uploaded.fileId)?.file.appProperties ?? {}, { codexiaOperation: upload.operationId });
+  drive.edit(uploaded.fileId, '送った後の編集');
+  await run();
+  assert.equal((await store.file(project.id, created.document.id))?.upload, null, 'the request is seen on the file');
 });
