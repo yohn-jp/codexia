@@ -2,6 +2,7 @@ import {
   ASSISTANT_QUESTION_MAX_LENGTH,
   type BrowserEditorDocument,
   type BrowserModuleContext,
+  type BrowserSelectionRevisionRequest,
   codePointLimitMessage,
   snapshotKey,
 } from '@codexia/contracts';
@@ -40,6 +41,7 @@ export interface RequestSurface {
   elements: HTMLElement[];
   /** Read the editor again, so results and the target line never describe another scene or Revision. */
   refresh(): void;
+  reviseSelection(request: BrowserSelectionRevisionRequest): void;
 }
 
 export function mountRequest(
@@ -614,6 +616,23 @@ export function mountRequest(
 
   return {
     elements: [targetSection, taskSection, contextSection, methodSection],
+    reviseSelection(request: BrowserSelectionRevisionRequest) {
+      const editor = readTarget();
+      const revision = AI_TASKS.find(task => task.id === 'revise');
+      if (!revision) return;
+      selectTask(revision);
+      target = 'selection';
+      // A delayed UI handoff must never silently select another document or passage.
+      selectedText =
+        editor?.sceneId === request.sceneId &&
+        editor.documentRevision === request.documentRevision &&
+        editor.selectedText === request.selectedText
+          ? request.selectedText.trim()
+          : '';
+      useSaved.checked = false;
+      includeSelection.checked = false;
+      changed();
+    },
     refresh() {
       readTarget();
       render();

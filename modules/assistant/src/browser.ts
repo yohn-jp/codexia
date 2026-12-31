@@ -235,6 +235,8 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
   const request = mountRequest(context, form, cleanup, connection, () => loadChoices(context, 'character'));
   const unsubscribe = context.subscribeCurrentEditor?.(request.refresh);
   if (unsubscribe) cleanup.push(unsubscribe);
+  const unsubscribeRevision = context.subscribeSelectionRevision?.(request.reviseSelection);
+  if (unsubscribeRevision) cleanup.push(unsubscribeRevision);
   root.append(form.stack(...request.elements, connection.element));
 }
 

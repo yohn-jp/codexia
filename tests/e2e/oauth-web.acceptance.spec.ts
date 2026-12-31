@@ -178,7 +178,8 @@ ownerConsoleTest(
       await expect(page.getByRole('heading', { name: 'Provider key', exact: true })).toBeVisible();
 
       await page.goto(`${origin}/console/identity`);
-      await page.getByLabel('Issuer URL').fill(authorServer.upstreamOidcIssuer);
+      await page.getByRole('button', { name: 'ログイン方式を設定', exact: true }).click();
+      await page.getByRole('dialog').getByLabel('Issuer URL').fill(authorServer.upstreamOidcIssuer);
       await page.getByLabel('クライアントID').fill('codexia-fixture-client');
       await page.getByLabel('クライアントシークレット').fill('fixture-oidc-client-secret-with-sufficient-length');
       await page.getByRole('button', { name: '候補を登録', exact: true }).click();
@@ -214,7 +215,8 @@ ownerConsoleTest(
       await expect(active).toBeVisible();
 
       // Rotation replaces the record only after the new one is verified and activated.
-      await page.getByLabel('Issuer URL').fill(authorServer.upstreamOidcIssuer);
+      await page.getByRole('button', { name: '設定を変更', exact: true }).click();
+      await page.getByRole('dialog').getByLabel('Issuer URL').fill(authorServer.upstreamOidcIssuer);
       await page.getByLabel('クライアントID').fill('codexia-fixture-client');
       await page.getByLabel('クライアントシークレット').fill('rotated-oidc-client-secret-with-sufficient-length');
       await page.getByRole('button', { name: '候補を登録', exact: true }).click();
@@ -320,7 +322,7 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     const host = new URL(clientId).hostname;
     const permitted = page.getByRole('list', { name: '許可した外部AI' }).getByRole('listitem').filter({ hasText: host });
 
-    await page.goto(`${origin}/console/identity`);
+    await page.goto(`${origin}/console/mcp`);
     const dialog = page.getByRole('dialog');
     const add = page.getByRole('button', { name: '外部AIを追加', exact: true });
     const identifier = dialog.getByLabel('クライアントの識別URL');
@@ -393,7 +395,7 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     // The first tab must abandon its stale confirmation, never retry it with the newly loaded revision.
     const other = await page.context().newPage();
     try {
-      await other.goto(`${origin}/console/identity`);
+      await other.goto(`${origin}/console/mcp`);
       const otherPermitted = other.getByRole('list', { name: '許可した外部AI' }).getByRole('listitem').filter({ hasText: host });
       await expect(otherPermitted).toContainText(`作品: ${second}（共同執筆 /`);
       const status = await other.evaluate(
@@ -633,8 +635,8 @@ ownerConsoleTest(
 
       // A verified owner can still manage existing consent when public sign-in discovery is unavailable.
       await page.route(`${origin}/api/auth/codexia/auth-methods`, route => route.fulfill({ status: 503 }));
-      await page.getByRole('link', { name: '連携ID', exact: true }).click();
-      await expect(page.getByRole('heading', { name: '外部IDプロバイダー', exact: true })).toBeVisible();
+      await page.getByRole('link', { name: 'アプリ同意', exact: true }).click();
+      await expect(page).toHaveURL(/\/console\/consents/u);
       const consents = page.getByRole('list', { name: '保存したアプリ同意' });
       await expect(consents.getByText(authorServer.iosClientId, { exact: true })).toBeVisible();
       const revoke = consents.getByRole('button', { name: '同意を取り消す', exact: true });

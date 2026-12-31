@@ -1,6 +1,7 @@
 import { snapshotKey } from '@codexia/contracts';
 import type { CSSProperties, RefObject } from 'react';
 import type { EvidenceRangeRequest, ManuscriptCaret, ManuscriptInputHandle, ManuscriptPosition } from '../../editor/ManuscriptInput';
+import type { SelectionAction } from '../../editor/MarkupCommands';
 import type { EditorTermSpan } from '../../editor/terms';
 import { ActiveCharacterCount, ActiveManuscriptInput, ActiveReadingText } from '../ActiveTextViews';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
@@ -35,8 +36,7 @@ export function ManuscriptView({
   resolveTerms,
   moduleSnapshot,
   onTermNavigate,
-  onRegisterTerm,
-  onSaveExpression,
+  selectionActions,
   onCursorPositionChange,
   writingContinue,
   consumeWritingContinue,
@@ -63,8 +63,7 @@ export function ManuscriptView({
   resolveTerms: (text: string, signal: AbortSignal) => Promise<readonly EditorTermSpan[]>;
   moduleSnapshot: Parameters<typeof snapshotKey>[0] | null;
   onTermNavigate: (path: string, termId?: string) => void;
-  onRegisterTerm: (text: string) => void;
-  onSaveExpression: () => void;
+  selectionActions: readonly SelectionAction[];
   onCursorPositionChange: (documentId: string, read: () => ManuscriptCaret) => void;
   writingContinue: ContinueRequest | undefined;
   consumeWritingContinue: (position: ManuscriptPosition) => boolean;
@@ -99,8 +98,7 @@ export function ManuscriptView({
           resolveTerms={resolveTerms}
           termResolutionKey={moduleSnapshot ? snapshotKey(moduleSnapshot) : ''}
           onTermNavigate={onTermNavigate}
-          onRegisterTerm={onRegisterTerm}
-          onSaveExpression={onSaveExpression}
+          selectionActions={selectionActions}
           onCursorPositionChange={read => onCursorPositionChange(active.document.id, read)}
           requestedPosition={
             !reading &&

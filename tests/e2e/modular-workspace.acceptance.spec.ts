@@ -1087,10 +1087,16 @@ test('AI request previews saved context and hands off without sending or applyin
     await route.continue();
   });
   await manuscriptEditor(page).press('ControlOrMeta+a');
+  const sentBeforeSelection = prompts.length;
+  const selectionMenu = page.locator('.pg-editor-selection-menu');
+  await selectionMenu.locator('summary').press('Enter');
+  await selectionMenu.getByRole('button', { name: 'AI推敲', exact: true }).press('Enter');
+  await expect(panel.getByRole('button', { name: '文章を推敲', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByRole('button', { name: '選択範囲', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(prompts).toHaveLength(sentBeforeSelection);
   await panel.getByRole('button', { name: '外部AI（MCP）', exact: true }).click();
-  await panel.getByRole('button', { name: '文章を推敲', exact: true }).click();
-  await panel.getByRole('button', { name: '選択範囲', exact: true }).click();
   const include = panel.getByLabel('依頼文に選択範囲の本文を含める');
+  await expect(include).not.toBeChecked();
   await include.check();
   const held = page.waitForRequest(actionRoute);
   await panel.getByRole('button', { name: '依頼文を作成' }).click();
@@ -1909,7 +1915,6 @@ test('a registered reading becomes a work completion candidate after the author 
   const actions = page.getByRole('group', { name: '原稿の操作' });
   const candidate = page.getByRole('toolbar', { name: '作品補完の候補' }).getByRole('button', { name: /エルディア王国/u });
   await expect(async () => {
-    await actions.getByText('その他', { exact: true }).click();
     await actions.getByRole('button', { name: '作品補完' }).click();
     await expect(candidate).toBeVisible({ timeout: 1000 });
   }).toPass();
@@ -1929,14 +1934,11 @@ test('a registered reading becomes a work completion candidate after the author 
   await expectServerSaved(page);
   await manuscript.click();
   await page.keyboard.press('Control+End');
-  await actions.getByText('その他', { exact: true }).click();
   await actions.getByRole('button', { name: '作品補完' }).click();
   await expect(page.getByRole('status').filter({ hasText: '登録した読みを取得中です。' })).toBeVisible();
   await expect(candidate).toHaveCount(0);
   release();
-  // 「その他」 toggles, so a menu left open would be closed by the first click; the retry opens it again.
   await expect(async () => {
-    await actions.getByText('その他', { exact: true }).click();
     await actions.getByRole('button', { name: '作品補完' }).click({ timeout: 1000 });
     await expect(candidate).toBeVisible({ timeout: 1000 });
   }).toPass();
