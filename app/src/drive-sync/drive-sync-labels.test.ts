@@ -12,6 +12,8 @@ const link = (counts: Partial<DriveLink['counts']>, paused = false): DriveLink =
   version: 1,
   counts: { total: 2, synced: 2, pendingUpload: 0, awaitingApproval: 0, conflict: 0, attention: 0, ...counts },
   files: [],
+  incoming: [],
+  chapters: [],
   events: [],
 });
 

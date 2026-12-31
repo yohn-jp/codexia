@@ -165,7 +165,9 @@
     "POST /api/projects/{projectId}/drive-sync",
     "POST /api/projects/{projectId}/drive-sync/candidates/{candidateId}/apply",
     "POST /api/projects/{projectId}/drive-sync/candidates/{candidateId}/reject",
-    "POST /api/projects/{projectId}/drive-sync/run"
+    "POST /api/projects/{projectId}/drive-sync/run",
+    "POST /api/projects/{projectId}/drive-sync/files/{documentId}/resolve",
+    "POST /api/projects/{projectId}/drive-sync/incoming/{fileId}/resolve"
   ],
   "target": [],
   "betterAuthAdapters": [

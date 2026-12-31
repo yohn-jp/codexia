@@ -2230,6 +2230,8 @@ alias DriveSyncFileState =
   | "awaiting_approval"
   | "conflict"
   | "upload_blocked"
+  | "remote_renamed"
+  | "detached"
   | "remote_deleted"
   | "remote_moved"
   | "unsupported"
@@ -2263,9 +2265,36 @@ model DriveSyncFileView {
   name: string;
   fileUrl: string;
   state: DriveSyncFileState;
+  revisionId?: PersistenceId;
+  remoteName?: string;
   candidateId?: PersistenceId;
   error?: string;
   syncedAt?: string;
+}
+
+@pattern("^[A-Za-z0-9_-]{1,256}$")
+scalar DriveFileId extends string;
+
+model DriveSyncIncomingFile {
+  fileId: DriveFileId;
+  name: string;
+  fileUrl: string;
+  detectedAt: string;
+}
+
+model DriveSyncChapter {
+  documentId: PersistenceId;
+  title: string;
+}
+
+model DriveSyncFileResolveRequest {
+  action: "recreate" | "detach" | "delete_document" | "rename_document" | "keep_title";
+  expectedRevisionId: PersistenceId;
+}
+
+model DriveSyncIncomingResolveRequest {
+  action: "import" | "ignore";
+  parentDocumentId?: PersistenceId;
 }
 
 model DriveSyncEventView {
@@ -2286,6 +2315,8 @@ model DriveSyncLink {
   lastSuccessAt?: string;
   counts: DriveSyncCounts;
   files: DriveSyncFileView[];
+  incoming: DriveSyncIncomingFile[];
+  chapters: DriveSyncChapter[];
   events: DriveSyncEventView[];
 }
 

@@ -7,6 +7,8 @@ export const FILE_STATE_LABELS: Record<DriveFileState, string> = {
   awaiting_approval: '外部変更の承認待ち',
   conflict: '競合',
   upload_blocked: '上書きを停止中',
+  remote_renamed: 'Drive側で名前変更',
+  detached: '同期対象外',
   remote_deleted: 'Drive側で削除',
   remote_moved: 'Drive側で移動',
   unsupported: '取り込めない形式',

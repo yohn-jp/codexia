@@ -7,7 +7,7 @@ import * as page from '../shells/desktop/DesktopPage.css';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
-import { CheckInput } from '../ui/Field';
+import { CheckInput, Select } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import { CandidateReview } from './CandidateReview';
 import { ConflictResolver } from './conflict/ConflictResolver';
@@ -186,6 +186,8 @@ function OwnerDriveSync({
                 }, '連携を解除しました。')
               }
               onOpen={setOpen}
+              onResolveFile={(documentId, body) => void run(() => driveSyncApi.resolveFile(projectId, documentId, body))}
+              onResolveIncoming={(fileId, body) => void run(() => driveSyncApi.resolveIncoming(projectId, fileId, body))}
             />
           ) : (
             <LinkForm
@@ -247,6 +249,8 @@ function LinkedWork({
   onRun,
   onUnlink,
   onOpen,
+  onResolveFile,
+  onResolveIncoming,
 }: {
   work: DriveWork;
   link: DriveLink;
@@ -257,6 +261,8 @@ function LinkedWork({
   onRun: () => void;
   onUnlink: () => void;
   onOpen: (open: Open) => void;
+  onResolveFile: ResolveFile;
+  onResolveIncoming: ResolveIncoming;
 }) {
   const id = useId();
   const [confirming, setConfirming] = useState(false);
@@ -310,7 +316,16 @@ function LinkedWork({
           </Button>
         </div>
       </section>
-      <FileList files={link.files} focusDocumentId={focusDocumentId} projectId={work.projectId} navigate={navigate} onOpen={onOpen} />
+      <IncomingList files={link.incoming} chapters={link.chapters} disabled={disabled} onResolve={onResolveIncoming} />
+      <FileList
+        files={link.files}
+        focusDocumentId={focusDocumentId}
+        projectId={work.projectId}
+        navigate={navigate}
+        onOpen={onOpen}
+        disabled={disabled}
+        onResolve={onResolveFile}
+      />
       <History events={link.events} titles={titles} />
       {confirming ? (
         <ConfirmDialog
@@ -331,12 +346,16 @@ function FileList({
   projectId,
   navigate,
   onOpen,
+  disabled,
+  onResolve,
 }: {
   files: readonly DriveFileView[];
   focusDocumentId: string | null;
   projectId: string;
   navigate: (path: string) => void;
   onOpen: (open: Open) => void;
+  disabled: boolean;
+  onResolve: ResolveFile;
 }) {
   const id = useId();
   const reveal = useCallback((element: HTMLLIElement | null) => element?.scrollIntoView({ block: 'nearest' }), []);
@@ -375,6 +394,7 @@ function FileList({
                     {file.state === 'conflict' ? '競合を解決' : '外部変更を確認'}
                   </Button>
                 ) : null}
+                <FileDecisions file={file} disabled={disabled} onResolve={onResolve} />
                 <DesktopLink href={applicationPath('desktop', { projectId, sceneId: file.documentId })} onNavigate={navigate}>
                   原稿を開く
                 </DesktopLink>
@@ -382,6 +402,118 @@ function FileList({
             </li>
           );
         })}
+      </ul>
+    </section>
+  );
+}
+
+type ResolveFile = (documentId: string, body: Parameters<typeof driveSyncApi.resolveFile>[2]) => void;
+type ResolveIncoming = (fileId: string, body: Parameters<typeof driveSyncApi.resolveIncoming>[2]) => void;
+
+/** The explicit choices for a file that was renamed, moved, deleted or taken out of the sync. */
+function FileDecisions({ file, disabled, onResolve }: { file: DriveFileView; disabled: boolean; onResolve: ResolveFile }) {
+  const [confirming, setConfirming] = useState(false);
+  const { revisionId, state } = file;
+  if (!revisionId) return null;
+  const choose = (action: Parameters<ResolveFile>[1]['action']) => onResolve(file.documentId, { action, expectedRevisionId: revisionId });
+  const choice = (label: string, action: Parameters<ResolveFile>[1]['action']) => (
+    <Button type="button" tone="outline" size="control" disabled={disabled} onClick={() => choose(action)}>
+      {label}
+    </Button>
+  );
+  if (state === 'remote_renamed')
+    return (
+      <>
+        <span className={styles.hint}>Driveでの名前: {file.remoteName}</span>
+        {choice('原稿の題名に反映', 'rename_document')}
+        {choice('題名は変えない', 'keep_title')}
+      </>
+    );
+  if (state === 'detached') return choice('同期を再開', 'recreate');
+  if (state !== 'remote_deleted' && state !== 'remote_moved') return null;
+  return (
+    <>
+      {choice('Driveに作り直す', 'recreate')}
+      {choice('この原稿の同期をやめる', 'detach')}
+      {state === 'remote_deleted' && (
+        <Button type="button" tone="dangerOutline" size="control" disabled={disabled} onClick={() => setConfirming(true)}>
+          Codexiaの原稿も削除
+        </Button>
+      )}
+      {confirming ? (
+        <ConfirmDialog
+          title="Codexiaの原稿も削除しますか"
+          description={`「${file.title}」を作品から削除します。`}
+          confirmLabel="削除する"
+          onConfirm={() => choose('delete_document')}
+          onClose={() => setConfirming(false)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function IncomingList({
+  files,
+  chapters,
+  disabled,
+  onResolve,
+}: {
+  files: DriveLink['incoming'];
+  chapters: DriveLink['chapters'];
+  disabled: boolean;
+  onResolve: ResolveIncoming;
+}) {
+  const id = useId();
+  const [chosen, setChosen] = useState('');
+  if (files.length === 0) return null;
+  const parentDocumentId = chosen || chapters[0]?.documentId;
+  return (
+    <section className={styles.section} aria-labelledby={`${id}-incoming`}>
+      <h2 className={styles.heading} id={`${id}-incoming`}>
+        Driveで追加されたファイル
+      </h2>
+      <label className={styles.field}>
+        取込先の章
+        <Select value={parentDocumentId ?? ''} disabled={disabled} onChange={event => setChosen(event.target.value)}>
+          {chapters.map(chapter => (
+            <option key={chapter.documentId} value={chapter.documentId}>
+              {chapter.title}
+            </option>
+          ))}
+        </Select>
+      </label>
+      {chapters.length === 0 && <p className={styles.hint}>取り込むには、先に章を作成してください。</p>}
+      <ul className={styles.list}>
+        {files.map(file => (
+          <li className={styles.item} key={file.fileId}>
+            <div className={styles.itemMain}>
+              <a href={file.fileUrl} target="_blank" rel="noreferrer">
+                {file.name}
+              </a>
+            </div>
+            <div className={styles.actions}>
+              <Button
+                type="button"
+                tone="outline"
+                size="control"
+                disabled={disabled || !parentDocumentId}
+                onClick={() => onResolve(file.fileId, { action: 'import', parentDocumentId })}
+              >
+                場面として取り込む
+              </Button>
+              <Button
+                type="button"
+                tone="outline"
+                size="control"
+                disabled={disabled}
+                onClick={() => onResolve(file.fileId, { action: 'ignore' })}
+              >
+                無視する
+              </Button>
+            </div>
+          </li>
+        ))}
       </ul>
     </section>
   );

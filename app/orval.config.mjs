@@ -34,6 +34,8 @@ export const operationIds = [
   'drive_sync_connection_delete',
   'drive_sync_connection_get',
   'drive_sync_device_delete',
+  'drive_sync_file_resolve_post',
+  'drive_sync_incoming_resolve_post',
   'drive_sync_device_poll_post',
   'drive_sync_device_post',
   'drive_sync_run_post',

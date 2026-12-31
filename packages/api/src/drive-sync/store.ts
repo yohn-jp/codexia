@@ -50,6 +50,8 @@ export interface FileRow {
   remoteValidator: string | null;
   upload: PendingUpload | null;
   heldRevisionId: string | null;
+  detached: boolean;
+  remoteName: string | null;
   attention: FileAttention | null;
   attempts: number;
   retryAt: Date | null;
@@ -124,6 +126,15 @@ const sql = Object.fromEntries(
       'file-observed',
       'file-upload',
       'file-hold',
+      'file-remote-name',
+      'file-accept-name',
+      'file-detach',
+      'file-recreate',
+      'incoming-insert',
+      'incoming-list',
+      'incoming-ignore',
+      'incoming-delete',
+      'chapter-list',
       'file-attention',
       'file-retry',
       'candidate-get',
@@ -200,6 +211,18 @@ export function createDriveSyncStore(pool: Pool) {
       retryAt: Date | null,
     ) => changed('file-attention', [file.projectId, file.documentId, attention, error, retryAt]),
     retryFiles: (projectId: string) => changed('file-retry', [projectId]),
+
+    saveRemoteName: (file: Pick<FileRow, 'projectId' | 'documentId'>, name: string | null) =>
+      changed('file-remote-name', [file.projectId, file.documentId, name]),
+    acceptRemoteName: (file: Pick<FileRow, 'projectId' | 'documentId'>) => changed('file-accept-name', [file.projectId, file.documentId]),
+    detachFile: (file: Pick<FileRow, 'projectId' | 'documentId'>) => changed('file-detach', [file.projectId, file.documentId]),
+    recreateFile: (file: Pick<FileRow, 'projectId' | 'documentId'>, fileId: string, name: string) =>
+      changed('file-recreate', [file.projectId, file.documentId, fileId, name]),
+    saveIncoming: (projectId: string, fileId: string, name: string) => changed('incoming-insert', [projectId, fileId, name]),
+    incoming: (projectId: string) => rows<{ fileId: string; name: string; detectedAt: Date }>('incoming-list', [projectId]),
+    ignoreIncoming: (projectId: string, fileId: string) => changed('incoming-ignore', [projectId, fileId]),
+    forgetIncoming: (fileId: string) => changed('incoming-delete', [fileId]),
+    chapters: (projectId: string) => rows<{ documentId: string; title: string }>('chapter-list', [projectId]),
 
     candidate: (projectId: string, id: string) => one<CandidateRow>('candidate-get', [projectId, id]),
     pendingCandidates: (projectId: string) => rows<CandidateRow>('candidate-pending', [projectId]),

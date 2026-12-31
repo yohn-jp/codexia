@@ -48,3 +48,13 @@ export function markdownFileName(title: string, documentId: string): string {
   const safe = [...title.replace(/[\\/\p{Cc}]+/gu, ' ').trim()].slice(0, 80).join('').trim();
   return `${safe || '無題'} (${documentId.slice(0, 8)}).md`;
 }
+
+/** The document title carried by a Drive file name: the extension and the ID suffix Codexia adds are not part of it. */
+export function titleForFileName(name: string): string {
+  return (
+    name
+      .replace(/\.(md|markdown)$/iu, '')
+      .replace(/ \([0-9a-f]{8}\)$/u, '')
+      .trim() || '無題'
+  );
+}

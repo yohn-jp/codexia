@@ -30,17 +30,22 @@ export type DriveSyncFileState =
   | 'awaiting_approval'
   | 'conflict'
   | 'upload_blocked'
+  | 'remote_renamed'
+  | 'detached'
   | NonNullable<FileRow['attention']>;
 
 export function fileState(row: FileRow, conditionalUpdate: ConnectionRow['conditionalUpdate'] | undefined): DriveSyncFileState {
+  if (row.detached) return 'detached';
   if (row.attention) return row.attention;
   if (row.candidateKind) return row.candidateKind === 'conflict' ? 'conflict' : 'awaiting_approval';
+  if (row.remoteName) return 'remote_renamed';
   if (row.deleted || row.headRevisionId === row.baseRevisionId) return 'synced';
   if (row.headRevisionId === row.heldRevisionId) return 'upload_blocked';
   return row.baseRevisionId && conditionalUpdate !== 'enforced' ? 'upload_blocked' : 'pending_upload';
 }
 
-export function fileCounts(states: readonly DriveSyncFileState[]) {
+export function fileCounts(all: readonly DriveSyncFileState[]) {
+  const states = all.filter(state => state !== 'detached');
   const count = (state: DriveSyncFileState) => states.filter(value => value === state).length;
   const synced = count('synced');
   const pendingUpload = count('pending_upload');
@@ -86,6 +91,8 @@ async function workView(service: DriveSyncService, projectId: string) {
     name: row.name,
     fileUrl: `https://drive.google.com/file/d/${encodeURIComponent(row.fileId)}/view`,
     state: fileState(row, capability),
+    ...optional('revisionId', row.headRevisionId),
+    ...optional('remoteName', row.remoteName),
     ...optional('candidateId', row.candidateId),
     ...optional('error', row.lastError),
     ...optional('syncedAt', iso(row.syncedAt)),
@@ -110,6 +117,13 @@ async function workView(service: DriveSyncService, projectId: string) {
       ...optional('lastSuccessAt', iso(work.succeededAt)),
       counts: fileCounts(views.map(view => view.state)),
       files: views,
+      incoming: (await store.incoming(projectId)).map(file => ({
+        fileId: file.fileId,
+        name: file.name,
+        fileUrl: `https://drive.google.com/file/d/${encodeURIComponent(file.fileId)}/view`,
+        detectedAt: file.detectedAt.toISOString(),
+      })),
+      chapters: await store.chapters(projectId),
       events,
     },
   };
@@ -228,6 +242,31 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
       await service.store.requestRun();
       background(service.engine.rescan(project(context)).then(() => service.engine.run()));
       await respond(service, context, 202);
+    }),
+    drive_sync_file_resolve_post: handle(async (service, context) => {
+      const body = context.parsedBody as {
+        action: Parameters<DriveSyncEngine['resolveFile']>[2];
+        expectedRevisionId: string;
+      };
+      await service.engine.resolveFile(
+        project(context),
+        context.params.documentId as string,
+        body.action,
+        body.expectedRevisionId,
+        await context.requireAuthorSession(),
+      );
+      background(service.engine.run());
+      await respond(service, context);
+    }),
+    drive_sync_incoming_resolve_post: handle(async (service, context) => {
+      const fileId = context.params.fileId as string;
+      const body = context.parsedBody as { action: 'import' | 'ignore'; parentDocumentId?: string };
+      const actorId = await context.requireAuthorSession();
+      if (body.action === 'ignore') await service.store.ignoreIncoming(project(context), fileId);
+      else if (!body.parentDocumentId) return context.reject(400, 'DRIVE_SYNC_CHAPTER_REQUIRED', 'Choose the chapter');
+      else await service.engine.importFile(project(context), fileId, body.parentDocumentId, actorId);
+      background(service.engine.run());
+      await respond(service, context);
     }),
     drive_sync_candidate_get: handle(async (service, context) => {
       const projectId = project(context);

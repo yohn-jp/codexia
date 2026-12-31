@@ -35,5 +35,9 @@ export const driveSyncApi = {
     generated.driveSyncCandidateGet(projectId, candidateId, request(signal)),
   apply: (projectId: string, candidateId: string, body: wire.DriveSyncApplyRequest) =>
     generated.driveSyncCandidateApplyPost(projectId, candidateId, body, request()),
+  resolveFile: (projectId: string, documentId: string, body: wire.DriveSyncFileResolveRequest) =>
+    generated.driveSyncFileResolvePost(projectId, documentId, body, request()),
+  resolveIncoming: (projectId: string, fileId: string, body: wire.DriveSyncIncomingResolveRequest) =>
+    generated.driveSyncIncomingResolvePost(projectId, fileId, body, request()),
   reject: (projectId: string, candidateId: string) => generated.driveSyncCandidateRejectPost(projectId, candidateId, request()),
 };

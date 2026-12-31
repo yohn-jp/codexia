@@ -65,6 +65,16 @@ op unlinkDriveSyncWork(@path projectId: PersistenceId): { @statusCode _: 204; } 
 @route("/api/projects/{projectId}/drive-sync/run") @post @operationId("drive_sync_run_post")
 op runDriveSync(@path projectId: PersistenceId): { @statusCode _: 202; @body body: DriveSyncWorkResponse; } | DriveSyncFailure;
 
+@doc("Decide what happens to a document whose Drive file was renamed, moved or deleted. Nothing is deleted without this request.")
+@tag("drive-sync") @extension("x-codexia-admission", #{ kind: "api", mcp: "deny" })
+@route("/api/projects/{projectId}/drive-sync/files/{documentId}/resolve") @post @operationId("drive_sync_file_resolve_post")
+op resolveDriveSyncFile(@path projectId: PersistenceId, @path documentId: PersistenceId, @body body: DriveSyncFileResolveRequest): DriveSyncWorkResponse | DriveSyncFailure;
+
+@doc("Import a new Markdown file of the work folder as a scene of the chosen chapter, or ignore it.")
+@tag("drive-sync") @extension("x-codexia-admission", #{ kind: "api", mcp: "deny" })
+@route("/api/projects/{projectId}/drive-sync/incoming/{fileId}/resolve") @post @operationId("drive_sync_incoming_resolve_post")
+op resolveDriveSyncIncoming(@path projectId: PersistenceId, @path fileId: DriveFileId, @body body: DriveSyncIncomingResolveRequest): DriveSyncWorkResponse | DriveSyncFailure;
+
 @tag("drive-sync") @extension("x-codexia-admission", #{ kind: "api", mcp: "deny" })
 @route("/api/projects/{projectId}/drive-sync/candidates/{candidateId}") @get @operationId("drive_sync_candidate_get")
 op getDriveSyncCandidate(@path projectId: PersistenceId, @path candidateId: PersistenceId): DriveSyncCandidateResponse | DriveSyncFailure;

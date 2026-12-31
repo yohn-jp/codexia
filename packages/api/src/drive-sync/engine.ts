@@ -10,7 +10,7 @@ import type {
 } from '@codexia/persistence-contracts';
 import { type DriveClient, DriveError, type DriveFile, type DriveProvider } from './drive-client.js';
 import type { CandidateRow, ConnectionRow, DriveSyncStore, FileRow, RemoteState, WorkRow } from './store.js';
-import { decodeMarkdown, markdownFileName, replacementChanges, sha256Hex } from './text.js';
+import { decodeMarkdown, markdownFileName, replacementChanges, sha256Hex, titleForFileName } from './text.js';
 
 /**
  * Drive sync (#2508). PostgreSQL is the only confirmed source: external content is first kept as a candidate and
@@ -169,7 +169,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
 
   /** Compare one Drive file with the last shared state. External text is stored before anything else changes. */
   async function observe(client: DriveClient, work: WorkRow, row: FileRow, file: DriveFile | undefined) {
-    if (row.deleted || !row.headRevisionId) return;
+    if (row.deleted || row.detached || !row.headRevisionId) return;
     if (!file || file.trashed) {
       if (row.attention !== 'remote_deleted') {
         await store.markAttention(row, 'remote_deleted', null, null);
@@ -181,6 +181,9 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       if (row.attention !== 'remote_moved') await store.markAttention(row, 'remote_moved', null, null);
       return;
     }
+    // A rename is a structural change: it is kept for confirmation while the content keeps syncing.
+    const renamed = file.name === row.name ? null : file.name;
+    if (renamed !== row.remoteName) await store.saveRemoteName(row, renamed);
     if (file.version === row.remoteVersion && !row.attention) return;
     const content = await client.readFile(file.id);
     const text = MARKDOWN_TYPES.has(content.file.mimeType) ? decodeMarkdown(content.bytes) : undefined;
@@ -274,7 +277,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
   }
 
   async function upload(connection: ConnectionRow, client: DriveClient, work: WorkRow, row: FileRow) {
-    if (row.deleted || !row.headRevisionId || row.candidateId || row.headRevisionId === row.heldRevisionId) return;
+    if (row.deleted || row.detached || !row.headRevisionId || row.candidateId || row.headRevisionId === row.heldRevisionId) return;
     if (row.attention) {
       if (row.attention !== 'failed' || !row.retryAt || row.retryAt.getTime() > now()) return;
       // A failed comparison is repeated first: the change feed does not report it again.
@@ -359,6 +362,25 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     for (const work of await store.works()) if (!work.paused) await compareWork(client, work);
   }
 
+  async function noticeUnknownFile(fileId: string, file: DriveFile | undefined) {
+    const work =
+      file && !file.trashed && MARKDOWN_TYPES.has(file.mimeType)
+        ? (await store.works()).find(candidate => file.parents.includes(candidate.folderId))
+        : undefined;
+    if (file && work) await store.saveIncoming(work.projectId, fileId, file.name);
+    else await store.forgetIncoming(fileId);
+  }
+
+  /** Run an Owner decision while no sync pass is changing the same rows. */
+  async function decide<T>(decision: () => Promise<T>): Promise<void> {
+    const done = await store.exclusively(async () => {
+      await decision();
+      return true;
+    });
+    if (!done) throw new DriveSyncError(409, 'DRIVE_SYNC_BUSY', 'A sync is running; try again shortly');
+    await store.requestRun();
+  }
+
   async function readChanges(connection: ConnectionRow, client: DriveClient) {
     const interval = connection.channel?.resourceId ? POLL_WITH_CHANNEL_MS : POLL_WITHOUT_CHANNEL_MS;
     const polledAt = connection.polledAt?.getTime() ?? 0;
@@ -382,7 +404,10 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       }
       for (const change of page.changes) {
         const row = await store.fileByRemoteId(change.fileId);
-        if (!row) continue;
+        if (!row) {
+          await noticeUnknownFile(change.fileId, change.removed ? undefined : change.file);
+          continue;
+        }
         const work = await store.work(row.projectId);
         // A paused work is compared file by file when it resumes, so its changes may pass the cursor.
         if (!work || work.paused) continue;
@@ -503,6 +528,90 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       if (candidate.status !== 'pending') throw new DriveSyncError(409, 'DRIVE_SYNC_STALE', 'The external change is already resolved');
       await withdrawProposal(candidate, actorId);
       await reject(candidate, actorId);
+    },
+
+    /** A decision on a file that was renamed, moved or deleted in Drive, or whose sync was stopped. */
+    async resolveFile(
+      projectId: string,
+      documentId: string,
+      action: 'recreate' | 'detach' | 'delete_document' | 'rename_document' | 'keep_title',
+      expectedRevisionId: string,
+      actorId: string,
+    ): Promise<void> {
+      await decide(async () => {
+        const row = await store.file(projectId, documentId);
+        const stale = () => new DriveSyncError(409, 'DRIVE_SYNC_STALE', 'The document or the external file changed; review it again');
+        if (!row || row.deleted || row.headRevisionId !== expectedRevisionId || row.candidateId) throw stale();
+        const gone = row.attention === 'remote_deleted' || row.attention === 'remote_moved';
+        if (action === 'recreate') {
+          if (!gone && !row.detached) throw stale();
+          const { client } = await activeConnection();
+          await store.recreateFile(row, await client.generateFileId(), markdownFileName(row.title, documentId));
+        } else if (action === 'detach') await store.detachFile(row);
+        else if (action === 'delete_document') {
+          if (row.attention !== 'remote_deleted') throw stale();
+          await persistence.transaction(async tx => {
+            const document = await tx.getDocument(projectId as ProjectId, documentId as DocumentId);
+            if (document?.headRevisionId !== expectedRevisionId) throw stale();
+            await tx.deleteDocument({ projectId: document.projectId, documentId: document.id, expectedVersion: document.version });
+          });
+        } else {
+          if (!row.remoteName) throw stale();
+          if (action === 'rename_document') {
+            const title = titleForFileName(row.remoteName);
+            await persistence.transaction(async tx => {
+              const document = await tx.getDocument(projectId as ProjectId, documentId as DocumentId);
+              if (!document) throw stale();
+              await tx.updateDocument({
+                projectId: document.projectId,
+                documentId: document.id,
+                expectedVersion: document.version,
+                title,
+              });
+            });
+          }
+          await store.acceptRemoteName(row);
+        }
+        await store.record(projectId, documentId, 'drive', action, expectedRevisionId, actorId);
+      });
+    },
+
+    /** Turn a new file of the work folder into a scene, only on the Owner's choice of chapter. */
+    async importFile(projectId: string, fileId: string, parentDocumentId: string, actorId: string): Promise<void> {
+      await decide(async () => {
+        const work = await store.work(projectId);
+        const { client } = await activeConnection();
+        const file = await client.getFile(fileId);
+        if (!work || !file || file.trashed || !file.parents.includes(work.folderId) || (await store.fileByRemoteId(fileId)))
+          throw new DriveSyncError(409, 'DRIVE_SYNC_STALE', 'The external file changed; review it again');
+        const content = await client.readFile(fileId);
+        const markdown = MARKDOWN_TYPES.has(content.file.mimeType) ? decodeMarkdown(content.bytes) : undefined;
+        if (markdown === undefined) throw new DriveSyncError(409, 'DRIVE_SYNC_UNSUPPORTED', 'The file is not UTF-8 Markdown');
+        const created = await persistence.transaction(async tx => {
+          const parent = await tx.getDocument(projectId as ProjectId, parentDocumentId as DocumentId);
+          if (parent?.kind !== 'chapter') throw new DriveSyncError(404, 'DRIVE_SYNC_CHAPTER_NOT_FOUND', 'Chapter was not found');
+          return tx.createDocument({
+            projectId: parent.projectId,
+            parentId: parent.id,
+            kind: 'scene',
+            title: titleForFileName(content.file.name),
+            orderKey: '1',
+            appendToEnd: true,
+            markdown,
+            authorId: actorId,
+            idempotencyKey: `${DRIVE_SYNC_ACTOR}-import:${fileId}`,
+          });
+        });
+        const identity = { projectId, documentId: created.document.id };
+        await store.insertFile(projectId, created.document.id, fileId, content.file.name);
+        await store.markSynced(identity, created.revision.id, {
+          version: content.file.version,
+          sha256: sha256Hex(markdown),
+          validator: content.file.validator,
+        });
+        await store.forgetIncoming(fileId);
+        await store.record(projectId, created.document.id, 'drive', 'imported', created.revision.id, actorId);
+      });
     },
 
     async disconnect(): Promise<void> {

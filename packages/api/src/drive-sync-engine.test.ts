@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
+import type { DocumentId } from '@codexia/persistence-contracts';
 import { createHostDatabasePool, createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import type { DriveClient, DriveFile, DriveProvider } from './drive-sync/drive-client.js';
 import { createDriveSyncEngine } from './drive-sync/engine.js';
@@ -72,7 +73,16 @@ function memoryDrive() {
     assert.ok(found);
     put(id, text, found.file.parents, found.file.name);
   };
-  return { files, provider, edit };
+  const change = (id: string, next: Partial<DriveFile>) => {
+    const found = files.get(id);
+    assert.ok(found);
+    files.set(id, { ...found, file: { ...found.file, ...next, version: String(++version) } });
+    changes.push(id);
+  };
+  const rename = (id: string, name: string) => change(id, { name });
+  const trash = (id: string) => change(id, { trashed: true });
+  const add = (id: string, text: string, folderId: string, name: string) => void put(id, text, [folderId], name);
+  return { files, provider, edit, rename, trash, add };
 }
 
 test('uploads saved Revisions, holds external edits for approval and keeps both sides of a conflict', async () => {
@@ -147,4 +157,72 @@ test('uploads saved Revisions, holds external edits for approval and keeps both 
   await engine.rejectCandidate(project.id, (await row()).candidateId as string, 'owner');
   await run();
   assert.equal(drive.files.get(uploaded.fileId)?.text, '外部\n二行目\n', 'rejecting does not overwrite Drive');
+});
+
+test('keeps a renamed or deleted file for an explicit decision and imports a new file only on request', async () => {
+  const drive = memoryDrive();
+  const store = createDriveSyncStore(pool);
+  let clock = Date.now() + 60_000;
+  const engine = createDriveSyncEngine({ store, persistence, provider: drive.provider, now: () => clock });
+  const run = async () => {
+    await store.requestRun();
+    // Past the polling interval, so every pass reads the change feed.
+    clock += 3_600_000;
+    await engine.run();
+  };
+  await store.putConnection({ sealed: true });
+  const project = await persistence.transaction(tx => tx.createProject({ title: `drive-${randomUUID()}` }));
+  const create = (kind: string, title: string, parentId?: DocumentId) =>
+    persistence.transaction(tx =>
+      tx.createDocument({
+        projectId: project.id,
+        kind,
+        title,
+        orderKey: '1',
+        appendToEnd: true,
+        ...(parentId ? { parentId } : {}),
+        markdown: title,
+        authorId: 'author',
+        idempotencyKey: randomUUID(),
+      }),
+    );
+  const chapter = await create('chapter', '第一章');
+  const scene = await create('scene', '第一場', chapter.document.id);
+  await engine.link(project.id, false);
+  await run();
+  const uploaded = await store.file(project.id, scene.document.id);
+  assert.ok(uploaded);
+  const head = uploaded.headRevisionId as string;
+  const current = async () => {
+    const row = await store.file(project.id, scene.document.id);
+    assert.ok(row);
+    return row;
+  };
+
+  drive.rename(uploaded.fileId, '改題.md');
+  await run();
+  assert.equal(fileState(await current(), 'enforced'), 'remote_renamed');
+  await engine.resolveFile(project.id, scene.document.id, 'rename_document', head, 'owner');
+  assert.equal((await persistence.read(reader => reader.getDocument(project.id, scene.document.id)))?.title, '改題');
+
+  drive.trash(uploaded.fileId);
+  await run();
+  assert.equal(fileState(await current(), 'enforced'), 'remote_deleted');
+  await engine.resolveFile(project.id, scene.document.id, 'detach', head, 'owner');
+  await run();
+  assert.equal(fileState(await current(), 'enforced'), 'detached', 'a detached document is not uploaded again');
+
+  const folderId = (await store.work(project.id))?.folderId as string;
+  drive.add('outside', '外で書いた本文\n', folderId, '追加.md');
+  await run();
+  assert.deepEqual(
+    (await store.incoming(project.id)).map(file => file.name),
+    ['追加.md'],
+  );
+  await engine.importFile(project.id, 'outside', chapter.document.id, 'owner');
+  const imported = (await store.files(project.id)).find(row => row.fileId === 'outside');
+  assert.ok(imported);
+  assert.equal(imported.title, '追加');
+  assert.equal(fileState(imported, 'enforced'), 'synced');
+  assert.deepEqual(await store.incoming(project.id), []);
 });

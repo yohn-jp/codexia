@@ -47,6 +47,10 @@ CREATE TABLE file (
   attention text CHECK (attention IN ('remote_deleted', 'remote_moved', 'unsupported', 'permission_lost', 'failed')),
   -- The Owner rejected external content while this Revision was the head: it is not sent over that content.
   held_revision_id uuid,
+  -- The Owner stopped syncing this document. The row stays so that it is not uploaded again.
+  detached boolean NOT NULL DEFAULT false,
+  -- A name given in Drive that the Owner has not yet accepted.
+  remote_name text,
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
   retry_at timestamptz,
   last_error text,
@@ -74,6 +78,16 @@ CREATE TABLE candidate (
 );
 
 CREATE UNIQUE INDEX candidate_one_pending_idx ON candidate (project_id, document_id) WHERE status = 'pending';
+
+-- Markdown files that appeared in a work folder without belonging to a document. Imported only on confirmation.
+CREATE TABLE incoming (
+  project_id uuid NOT NULL REFERENCES work(project_id) ON DELETE CASCADE,
+  file_id text NOT NULL,
+  name text NOT NULL,
+  status text NOT NULL CHECK (status IN ('pending', 'ignored')),
+  detected_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (project_id, file_id)
+);
 
 CREATE TABLE event (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
