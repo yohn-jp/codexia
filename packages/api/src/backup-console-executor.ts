@@ -171,6 +171,11 @@ export class BackupConsoleExecutor {
     const { pool, privateKeys } = this.options;
     const client = await pool.connect();
     let locked = false;
+    let discard = false;
+    const transaction = <T>(action: () => Promise<T>) =>
+      backupTransaction(client, action, () => {
+        discard = true;
+      });
     try {
       const { rows } = await client.query<{ locked: boolean }>(SQL_PROCESS_NEXT_SELECT_STATEMENT, [backupExecutorLock]);
       locked = rows[0]?.locked ?? false;
@@ -188,7 +193,7 @@ export class BackupConsoleExecutor {
       }
       const unresolved = await client.query(SQL_PROCESS_NEXT_SELECT_RUNS, [restoredBackupUnknownReason]);
       if (unresolved.rowCount) return false;
-      const operation = await backupTransaction(client, async () => {
+      const operation = await transaction(async () => {
         const { active_revision } = await readBackupState(client);
         const active = await readBackupRevision(client, active_revision);
         const usable =
@@ -218,14 +223,14 @@ export class BackupConsoleExecutor {
           await this.options.recoverRuns?.();
           // The fixed host runner acquires the host lock and repairs its durable intent first.
           // Only after it reports idle can an unjournaled worker claim be retired safely.
-          await backupTransaction(client, async () => {
+          await transaction(async () => {
             await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS);
             await client.query(SQL_PROCESS_NEXT_MARK_INTERRUPTED_RUNS_UNKNOWN);
           });
         } catch {
           return false;
         }
-        const run = await backupTransaction(client, async () => {
+        const run = await transaction(async () => {
           const {
             rows: [queued],
           } = await client.query<BackupRun>(SQL_PROCESS_NEXT_LOCK_OLDEST_QUEUED_RUN);
@@ -238,7 +243,7 @@ export class BackupConsoleExecutor {
           await this.options.run(run.id);
         } catch (error) {
           const code = (error as { code?: string | number }).code;
-          await backupTransaction(client, async () => {
+          await transaction(async () => {
             if (code === 75 || code === '75') {
               const {
                 rows: [current],
@@ -294,7 +299,7 @@ export class BackupConsoleExecutor {
           verdict = { state: 'BLOCKED', reason: 'backup_schedule_disable_failed' };
         }
       }
-      const applied = await backupTransaction(client, async () => {
+      const applied = await transaction(async () => {
         const after = await this.blockedReason(client, operation, revision);
         const evidence = 'evidence' in verdict ? verdict.evidence : undefined;
         const blocked = after;
@@ -319,7 +324,6 @@ export class BackupConsoleExecutor {
       if (applied) this.scheduleReconciled = true;
       return true;
     } finally {
-      let discard = false;
       if (locked) {
         try {
           await client.query(SQL_PROCESS_NEXT_RELEASE_ADVISORY_LOCK, [backupExecutorLock]);

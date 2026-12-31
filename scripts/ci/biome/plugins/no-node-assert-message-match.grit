@@ -1,0 +1,10 @@
+language js
+
+or {
+  `assert.throws($callback, $expected)`,
+  `assert.rejects($callback, $expected)`
+} where {
+  $expected <: JsRegexLiteralExpression()
+} as $assertion where {
+  register_diagnostic(span=$assertion, message="Assert the machine-readable failure or state, not human-facing error wording.", severity="error")
+}
