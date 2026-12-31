@@ -97,7 +97,6 @@ const labels = {
   'verify-connector': 'connector verification',
   'backup-release': 'backup release follow',
   'backup-tools': 'backup runtime tools install',
-  'backup-packages': 'backup package convergence',
   owner: 'Owner setup',
 };
 const readOnlyOperations = ['observe', 'inspect', 'verify-connector'];

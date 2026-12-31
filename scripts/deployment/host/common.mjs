@@ -253,9 +253,9 @@ export async function installNewFile(destination, content, mode, uid, gid, valid
 }
 
 /** Atomic replacement of a fixed helper only when its current path is a private regular file owned by this identity. */
-export async function installProtectedFile(destination, content, mode, uid = process.getuid()) {
+export async function installProtectedFile(destination, content, mode, uid = process.getuid(), validate) {
   if (await inspectProtectedFile(destination, uid, mode)) {
-    if (Buffer.from(content).equals(await readProtectedFile(destination, uid, mode))) return false;
+    if (!validate && Buffer.from(content).equals(await readProtectedFile(destination, uid, mode))) return false;
   }
   const temporary = `${destination}.${randomUUID()}.new`;
   let descriptor;
@@ -266,6 +266,7 @@ export async function installProtectedFile(destination, content, mode, uid = pro
     await descriptor.sync();
     await descriptor.close();
     descriptor = undefined;
+    if (validate) await validate(temporary);
     await rename(temporary, destination);
     await syncParent(destination);
   } finally {

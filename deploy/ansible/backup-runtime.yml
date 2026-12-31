@@ -91,16 +91,6 @@
     chdir: "{{ backup_root }}/current/app"
   changed_when: false
 
-- name: Converge only the archive tools required by backup installation
-  ansible.builtin.include_tasks:
-    file: host-program.yml
-    apply:
-      become: true
-      become_user: root
-  vars:
-    codexia_host_operation: backup-packages
-    codexia_host_request: {}
-
 - name: Install the pinned Restic and rclone tools through the fixed host operation
   ansible.builtin.include_tasks: host-program.yml
   vars:

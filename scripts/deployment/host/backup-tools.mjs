@@ -1,6 +1,6 @@
 // Install the approved Linux amd64 Restic and rclone releases for the rootless backup runtime.
-import { randomUUID } from 'node:crypto';
-import { open, readFile, rm, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import {
   check,
@@ -75,11 +75,11 @@ async function archiveBytes(tool, archivePath, uid, fetchAsset) {
   return downloaded;
 }
 
-async function extractedBinary(name, tool, archive, execute) {
+async function extractedBinary(name, tool, archive, executable, execute) {
   let extracted;
   try {
     const args = tool.format === 'bz2' ? ['-dc'] : ['-p', archive.path, tool.entrypoint];
-    const { stdout } = await execute(tool.format === 'bz2' ? 'bzip2' : 'unzip', args, {
+    const { stdout } = await execute(executable, args, {
       ...(tool.format === 'bz2' ? { input: archive.bytes } : {}),
       binary: true,
     });
@@ -123,26 +123,18 @@ export async function installBackupTools(
     const tool = tools[name];
     const destination = `${executableDirectory(home)}/${name}`;
     if (await installedVersion(name, destination, tool, uid, execute)) continue;
+    const archiveTool = tool.format === 'bz2' ? '/usr/bin/bzip2' : '/usr/bin/unzip';
+    await access(archiveTool, constants.X_OK).catch(() => {
+      throw new HostFailure('Backup archive tool is missing; complete the approved Bootstrap APT update first');
+    });
     const archivePath = `${backupDirectory(home)}/${tool.archive}`;
     const bytes = await archiveBytes(tool, archivePath, uid, fetchAsset);
-    const executable = await extractedBinary(name, tool, { path: archivePath, bytes }, execute);
-    const staged = `${executableDirectory(home)}/.${name}.${randomUUID()}`;
-    try {
-      await writeFile(staged, executable, { flag: 'wx', mode: 0o700 });
-      const handle = await open(staged, 'r+');
-      try {
-        await handle.chmod(0o755);
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
+    const executable = await extractedBinary(name, tool, { path: archivePath, bytes }, archiveTool, execute);
+    await installProtectedFile(destination, executable, 0o755, uid, async staged => {
       const { stdout } = await execute(staged, ['version']);
       check(versionMatches(name, tool.version, stdout), `The extracted ${name} version differs from its pin`);
-      await installProtectedFile(destination, executable, 0o755, uid);
-      changed = true;
-    } finally {
-      await rm(staged, { force: true });
-    }
+    });
+    changed = true;
   }
   return { changed };
 }

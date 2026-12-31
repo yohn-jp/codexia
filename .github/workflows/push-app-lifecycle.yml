@@ -186,7 +186,7 @@ jobs:
             record_unavailable 'runner could not provision required disposable host packages'
             exit 78
           fi
-          if ! sudo apt-get install -y --no-install-recommends podman uidmap netavark aardvark-dns passt slirp4netns fuse-overlayfs dbus-user-session python3-venv jq acl ca-certificates lsb-release iproute2 openssh-client curl openssl postgresql-client >>"$setup_log" 2>&1; then
+          if ! sudo apt-get install -y --no-install-recommends podman uidmap netavark aardvark-dns passt slirp4netns fuse-overlayfs dbus-user-session python3-venv jq acl ca-certificates lsb-release iproute2 openssh-client curl openssl postgresql-client bzip2 unzip >>"$setup_log" 2>&1; then
             record_unavailable 'runner could not install required disposable host capabilities'
             exit 78
           fi

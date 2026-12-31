@@ -93,13 +93,13 @@ test('missing tools download verified archives, extract standard formats, and in
   const downloaded = [];
   const extracted = [];
   const execute = async (program, args, options = {}) => {
-    if (program === 'bzip2') {
+    if (program === '/usr/bin/bzip2') {
       assert.deepEqual(args, ['-dc']);
       assert.deepEqual(options.input, archives.restic);
       extracted.push('restic');
       return { stdout: executables.restic };
     }
-    if (program === 'unzip') {
+    if (program === '/usr/bin/unzip') {
       assert.deepEqual(args, ['-p', path.join(backup, tools.rclone.archive), tools.rclone.entrypoint]);
       extracted.push('rclone');
       return { stdout: executables.rclone };
@@ -150,12 +150,12 @@ test('a correct installed tool and a checksum-valid cached archive satisfy only 
       loadDeclarations: async () => tools,
       fetchAsset: async () => assert.fail('A checksum-valid cached archive must not be downloaded'),
       execute: async (program, args) => {
-        if (program === 'unzip') {
+        if (program === '/usr/bin/unzip') {
           assert.deepEqual(args, ['-p', cachedPath, tools.rclone.entrypoint]);
           extracted.push('rclone');
           return { stdout: executables.rclone };
         }
-        if (program === 'bzip2') assert.fail('The installed Restic binary must not be extracted');
+        if (program === '/usr/bin/bzip2') assert.fail('The installed Restic binary must not be extracted');
         const binary = await readFile(program);
         if (binary.equals(Buffer.from('restic-current'))) return { stdout: 'restic 0.20.0 compiled with go1.25' };
         if (binary.equals(executables.rclone)) return { stdout: 'rclone v1.76.1\n' };
@@ -201,7 +201,7 @@ test('an extracted binary with the wrong version cannot replace an existing exec
           return { ok: true, url, arrayBuffer: async () => bytes };
         },
         execute: async program => {
-          if (program === 'bzip2') return { stdout: Buffer.from('candidate-restic') };
+          if (program === '/usr/bin/bzip2') return { stdout: Buffer.from('candidate-restic') };
           return { stdout: 'restic 0.19.0 compiled with go1.25' };
         },
       },

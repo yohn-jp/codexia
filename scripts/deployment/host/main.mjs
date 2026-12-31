@@ -7,7 +7,7 @@ import { followBackupRelease } from './backup-release.mjs';
 import { installBackupTools } from './backup-tools.mjs';
 import { convergeBaseRuntime } from './base-runtime.mjs';
 import { account, HostFailure, run } from './common.mjs';
-import { configureHost, convergeBackupPackages, installConnector, verifyConnector } from './configure.mjs';
+import { configureHost, installConnector, verifyConnector } from './configure.mjs';
 import { deployBackend } from './deploy.mjs';
 import { inspectHost, observeHost } from './observe.mjs';
 import { runOwnerSetup } from './owner-setup.mjs';
@@ -28,7 +28,6 @@ const operations = {
   'verify-connector': verifyConnector,
   'backup-release': followBackupRelease,
   'backup-tools': installBackupTools,
-  'backup-packages': convergeBackupPackages,
   owner: runOwnerSetup,
 };
 
