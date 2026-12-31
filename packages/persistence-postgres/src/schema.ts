@@ -32,6 +32,9 @@ const roleName = /^[a-z][a-z0-9_]{0,62}$/u;
 const lock = "SELECT pg_advisory_lock(hashtext('codexia.persistence.schema'))";
 const unlock = "SELECT pg_advisory_unlock(hashtext('codexia.persistence.schema'))";
 const run = promisify(execFile);
+export class NonAdditiveSchemaChangeError extends Error {
+  readonly code = 'schema_change_not_additive';
+}
 // Only creation of ordinary relational objects, and the non-destructive addition of a column to a declared table, is
 // ever approvable. A drop, a rewrite of an existing object or any other alter needs a new design decision.
 const approvableTypes: ReadonlySet<string> = new Set(['table', 'table.index', 'table.constraint', 'table.trigger', 'function']);
@@ -413,7 +416,9 @@ function requireApprovableSteps(steps: readonly Step[], extraTypes: readonly str
       (step.operation !== 'create' || !(approvableTypes.has(step.type) || extraTypes.includes(step.type))),
   );
   if (unsafe)
-    throw new Error(`pgschema plan contains an operation outside the additive policy: ${(`${unsafe.operation} ${unsafe.type}`).trim()}`);
+    throw new NonAdditiveSchemaChangeError(
+      `pgschema plan contains an operation outside the additive policy: ${(`${unsafe.operation} ${unsafe.type}`).trim()}`,
+    );
 }
 
 /** A missing data-bearing object is data loss, never an automatically repairable catalog difference. */

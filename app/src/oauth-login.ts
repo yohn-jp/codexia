@@ -1,4 +1,4 @@
-import { authMethodsGet } from './generated/auth-methods/client';
+import { authMethodsGet, memberInvitationStartPost } from './generated/auth-methods/client';
 
 /** The Better Auth login redirect carries an opaque, signed OAuth authorization request. */
 export function hasSignedOAuthPrompt(search: string): boolean {
@@ -17,7 +17,10 @@ export function hasSignedOAuthPrompt(search: string): boolean {
 /** Returns the fixed login page with its original opaque authorization query intact. */
 export function oauthLoginCallbackURL(search: string): string {
   if (!search.startsWith('?') || !hasSignedOAuthPrompt(search)) {
-    throw new Error('認証リクエストを確認できません。Codexiaからサインインをやり直してください。');
+    throw new OAuthLoginError(
+      'invalid_authorization_request',
+      '認証リクエストを確認できません。Codexiaからサインインをやり直してください。',
+    );
   }
   return `/oauth/login${search}`;
 }
@@ -25,7 +28,10 @@ export function oauthLoginCallbackURL(search: string): string {
 /** Continues only to the fixed consent route; the server verifies this opaque query before display or approval. */
 export function oauthConsentContinuationURL(search: string): string {
   if (!search.startsWith('?') || !hasSignedOAuthPrompt(search)) {
-    throw new Error('認証リクエストを確認できません。Codexiaからサインインをやり直してください。');
+    throw new OAuthLoginError(
+      'invalid_authorization_request',
+      '認証リクエストを確認できません。Codexiaからサインインをやり直してください。',
+    );
   }
   return `/oauth/consent${search}`;
 }
@@ -46,7 +52,10 @@ export async function continueOAuthLogin(client: OidcSignInClient, authorization
   // A thrown transport error carries the client library's English text, so it is reported like a refusal.
   const result = await startOidcSignIn(client, oauthLoginCallbackURL(authorizationSearch)).catch(error => ({ error }));
   if (result && typeof result === 'object' && 'error' in result && result.error) {
-    throw new Error('サインインを開始できませんでした。IDプロバイダーが利用可能になってから再試行してください。');
+    throw new OAuthLoginError(
+      'sign_in_failed',
+      'サインインを開始できませんでした。IDプロバイダーが利用可能になってから再試行してください。',
+    );
   }
 }
 
@@ -58,17 +67,32 @@ export async function continuePasskeyLogin(
   authorizationSearch: string,
 ): Promise<void> {
   if (!authorizationSearch.startsWith('?') || !hasSignedOAuthPrompt(authorizationSearch)) {
-    throw new Error('認証リクエストを確認できません。Codexiaからサインインをやり直してください。');
+    throw new OAuthLoginError(
+      'invalid_authorization_request',
+      '認証リクエストを確認できません。Codexiaからサインインをやり直してください。',
+    );
   }
   const result = await client.signIn.passkey().catch(error => ({ error }));
   if (result && typeof result === 'object' && 'error' in result && result.error) {
-    throw new Error('パスキーでサインインできませんでした。もう一度試すか、設定されたIDプロバイダーを利用してください。');
+    throw new OAuthLoginError(
+      'sign_in_failed',
+      'パスキーでサインインできませんでした。もう一度試すか、設定されたIDプロバイダーを利用してください。',
+    );
   }
 }
 
 export interface AuthMethodAvailability {
   readonly passkey: true;
   readonly oidc: boolean;
+}
+
+export class OAuthLoginError extends Error {
+  constructor(
+    readonly code: 'invalid_authorization_request' | 'sign_in_failed' | 'auth_methods_unavailable' | 'invitation_unavailable',
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 /** Reads the server's public sign-in capability without relying on deployment environment assumptions. */
@@ -81,7 +105,7 @@ export async function fetchAuthMethodAvailability(fetcher: typeof fetch = fetch,
       fetcher,
     });
   } catch {
-    throw new Error('Sign-in methods could not be loaded.');
+    throw new OAuthLoginError('auth_methods_unavailable', 'Sign-in methods could not be loaded.');
   }
   if (
     typeof value !== 'object' ||
@@ -103,16 +127,9 @@ export function invitationToken(hash: string): string | undefined {
 
 /** Starts the identity-provider sign-in that the invitation is bound to and returns the provider address. */
 export async function startInvitationSignIn(token: string, fetcher: typeof fetch = fetch): Promise<string> {
-  const response = await fetcher('/api/auth/codexia/invitation/start', {
-    method: 'POST',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    redirect: 'error',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token }),
-  }).catch(() => undefined);
-  const body: unknown = response?.ok ? await response.json().catch(() => undefined) : undefined;
+  const body: unknown = await memberInvitationStartPost({ token }, { fetcher }).catch(() => undefined);
   const url = body && typeof body === 'object' ? (body as { url?: unknown }).url : undefined;
-  if (typeof url !== 'string') throw new Error('招待を利用できません。期限切れ、使用済み、または取り消された可能性があります。');
+  if (typeof url !== 'string')
+    throw new OAuthLoginError('invitation_unavailable', '招待を利用できません。期限切れ、使用済み、または取り消された可能性があります。');
   return url;
 }

@@ -4,9 +4,12 @@ import {
   continueOAuthLogin,
   fetchAuthMethodAvailability,
   hasSignedOAuthPrompt,
+  OAuthLoginError,
   oauthConsentContinuationURL,
   oauthLoginCallbackURL,
 } from './oauth-login.js';
+
+const hasOAuthLoginError = (code: OAuthLoginError['code']) => (error: unknown) => error instanceof OAuthLoginError && error.code === code;
 
 test('auth-method capability preserves same-origin credentials through the generated adapter', async () => {
   let request: { input: string | URL | Request; init?: RequestInit } | undefined;
@@ -23,7 +26,7 @@ test('auth-method capability preserves same-origin credentials through the gener
   assert.equal(new Headers(request?.init?.headers).get('accept'), 'application/json');
   await assert.rejects(
     fetchAuthMethodAvailability(async () => Response.json({ passkey: false, oidc: false })),
-    /Sign-in methods could not be loaded/u,
+    hasOAuthLoginError('auth_methods_unavailable'),
   );
 });
 
@@ -66,8 +69,8 @@ test('OIDC sign-in preserves the signed prompt on the fixed same-origin return r
     new URL(oauthConsentContinuationURL(`${search}&callbackURL=https://attacker.example`), 'https://codexia.example.test').pathname,
     '/oauth/consent',
   );
-  assert.throws(() => oauthLoginCallbackURL('?client_id=web&state=s'), /認証リクエストを確認できません/u);
-  assert.throws(() => oauthConsentContinuationURL('?client_id=web&state=s'), /認証リクエストを確認できません/u);
+  assert.throws(() => oauthLoginCallbackURL('?client_id=web&state=s'), hasOAuthLoginError('invalid_authorization_request'));
+  assert.throws(() => oauthConsentContinuationURL('?client_id=web&state=s'), hasOAuthLoginError('invalid_authorization_request'));
 });
 
 test('OIDC sign-in errors are surfaced without exposing provider details', async () => {
@@ -76,7 +79,7 @@ test('OIDC sign-in errors are surfaced without exposing provider details', async
       { $fetch: async () => ({ error: { message: 'private provider response' } }) },
       '?sig=s&exp=1&client_id=c&redirect_uri=%2F&state=s',
     ),
-    /サインインを開始できませんでした/u,
+    hasOAuthLoginError('sign_in_failed'),
   );
 });
 

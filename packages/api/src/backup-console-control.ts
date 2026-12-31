@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { runClientTransaction } from '@codexia/persistence-postgres';
 import { Pool, type PoolClient } from 'pg';
 import { z } from 'zod';
 import { backupExecutorLock, readPrivateBackupFile, restoredBackupUnknownReason } from './backup-console-executor.js';
@@ -112,8 +113,7 @@ export class BackupConsoleControl {
   async deployStart(runId: string, sourceSha: string, imageDigest: string, candidateSha: string, candidateDigest: string) {
     this.validateStart(runId, sourceSha, imageDigest, candidateSha, candidateDigest);
     const client = await this.options.pool.connect();
-    try {
-      await client.query('BEGIN');
+    return runClientTransaction(client, async () => {
       await client.query(SQL_DEPLOY_START_SELECT_STATEMENT);
       const {
         rows: [existing],
@@ -132,7 +132,6 @@ export class BackupConsoleControl {
           existing.candidate_image_digest !== candidateDigest
         )
           throw new Error('Deployment run identity was reused');
-        await client.query('COMMIT');
         return existing.id;
       }
       const {
@@ -159,14 +158,8 @@ export class BackupConsoleControl {
         candidateSha,
         candidateDigest,
       ]);
-      await client.query('COMMIT');
       return runId;
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async activeRevisionForDeploy() {
@@ -227,47 +220,54 @@ export class BackupConsoleControl {
     )
       throw new Error('Manual run identity is invalid');
     const client = await this.options.pool.connect();
+    let discard = false;
     try {
-      const admitted = await backupTransaction(client, async () => {
-        const {
-          rows: [run],
-        } = await client.query<{
-          revision: number;
-          maintenance_window_id: string;
-          state: string;
-          phase: string;
-          source_sha: string | null;
-          image_digest: string | null;
-        }>(SQL_MANUAL_START_SELECT_RUNS, [runId]);
-        if (!run || !['QUEUED', 'RUNNING'].includes(run.state)) throw new Error('Manual run is not claimable');
-        const revision = await readBackupRevision(client, run.revision);
-        if (
-          !revision ||
-          !allowedBackupMaintenanceWindow(
-            this.options.policy,
-            run.maintenance_window_id,
-            new Date(),
-            revision.destination.maintenanceWindow,
-          )
-        ) {
-          if (run.state === 'RUNNING' && run.phase === 'starting' && run.source_sha === null) {
-            await client.query(SQL_MANUAL_START_UPDATE_RUNS, [runId]);
+      const admitted = await backupTransaction(
+        client,
+        async () => {
+          const {
+            rows: [run],
+          } = await client.query<{
+            revision: number;
+            maintenance_window_id: string;
+            state: string;
+            phase: string;
+            source_sha: string | null;
+            image_digest: string | null;
+          }>(SQL_MANUAL_START_SELECT_RUNS, [runId]);
+          if (!run || !['QUEUED', 'RUNNING'].includes(run.state)) throw new Error('Manual run is not claimable');
+          const revision = await readBackupRevision(client, run.revision);
+          if (
+            !revision ||
+            !allowedBackupMaintenanceWindow(
+              this.options.policy,
+              run.maintenance_window_id,
+              new Date(),
+              revision.destination.maintenanceWindow,
+            )
+          ) {
+            if (run.state === 'RUNNING' && run.phase === 'starting' && run.source_sha === null) {
+              await client.query(SQL_MANUAL_START_UPDATE_RUNS, [runId]);
+            }
+            return false;
           }
-          return false;
-        }
-        const {
-          rows: [state],
-        } = await client.query<{ active_revision: number | null }>(SQL_MANUAL_START_SELECT_STATE);
-        if (state?.active_revision !== run.revision) throw new Error('Active backup revision changed');
-        if (run.source_sha && (run.source_sha !== sourceSha || run.image_digest !== imageDigest))
-          throw new Error('Manual run source identity changed');
-        await client.query(SQL_MANUAL_START_MARK_RUN_QUIESCING, [runId, sourceSha, imageDigest]);
-        return run.revision;
-      });
+          const {
+            rows: [state],
+          } = await client.query<{ active_revision: number | null }>(SQL_MANUAL_START_SELECT_STATE);
+          if (state?.active_revision !== run.revision) throw new Error('Active backup revision changed');
+          if (run.source_sha && (run.source_sha !== sourceSha || run.image_digest !== imageDigest))
+            throw new Error('Manual run source identity changed');
+          await client.query(SQL_MANUAL_START_MARK_RUN_QUIESCING, [runId, sourceSha, imageDigest]);
+          return run.revision;
+        },
+        () => {
+          discard = true;
+        },
+      );
       if (!admitted) throw new TerminalControlError('Maintenance window is closed');
       return String(admitted);
     } finally {
-      client.release();
+      client.release(discard);
     }
   }
 
@@ -276,8 +276,7 @@ export class BackupConsoleControl {
     this.validateStart(runId, sourceSha, imageDigest);
     if (!Number.isSafeInteger(revisionNumber) || revisionNumber < 1) throw new Error('Scheduled revision is invalid');
     const client = await this.options.pool.connect();
-    try {
-      await client.query('BEGIN');
+    return runClientTransaction(client, async () => {
       await client.query(SQL_DEPLOY_START_SELECT_STATEMENT);
       const state = await client.query<{ active_revision: number | null; active_usable: boolean; active_health: string }>(
         SQL_DEPLOY_START_SELECT_STATE,
@@ -303,7 +302,6 @@ export class BackupConsoleControl {
       }
       const existing = await client.query<{ id: string }>(SQL_SCHEDULED_READ_SLOT, [slotKey]);
       if (existing.rowCount) {
-        await client.query('COMMIT');
         return 'already';
       }
       const operation = await client.query(SQL_DEPLOY_START_SELECT_OPERATIONS);
@@ -318,14 +316,8 @@ export class BackupConsoleControl {
         sourceSha,
         imageDigest,
       ]);
-      await client.query('COMMIT');
       return String(revisionNumber);
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   private async verifyResticRun(runId: string, revisionNumber: number, receipt: z.infer<typeof resticReceiptSchema>) {
@@ -374,8 +366,7 @@ export class BackupConsoleControl {
     await this.verifyResticRun(runId, revisionNumber, receipt);
 
     const client = await this.options.pool.connect();
-    try {
-      await client.query('BEGIN');
+    await runClientTransaction(client, async () => {
       await client.query(SQL_DEPLOY_START_SELECT_STATEMENT);
       const {
         rows: [run],
@@ -394,20 +385,13 @@ export class BackupConsoleControl {
         run.evidence.snapshotId === receipt.snapshotId &&
         run.evidence.dumpSha256 === receipt.dumpSha256
       ) {
-        await client.query('COMMIT');
         return;
       }
       if (run.state !== 'RUNNING' && run.state !== 'UNKNOWN') throw new Error('Backup run is not eligible to finish');
       const evidence = { offVmMethod: 'restic', ...receipt, verifiedAt: new Date().toISOString() };
       const { rowCount } = await client.query(SQL_FINISH_RESTIC_WRITE_RUN, [runId, receipt.dumpSha256, evidence, revisionNumber]);
       if (rowCount !== 1) throw new Error('Restic backup receipt could not be committed');
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async terminate(runId: string, kind: 'manual' | 'deploy', state: 'FAILED' | 'UNKNOWN', reasonCode: string) {
@@ -576,16 +560,23 @@ export class BackupConsoleControl {
 
   private async withRestoredJournal(operation: (client: PoolClient) => Promise<void>): Promise<void> {
     const client = await this.options.pool.connect();
+    let discard = false;
     try {
-      await backupTransaction(client, async () => {
-        const {
-          rows: [lock],
-        } = await client.query<{ locked: boolean }>(SQL_WITH_RESTORED_JOURNAL_SELECT_STATEMENT, [backupExecutorLock]);
-        if (!lock?.locked) throw new Error('Backup executor must stop before restoring the journal');
-        await operation(client);
-      });
+      await backupTransaction(
+        client,
+        async () => {
+          const {
+            rows: [lock],
+          } = await client.query<{ locked: boolean }>(SQL_WITH_RESTORED_JOURNAL_SELECT_STATEMENT, [backupExecutorLock]);
+          if (!lock?.locked) throw new Error('Backup executor must stop before restoring the journal');
+          await operation(client);
+        },
+        () => {
+          discard = true;
+        },
+      );
     } finally {
-      client.release();
+      client.release(discard);
     }
   }
 

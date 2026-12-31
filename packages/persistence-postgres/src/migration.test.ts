@@ -7,7 +7,13 @@ import { after, type TestContext, test } from 'node:test';
 import { delegationPreset } from '@codexia/contracts';
 import { Pool } from 'pg';
 import { packagedSchemaTemplate } from '../tests/schema-template.js';
-import { applyPostgresMigration, assertPostgresSchemaConverged, convergeApplication, planPostgresMigration } from './schema.js';
+import {
+  applyPostgresMigration,
+  assertPostgresSchemaConverged,
+  convergeApplication,
+  NonAdditiveSchemaChangeError,
+  planPostgresMigration,
+} from './schema.js';
 import { schemaDirectory } from './schema-source.js';
 
 function requiredDatabaseUrl(): string {
@@ -214,7 +220,7 @@ test('unsafe DDL and unrecognized semantic transforms are refused before changin
     assert.equal((await db.pool.query("SELECT to_regclass('public.migration_probe')")).rows[0].to_regclass, null);
   }
   await db.pool.query("COMMENT ON SCHEMA public IS 'operator note'");
-  await assert.rejects(db.plan(first, second), /outside the additive policy/u);
+  await assert.rejects(db.plan(first, second), error => error instanceof NonAdditiveSchemaChangeError);
 });
 
 test('legacy MCP project grants and historic audit retain their exact semantics; missing member tables are generated directly', async t => {

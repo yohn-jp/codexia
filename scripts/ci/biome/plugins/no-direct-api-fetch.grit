@@ -1,0 +1,17 @@
+language js
+
+or {
+  `fetch($path, $...)`,
+  `fetcher($path, $...)`,
+  `window.fetch($path, $...)`,
+  `globalThis.fetch($path, $...)`,
+  `window["fetch"]($path, $...)`,
+  `window['fetch']($path, $...)`,
+  `globalThis['fetch']($path, $...)`,
+  `globalThis["fetch"]($path, $...)`
+} where {
+  $path <: or { JsStringLiteralExpression(), JsTemplateExpression() },
+  $path <: r"(?s)^['\"`]\s*/api/[^$]*['\"`]$"
+} as $call where {
+  register_diagnostic(span=$call, message="Use the generated HTTP operation and its owning transport for fixed same-origin API routes.", severity="error")
+}
