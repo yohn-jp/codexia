@@ -88,7 +88,7 @@ test('mounted backup extraction preserves the canonical tree and only falls back
     ['#!/bin/sh', '/usr/bin/tar "$@" || exit $?', 'if [ "$FAULT" = archive ] && [ "$1" = -cf ]; then exit 2; fi', ''].join('\n'),
     { mode: 0o700 },
   );
-  const script = path.join(root, 'deploy/ansible/backup-extract-runtime.sh');
+  const script = path.join(root, 'deploy/backup/backup-extract-runtime.sh');
   const digest = `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}`;
   for (const fault of ['none', 'unsupported', 'denied', 'archive', 'unmount', 'symlink-directory']) {
     const target = path.join(fixture.directory, fault);
@@ -256,16 +256,8 @@ esac
 test('a stopped enabled backup executor resumes before and after the release symlink switch', async t => {
   const fixture = await createFixture();
   t.after(() => rm(fixture.directory, { recursive: true, force: true }));
-  const playbook = await readFile(path.join(root, 'deploy/ansible/backup-release.yml'), 'utf8');
-  // This workflow also runs from a checkout without installed workspace packages.
-  const shell = /^ {2}ansible\.builtin\.shell: \|\n((?: {4}[^\n]*\n|\n)+)/mu.exec(playbook)?.[1];
-  assert.ok(shell, 'The backup release task must provide its Bash program');
-  const extractor = await readFile(path.join(root, 'deploy/ansible/backup-extract-runtime.sh'), 'utf8');
-  const installer = shell
-    .replace(/^ {4}/gmu, '')
-    .replaceAll('{% raw %}', '')
-    .replaceAll('{% endraw %}', '')
-    .replace("{{ lookup('ansible.builtin.file', playbook_dir + '/backup-extract-runtime.sh') }}", () => extractor);
+  const installer = path.join(root, 'deploy/backup/follow-release.sh');
+  const extractor = path.join(root, 'deploy/backup/backup-extract-runtime.sh');
   const digest = 'a'.repeat(64);
   const identity = { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: 'b'.repeat(40) };
   const record = JSON.stringify({ image: `ghcr.io/yohn-jp/codexia-backend@sha256:${digest}`, identity });
@@ -344,7 +336,7 @@ test('a stopped enabled backup executor resumes before and after the release sym
     await rm(current, { force: true });
     await symlink(selected, current);
     await writeFile(workerState, `${active}\n`);
-    const result = spawnSync('bash', ['-c', installer], {
+    const result = spawnSync('bash', [installer], {
       encoding: 'utf8',
       env: {
         ...process.env,
@@ -354,6 +346,7 @@ test('a stopped enabled backup executor resumes before and after the release sym
         BACKUP_RECORD_SHA: createHash('sha256').update(record).digest('hex'),
         BACKUP_PROFILE: 'true',
         BACKUP_RESUME_ENABLED: 'true',
+        BACKUP_EXTRACTOR: extractor,
         FIXTURE_DIGEST: digest,
         FIXTURE_WORKER_ENABLED: enabled,
         FIXTURE_WORKER_STATE: workerState,
@@ -382,7 +375,7 @@ test('a stopped enabled backup executor resumes before and after the release sym
   await symlink(previous, current);
   for (const extractionCode of [125, 0]) {
     await rm(timings, { force: true });
-    const result = spawnSync('bash', ['-c', installer], {
+    const result = spawnSync('bash', [installer], {
       encoding: 'utf8',
       env: {
         ...process.env,
@@ -392,6 +385,7 @@ test('a stopped enabled backup executor resumes before and after the release sym
         BACKUP_RECORD_SHA: createHash('sha256').update(record).digest('hex'),
         BACKUP_PROFILE: 'true',
         BACKUP_RESUME_ENABLED: 'false',
+        BACKUP_EXTRACTOR: extractor,
         FIXTURE_DIGEST: digest,
         FIXTURE_WORKER_STATE: workerState,
         FIXTURE_JOURNAL_READY: 't',
@@ -475,27 +469,27 @@ test('update backup uses the pinned Restic revision and inherited deployment loc
     entrypoint,
     "if (['deploy-active-revision', 'deploy-revision'].includes(process.argv[2])) process.stdout.write('7\\n'); " +
       "else if (process.argv[2] === 'deploy-restic-receipt') process.stdout.write(" +
-      JSON.stringify(receiptJson + '\n') +
+      JSON.stringify(`${receiptJson}\n`) +
       "); else if (process.argv[2] !== 'deploy-restic-finish') process.exit(2);\n",
   );
-  await writeFile(settings, ['CODEXIA_BACKUP_DESTINATION=/untrusted', 'CODEXIA_BACKUP_AGE_RECIPIENT=age1private'].join('\n') + '\n', {
+  await writeFile(settings, `${['CODEXIA_BACKUP_DESTINATION=/untrusted', 'CODEXIA_BACKUP_AGE_RECIPIENT=age1private'].join('\n')}\n`, {
     mode: 0o600,
   });
   await writeFile(
     path.join(localBin, 'codexia-backup'),
-    [
+    `${[
       '#!/bin/bash',
       'set -eu',
       'case "$1" in',
       '  restic-check-locked)',
-      '    [[ "$2 $3 $4 $5 $6 $7" == ' + shellQuote('7 --approved --lock-file ' + fixture.lockFile + ' --lock-fd 9') + ' ]]',
+      `    [[ "$2 $3 $4 $5 $6 $7" == ${shellQuote(`7 --approved --lock-file ${fixture.lockFile} --lock-fd 9`)} ]]`,
       '    test -e /proc/self/fd/9 || exit 1',
       '    flock --exclusive --nonblock 9',
-      '    echo \'{"repositoryId":"' + repositoryId + '","checked":true}\'',
+      `    echo '{"repositoryId":"${repositoryId}","checked":true}'`,
       '    ;;',
       '  restic-backup-locked)',
-      '    [[ "$2 $4 $5 $6 $7 $8" == ' + shellQuote('7 --approved --lock-file ' + fixture.lockFile + ' --lock-fd 9') + ' ]]',
-      '    [[ "$3" == ' + runId + ' ]]',
+      `    [[ "$2 $4 $5 $6 $7 $8" == ${shellQuote(`7 --approved --lock-file ${fixture.lockFile} --lock-fd 9`)} ]]`,
+      `    [[ "$3" == ${runId} ]]`,
       '    test -e /proc/self/fd/9 || exit 1',
       '    flock --exclusive --nonblock 9',
       '    echo \'{"repositoryId":"' +
@@ -510,24 +504,24 @@ test('update backup uses the pinned Restic revision and inherited deployment loc
       '    ;;',
       '  *) exit 2;;',
       'esac',
-    ].join('\n') + '\n',
+    ].join('\n')}\n`,
     { mode: 0o700 },
   );
   const env = {
     ...process.env,
     HOME: fixture.home,
-    PATH: fixture.bin + ':' + process.env.PATH,
+    PATH: `${fixture.bin}:${process.env.PATH}`,
     CODEXIA_BACKUP_DESTINATION: '/untrusted',
     CODEXIA_BACKUP_AGE_RECIPIENT: 'age1untrusted',
   };
   const invoke = command => spawnSync('bash', ['-c', command], { encoding: 'utf8', env });
   const launcher = shellQuote(backupControl);
-  assert.notEqual(invoke(launcher + ' deploy-check').status, 0);
-  assert.notEqual(invoke(launcher + ' deploy-backup ' + runId).status, 0);
-  const preflight = invoke('exec 9>' + shellQuote(fixture.lockFile) + '; flock -nx 9 && ' + launcher + ' deploy-check');
+  assert.notEqual(invoke(`${launcher} deploy-check`).status, 0);
+  assert.notEqual(invoke(`${launcher} deploy-backup ${runId}`).status, 0);
+  const preflight = invoke(`exec 9>${shellQuote(fixture.lockFile)}; flock -nx 9 && ${launcher} deploy-check`);
   assert.equal(preflight.status, 0, preflight.stderr);
   assert.deepEqual(JSON.parse(preflight.stdout), { repositoryId, checked: true });
-  const locked = invoke(shellQuote(path.join(localBin, 'codexia-backup-runner')) + ' deploy-backup ' + runId);
+  const locked = invoke(`${shellQuote(path.join(localBin, 'codexia-backup-runner'))} deploy-backup ${runId}`);
   assert.equal(locked.status, 0, locked.stderr);
   assert.deepEqual(JSON.parse(locked.stdout), {
     repositoryId,
@@ -537,7 +531,7 @@ test('update backup uses the pinned Restic revision and inherited deployment loc
     revision: 7,
   });
   await chmod(settings, 0o644);
-  assert.notEqual(invoke('exec 9>' + shellQuote(fixture.lockFile) + '; flock -nx 9 && ' + launcher + ' deploy-check').status, 0);
+  assert.notEqual(invoke(`exec 9>${shellQuote(fixture.lockFile)}; flock -nx 9 && ${launcher} deploy-check`).status, 0);
 });
 test('the protected run shares the deploy lock and recovers the API and its publication gate after SIGKILL', async t => {
   const fixture = await createFixture();

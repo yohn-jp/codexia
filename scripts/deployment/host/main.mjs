@@ -2,12 +2,19 @@
 // Fixed entry of the target programs: `main.mjs <operation>` with the JSON request on stdin, one JSON result line on stdout.
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { followBackupRelease } from './backup-release.mjs';
 import { account, HostFailure, run } from './common.mjs';
 import { deployBackend } from './deploy.mjs';
 import { inspectHost, observeHost } from './observe.mjs';
 import { planSchema } from './schema-plan.mjs';
 
-const operations = { inspect: () => inspectHost(), observe: observeHost, 'schema-plan': planSchema, deploy: deployBackend };
+const operations = {
+  inspect: () => inspectHost(),
+  observe: observeHost,
+  'schema-plan': planSchema,
+  deploy: deployBackend,
+  'backup-release': followBackupRelease,
+};
 
 async function readStdin() {
   const parts = [];

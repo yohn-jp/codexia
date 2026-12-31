@@ -36,6 +36,20 @@
       - codexia_backup_expected_policy_sha256 is not defined or backup_policy_file.stat.checksum == codexia_backup_expected_policy_sha256
     fail_msg: The backup inputs changed after approval. Review them and approve again.
 
+- name: Create the private backup release directory before selecting the committed release
+  ansible.builtin.file:
+    path: "{{ backup_root }}"
+    state: directory
+    mode: '0700'
+
+- name: Install the fixed extractor consumed by the shared backup release helper
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/deploy/backup/backup-extract-runtime.sh"
+    dest: "{{ backup_root }}/backup-extract-runtime.sh"
+    owner: codexia
+    group: "{{ codexia_service_group | default('codexia') }}"
+    mode: '0700'
+
 - name: Recover an interrupted backup attachment before observing the API
   ansible.builtin.script: "{{ repo_root }}/deploy/ansible/lifecycle.mjs recover-backup"
   register: backup_attachment_recovery
@@ -57,12 +71,6 @@
       - "{{ backup_config }}/policy.json"
     chdir: "{{ backup_root }}/current/app"
   changed_when: false
-
-- name: Create the private directory for fixed backup tools
-  ansible.builtin.file:
-    path: "{{ backup_root }}"
-    state: directory
-    mode: '0700'
 
 - name: Create the private executable directory for backup tools
   ansible.builtin.file:
