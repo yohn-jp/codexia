@@ -49,9 +49,24 @@ assert.equal(lintStatus, 0, 'Biome lint failed even though the combined check pa
 
 // A policy-only PR can have no changed source files. Check configured errors
 // across their complete scopes, preserving each rule and plugin override.
-const policyInputs = execFileSync('git', ['diff', '--name-only', base, sha, '--', 'biome.json', 'scripts/ci/biome/plugins'], {
-  encoding: 'utf8',
-}).trim();
+const policyInputs = execFileSync(
+  'git',
+  [
+    'diff',
+    '--name-only',
+    base,
+    sha,
+    '--',
+    'biome.json',
+    'biome.jsonc',
+    '.gitignore',
+    ':(glob)**/.gitignore',
+    ':(glob)**/biome.json',
+    ':(glob)**/biome.jsonc',
+    'scripts/ci/biome',
+  ],
+  { encoding: 'utf8' },
+).trim();
 if (policyInputs) {
   console.log('Full-scope Biome lint for the complete configured source inventory');
   const policyStatus = execute(['lint', '.', '--diagnostic-level=error', '--max-diagnostics=none']);

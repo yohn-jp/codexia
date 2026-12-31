@@ -224,15 +224,226 @@
   },
   "overrides": [
     {
+      "includes": [
+        "app/src/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "pg",
+                      "pg/**",
+                      "@codexia/persistence-postgres",
+                      "@codexia/persistence-postgres/**"
+                    ],
+                    "message": "Browser entry points and adapters must not import physical PostgreSQL implementations."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "app/src/browser/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/browser/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/browser/**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "pg",
+                      "pg/**",
+                      "@codexia/persistence-postgres",
+                      "@codexia/persistence-postgres/**",
+                      "**/application/**",
+                      "**/components/**",
+                      "**/console/**",
+                      "**/contributions/**",
+                      "**/drive-sync/**",
+                      "**/editor/**",
+                      "**/entries/**",
+                      "**/help/**",
+                      "**/library/**",
+                      "**/persistence/**",
+                      "**/resume/**",
+                      "**/settings/**",
+                      "**/shells/**",
+                      "**/storage/**",
+                      "**/ui/**",
+                      "**/workspace/**"
+                    ],
+                    "message": "Browser primitives do not depend on application, feature, or presentation layers (INTERNAL-BOUNDARIES §12.1)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "app/src/entries/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/entries/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/entries/**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "pg",
+                      "pg/**",
+                      "@codexia/persistence-postgres",
+                      "@codexia/persistence-postgres/**",
+                      "better-auth",
+                      "better-auth/**",
+                      "@better-auth/**"
+                    ],
+                    "message": "Composition entry points use the owning browser authentication and persistence adapters."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "app/src/drive-sync/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/drive-sync/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/drive-sync/**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/console/**",
+                      "**/contributions/**",
+                      "**/editor/**",
+                      "**/entries/**",
+                      "**/help/**",
+                      "**/library/**",
+                      "**/persistence/**",
+                      "**/resume/**",
+                      "**/storage/**",
+                      "**/workspace/**"
+                    ],
+                    "message": "Drive sync must not import other feature internals or composition roots (INTERNAL-BOUNDARIES §12.1 and §12.4)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "app/src/help/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/help/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/help/**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/console/**",
+                      "**/contributions/**",
+                      "**/drive-sync/**",
+                      "**/editor/**",
+                      "**/entries/**",
+                      "**/library/**",
+                      "**/persistence/**",
+                      "**/resume/**",
+                      "**/settings/**",
+                      "**/storage/**",
+                      "**/workspace/**"
+                    ],
+                    "message": "Help is a reference surface, not a consumer of other feature internals (INTERNAL-BOUNDARIES §12.1)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "app/src/library/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/library/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/library/**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/console/**",
+                      "**/contributions/**",
+                      "**/editor/**",
+                      "**/entries/**",
+                      "**/help/**",
+                      "**/resume/**",
+                      "**/settings/**",
+                      "**/workspace/**"
+                    ],
+                    "message": "Library uses the existing public reading and authoring boundaries, not unrelated feature internals (INTERNAL-BOUNDARIES §12.1 and §12.4)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["app/src/**/*.{ts,tsx}", "!app/src/ui/date-time.ts", "!app/src/**/*.test.{ts,tsx}"],
       "plugins": ["./scripts/ci/biome/plugins/no-direct-date-time-format.grit"]
     },
     {
       "includes": [
-        "packages/{core,contracts,http-contract,module-runtime,persistence-contracts}/src/**/*.ts",
-        "modules/*/src/**/*.{ts,tsx}",
-        "!**/*.test.{ts,tsx}",
-        "!**/*.spec.{ts,tsx}"
+        "packages/*/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "modules/*/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!packages/{api,persistence-postgres}/src/**",
+        "!**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
       ],
       "linter": {
         "rules": {
@@ -371,7 +582,10 @@
       }
     },
     {
-      "includes": ["app/src/console/**/*.{ts,tsx}", "!app/src/console/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/console/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/console/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -412,6 +626,9 @@
                       "**/resume/**",
                       "**/workspace/**",
                       "**/shells/**",
+                      "**/drive-sync/**",
+                      "**/library/**",
+                      "**/help/**",
                       "**/entries/**",
                       "**/application/**"
                     ],
@@ -425,7 +642,10 @@
       }
     },
     {
-      "includes": ["app/src/settings/**/*.{ts,tsx}", "!app/src/settings/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/settings/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/settings/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -466,6 +686,9 @@
                       "**/resume/**",
                       "**/workspace/**",
                       "**/shells/**",
+                      "**/drive-sync/**",
+                      "**/library/**",
+                      "**/help/**",
                       "**/entries/**",
                       "**/application/**"
                     ],
@@ -479,7 +702,10 @@
       }
     },
     {
-      "includes": ["app/src/persistence/**/*.{ts,tsx}", "!app/src/persistence/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/persistence/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/persistence/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -521,7 +747,10 @@
       }
     },
     {
-      "includes": ["app/src/contributions/**/*.{ts,tsx}", "!app/src/contributions/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/contributions/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/contributions/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -563,6 +792,9 @@
                       "**/settings/**",
                       "**/shells/**",
                       "**/workspace/**",
+                      "**/drive-sync/**",
+                      "**/library/**",
+                      "**/help/**",
                       "**/entries/**"
                     ],
                     "message": "contributions/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
@@ -575,7 +807,10 @@
       }
     },
     {
-      "includes": ["app/src/editor/**/*.{ts,tsx}", "!app/src/editor/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/editor/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/editor/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -620,6 +855,9 @@
                       "**/shells/**",
                       "**/workspace/**",
                       "**/components/**",
+                      "**/drive-sync/**",
+                      "**/library/**",
+                      "**/help/**",
                       "**/entries/**"
                     ],
                     "message": "editor/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
@@ -632,7 +870,10 @@
       }
     },
     {
-      "includes": ["app/src/workspace/**/*.{ts,tsx}", "!app/src/workspace/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/workspace/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/workspace/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -674,6 +915,9 @@
                       "**/console/**",
                       "**/settings/**",
                       "**/shells/**",
+                      "**/drive-sync/**",
+                      "**/library/**",
+                      "**/help/**",
                       "**/entries/**",
                       "**/storage/**"
                     ],
@@ -687,7 +931,10 @@
       }
     },
     {
-      "includes": ["app/src/shells/**/*.{ts,tsx}", "!app/src/shells/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/shells/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/shells/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -722,7 +969,15 @@
                     "message": "A feature does not import another feature’s styles; share through app/src/ui or a contract module."
                   },
                   {
-                    "group": ["**/persistence/**", "**/contributions/**", "**/resume/**", "**/entries/**"],
+                    "group": [
+                      "**/persistence/**",
+                      "**/contributions/**",
+                      "**/resume/**",
+                      "**/drive-sync/**",
+                      "**/library/**",
+                      "**/help/**",
+                      "**/entries/**"
+                    ],
                     "message": "shells/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
                   }
                 ]
@@ -733,7 +988,10 @@
       }
     },
     {
-      "includes": ["app/src/components/**/*.{ts,tsx}", "!app/src/components/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/components/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/components/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -779,6 +1037,9 @@
                       "**/shells/**",
                       "**/workspace/**",
                       "**/persistence/**",
+                      "**/drive-sync/**",
+                      "**/library/**",
+                      "**/help/**",
                       "**/entries/**"
                     ],
                     "message": "components/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
@@ -791,7 +1052,9 @@
       }
     },
     {
-      "includes": ["app/src/ui/**/*.{ts,tsx}"],
+      "includes": [
+        "app/src/ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -836,7 +1099,10 @@
       }
     },
     {
-      "includes": ["app/src/ui/**/*.{ts,tsx}", "!app/src/ui/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/ui/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -857,6 +1123,9 @@
                       "**/shells/**",
                       "**/workspace/**",
                       "**/persistence/**",
+                      "**/drive-sync/**",
+                      "**/library/**",
+                      "**/help/**",
                       "**/entries/**"
                     ],
                     "message": "ui/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
@@ -869,7 +1138,10 @@
       }
     },
     {
-      "includes": ["app/src/storage/**/*.{ts,tsx}", "!app/src/storage/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/storage/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/storage/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -889,6 +1161,9 @@
                       "**/shells/**",
                       "**/workspace/**",
                       "**/persistence/**",
+                      "**/drive-sync/**",
+                      "**/library/**",
+                      "**/help/**",
                       "**/entries/**"
                     ],
                     "message": "storage/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
@@ -906,7 +1181,10 @@
       }
     },
     {
-      "includes": ["app/src/application/**/*.{ts,tsx}", "!app/src/application/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/application/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/application/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -925,6 +1203,9 @@
                       "**/workspace/**",
                       "**/components/**",
                       "**/ui/**",
+                      "**/drive-sync/**",
+                      "**/library/**",
+                      "**/help/**",
                       "**/entries/**"
                     ],
                     "message": "The Authoring Coordinator (application/) imports only typed ports and pure text modules, never React, the DOM, a feature or the Shell (INTERNAL-BOUNDARIES §12.1)."
@@ -942,7 +1223,10 @@
       }
     },
     {
-      "includes": ["app/src/resume/**/*.{ts,tsx}", "!app/src/resume/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/resume/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/resume/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -958,6 +1242,9 @@
                       "**/settings/**",
                       "**/shells/**",
                       "**/workspace/**",
+                      "**/drive-sync/**",
+                      "**/library/**",
+                      "**/help/**",
                       "**/entries/**"
                     ],
                     "message": "resume/ must not import this layer or feature; dependencies point down the layers of INTERNAL-BOUNDARIES §12.1 and features do not import each other."
@@ -996,7 +1283,10 @@
       }
     },
     {
-      "includes": ["app/src/**/*.{ts,tsx}", "!app/src/**/*.test.{ts,tsx}"],
+      "includes": [
+        "app/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "suspicious": {
@@ -1006,7 +1296,13 @@
       }
     },
     {
-      "includes": ["packages/*/src/**/*.{ts,tsx}", "modules/*/src/**/*.{ts,tsx}", "!**/*.test.{ts,tsx}", "!**/*.spec.{ts,tsx}"],
+      "includes": [
+        "packages/*/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "modules/*/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "scripts/deployment/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "suspicious": {

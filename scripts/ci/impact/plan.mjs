@@ -316,8 +316,8 @@ const BIOME_CANDIDATE_GLOBS = JSON.parse(readFileSync(new URL('../../../biome.js
 );
 function isBiomeInput(file) {
   return (
-    file === 'biome.json' ||
-    file.startsWith('scripts/ci/biome/plugins/') ||
+    /(?:^|\/)(?:biome\.jsonc?|\.gitignore)$/u.test(file) ||
+    file.startsWith('scripts/ci/biome/') ||
     BIOME_CANDIDATE_GLOBS.some(pattern => path.matchesGlob(file, pattern))
   );
 }
