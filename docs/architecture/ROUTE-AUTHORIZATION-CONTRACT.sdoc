@@ -170,7 +170,7 @@ STATEMENT: >>>
 | `GET /api/inbox`・`POST /api/inbox/:id/read`・`POST /api/inbox/read-all` | **Oだけ** | 通知閲覧・既読は本人のみ |
 | `GET /api/projects/events` | **Oだけ** | owner全作品stream。MCPは403 |
 | `GET /api/drive-sync/connection`、`GET /api/drive-sync/works` | **Oだけ** | 接続状態と作品ごとの同期状態。資格情報は返さない |
-| `POST /api/drive-sync/connection/device`、`.../device/:flow/poll`、`DELETE .../device/:flow`、`DELETE /api/drive-sync/connection` | **Oだけ** | Googleアカウントの接続と切断。MCPは403 |
+| `POST /api/drive-sync/connection/device`、`.../device/:flow/poll`、`DELETE .../device/:flow`、`DELETE /api/drive-sync/connection` | **Oだけ** | Googleアカウントの接続と切断。開始と切断はfreshなPasskeyのownerセッションを要求。MCPは403 |
 | `GET/POST/PATCH/DELETE /api/projects/:p/drive-sync`、`POST .../drive-sync/run` | **Oだけ** | 作品の連携、受入方針、手動同期。MCPは403 |
 | `GET .../drive-sync/candidates/:id`、`POST .../candidates/:id/{apply,reject}` | **Oだけ** | 外部本文の参照と判断。適用は版の再検証が必要。MCPは403 |
 | `POST /api/drive-sync/google/notifications` | ANON。channelの検証 | 変更確認要求の登録だけ。本文を受け取らない |
