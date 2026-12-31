@@ -413,8 +413,8 @@ importers:
         specifier: workspace:*
         version: link:../story
       eventsource-parser:
-        specifier: 4.1.4
-        version: 4.1.4
+        specifier: 4.1.5
+        version: 4.1.5
       yaml:
         specifier: catalog:production
         version: 2.9.1
@@ -2772,8 +2772,8 @@ packages:
     resolution: {integrity: sha512-/5t4SYyW9BKNYLq0xUpyZlEILwcKHo60oz4fQWIUuLiWuP1rCOfEj+yKX2Yby2dgwFW+Uz3mGPN+VUKIXq+FYA==}
     engines: {node: '>=18.0.0'}
 
-  eventsource-parser@4.1.4:
-    resolution: {integrity: sha512-oBat9MkUJyVGLgg5EKCanCi0biP4cLLVkTHJz5hkvbjNeaYsGrg7avIlq1s0HzK8CvQgmWIjUzD5rG6JvleTIQ==}
+  eventsource-parser@4.1.5:
+    resolution: {integrity: sha512-W8eS0vvOGqLnx/n2a5FSwmKeoktn5WXooTRAm4jH6pgEupDyWTR+ganTV4PeKVexNP5WSLyNDmDycvbyYUM4vg==}
     engines: {node: '>=22.12'}
 
   eventsource@3.0.7:
@@ -5477,7 +5477,7 @@ snapshots:
 
   eventsource-parser@3.1.2: {}
 
-  eventsource-parser@4.1.4: {}
+  eventsource-parser@4.1.5: {}
 
   eventsource@3.0.7:
     dependencies:
