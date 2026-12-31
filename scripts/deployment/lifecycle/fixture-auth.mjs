@@ -196,6 +196,7 @@ export async function runBetterAuthLifecycle(ctx) {
   }))
     await privateFile(name, value);
   const stage = `codexia_stage: bootstrap
+codexia_bootstrap_stages: [secrets, base, auth-runtime]
 codexia_service_user: codexia
 codexia_service_group: codexia
 codexia_service_uid: ${fixtureUid}
