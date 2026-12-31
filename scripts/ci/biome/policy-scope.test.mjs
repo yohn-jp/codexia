@@ -165,7 +165,7 @@ test('the committed policy rejects assignments in return statements and accepts 
   assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
 });
 
-test('the committed policy processes all tracked product JS and TS sources', { skip: !available }, () => {
+test('the committed policy processes all tracked product JS and TS sources and rejects boundary bypasses', { skip: !available }, t => {
   const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean);
   const sources = tracked.filter(
     file =>
@@ -182,4 +182,38 @@ test('the committed policy processes all tracked product JS and TS sources', { s
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const { changed, unchanged } = JSON.parse(result.stdout).summary;
   assert.equal(changed + unchanged, sources.length, 'Every tracked product source must be processed by Biome');
+
+  // Exercise the effective configuration, not an approximation of Biome's glob or override semantics.
+  const probes = [
+    ['app/src/drive-sync', 'probe.ts', "import 'pg';"],
+    ['app/src/help', 'probe.ts', "import 'pg';"],
+    ['app/src/persistence/library', 'probe.ts', "import 'pg';"],
+    ['app/src/drive-sync', 'probe.ts', "import '../../shells/desktop/DesktopPage';"],
+    ['app/src', 'probe.ts', "import '../settings/owner-reauthentication';"],
+    ['packages', 'lib/probe.mjs', "import 'pg';"],
+    ['packages/api/src', 'probe.mjs', "import '../../../core/src/index.js';"],
+  ];
+  const fixtures = probes.map(([directory, name, source]) => {
+    const root = mkdtempSync(path.resolve(directory, '__biome-boundary-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const file = path.join(root, name);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, `${source}\n`);
+    return file;
+  });
+  const lint = () =>
+    spawnSync('biome', ['lint', ...fixtures, '--diagnostic-level=error', '--colors=off', '--reporter=sarif'], {
+      encoding: 'utf8',
+    });
+  const rejected = lint();
+  assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
+  const violations = JSON.parse(rejected.stdout).runs.flatMap(run =>
+    run.results
+      .filter(result => result.ruleId === 'lint/style/noRestrictedImports')
+      .flatMap(result => result.locations.map(location => location.physicalLocation.artifactLocation.uri)),
+  );
+  assert.deepEqual(violations.sort(), fixtures.toSorted());
+  for (const fixture of fixtures) writeFileSync(fixture, 'export const value = 1;\n');
+  const accepted = lint();
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
 });
