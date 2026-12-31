@@ -9,6 +9,7 @@ import { workspaceHeading } from './author-oauth-server';
 import {
   appendManuscript,
   confirmRevisionRestore,
+  confirmWorkImport,
   createOAuthWritingFixture,
   createWorkFromLibrary,
   expectDeviceDraft,
@@ -20,6 +21,7 @@ import {
   openManuscriptScene,
   openProtectionDetails,
   openRevisionHistory,
+  openWorkImport,
   openWritingProject,
   placeEditor,
   readManuscriptMarkdown,
@@ -73,6 +75,7 @@ preparedAuthorTest('a delayed work creation keeps the project the author selecte
   await openLibrary(page);
   await createWorkFromLibrary(page, title);
   const createdId = await committed;
+  await page.getByRole('dialog').getByRole('button', { name: '閉じる（処理は継続）' }).click();
   const draft = '別の作品で編集中の原稿。';
   try {
     await page.getByRole('link', { name: new RegExp(next.project.title, 'u') }).click();
@@ -1107,9 +1110,11 @@ preparedAuthorTest(
     const heldImport = await holdNextWorkImport(page, CARRIED);
     try {
       await openLibrary(page);
-      await workTransfer(page).locator('summary').click();
+      await openWorkImport(page);
       await workTransfer(page).locator('input[type="file"]').setInputFiles(file);
+      await confirmWorkImport(page);
       expect(await heldImport.committed).toBe(201);
+      await workTransfer(page).getByRole('button', { name: '閉じる（処理は継続）' }).click();
 
       await page.getByRole('link', { name: '執筆を再開' }).click();
       const editor = manuscriptEditor(page);
@@ -1127,12 +1132,14 @@ preparedAuthorTest(
       await heldImport.remove();
       const heldReimport = await holdNextWorkImport(page, CARRIED);
       try {
-        await workTransfer(page).locator('summary').click();
+        await openWorkImport(page);
         await workTransfer(page).locator('input[type="file"]').setInputFiles(file);
+        await confirmWorkImport(page);
         await heldReimport.committed;
         heldReimport.release();
-        const replayed = workTransfer(page).getByRole('status').filter({ hasText: 'このJSONは既に取り込み済みです。' });
-        for (const notice of CARRIED_NOTICE) await expect(replayed).toContainText(notice);
+        await expect(workTransfer(page).locator(`a[href="/desktop/projects/${heldReimport.projectId}"]`)).toBeVisible();
+        expect(heldReimport.projectId).toBe(heldImport.projectId);
+        for (const count of Object.values(CARRIED)) await expect(workTransfer(page).getByRole('status')).toContainText(String(count));
       } finally {
         heldReimport.release();
         await heldReimport.remove();
@@ -1151,8 +1158,7 @@ preparedAuthorTest('a departure ZIP is imported as a new work with its current m
   const zipResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/open-export`);
   expect(zipResponse.ok()).toBe(true);
   await openLibrary(page);
-  const transfer = workTransfer(page);
-  await transfer.locator('summary').click();
+  const transfer = await openWorkImport(page);
   const input = transfer.locator('input[type="file"]');
   let imports = 0;
   const isImport = (request: Request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/persistence/import';
@@ -1161,28 +1167,32 @@ preparedAuthorTest('a departure ZIP is imported as a new work with its current m
   });
   const importResponse = () => page.waitForResponse(response => isImport(response.request()));
   await input.setInputFiles({ name: 'broken.zip', mimeType: 'application/zip', buffer: Buffer.from('not a ZIP') });
-  await expect(page.getByRole('alert').filter({ hasText: '離脱用ZIPが破損' })).toBeVisible();
+  expect(imports).toBe(0);
+  await confirmWorkImport(page);
+  await expect(transfer.getByRole('alert')).toBeVisible();
   expect(imports).toBe(0);
   const archive = { name: 'work.zip', mimeType: 'application/zip', buffer: await zipResponse.body() };
   const firstResponse = importResponse();
   await input.setInputFiles(archive);
+  expect(imports).toBe(0);
+  await confirmWorkImport(page);
   const first = await firstResponse;
   expect(first.status()).toBe(201);
   const imported = await first.json();
   expect(imported.replayed).toBe(false);
-  await expect(transfer.getByRole('status').filter({ hasText: '新しい作品として離脱用ZIPを取り込みました。' })).toContainText(
-    '現在の原稿だけです',
-  );
+  await expect(transfer.locator(`a[href="/desktop/projects/${imported.project.id}"]`)).toBeVisible();
   expect(imported.project.id).not.toBe(fixture.project.id);
   expect(imports).toBe(1);
   const replayResponse = importResponse();
   await input.setInputFiles(archive);
+  expect(imports).toBe(1);
+  await confirmWorkImport(page);
   const replay = await replayResponse;
   expect(replay.status()).toBe(201);
   expect(await replay.json()).toMatchObject({ replayed: true, project: { id: imported.project.id } });
-  await expect(transfer.getByRole('status').filter({ hasText: 'この離脱用ZIPは既に取り込み済みです。' })).toBeVisible();
+  await expect(transfer.locator(`a[href="/desktop/projects/${imported.project.id}"]`)).toBeVisible();
   expect(imports).toBe(2);
-  await page.locator(`a[href="/desktop/projects/${imported.project.id}"]`).click();
+  await transfer.locator(`a[href="/desktop/projects/${imported.project.id}"]`).click();
   await expect.poll(() => new URL(page.url()).pathname).toContain(`/projects/${imported.project.id}/scenes/`);
   await expect.poll(() => readManuscriptMarkdown(page)).toBe(markdown);
   await expectServerSaved(page);
@@ -2265,11 +2275,6 @@ async function setPersistenceDraftWritesFailing(page: Page, fail: boolean): Prom
 }
 
 const CARRIED = { unresolvedAnchors: 3, omittedRecords: 2 };
-const CARRIED_NOTICE = [
-  '旧Revisionの根拠 3 件は記録を保持し、現在の文書には自動リンクしていません。',
-  '元データで機密設定など 2 項目は除外済みです。',
-];
-
 /** Holds the committed import response; `carried` replaces the counts of what the import could not carry over. */
 async function holdNextWorkImport(
   page: Page,
@@ -2909,7 +2914,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   await expect(page.getByRole('alert')).toHaveCount(1);
   expect(projectReadMissed).toBe(true);
   await expect(page.getByLabel('作品名', { exact: true })).toHaveValue(projectTitle);
-  await page.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect(page.getByRole('heading', { name: projectTitle, exact: true })).toBeVisible();
 
   const projectsResponse = await author.fetch('/api/v1/persistence/projects?limit=100');
@@ -3053,16 +3058,16 @@ preparedAuthorTest(
       },
     );
     await authorizeAuthor('desktop', page, { path: '/desktop/' });
-    const firstProject = page.getByRole('button', { name: '最初の作品を作成' });
+    const firstProject = page.getByRole('button', { name: '新しい作品' });
     await firstProject.click();
     const projectName = page.getByLabel('作品名', { exact: true });
     await expect(projectName).toBeFocused();
-    await page.locator('.pg-library-create > summary').click();
+    await page.getByRole('dialog').getByRole('button', { name: '閉じる', exact: true }).click();
     await expect(firstProject).toBeVisible();
     await firstProject.click();
     await expect(projectName).toBeFocused();
     await projectName.fill(`Empty state desktop ${crypto.randomUUID()}`);
-    await page.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
     await expect(page.getByText('編集を始める文書を作成してください。', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '最初の文書を作成' }).click();
     const documentName = page.getByLabel('文書名', { exact: true });

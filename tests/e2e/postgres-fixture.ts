@@ -38,15 +38,30 @@ export async function openLibrary(page: Page): Promise<void> {
 
 /** Creates a work from the library, which then opens it. */
 export async function createWorkFromLibrary(page: Page, title: string): Promise<void> {
-  const creation = page.locator('.pg-library-create');
-  if (!(await creation.evaluate(element => (element as HTMLDetailsElement).open))) await creation.locator('summary').click();
+  await page.getByRole('button', { name: '新しい作品', exact: true }).click();
+  const creation = page.getByRole('dialog');
   await creation.getByLabel('作品名').fill(title);
   await creation.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
 }
 
-/** The library's export and import disclosure. */
-export const workTransfer = (page: Page) =>
-  page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
+export const workTransfer = (page: Page) => page.getByRole('dialog');
+
+export async function openWorkImport(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: '取り込む', exact: true }).click();
+  return workTransfer(page);
+}
+
+export async function openWorkExport(page: Page, projectId: string): Promise<Locator> {
+  const card = page.locator('li').filter({ has: page.locator(`a[href="/desktop/projects/${projectId}"]`) });
+  await card.locator('summary').click();
+  await card.getByRole('button', { name: '持ち出し', exact: true }).click();
+  return workTransfer(page);
+}
+
+/** Submits the selected file explicitly through the import dialog. */
+export async function confirmWorkImport(page: Page): Promise<void> {
+  await workTransfer(page).getByRole('button', { name: '取り込みを確定' }).click();
+}
 
 /** Shared manuscript operator; callers own the scenario and text assertions. */
 export const manuscriptEditor = (page: Page) => page.getByRole('textbox', { name: '本文', exact: true });

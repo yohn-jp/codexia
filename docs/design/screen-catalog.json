@@ -446,14 +446,14 @@
       "screen": "LIB-01",
       "label": "作品JSON・離脱用ZIPをインポート",
       "prerequisite": "OWNER-API、POST /api/v1/persistence/import、schema/hash検証。離脱用ZIPはブラウザーで照合して交換JSONに変換",
-      "success": "新project選択。既存projectは不変。離脱用ZIPは作品名・目次・現在稿のみと表示",
+      "success": "明示確認後に新projectを追加して結果と開く導線を表示。既存projectは不変。離脱用ZIPは作品名・目次・現在稿のみと表示",
       "recovery": "無効JSON・破損ZIP・上限超過は作品を作らず元画面。重複、partialは元画面"
     },
     {
       "id": "LIB-01.D",
       "screen": "LIB-01",
       "label": "作品JSONをエクスポート",
-      "prerequisite": "OWNER-API、GET …/archive、固定snapshot",
+      "prerequisite": "OWNER-API、GET …/archive、操作開始時の作品IDと固定snapshot",
       "success": "読取だけ、保存場所はブラウザー",
       "recovery": "データ不完全なら成功ファイルを装わない"
     },
