@@ -13,7 +13,7 @@ import { refreshTermAdornments, termAdornmentsExtension } from './cm/termAdornme
 import { externalDocumentSync, setDocumentEvidence, textAnchorDecorationsExtension } from './cm/textAnchorDecorations';
 import { manuscriptInput } from './codemirror.css';
 import { type DocumentEvidenceState, emptyDocumentEvidence, markEvidenceNeedsReview, type TextChange } from './evidence';
-import { MarkupCommands, type MarkupCommandsHandle, type MarkupKind } from './MarkupCommands';
+import { MarkupCommands, type MarkupCommandsHandle, type MarkupKind, type SelectionAction } from './MarkupCommands';
 import { entryForShortcut, type PaletteEntry, paletteSettings, planPaletteInsert, shortcutFromEvent } from './palette';
 import { createUiSentencePositionIndexCache, type UiSentencePositionIndexCache } from './sentencePositions';
 import { editorOffsetReader, sourceEdit, sourceSelection } from './sourceText';
@@ -84,8 +84,7 @@ export interface ManuscriptInputProps {
   readOnly?: boolean;
   onChange: (value: string, changes: TextChange[]) => void;
   onSelectionLengthChange?: (length: number) => void;
-  onRegisterTerm?: (text: string) => void;
-  onSaveExpression?: () => void;
+  selectionActions?: readonly SelectionAction[];
   onSelectionChange?: (selection: { from: number; to: number; text: string } | null) => void;
   /** The caret changed. `read` derives its position when called; it is cheap to report and costs O(n) to read. */
   onCursorPositionChange?: (read: () => ManuscriptCaret) => void;
@@ -119,8 +118,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     readOnly = false,
     onChange,
     onSelectionLengthChange,
-    onRegisterTerm,
-    onSaveExpression,
+    selectionActions,
     onSelectionChange,
     onCursorPositionChange,
     requestedPosition,
@@ -611,7 +609,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   return (
     <>
       {/* Before the manuscript, so that why an operation was refused shows beside the actions that asked for it. */}
-      <MarkupCommands ref={markupRef} view={readMarkupView} onRegisterTerm={onRegisterTerm} onSaveExpression={onSaveExpression} />
+      <MarkupCommands ref={markupRef} view={readMarkupView} selectionActions={selectionActions} />
       <WorkCompletion ref={completionRef} view={readMarkupView} source={readCurrentSource} dictionary={readingDictionary}>
         <div
           ref={containerRef}

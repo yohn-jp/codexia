@@ -665,6 +665,7 @@ export const referenceFrame = style({
   boxShadow: themeVars.shadowFloatActive,
   overflow: 'hidden',
 });
+export const referenceSuspended = style({ display: 'none' });
 export const referenceHeader = style({
   display: 'flex',
   alignItems: 'center',

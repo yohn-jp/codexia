@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MODULE_SEARCH_QUERY_MAX_LENGTH } from '@codexia/contracts';
+import { type DocumentReferenceOptions, MODULE_SEARCH_QUERY_MAX_LENGTH } from '@codexia/contracts';
 import { find, TestDocument, TestElement, walk } from '../../../tests/helpers/browser-test-dom.js';
 import { browserModule } from './browser.js';
 
@@ -33,7 +33,7 @@ async function mountSearchPanel(options: {
   invoke(actionId: string, input: unknown): Promise<unknown>;
   signal?: AbortSignal;
   readDocumentTitle?(path: string): string | null | undefined;
-  navigateDocument?(path: string): Promise<void>;
+  navigateDocument?(path: string, options?: DocumentReferenceOptions): Promise<void>;
   listDocuments?(): Array<{ id: string; label: string }>;
   resolveDocumentPath?(documentId: string): Promise<string | null>;
   propose?(): Promise<unknown>;
@@ -113,10 +113,12 @@ test('repeated submissions keep the latest semantic-only response without leakin
     const inputs: Array<{ actionId: string; input: Record<string, unknown> }> = [];
     let proposals = 0;
     const opened: string[] = [];
+    const references: Array<DocumentReferenceOptions | undefined> = [];
     const panel = await mountSearchPanel({
       readDocumentTitle: path => (path === 'documents/volume-one.md' ? '関連する場面' : undefined),
-      navigateDocument: async path => {
+      navigateDocument: async (path, options) => {
         opened.push(path);
+        references.push(options);
       },
       listDocuments: () => [{ id: 'volume-one', label: '第一巻（巻の本文のみ）' }],
       resolveDocumentPath: async id => `documents/${id}.md`,
@@ -142,8 +144,8 @@ test('repeated submissions keep the latest semantic-only response without leakin
     panel.scope.dispatch('change');
     panel.mode.value = 'exact';
     panel.mode.dispatch('change');
-    const semantic = findField(panel.root, '意味の近さも使う');
-    semantic.checked = true;
+    const semantic = findField(panel.root, '探す対象');
+    semantic.value = 'meaning';
     semantic.dispatch('change');
     panel.run.click();
     await settle();
@@ -163,7 +165,13 @@ test('repeated submissions keep the latest semantic-only response without leakin
         results: [],
         indexedDocuments: 15,
         semanticResults: [
-          { sceneId: 'internal-scene-id', name: '古い題名', filePath: 'documents/volume-one.md', snippet: '意味の近い本文' },
+          {
+            sceneId: 'internal-scene-id',
+            name: '古い題名',
+            filePath: 'documents/volume-one.md',
+            snippet: '意味の近い本文',
+            manuscriptRange: { revision: { kind: 'hash', value: 'fixture-hash' }, start: 5, end: 12, quote: '意味の近い本文' },
+          },
         ],
         warnings: [],
         indexSnapshot: { projectId: 'project-one', projectVersion: 10 },
@@ -184,6 +192,13 @@ test('repeated submissions keep the latest semantic-only response without leakin
     find(semanticRow, node => node.tagName === 'button').click();
     await settle();
     assert.deepEqual(opened, ['documents/volume-one.md']);
+    assert.deepEqual(references[0]?.range, {
+      revision: { kind: 'hash', value: 'fixture-hash' },
+      start: 5,
+      end: 12,
+      quote: '意味の近い本文',
+    });
+    assert.equal(references[0]?.keepReference, true);
     assert.match(panel.status.textContent, /query B/u);
     assert.match(panel.status.textContent, /第一巻（巻の本文のみ）/u);
     assert.doesNotMatch(panel.status.textContent, /documents\//u);
@@ -274,7 +289,7 @@ test('a failed search can retry the same conditions and open a recovered result'
       },
     });
     panel.query.value = 'scene';
-    findField(panel.root, '意味の近さも使う').checked = true;
+    findField(panel.root, '探す対象').value = 'meaning';
     panel.run.click();
     assert.equal(Reflect.get(panel.run, 'ariaDisabled'), 'true');
     await settle();

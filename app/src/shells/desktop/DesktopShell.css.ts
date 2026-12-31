@@ -187,4 +187,5 @@ export const accountMenu = style({
   border: `1px solid ${themeVars.folioEdge}`,
   background: themeVars.canvas,
   boxShadow: themeVars.shadowPopover,
+  '@media': { '(max-width: 900px)': { insetInlineStart: 0, insetInlineEnd: 'auto' } },
 });

@@ -205,14 +205,22 @@ async function optionalNlpTokens(
  * Native documents are stored under IDs. Their body is found by the authored title, and their metadata files are
  * internal projections that are not results of their own.
  */
-function nativeDocumentIndex(reader: SnapshotReader): { titles: Map<string, string>; projections: Set<string> } {
+function nativeDocumentIndex(reader: SnapshotReader): {
+  titles: Map<string, string>;
+  documentIds: Map<string, string>;
+  projections: Set<string>;
+} {
   const titles = new Map<string, string>();
   const projections = new Set<string>();
+  const documentIds = new Map<string, string>();
   for (const document of reader.nativeStoryDocuments ?? []) {
     projections.add(document.metadataPath);
-    if (typeof document.metadata.manuscript === 'string') titles.set(document.metadata.manuscript, document.title);
+    if (typeof document.metadata.manuscript === 'string') {
+      titles.set(document.metadata.manuscript, document.title);
+      documentIds.set(document.metadata.manuscript, document.id);
+    }
   }
-  return { titles, projections };
+  return { titles, projections, documentIds };
 }
 
 export function createSearchActions(
@@ -288,7 +296,10 @@ export function createSearchActions(
         snapshot: context.reader.snapshot,
         data: {
           indexSnapshot: index.snapshot,
-          results: hits,
+          results: hits.map(hit => ({
+            ...hit,
+            ...(native.documentIds.has(hit.path) ? { documentId: native.documentIds.get(hit.path) } : {}),
+          })),
           semanticResults,
           warnings,
           indexedDocuments: documents.length,

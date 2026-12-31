@@ -36,7 +36,7 @@ export function useSubjectHub(projectId: string, knowledge: Pick<Knowledge, 'nod
     [select],
   );
 
-  const open = (next: SubjectReference, node?: KnowledgeNode): void => {
+  const open = (next: SubjectReference, node?: KnowledgeNode, returnTab?: SubjectTab): void => {
     setState(current => {
       const previous = current.projectId === projectId ? current : emptyState(projectId);
       const shown: SubjectReference | null = nodeId
@@ -47,7 +47,7 @@ export function useSubjectHub(projectId: string, knowledge: Pick<Knowledge, 'nod
       return {
         projectId,
         storyId: next.kind === 'story' ? next.id : '',
-        tab: sameSubject(shown, next) ? previous.tab : 'overview',
+        tab: returnTab ?? (sameSubject(shown, next) ? previous.tab : 'overview'),
         history: visitSubject(previous.history, shown && { subject: shown, tab: previous.tab }, next),
       };
     });

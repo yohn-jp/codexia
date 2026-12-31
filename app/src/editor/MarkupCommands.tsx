@@ -101,16 +101,23 @@ function apply(view: EditorView, lineFrom: number, edit: MarkupEdit): void {
   });
 }
 
+export interface SelectionAction {
+  label: string;
+  compactLabel?: string;
+  disabled?: boolean;
+  control?: string;
+  /** The host reads and validates the live editor selection before performing the action. */
+  run: () => void;
+}
+
 interface MarkupCommandsProps {
   view: () => EditorView | null;
-  onRegisterTerm?: (text: string) => void;
-  /** Keep the current selection in the work's vocabulary; the host reads it from the editor. */
-  onSaveExpression?: () => void;
+  selectionActions?: readonly SelectionAction[];
 }
 
 /** 選択範囲の書式操作は、既存の書式バーと操作欄で同じ `run` を使う。 */
 export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsProps>(function MarkupCommands(
-  { view: readView, onRegisterTerm, onSaveExpression },
+  { view: readView, selectionActions = [] },
   ref,
 ) {
   const formId = useId();
@@ -143,8 +150,8 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
     const view = writableView();
     if (!view) return false;
     const { from, to, empty } = view.state.selection.main;
-    if (empty || (!request.action && to > view.state.doc.lineAt(from).to)) {
-      if (focus) setNotice('1行の本文を選択してください。');
+    if (empty) {
+      if (focus) setNotice('本文を選択してください。');
       return false;
     }
     const ends = visibleEnds(view, from, to);
@@ -161,9 +168,9 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
   const reveal = (request: MarkupRequest = {}): boolean => {
     const view = writableView();
     if (!view) return false;
-    const { from, to, empty } = view.state.selection.main;
-    if (empty || (!request.action && to > view.state.doc.lineAt(from).to)) {
-      setNotice('1行の本文を選択してください。');
+    const { empty } = view.state.selection.main;
+    if (empty) {
+      setNotice('本文を選択してください。');
       return false;
     }
     setNotice('');
@@ -236,7 +243,18 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
       bar.hidePopover();
       return;
     }
-    if (menu.focus) bar.querySelector('button')?.focus({ preventScroll: true });
+    const first = bar.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    if (!first) {
+      offerRef.current = null;
+      setMenu(null);
+      bar.hidePopover();
+      if (menu.focus) {
+        setNotice('この選択範囲で利用できる操作はありません。');
+        menu.view.focus();
+      }
+      return;
+    }
+    if (menu.focus) first.focus({ preventScroll: true });
     return watchPlacement(
       bar,
       menu.view,
@@ -312,6 +330,7 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
             type="button"
             className={styles.menuItem}
             key={kind}
+            disabled={!!menu && menu.to > menu.doc.lineAt(menu.from).to}
             // The editor keeps focus and its selection while the bar is pressed.
             onMouseDown={event => event.preventDefault()}
             onClick={() => {
@@ -321,34 +340,25 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
             {kind === 'ruby' ? 'ルビ' : '傍点'}
           </button>
         ))}
-        {onRegisterTerm && menu && menu.doc.sliceString(menu.from, menu.to).trim() !== '' && (
-          <button
-            type="button"
-            className={styles.menuItem}
-            onMouseDown={event => event.preventDefault()}
-            onClick={() => {
-              const valid = usable(menu);
-              close();
-              if (valid) onRegisterTerm(menu.doc.sliceString(menu.from, menu.to));
-            }}
-          >
-            用語登録
-          </button>
-        )}
-        {onSaveExpression && menu && menu.doc.sliceString(menu.from, menu.to).trim() !== '' && (
-          <button
-            type="button"
-            className={styles.menuItem}
-            onMouseDown={event => event.preventDefault()}
-            onClick={() => {
-              const valid = usable(menu);
-              close();
-              if (valid) onSaveExpression();
-            }}
-          >
-            語彙庫
-          </button>
-        )}
+        {menu &&
+          menu.doc.sliceString(menu.from, menu.to).trim() !== '' &&
+          selectionActions.map(action => (
+            <button
+              type="button"
+              className={styles.menuItem}
+              key={action.label}
+              aria-label={action.label}
+              disabled={action.disabled}
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => {
+                const valid = usable(menu);
+                close();
+                if (valid && !action.disabled) action.run();
+              }}
+            >
+              {action.compactLabel ?? action.label}
+            </button>
+          ))}
       </div>
       <Modal
         ref={dialogRef}

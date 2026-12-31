@@ -19,6 +19,7 @@ export interface DesktopPageProps {
 
 export function DesktopPage({ current, navigate, returnPath, sessionBlocked, onSignOut, children }: DesktopPageProps) {
   const { theme, themeError, changeTheme } = useThemeSetting();
+  const helpHref = helpPath(undefined, returnPath ? parseApplicationLocation(returnPath)?.resource : null);
   return (
     <div className={styles.page}>
       <header className={shell.topbar}>
@@ -36,7 +37,7 @@ export function DesktopPage({ current, navigate, returnPath, sessionBlocked, onS
           </DesktopLink>
           <DesktopLink
             className={styles.navLink}
-            href={helpPath(undefined, returnPath ? parseApplicationLocation(returnPath)?.resource : null)}
+            href={helpHref}
             onNavigate={navigate}
             aria-current={current === 'help' ? 'page' : undefined}
           >
@@ -49,7 +50,7 @@ export function DesktopPage({ current, navigate, returnPath, sessionBlocked, onS
           )}
         </nav>
         <div className={shell.mastheadActions}>
-          <AccountActions onSignOut={onSignOut} />
+          <AccountActions onSignOut={onSignOut} helpHref={helpHref} onHelp={navigate} />
           <JobInbox sessionBlocked={sessionBlocked} />
           <ThemeControl mode={theme} placement="header" error={themeError} onChange={changeTheme} />
         </div>

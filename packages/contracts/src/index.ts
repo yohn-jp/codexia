@@ -1103,6 +1103,30 @@ export interface SubjectReference {
   readonly id: string;
 }
 
+/** A position in a saved manuscript, not in a snippet or normalized display text. */
+export interface ManuscriptReferenceRange {
+  revision: { kind: 'id' | 'hash'; value: string };
+  start: number;
+  end: number;
+  quote: string;
+}
+export interface DocumentReferenceOptions {
+  /** Canonical document ID from the source snapshot, not a filename guess. */
+  documentId?: string;
+  snapshot?: SnapshotId;
+  /** Null means a positional source could not establish a range; omission requests the whole document. */
+  range?: ManuscriptReferenceRange | null;
+  /** Keep the originating temporary reference available while showing the manuscript. */
+  keepReference?: boolean;
+}
+
+/** A one-shot UI intent; not an inference request or an authorization. */
+export interface BrowserSelectionRevisionRequest {
+  sceneId: string;
+  documentRevision: string | null;
+  selectedText: string;
+}
+
 export interface BrowserModuleContext {
   projectId: string;
   snapshot: SnapshotId;
@@ -1115,6 +1139,8 @@ export interface BrowserModuleContext {
   readCurrentEditor?(): BrowserEditorDocument | null;
   /** Re-read the active editor when the host commits an updated editor view, without remounting the panel. */
   subscribeCurrentEditor?(listener: () => void): () => void;
+  /** Opens the existing revision task with the explicitly selected passage. */
+  subscribeSelectionRevision?(listener: (request: BrowserSelectionRevisionRequest) => void): () => void;
   /** Null while no manuscript is on screen or an input conversion is unfinished. */
   readManuscript?(): BrowserManuscript | null;
   /** Selects a range of the open manuscript. False, with nothing moved, once that manuscript is no longer exactly `text`. */
@@ -1123,7 +1149,9 @@ export interface BrowserModuleContext {
   /** A native reference's loaded title, null if missing, or undefined for an authored path. Never performs I/O. */
   readDocumentTitle?(path: string): string | null | undefined;
   /** Host-validated navigation within the bound project/snapshot. */
-  navigateDocument?(path: string): Promise<void>;
+  navigateDocument?(path: string, options?: DocumentReferenceOptions): Promise<void>;
+  /** Uses the host's existing Knowledge list and search controls. */
+  openKnowledgeSearch?(query: string): void;
   /** Shows a subject of the bound project in the host's reference surface. The manuscript stays open. */
   openSubject?(subject: SubjectReference): void;
   /** The Story entity the host asks this panel to open for editing. Replays the pending request on subscribe. */

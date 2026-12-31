@@ -1,5 +1,6 @@
 import '../styles.css';
 import { createRoot } from 'react-dom/client';
+import { helpPath, parseApplicationLocation } from '../application/navigation';
 import { installNativeSelectCspCompatibility } from '../browser/nativeSelect';
 import { applyThemeMode, loadThemeMode } from '../theme';
 import { Button } from '../ui/Button';
@@ -28,7 +29,9 @@ const isConsole = window.location.pathname === '/console' || window.location.pat
 // Load only the selected screen; the static loading notice in index.html stays until it is ready. An import failure is
 // distinct from its session or persistence state. No Suspense: React throttles a resolved boundary with a timer.
 const Entry = await (isConsole
-  ? import('../console/ConsoleEntry').then(module => module.ConsoleEntry)
+  ? import('../console/ConsoleEntry').then(({ ConsoleEntry }) => () => (
+      <ConsoleEntry helpHref={(article, target) => helpPath(article, parseApplicationLocation(target)?.resource)} />
+    ))
   : import('../persistence/PersistenceEntry').then(module => module.PersistenceEntry)
 ).catch(() => EntryLoadFailure);
 createRoot(root).render(<Entry />);

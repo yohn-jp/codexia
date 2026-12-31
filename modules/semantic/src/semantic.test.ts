@@ -298,6 +298,43 @@ test('expression search orders indexed passages without scanning the manuscript'
     read.mock.calls.some(({ arguments: [path] }) => path === 'manuscript/a.md'),
     false,
   );
+
+  // A native result may re-read its one immutable body, but cannot assign a metadata sentence a body position.
+  const sourcePath = 'documents/native-scene.md';
+  const content = '---\nname: Scene\n---\n  波が走る。';
+  const nativeReader = {
+    ...makeSemanticReader(snapshot, new Map([[sourcePath, content]])),
+    nativeStoryDocuments: [{ id: 'native-scene', kind: 'scene', metadata: { manuscript: sourcePath } }],
+  };
+  const nativeList = t.mock.method(nativeReader, 'list');
+  hits.splice(
+    0,
+    hits.length,
+    ...['波が走る。', 'metadata note'].map((text, i) => ({
+      entityId: 'native-scene',
+      sceneId: 'native-scene',
+      sentenceIndex: i,
+      text,
+      score: 1 - i / 2,
+      filePath: sourcePath,
+    })),
+  );
+  const nativeResult = await search.invoke(search.inputSchema.parse({ query: '波', limit: 2 }), {
+    ...context,
+    reader: nativeReader,
+  } as unknown as ModuleActionContext);
+  assert.ok(nativeResult.ok);
+  const nativeHits = (nativeResult.data as { results: import('./search.js').SemanticSearchHit[] }).results;
+  const body = nativeHits.find(hit => hit.sentenceIndex === 0);
+  assert.equal(body?.documentId, 'native-scene');
+  assert.deepEqual(body?.manuscriptRange, {
+    revision: { kind: 'hash', value: createHash('sha256').update(content).digest('hex') },
+    start: content.indexOf('波'),
+    end: content.length,
+    quote: '波が走る。',
+  });
+  assert.equal(nativeHits.find(hit => hit.sentenceIndex === 1)?.manuscriptRange, undefined);
+  assert.equal(nativeList.mock.callCount(), 0);
 });
 
 test('semantic search scopes lexical and vector results to files and path segments', async () => {

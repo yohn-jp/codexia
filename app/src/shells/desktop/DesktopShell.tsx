@@ -53,7 +53,7 @@ export function DesktopShell({
             </nav>
           </div>
           <div className={styles.mastheadActions}>
-            <AccountActions onSignOut={onSignOut} />
+            <AccountActions onSignOut={onSignOut} helpHref={helpHref} onHelp={onHelp} />
             <div className={`${styles.headerSlot} st-studio-header-slot`}>{header}</div>
           </div>
         </div>

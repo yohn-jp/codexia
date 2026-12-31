@@ -130,6 +130,7 @@ test('search matches the display text across ruby notation and returns the manus
   const [hit] = searchDocuments(documents, '吉野家', 'fulltext', 10);
   assert.equal(hit?.snippet, '朝、吉野家の前で待つ。');
   assert.equal(content.slice(hit?.range?.start, hit?.range?.end), '|吉野《よしの》家');
+  assert.equal(hit?.quote, '|吉野《よしの》家');
   assert.deepEqual(searchDocuments(documents, 'よしの', 'fulltext', 10), []);
 });
 
