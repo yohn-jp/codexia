@@ -329,6 +329,7 @@ EOF
 }
 # Existing Quadlet drift must be detected before other files, directories, or runtime resources are created.
 as_service mkdir -p "$quadlet_dir"
+as_service install -m 0600 /dev/null "$quadlet_dir/codexia-data.network"
 cat deploy/quadlet/codexia-data.network | as_service tee "$quadlet_dir/codexia-data.network" >/dev/null
 as_service sh -c 'printf "# fixture drift\\n" >> "$1"' _ "$quadlet_dir/codexia-data.network"
 quadlet_drift_status=0

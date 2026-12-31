@@ -87,10 +87,10 @@ async function directory(file, { uid, gid, mode, create = false } = {}) {
     info = await safeStat(file);
   }
   if (!info) return false;
-  check(info.isDirectory() && !info.isSymbolicLink(), 'A base runtime directory has an unexpected type');
-  if (uid !== undefined) check(info.uid === uid && info.gid === gid, 'A base runtime directory has an unexpected owner');
-  if (mode !== undefined) check((info.mode & 0o777) === mode, 'A base runtime directory has unexpected permissions');
-  else check((info.mode & 0o022) === 0, 'A base runtime directory has unexpected permissions');
+  check(info.isDirectory() && !info.isSymbolicLink(), `A base runtime directory has an unexpected type: ${file}`);
+  if (uid !== undefined) check(info.uid === uid && info.gid === gid, `A base runtime directory has an unexpected owner: ${file}`);
+  if (mode !== undefined) check((info.mode & 0o777) === mode, `A base runtime directory has unexpected permissions: ${file}`);
+  else check((info.mode & 0o022) === 0, `A base runtime directory has unexpected permissions: ${file}`);
   return true;
 }
 
@@ -123,7 +123,9 @@ async function inspectDatabaseSecrets(service) {
   check(
     Array.isArray(secrets) &&
       secrets.length === databaseSecretNames.length &&
-      secrets.every(secret => /^[a-f0-9]{64}$/u.test(secret.ID ?? '')) &&
+      // Podman assigns its own secret ID format; require only distinct non-empty native identities.
+      secrets.every(secret => typeof secret.ID === 'string' && secret.ID.trim().length > 0) &&
+      new Set(secrets.map(secret => secret.ID)).size === secrets.length &&
       databaseSecretNames.every(name => secrets.filter(secret => secret.Spec?.Name === name).length === 1),
     'The PostgreSQL administrator or application secret is unavailable',
   );
@@ -659,12 +661,14 @@ async function databaseRuntime(service, request, { adminPassword, appPassword })
     });
   }
   // Resource creation and ordering remain owned by Quadlet and systemd.
+  step('load PostgreSQL Quadlets and start missing resources');
   await userRun(service, '/usr/bin/systemctl', ['--user', 'daemon-reload']);
   for (const [index, name] of networkNames.entries())
     if (networkPresence[index].code === 1) await userRun(service, '/usr/bin/systemctl', ['--user', 'start', `${name}-network.service`]);
   for (const [index, name] of volumes.entries())
     if (volumePresence[index].code === 1) await userRun(service, '/usr/bin/systemctl', ['--user', 'start', `${name}-volume.service`]);
   if (dbPresence.code === 1) await userRun(service, '/usr/bin/systemctl', ['--user', 'start', 'codexia-db.service']);
+  step('wait for PostgreSQL readiness');
   let postgresReady = false;
   const deadline = Date.now() + 120_000;
   while (!postgresReady && Date.now() < deadline) {
@@ -678,6 +682,7 @@ async function databaseRuntime(service, request, { adminPassword, appPassword })
     if (!postgresReady) await delay(500);
   }
   check(postgresReady, 'The PostgreSQL service did not become ready before the startup deadline');
+  step('verify the PostgreSQL container and data layout');
   await verifyDatabaseContainer(service, request.databaseImage);
   const currentVolume = JSON.parse((await podman(['volume', 'inspect', 'codexia-postgres'])).stdout)[0];
   const afterStartLayout = JSON.parse(
@@ -688,6 +693,7 @@ async function databaseRuntime(service, request, { adminPassword, appPassword })
     'Existing PostgreSQL volume data is not a canonical PostgreSQL 18 cluster',
   );
   const sql = `SELECT current_user || ':' || (SELECT rolsuper FROM pg_roles WHERE rolname=current_user)::text`;
+  step('verify PostgreSQL administrator socket login');
   const adminLogin = await userRun(
     service,
     '/usr/bin/psql',
@@ -697,6 +703,7 @@ async function databaseRuntime(service, request, { adminPassword, appPassword })
     },
   );
   check(adminLogin.stdout === 'codexia_admin:true', 'The PostgreSQL administrator login is not canonical');
+  step('verify the application role state');
   const appCatalog = await userRun(
     service,
     '/usr/bin/psql',
@@ -734,6 +741,7 @@ async function databaseRuntime(service, request, { adminPassword, appPassword })
   } else {
     check(rolePresent === 'true', 'The application database role state is unknown');
   }
+  step('verify PostgreSQL application socket login');
   const appLogin = await userRun(
     service,
     '/usr/bin/psql',
