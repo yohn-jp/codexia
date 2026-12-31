@@ -2,19 +2,19 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
 import { applicationPath } from '../application/navigation';
 import { useSessionPrincipal } from '../session-access';
-import { DesktopLink } from '../shells/desktop/DesktopLink';
-import * as page from '../shells/desktop/DesktopPage.css';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
+import * as page from '../ui/desktop-page.css';
+import { DesktopLink } from '../ui/DesktopLink';
 import { CheckInput, Select } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import { CandidateReview } from './CandidateReview';
 import { ConflictResolver } from './conflict/ConflictResolver';
-import { ConfirmDialog, DriveConnectionSection } from './DriveConnectionSection';
-import * as styles from './drive-sync.css';
 import { type DriveEventView, type DriveFileView, type DriveLink, type DriveWork, driveSyncApi } from './drive-sync-client';
 import { FILE_STATE_LABELS, failureText, fileStateHint, workStateLabel } from './drive-sync-labels';
+import * as styles from './drive-sync.css';
+import { ConfirmDialog, DriveConnectionSection } from './DriveConnectionSection';
 
 /** While the screen is visible and the work syncs, its state is read again at this interval (#2508 §5). */
 const REFRESH_MS = 15_000;
@@ -30,12 +30,14 @@ export function DriveSyncPage({
   focusDocumentId,
   sessionBlocked,
   navigate,
+  reauthenticate,
 }: {
   projectId: string;
   /** The document the author came from. */
   focusDocumentId: string | null;
   sessionBlocked: boolean;
   navigate: (path: string) => void;
+  reauthenticate: () => Promise<void>;
 }) {
   const principal = useSessionPrincipal();
   const title = <h1 className={page.title}>Google Drive同期</h1>;
@@ -55,6 +57,7 @@ export function DriveSyncPage({
         focusDocumentId={focusDocumentId}
         sessionBlocked={sessionBlocked}
         navigate={navigate}
+        reauthenticate={reauthenticate}
       />
     </>
   );
@@ -65,11 +68,13 @@ function OwnerDriveSync({
   focusDocumentId,
   sessionBlocked,
   navigate,
+  reauthenticate,
 }: {
   projectId: string;
   focusDocumentId: string | null;
   sessionBlocked: boolean;
   navigate: (path: string) => void;
+  reauthenticate: () => Promise<void>;
 }) {
   const [work, setWork] = useState<DriveWork>();
   const [workTitle, setWorkTitle] = useState('');
@@ -169,7 +174,7 @@ function OwnerDriveSync({
       )}
       {work ? (
         <>
-          <DriveConnectionSection connection={work.connection} disabled={disabled} onChanged={() => void reload()} />
+          <DriveConnectionSection connection={work.connection} disabled={disabled} onChanged={() => void reload()} reauthenticate={reauthenticate} />
           {work.link ? (
             <LinkedWork
               work={work}

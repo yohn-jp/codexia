@@ -225,6 +225,34 @@
   "overrides": [
     {
       "includes": [
+        "app/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
+                  {
+                    "group": ["../**"],
+                    "message": "New Desktop source roots must declare their layer before importing from another source root."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
         "app/src/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
         "!app/src/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
         "!app/src/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
@@ -238,7 +266,7 @@
                 "patterns": [
                   {
                     "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
-                    "message": "Browser entry points and adapters must not import physical PostgreSQL implementations."
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
                   }
                 ]
               }
@@ -261,11 +289,11 @@
               "options": {
                 "patterns": [
                   {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
+                  {
                     "group": [
-                      "pg",
-                      "pg/**",
-                      "@codexia/persistence-postgres",
-                      "@codexia/persistence-postgres/**",
                       "**/application/**",
                       "**/components/**",
                       "**/console/**",
@@ -274,7 +302,6 @@
                       "**/editor/**",
                       "**/entries/**",
                       "**/help/**",
-                      "**/library/**",
                       "**/persistence/**",
                       "**/resume/**",
                       "**/settings/**",
@@ -306,15 +333,11 @@
               "options": {
                 "patterns": [
                   {
-                    "group": [
-                      "pg",
-                      "pg/**",
-                      "@codexia/persistence-postgres",
-                      "@codexia/persistence-postgres/**",
-                      "better-auth",
-                      "better-auth/**",
-                      "@better-auth/**"
-                    ],
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
+                  {
+                    "group": ["better-auth", "better-auth/**", "@better-auth/**"],
                     "message": "Composition entry points use the owning browser authentication and persistence adapters."
                   }
                 ]
@@ -338,17 +361,22 @@
               "options": {
                 "patterns": [
                   {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
+                  {
                     "group": [
                       "**/console/**",
                       "**/contributions/**",
                       "**/editor/**",
                       "**/entries/**",
                       "**/help/**",
-                      "**/library/**",
                       "**/persistence/**",
                       "**/resume/**",
                       "**/storage/**",
-                      "**/workspace/**"
+                      "**/workspace/**",
+                      "**/shells/**",
+                      "**/settings/**"
                     ],
                     "message": "Drive sync must not import other feature internals or composition roots (INTERNAL-BOUNDARIES §12.1 and §12.4)."
                   }
@@ -373,53 +401,24 @@
               "options": {
                 "patterns": [
                   {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
+                  {
                     "group": [
                       "**/console/**",
                       "**/contributions/**",
                       "**/drive-sync/**",
                       "**/editor/**",
                       "**/entries/**",
-                      "**/library/**",
                       "**/persistence/**",
                       "**/resume/**",
                       "**/settings/**",
                       "**/storage/**",
-                      "**/workspace/**"
+                      "**/workspace/**",
+                      "**/shells/**"
                     ],
                     "message": "Help is a reference surface, not a consumer of other feature internals (INTERNAL-BOUNDARIES §12.1)."
-                  }
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "includes": [
-        "app/src/library/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
-        "!app/src/library/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
-        "!app/src/library/**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
-      ],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": {
-              "level": "error",
-              "options": {
-                "patterns": [
-                  {
-                    "group": [
-                      "**/console/**",
-                      "**/contributions/**",
-                      "**/editor/**",
-                      "**/entries/**",
-                      "**/help/**",
-                      "**/resume/**",
-                      "**/settings/**",
-                      "**/workspace/**"
-                    ],
-                    "message": "Library uses the existing public reading and authoring boundaries, not unrelated feature internals (INTERNAL-BOUNDARIES §12.1 and §12.4)."
                   }
                 ]
               }
@@ -434,9 +433,9 @@
     },
     {
       "includes": [
-        "packages/*/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
-        "modules/*/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
-        "!packages/{api,persistence-postgres}/src/**",
+        "packages/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "modules/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!packages/{api,persistence-postgres}/**",
         "!**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
         "!**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
       ],
@@ -467,7 +466,11 @@
       }
     },
     {
-      "includes": ["packages/api/src/**/*.ts", "!packages/api/src/**/*.test.ts", "!packages/api/src/**/*.spec.ts"],
+      "includes": [
+        "packages/api/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!packages/api/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!packages/api/**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -586,6 +589,10 @@
               "options": {
                 "patterns": [
                   {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
+                  {
                     "group": [
                       "../settings/*.css",
                       "../../settings/*.css",
@@ -619,7 +626,6 @@
                       "**/workspace/**",
                       "**/shells/**",
                       "**/drive-sync/**",
-                      "**/library/**",
                       "**/help/**",
                       "**/entries/**",
                       "**/application/**"
@@ -642,6 +648,10 @@
               "level": "error",
               "options": {
                 "patterns": [
+                  {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
                   {
                     "group": [
                       "../console/*.css",
@@ -676,7 +686,6 @@
                       "**/workspace/**",
                       "**/shells/**",
                       "**/drive-sync/**",
-                      "**/library/**",
                       "**/help/**",
                       "**/entries/**",
                       "**/application/**"
@@ -702,6 +711,10 @@
               "level": "error",
               "options": {
                 "patterns": [
+                  {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
                   {
                     "group": [
                       "../console/*.css",
@@ -748,6 +761,10 @@
               "options": {
                 "patterns": [
                   {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
+                  {
                     "group": [
                       "../console/*.css",
                       "../../console/*.css",
@@ -782,7 +799,6 @@
                       "**/shells/**",
                       "**/workspace/**",
                       "**/drive-sync/**",
-                      "**/library/**",
                       "**/help/**",
                       "**/entries/**"
                     ],
@@ -804,6 +820,10 @@
               "level": "error",
               "options": {
                 "patterns": [
+                  {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
                   {
                     "group": [
                       "../console/*.css",
@@ -842,7 +862,6 @@
                       "**/workspace/**",
                       "**/components/**",
                       "**/drive-sync/**",
-                      "**/library/**",
                       "**/help/**",
                       "**/entries/**"
                     ],
@@ -867,6 +886,10 @@
               "level": "error",
               "options": {
                 "patterns": [
+                  {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
                   {
                     "group": [
                       "../console/*.css",
@@ -902,7 +925,6 @@
                       "**/settings/**",
                       "**/shells/**",
                       "**/drive-sync/**",
-                      "**/library/**",
                       "**/help/**",
                       "**/entries/**",
                       "**/storage/**"
@@ -925,6 +947,10 @@
               "level": "error",
               "options": {
                 "patterns": [
+                  {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
                   {
                     "group": [
                       "../console/*.css",
@@ -957,7 +983,6 @@
                       "**/contributions/**",
                       "**/resume/**",
                       "**/drive-sync/**",
-                      "**/library/**",
                       "**/help/**",
                       "**/entries/**"
                     ],
@@ -982,6 +1007,10 @@
               "level": "error",
               "options": {
                 "patterns": [
+                  {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
                   {
                     "group": [
                       "../console/*.css",
@@ -1021,7 +1050,6 @@
                       "**/workspace/**",
                       "**/persistence/**",
                       "**/drive-sync/**",
-                      "**/library/**",
                       "**/help/**",
                       "**/entries/**"
                     ],
@@ -1043,6 +1071,10 @@
               "level": "error",
               "options": {
                 "patterns": [
+                  {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
                   {
                     "group": [
                       "../console/*.css",
@@ -1089,6 +1121,10 @@
               "options": {
                 "patterns": [
                   {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
+                  {
                     "group": [
                       "**/application/**",
                       "**/storage/**",
@@ -1102,7 +1138,6 @@
                       "**/workspace/**",
                       "**/persistence/**",
                       "**/drive-sync/**",
-                      "**/library/**",
                       "**/help/**",
                       "**/entries/**"
                     ],
@@ -1125,6 +1160,10 @@
               "options": {
                 "patterns": [
                   {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
+                  {
                     "group": [
                       "**/application/**",
                       "**/resume/**",
@@ -1137,7 +1176,6 @@
                       "**/workspace/**",
                       "**/persistence/**",
                       "**/drive-sync/**",
-                      "**/library/**",
                       "**/help/**",
                       "**/entries/**"
                     ],
@@ -1168,6 +1206,10 @@
               "options": {
                 "patterns": [
                   {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
+                  {
                     "group": [
                       "**/resume/**",
                       "**/persistence/**",
@@ -1179,7 +1221,6 @@
                       "**/components/**",
                       "**/ui/**",
                       "**/drive-sync/**",
-                      "**/library/**",
                       "**/help/**",
                       "**/entries/**"
                     ],
@@ -1207,6 +1248,10 @@
               "options": {
                 "patterns": [
                   {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
+                  {
                     "group": [
                       "**/persistence/**",
                       "**/contributions/**",
@@ -1215,7 +1260,6 @@
                       "**/shells/**",
                       "**/workspace/**",
                       "**/drive-sync/**",
-                      "**/library/**",
                       "**/help/**",
                       "**/entries/**"
                     ],
@@ -1239,6 +1283,10 @@
               "level": "error",
               "options": {
                 "patterns": [
+                  {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
                   {
                     "group": ["./use*", "./Persistence*", "./NativeChangeSetReview"],
                     "message": "A feature hook owns one read state; it does not import another feature or the Composition Root. Receive what it needs through its arguments (INTERNAL-BOUNDARIES §12.4)."
@@ -1332,6 +1380,45 @@
         "!packages/api/src/**/*.test.ts"
       ],
       "plugins": ["./scripts/ci/biome/plugins/no-inline-postgres-sql.grit"]
+    },
+    {
+      "includes": [
+        "app/src/persistence/library/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/persistence/library/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "!app/src/persistence/library/**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
+                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
+                  },
+                  {
+                    "group": [
+                      "**/console/**",
+                      "**/contributions/**",
+                      "**/editor/**",
+                      "**/entries/**",
+                      "**/help/**",
+                      "**/resume/**",
+                      "**/settings/**",
+                      "**/workspace/**",
+                      "**/shells/**",
+                      "**/drive-sync/**"
+                    ],
+                    "message": "The library uses its existing persistence feature owners; connections to other features are supplied by the composition root."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

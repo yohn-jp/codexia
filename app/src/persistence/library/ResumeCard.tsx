@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api';
-import { ApiError } from '../api-error';
-import { applicationPath } from '../application/navigation';
-import { storedSelection } from '../persistence/authoring-composition';
-import { documentPlaceNames } from '../persistence/outline-projection';
-import { DesktopLink } from '../shells/desktop/DesktopLink';
-import type { BrowserJournal } from '../storage/journal';
-import { Button } from '../ui/Button';
-import { buttonStyle } from '../ui/button.css';
-import { formatDateTime } from '../ui/date-time';
+import { api } from '../../api';
+import { ApiError } from '../../api-error';
+import { applicationPath } from '../../application/navigation';
+import type { BrowserJournal } from '../../storage/journal';
+import { Button } from '../../ui/Button';
+import { buttonStyle } from '../../ui/button.css';
+import { formatDateTime } from '../../ui/date-time';
+import { DesktopLink } from '../../ui/DesktopLink';
+import { storedSelection } from '../authoring-composition';
+import { documentPlaceNames } from '../outline-projection';
 import * as styles from './library.css';
 
 type LastWork =

@@ -1,6 +1,6 @@
 import { helpPath, LIBRARY_PATH } from '../application/navigation';
-import { DesktopLink } from '../shells/desktop/DesktopLink';
-import * as page from '../shells/desktop/DesktopPage.css';
+import * as page from '../ui/desktop-page.css';
+import { DesktopLink } from '../ui/DesktopLink';
 import { type HelpArticle, helpArticles } from './articles';
 import { article as articleStyle, list, summary } from './help.css';
 

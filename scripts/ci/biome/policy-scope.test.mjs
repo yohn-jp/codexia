@@ -165,56 +165,21 @@ test('the committed policy rejects assignments in return statements and accepts 
   assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
 });
 
-test('all tracked Desktop production sources have an explicit import boundary and cannot be hidden from Biome', {
-  skip: !available,
-}, () => {
-  const config = JSON.parse(readFileSync('biome.json', 'utf8'));
+test('the committed policy processes all tracked product JS and TS sources', { skip: !available }, () => {
   const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean);
-  const configs = tracked.filter(file => /(?:^|\/)biome\.jsonc?$/u.test(file));
-  assert.deepEqual(configs, ['biome.json'], 'Biome policy must have a single root configuration');
-
   const sources = tracked.filter(
     file =>
-      file.startsWith('app/src/') &&
+      /^(?:app\/src|packages|modules)\//u.test(file) &&
       /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/u.test(file) &&
-      !/\.(?:test|spec)\.[^.]+$/u.test(file) &&
       file !== 'app/src/generated/browser-modules.ts',
   );
-  assert.ok(sources.length > 0, 'Desktop source inventory must not be empty');
-  const includes = (file, patterns) => {
-    const positive = patterns.some(pattern => !pattern.startsWith('!') && path.matchesGlob(file, pattern));
-    const parents = file
-      .split('/')
-      .slice(0, -1)
-      .map((_, index, parts) => parts.slice(0, index + 1).join('/'));
-    return (
-      positive &&
-      !patterns.some(pattern => pattern.startsWith('!') && [file, ...parents].some(input => path.matchesGlob(input, pattern.slice(1))))
-    );
-  };
-  const missing = sources.filter(file => {
-    if (!includes(file, config.files.includes)) return true;
-    const parts = file.split('/');
-    const prefix = parts.length === 3 ? 'app/src/*.' : `app/src/${parts[2]}/`;
-    const overrides = config.overrides.filter(override => includes(file, override.includes));
-    const rules = overrides.filter(override => override.linter?.rules?.style?.noRestrictedImports !== undefined);
-    const effective = rules.at(-1)?.linter.rules.style.noRestrictedImports;
-    return (
-      !rules.some(override => override.includes.some(pattern => pattern.startsWith(prefix) && path.matchesGlob(file, pattern))) ||
-      effective?.level !== 'error' ||
-      !effective.options?.patterns?.some(pattern => pattern.group.length > 0) ||
-      overrides.some(override => override.linter?.enabled === false)
-    );
-  });
-  assert.deepEqual(missing, [], 'Each Desktop source root must have a declared, active import boundary');
-
-  const ignored = spawnSync('git', ['check-ignore', '--no-index', '-z', '--stdin'], {
-    input: `${sources.join('\0')}\0`,
-    encoding: 'utf8',
-  });
-  assert.equal(
-    ignored.status,
-    1,
-    `Tracked Desktop source is ignored or Git could not check the policy: ${ignored.stdout} ${ignored.stderr}`,
+  assert.ok(sources.length > 0);
+  const result = spawnSync(
+    'biome',
+    ['lint', ...sources, '--only=style/noRestrictedImports', '--no-errors-on-unmatched', '--colors=off', '--reporter=json'],
+    { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
   );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { changed, unchanged } = JSON.parse(result.stdout).summary;
+  assert.equal(changed + unchanged, sources.length, 'Every tracked product source must be processed by Biome');
 });

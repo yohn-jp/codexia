@@ -1,20 +1,18 @@
 import type { Project } from '@codexia/persistence-contracts';
 import { useCallback, useId, useRef, useState } from 'react';
-import { applicationPath, driveSyncPath } from '../application/navigation';
-import type { DriveWorkSummary } from '../drive-sync/drive-sync-client';
-import { driveSummaryLabel, useDriveSyncWorks } from '../drive-sync/useDriveSyncWorks';
-import type { WorkspaceAuthoringCoordinator } from '../persistence/authoring-composition';
-import { persistenceLabels } from '../persistence/labels';
-import { useWorkspaceJournal } from '../persistence/use-workspace-journal';
-import { useProjectLibrary } from '../persistence/useProjectLibrary';
-import { useWorkCreation } from '../persistence/useWorkCreation';
-import { useWorkTransfer } from '../persistence/useWorkTransfer';
-import { useCanCreateWork, useWorkAccess } from '../session-access';
-import { DesktopLink } from '../shells/desktop/DesktopLink';
-import * as page from '../shells/desktop/DesktopPage.css';
-import { Button } from '../ui/Button';
-import { Select, TextInput } from '../ui/Field';
-import { fieldStyle } from '../ui/field.css';
+import { applicationPath, driveSyncPath } from '../../application/navigation';
+import { useCanCreateWork, useWorkAccess } from '../../session-access';
+import { Button } from '../../ui/Button';
+import * as page from '../../ui/desktop-page.css';
+import { DesktopLink } from '../../ui/DesktopLink';
+import { Select, TextInput } from '../../ui/Field';
+import { fieldStyle } from '../../ui/field.css';
+import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
+import { persistenceLabels } from '../labels';
+import { useWorkspaceJournal } from '../use-workspace-journal';
+import { useProjectLibrary } from '../useProjectLibrary';
+import { useWorkCreation } from '../useWorkCreation';
+import { useWorkTransfer } from '../useWorkTransfer';
 import * as styles from './library.css';
 import { ResumeCard } from './ResumeCard';
 
@@ -31,8 +29,6 @@ function arrange(projects: readonly Project[], query: string, order: Order): Pro
     );
 }
 
-const driveSummary = (work: DriveWorkSummary | undefined) => (work ? `: ${driveSummaryLabel(work)}` : '');
-
 const nothing = () => {};
 
 /** The library: where writing starts. Works are listed, created, imported and taken out through the existing features. */
@@ -40,10 +36,12 @@ export function LibraryHome({
   coordinator,
   sessionBlocked,
   navigate,
+  drive,
 }: {
   coordinator: WorkspaceAuthoringCoordinator;
   sessionBlocked: boolean;
   navigate: (path: string) => void;
+  drive: { owner: boolean; summaries: ReadonlyMap<string, string> };
 }) {
   const id = useId();
   const [error, setError] = useState('');
@@ -56,7 +54,6 @@ export function LibraryHome({
   const importInput = useRef<HTMLInputElement>(null);
   const noProject = useRef('');
   const canCreateWork = useCanCreateWork();
-  const drive = useDriveSyncWorks(sessionBlocked);
   const { journal, journalError } = useWorkspaceJournal(coordinator);
   const library = useProjectLibrary(coordinator, { projectId: '', sessionBlocked }, { onSuggested: nothing });
   const { projects } = library;
@@ -168,7 +165,7 @@ export function LibraryHome({
                   onNavigate={navigate}
                   aria-describedby={`${id}-title-${project.id}`}
                 >
-                  Drive同期{driveSummary(drive.works.get(project.id))}
+                  Drive同期{drive.summaries.get(project.id) ?? ''}
                 </DesktopLink>
               ) : null}
             </li>

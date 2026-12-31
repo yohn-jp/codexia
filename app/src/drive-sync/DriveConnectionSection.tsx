@@ -1,14 +1,13 @@
 import { useEffect, useEffectEvent, useId, useState } from 'react';
 import { ApiError } from '../api-error';
-import { requireFreshOwnerPasskey } from '../settings/owner-reauthentication';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
 import { TextInput } from '../ui/Field';
 import { Modal, useShownModal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
-import * as styles from './drive-sync.css';
 import { type DriveAuthorization, type DriveConnection, driveSyncApi } from './drive-sync-client';
 import { CONNECTION_STATE_LABELS, failureText } from './drive-sync-labels';
+import * as styles from './drive-sync.css';
 
 const ENDED_AUTHORIZATION = {
   denied: 'Googleで許可されませんでした。',
@@ -17,12 +16,12 @@ const ENDED_AUTHORIZATION = {
 } as const;
 
 /** Connecting and disconnecting need a fresh Passkey session; sign in again only when the server asks for it. */
-async function withFreshOwner<T>(action: () => Promise<T>): Promise<T> {
+async function withFreshOwner<T>(action: () => Promise<T>, reauthenticate: () => Promise<void>): Promise<T> {
   try {
     return await action();
   } catch (error) {
     if (!(error instanceof ApiError && error.code === 'DRIVE_SYNC_REAUTHENTICATION_REQUIRED')) throw error;
-    await requireFreshOwnerPasskey();
+    await reauthenticate();
     return action();
   }
 }
@@ -32,10 +31,12 @@ export function DriveConnectionSection({
   connection,
   disabled,
   onChanged,
+  reauthenticate,
 }: {
   connection: DriveConnection;
   disabled: boolean;
   onChanged: () => void;
+  reauthenticate: () => Promise<void>;
 }) {
   const id = useId();
   const [flow, setFlow] = useState<DriveAuthorization>();
@@ -91,7 +92,7 @@ export function DriveConnectionSection({
   const start = () =>
     run(async () => {
       const own = clientId.trim() && clientSecret.trim() ? { clientId: clientId.trim(), clientSecret: clientSecret.trim() } : {};
-      setFlow(await withFreshOwner(() => driveSyncApi.startAuthorization(own)));
+      setFlow(await withFreshOwner(() => driveSyncApi.startAuthorization(own), reauthenticate));
       setClientSecret('');
     });
 
@@ -200,7 +201,7 @@ export function DriveConnectionSection({
           onClose={() => setConfirming(false)}
           onConfirm={() =>
             void run(async () => {
-              await withFreshOwner(() => driveSyncApi.disconnect());
+              await withFreshOwner(() => driveSyncApi.disconnect(), reauthenticate);
               onChanged();
             })
           }

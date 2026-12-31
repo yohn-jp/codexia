@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { type ComponentProps, useCallback, useEffect, useState } from 'react';
 import { LIBRARY_PATH, parseDesktopView } from '../application/navigation';
 import { DriveSyncPage } from '../drive-sync/DriveSyncPage';
+import { driveSummaryLabel, useDriveSyncWorks } from '../drive-sync/useDriveSyncWorks';
 import { HelpView } from '../help/HelpView';
-import { LibraryHome } from '../library/LibraryHome';
-import { DesktopLink } from '../shells/desktop/DesktopLink';
+import { requireFreshOwnerPasskey } from '../settings/owner-reauthentication';
 import { DesktopPage } from '../shells/desktop/DesktopPage';
-import * as page from '../shells/desktop/DesktopPage.css';
+import * as page from '../ui/desktop-page.css';
+import { DesktopLink } from '../ui/DesktopLink';
 import { storedSelection, type WorkspaceAuthoringCoordinator } from './authoring-composition';
+import { LibraryHome } from './library/LibraryHome';
 import { PersistenceWorkspace } from './PersistenceWorkspace';
 
 /**
@@ -62,9 +64,15 @@ export function DesktopRouter({
       sessionBlocked={sessionBlocked}
       onSignOut={onSignOut}
     >
-      {view.view === 'library' && <LibraryHome coordinator={coordinator} sessionBlocked={sessionBlocked} navigate={navigate} />}
+      {view.view === 'library' && <LibraryRoute coordinator={coordinator} sessionBlocked={sessionBlocked} navigate={navigate} />}
       {view.view === 'drive-sync' && (
-        <DriveSyncPage projectId={view.projectId} focusDocumentId={view.documentId} sessionBlocked={sessionBlocked} navigate={navigate} />
+        <DriveSyncPage
+          projectId={view.projectId}
+          focusDocumentId={view.documentId}
+          sessionBlocked={sessionBlocked}
+          navigate={navigate}
+          reauthenticate={requireFreshOwnerPasskey}
+        />
       )}
       {view.view === 'help' && <HelpView article={view.article} navigate={navigate} returnPath={returnPath} />}
       {view.view === 'unknown' && (
@@ -79,4 +87,10 @@ export function DesktopRouter({
       )}
     </DesktopPage>
   );
+}
+
+function LibraryRoute(props: Omit<ComponentProps<typeof LibraryHome>, 'drive'>) {
+  const { owner, works } = useDriveSyncWorks(props.sessionBlocked);
+  const summaries = new Map(Array.from(works, ([projectId, work]) => [projectId, `: ${driveSummaryLabel(work)}`]));
+  return <LibraryHome {...props} drive={{ owner, summaries }} />;
 }
