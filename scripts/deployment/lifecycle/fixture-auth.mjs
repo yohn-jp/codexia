@@ -267,7 +267,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
     const existingDatabase = await observeDatabase();
     const runtimeEnv = path.join(authDir, 'runtime.env');
     const existingRuntime = await checksums(runtimeEnv);
-    const setupUnit = await read(path.join(authDir, 'owner-setup.container'));
+    const setupUnit = (await rootless('cat', [path.join(authDir, 'owner-setup.container')])).stdout;
     const image = /^Image=(.+)$/mu.exec(setupUnit)?.[1];
     assert.ok(image, 'The staged Owner helper image is required');
     const rejected = await rootless(path.join(fixtureHome, '.local/bin/codexia-owner-setup'), ['--initialize', image], {
