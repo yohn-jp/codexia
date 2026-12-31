@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 
 export const AQUA_BOOTSTRAP_REMEDY = 'Complete the approved Bootstrap APT update before acquiring external CLI tools';
 const execute = promisify(execFile);
+const aquaFailure = (code, message) => Object.assign(new Error(message), { code });
 const configuration = fileURLToPath(new URL('../../deploy/tools/aqua.yaml', import.meta.url));
 const configurationDirectory = dirname(configuration);
 const config = JSON.parse(readFileSync(configuration, 'utf8'));
@@ -67,15 +68,17 @@ async function privateDirectory(directory) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const info = await lstat(directory);
   if (!info.isDirectory() || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077) !== 0))) {
-    throw new Error(`Unsafe aqua directory: ${directory}`);
+    throw aquaFailure('AQUA_CACHE_UNSAFE', `Unsafe aqua directory: ${directory}`);
   }
 }
 
-async function nativeAqua(rootDirectory) {
+export async function prepareAquaBootstrap(rootDirectory) {
+  if (!isAbsolute(rootDirectory)) throw aquaFailure('AQUA_CACHE_UNSAFE', 'Aqua cache must be an absolute private directory');
+  await privateDirectory(rootDirectory);
   const os = normalizeOS(process.platform);
   const arch = normalizeArch(process.arch);
   const checksum = bootstrap.assets[`${os}-${arch}`];
-  if (!checksum) throw new Error('No locked aqua bootstrap for this platform');
+  if (!checksum) throw aquaFailure('AQUA_BOOTSTRAP_PIN_MISSING', 'No locked aqua bootstrap for this platform');
   const executable = os === 'windows' ? 'aqua.exe' : 'aqua';
   const asset = `aqua_${os}_${arch}.${os === 'windows' ? 'zip' : 'tar.gz'}`;
   const destinationDirectory = join(rootDirectory, `bootstrap-${bootstrap.version}`);
@@ -90,9 +93,9 @@ async function nativeAqua(rootDirectory) {
       const response = await fetch(`${github}/aquaproj/aqua/releases/download/${bootstrap.version}/${asset}`, {
         signal: AbortSignal.timeout(120000),
       });
-      if (!response.ok) throw new Error('Could not retrieve pinned aqua');
+      if (!response.ok) throw aquaFailure(`AQUA_BOOTSTRAP_HTTP_${response.status}`, 'Could not retrieve pinned aqua');
       const archive = Buffer.from(await response.arrayBuffer());
-      if (sha256(archive) !== checksum) throw new Error('Pinned aqua checksum mismatch');
+      if (sha256(archive) !== checksum) throw aquaFailure('AQUA_BOOTSTRAP_CHECKSUM_MISMATCH', 'Pinned aqua checksum mismatch');
       const archivePath = join(stage, asset);
       await writeFile(archivePath, archive, { mode: 0o600, flag: 'wx' });
       const tar =
@@ -111,17 +114,14 @@ async function nativeAqua(rootDirectory) {
   }
   const info = await lstat(binary);
   if (!info.isFile() || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o022) !== 0))) {
-    throw new Error('Unsafe aqua bootstrap executable');
+    throw aquaFailure('AQUA_BOOTSTRAP_UNSAFE', 'Unsafe aqua bootstrap executable');
   }
   return binary;
 }
 
-// Real VM operations use the single signed Bootstrap APT installation. Only the existing
-// disposable CI fixtures acquire their own executable like other local/CI consumers.
-async function hostAqua(rootDirectory) {
-  if (['base-integration', 'push-app-lifecycle', 'push-host'].includes(process.env.CODEXIA_DISPOSABLE_HOST)) {
-    return nativeAqua(rootDirectory);
-  }
+// Host operations always use the single signed Bootstrap APT installation. Disposable fixtures stage
+// the same pinned executable at this root-owned path before invoking the host program.
+async function hostAqua() {
   const packageRoot = '/usr/lib/codexia-bootstrap';
   const binaryDirectory = join(packageRoot, 'bin');
   const executable = join(binaryDirectory, 'aqua');
@@ -158,8 +158,9 @@ export async function prepareAquaTools({ names, rootDirectory, platform = { os: 
     if (error.code !== 'ENOENT') throw error;
     return null;
   });
-  if (previousRegistry && sha256(previousRegistry) !== lockDigest(registryId)) throw new Error('Cached aqua registry checksum mismatch');
-  const aqua = await (host ? hostAqua(rootDirectory) : nativeAqua(rootDirectory));
+  if (previousRegistry && sha256(previousRegistry) !== lockDigest(registryId))
+    throw aquaFailure('AQUA_REGISTRY_CHECKSUM_MISMATCH', 'Cached aqua registry checksum mismatch');
+  const aqua = await (host ? hostAqua() : prepareAquaBootstrap(rootDirectory));
   // Explicit cwd, configuration and private cache: never use ambient aqua config or proxies.
   const env = {
     ...Object.fromEntries(
@@ -196,11 +197,11 @@ export async function prepareAquaTools({ names, rootDirectory, platform = { os: 
     const expected = join(rootDirectory, 'pkgs', 'github_release', 'github.com', repository, tag, asset);
     const location = relative(await realpath(expected), await realpath(binary));
     if (!isAbsolute(binary) || !location || isAbsolute(location) || location === '..' || location.startsWith(`..${sep}`)) {
-      throw new Error(`aqua did not resolve the locked package: ${name}`);
+      throw aquaFailure('AQUA_PACKAGE_PATH_UNSAFE', `aqua did not resolve the locked package: ${name}`);
     }
     const info = await lstat(binary);
     if (!info.isFile() || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o022) !== 0))) {
-      throw new Error(`Unsafe aqua executable: ${name}`);
+      throw aquaFailure('AQUA_PACKAGE_EXECUTABLE_UNSAFE', `Unsafe aqua executable: ${name}`);
     }
     tools[name] = binary;
   }

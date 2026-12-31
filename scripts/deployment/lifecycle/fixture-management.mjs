@@ -4,6 +4,7 @@ import { constants } from 'node:fs';
 import { access, lstat, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { prepareAquaBootstrap } from '../../shared/aqua.mjs';
 import { createFixtureProcess, must } from './fixture-process.mjs';
 
 const connector = 'codexia-cloudflared.service';
@@ -13,11 +14,13 @@ const management = '/run/codexia-fixture-management.py';
 const gate = '/usr/local/sbin/codexia-api-gate';
 const sudoers = '/etc/sudoers.d/codexia-api-gate';
 const connectorCache = '/var/lib/codexia-aqua';
+const bootstrapPackage = '/usr/lib/codexia-bootstrap';
 const appSocket = 'codexia-api.socket';
 const appGate = 'codexia-api-gate.service';
 const paths = [
   '/usr/bin/cloudflared',
   connectorCache,
+  bootstrapPackage,
   `/etc/systemd/system/${connector}`,
   `/etc/systemd/system/multi-user.target.wants/${connector}`,
   overrideDir,
@@ -78,24 +81,19 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
             );
       assert.ok(!exists, `Refusing to replace pre-existing publication fixture input: ${path}`);
     }
+    // Exercise the same root-owned, fixed aqua path as the signed Bootstrap package. Acquire it once per fixture.
+    const aqua = await prepareAquaBootstrap(join(tmp, 'aqua'));
     await writeFile(ownership, '{}\n', { flag: 'wx', mode: 0o600 });
+    await sudo(['install', '-d', '-o', 'root', '-g', 'root', '-m', '0755', join(bootstrapPackage, 'bin')]);
+    await sudo(['install', '-o', 'root', '-g', 'root', '-m', '0755', aqua, join(bootstrapPackage, 'bin/aqua')]);
     await sudo(['groupadd', '--system', '--force', 'codexia-ingress']);
     await sudo(['install', '-m', '0644', join(sources, 'management-ready.py'), management]);
     await sudo(['install', '-d', '-m', '0755', overrideDir]);
     await sudo(['tee', override], { input: `[Service]\nLoadCredential=\nExecStart=\nExecStart=/usr/bin/python3 ${management}\n` });
-    const installed = await sudo(
-      [
-        '/usr/bin/env',
-        `CODEXIA_DISPOSABLE_HOST=${env.CODEXIA_DISPOSABLE_HOST}`,
-        process.execPath,
-        join(repoRoot, 'scripts/deployment/host/main.mjs'),
-        'connector',
-      ],
-      {
-        input: JSON.stringify({ token: randomUUID() }),
-        allowFailure: true,
-      },
-    );
+    const installed = await sudo([process.execPath, join(repoRoot, 'scripts/deployment/host/main.mjs'), 'connector'], {
+      input: JSON.stringify({ token: randomUUID() }),
+      allowFailure: true,
+    });
     if (installed.code !== 0 || installed.signal || installed.error) {
       const detail = installed.stderr.trim().split(/\r?\n/u).slice(-12).join('\n');
       process.stderr.write(`${detail || installed.signal || installed.error?.code || installed.code}\n`);
@@ -148,8 +146,8 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
     await sudo(['systemctl', 'stop', appSocket, appGate, connector], { allowFailure: true });
     const results = [];
     for (const args of [
-      ['rm', '-f', '--', ...paths.filter(file => file !== overrideDir && file !== connectorCache), override],
-      ['rm', '-rf', '--', connectorCache],
+      ['rm', '-f', '--', ...paths.filter(file => file !== overrideDir && file !== connectorCache && file !== bootstrapPackage), override],
+      ['rm', '-rf', '--', connectorCache, bootstrapPackage],
       ['rmdir', overrideDir],
       ['systemctl', 'daemon-reload'],
     ]) {
