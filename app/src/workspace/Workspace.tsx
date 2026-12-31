@@ -839,7 +839,7 @@ export function Workspace({
           // A visible panel is already a suitable reference. Hidden, inactive and
           // maximization-covered panels use the nonpersistent side surface instead.
           const usable = frame && !frame.inert && !frame.dataset.referencePanel;
-          if (!usable && !(await changeLayout(current => current, isCurrent))) return;
+          if ((!usable || !inPlace) && !(await changeLayout(current => current, isCurrent))) return;
           if (!isCurrent()) return;
           if (!usable && !frame?.dataset.referencePanel && !referenceOrigin.current) {
             const focused = document.activeElement;
@@ -1142,6 +1142,8 @@ export function Workspace({
     // This is a view-only maximize, not a layout transaction. Restore the model caret after the geometry changes.
     const identity = workspaceIdentityRef.current;
     const token = ++revealTokenRef.current;
+    referenceOrigin.current = null;
+    setReferenceId(null);
     toggleMaximize('editor');
     setPanelFocus({
       panelId: 'editor',
@@ -1436,6 +1438,20 @@ export function Workspace({
           openMenu(el, rect.left, rect.bottom);
         }
       }}
+      onKeyDown={event => {
+        // Portaled panel content bubbles to the Workspace, not to its DOM slot.
+        if (
+          event.key === 'Escape' &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing &&
+          event.target instanceof HTMLElement &&
+          event.target.closest('[data-reference-panel]')
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeReference();
+        }
+      }}
       onKeyDownCapture={event => {
         const el = event.target;
         if (
@@ -1583,19 +1599,7 @@ export function Workspace({
         />
       </div>
       {referencePanel ? (
-        <section
-          className={styles.referenceFrame}
-          data-reference-panel={referencePanel.id}
-          tabIndex={-1}
-          aria-label={referencePanel.title}
-          onKeyDown={event => {
-            if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              event.stopPropagation();
-              closeReference();
-            }
-          }}
-        >
+        <section className={styles.referenceFrame} data-reference-panel={referencePanel.id} tabIndex={-1} aria-label={referencePanel.title}>
           <header className={styles.referenceHeader}>
             <h2 className={styles.panelTitle}>{referencePanel.title}</h2>
             <Button

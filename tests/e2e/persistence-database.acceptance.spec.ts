@@ -4384,9 +4384,10 @@ preparedAuthorTest(
     await expect(detail).toHaveCount(0);
 
     await storyOnly.getByRole('button', { name: '作品の設定で編集' }).click();
-    const inspector = page.locator('[data-workspace-panel="module:story.inspector"]');
+    const inspector = page.locator('[data-reference-panel="module:story.inspector"]');
     await expect(inspector.getByRole('region', { name: '選択した項目' })).toBeVisible();
     await inspector.getByRole('button', { name: '「蒼井」を知識と根拠で開く' }).click();
+    await expect(inspector).toHaveCount(0);
     await expect(storyOnly).toBeVisible();
   },
 );

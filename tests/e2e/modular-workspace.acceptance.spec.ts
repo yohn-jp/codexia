@@ -806,16 +806,23 @@ test('writing keeps the outline and editor visible while tools share the right t
     const draft = mode === 'light' ? '春の参照' : '冬の参照';
     await page.keyboard.insertText(`${draft}前後`);
     await manuscript.press('ArrowLeft');
+    const beforeReference = (await workspaceStorage(page)).raw;
     await navigation.getByRole('button', { name: '知識を参照', exact: true }).press('Enter');
-    const search = inspector.getByRole('searchbox');
+    const reference = page.locator('[data-reference-panel="inspector"]');
+    const search = reference.getByRole('searchbox');
     await expect(search).toBeFocused();
     await search.fill('Beacon');
     await page.keyboard.press('Shift+Tab');
-    await expect(inspector.getByRole('button', { name: '本文へ戻る', exact: true })).toBeFocused();
+    await expect(reference.getByRole('button', { name: '本文へ戻る', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
+    await expect(reference).toHaveCount(0);
     await expect(manuscript).toBeFocused();
+    expect((await workspaceStorage(page)).raw).toBe(beforeReference);
     await page.keyboard.insertText('と');
     await expect(manuscript).toContainText(`${draft}前と後`);
+    await navigation.getByRole('button', { name: '知識を参照', exact: true }).press('Enter');
+    await reference.getByRole('button', { name: '配置に固定', exact: true }).click();
+    await expect(reference).toHaveCount(0);
     await expect(inspector).toBeVisible();
     await expect(outline).toBeVisible();
     await expect(editor).toBeVisible();
@@ -1355,14 +1362,15 @@ test('narrow Desktop keeps the manuscript internally scrollable while shell and 
 
   await expect(toolbar.getByRole('button', { name: '本文へ', exact: true })).toBeInViewport();
   await editor.press('Control+Home');
+  const beforeReference = (await workspaceStorage(page)).raw;
   await toolbar.getByRole('button', { name: '知識を参照', exact: true }).press('Enter');
-  const reference = page.locator('[data-workspace-panel="inspector"]');
+  const reference = page.locator('[data-reference-panel="inspector"]');
   await expect(reference.getByRole('searchbox')).toBeFocused();
-  await page.locator('.st-workspace-layout').evaluate(layout => {
-    layout.scrollLeft = layout.scrollWidth;
-  });
+  await expect(reference).toBeInViewport();
   await reference.getByRole('button', { name: '本文へ戻る', exact: true }).press('Enter');
+  await expect(reference).toHaveCount(0);
   await expect(editor).toBeFocused();
+  expect((await workspaceStorage(page)).raw).toBe(beforeReference);
   await expect
     .poll(() =>
       editor.evaluate(content => {
