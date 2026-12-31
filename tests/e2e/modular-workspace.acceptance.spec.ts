@@ -806,16 +806,23 @@ test('writing keeps the outline and editor visible while tools share the right t
     const draft = mode === 'light' ? '春の参照' : '冬の参照';
     await page.keyboard.insertText(`${draft}前後`);
     await manuscript.press('ArrowLeft');
+    const beforeReference = (await workspaceStorage(page)).raw;
     await navigation.getByRole('button', { name: '知識を参照', exact: true }).press('Enter');
-    const search = inspector.getByRole('searchbox');
+    const reference = page.locator('[data-reference-panel="inspector"]');
+    const search = reference.getByRole('searchbox');
     await expect(search).toBeFocused();
     await search.fill('Beacon');
     await page.keyboard.press('Shift+Tab');
-    await expect(inspector.getByRole('button', { name: '本文へ戻る', exact: true })).toBeFocused();
+    await expect(reference.getByRole('button', { name: '本文へ戻る', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
+    await expect(reference).toHaveCount(0);
     await expect(manuscript).toBeFocused();
+    expect((await workspaceStorage(page)).raw).toBe(beforeReference);
     await page.keyboard.insertText('と');
     await expect(manuscript).toContainText(`${draft}前と後`);
+    await navigation.getByRole('button', { name: '知識を参照', exact: true }).press('Enter');
+    await reference.getByRole('button', { name: '配置に固定', exact: true }).click();
+    await expect(reference).toHaveCount(0);
     await expect(inspector).toBeVisible();
     await expect(outline).toBeVisible();
     await expect(editor).toBeVisible();
@@ -934,17 +941,18 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   const modelAddress = modelApi.address();
   assert.ok(modelAddress && typeof modelAddress !== 'string');
   const entry = page.getByRole('button', { name: 'AIに依頼', exact: true });
-  const panel = page.locator('[data-workspace-panel="module:assistant.context"]');
+  const panel = page.locator('[data-reference-panel="module:assistant.context"]');
   const layout = page.getByRole('button', { name: workspaceLabels.layout, exact: true });
   await panelAction(page, '知識と根拠を表示');
   await layout.click();
   await page.getByRole('button', { name: '原稿を最大化', exact: true }).click();
   await expect(page.locator('[data-workspace-panel="editor"].is-maximized')).toBeVisible();
+  const beforeReference = (await workspaceStorage(page)).raw;
   await entry.click();
   await expect(panel).toBeFocused();
-  await expect(page.locator('.st-workspace-panel.is-maximized')).toHaveCount(0);
-  await layout.click();
-  await expect(page.getByRole('tab', { name: 'AIに依頼', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-workspace-panel="editor"].is-maximized')).toBeVisible();
+  expect((await workspaceStorage(page)).raw).toBe(beforeReference);
+  await expect(page.getByRole('tab', { name: 'AIに依頼', exact: true })).toHaveCount(0);
   await expect(panel.getByRole('heading', { name: 'このPCのモデルを使う', exact: true })).toBeHidden();
   await openConnectionSettings(panel);
   await expect(panel.getByRole('heading', { name: 'このPCのモデルを使う', exact: true })).toBeVisible();
@@ -967,8 +975,11 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   await expect.poll(() => frames).toEqual([JSON.stringify({ type: 'ready' })]);
   expect(sockets.map(url => new URL(url).pathname)).toEqual([`/api/projects/${project.id}/local-inference`]);
   expect(closed).toEqual([]);
-  await panelAction(page, 'AIに依頼を隠す');
+  await panel.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(panel).toHaveCount(0);
+  await expect(manuscriptEditor(page)).toBeFocused();
+  await expect(page.locator('[data-workspace-panel="editor"].is-maximized')).toBeVisible();
+  expect((await workspaceStorage(page)).raw).toBe(beforeReference);
   await expect.poll(() => closed).toEqual(sockets);
   await entry.click();
   await expect(panel).toBeFocused();
@@ -977,6 +988,10 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   await expect(allow).not.toBeChecked();
   expect(sockets).toHaveLength(1);
   expect(requests).toEqual(['/v1/models']);
+  await panel.getByRole('button', { name: '配置に固定', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('[data-workspace-panel="module:assistant.context"]')).toBeVisible();
+  expect((await workspaceStorage(page)).raw).not.toBe(beforeReference);
 });
 
 test('AI request previews saved context and hands off without sending or applying anything', async ({ page, authorizeAuthor }) => {
@@ -1010,7 +1025,7 @@ test('AI request previews saved context and hands off without sending or applyin
   assert.ok(address && typeof address !== 'string');
 
   await page.getByRole('button', { name: 'AIに依頼', exact: true }).click();
-  const panel = page.locator('[data-workspace-panel="module:assistant.context"]');
+  const panel = page.locator('[data-reference-panel="module:assistant.context"]');
   const instruction = panel.getByLabel('依頼内容', { exact: true });
   for (const name of ['続きを書く', '文章を推敲', '設定を確認', '展開を相談', '読者の反応', '自由に依頼'])
     await expect(panel.getByRole('button', { name, exact: true })).toBeVisible();
@@ -1347,14 +1362,15 @@ test('narrow Desktop keeps the manuscript internally scrollable while shell and 
 
   await expect(toolbar.getByRole('button', { name: '本文へ', exact: true })).toBeInViewport();
   await editor.press('Control+Home');
+  const beforeReference = (await workspaceStorage(page)).raw;
   await toolbar.getByRole('button', { name: '知識を参照', exact: true }).press('Enter');
-  const reference = page.locator('[data-workspace-panel="inspector"]');
+  const reference = page.locator('[data-reference-panel="inspector"]');
   await expect(reference.getByRole('searchbox')).toBeFocused();
-  await page.locator('.st-workspace-layout').evaluate(layout => {
-    layout.scrollLeft = layout.scrollWidth;
-  });
+  await expect(reference).toBeInViewport();
   await reference.getByRole('button', { name: '本文へ戻る', exact: true }).press('Enter');
+  await expect(reference).toHaveCount(0);
   await expect(editor).toBeFocused();
+  expect((await workspaceStorage(page)).raw).toBe(beforeReference);
   await expect
     .poll(() =>
       editor.evaluate(content => {
@@ -1770,31 +1786,24 @@ test('full profile exposes optional lexical search and terminology without chang
   await expect(query).toHaveValue('submerged brass archive');
   await expect(hit.locator('strong')).toHaveText('Scene Two');
 
+  const savedLayout = (await workspaceStorage(page)).raw;
   await openPanelMenu(page);
   const menuSearch = toolbar.getByRole('searchbox', { name: 'パネルを検索' });
   await menuSearch.fill('用語辞典');
   await menuSearch.press('Tab');
   await page.keyboard.press('Enter');
-  const termsPanel = page.locator('[data-workspace-panel="module:search.terms"]');
+  const termsPanel = page.locator('[data-reference-panel="module:search.terms"]');
   await expect(termsPanel).toBeVisible();
-  const selectedResearchTab = page
-    .getByRole('tablist', { name: workspaceLabels.panelTabs })
-    .getByRole('tab', { name: '用語辞典', exact: true });
-  await expect
-    .poll(() =>
-      selectedResearchTab.evaluate(element => {
-        const tab = element.getBoundingClientRect();
-        const parent = element.parentElement?.getBoundingClientRect();
-        if (!parent) return false;
-        return tab.left >= parent.left - 1 && tab.right <= parent.right + 1;
-      }),
-    )
-    .toBe(true);
+  await expect(termsPanel).toBeInViewport({ ratio: 1 });
+  await expect(termsPanel).toBeFocused();
+  expect((await workspaceStorage(page)).raw).toBe(savedLayout);
   await closePanelMenu(page);
   await expect(termsPanel).toContainText('Lantern Harbor');
   await expect(termsPanel).toContainText('Beacon Quay');
   await termsPanel.getByRole('button', { name: '用語「Beacon Quay」の参照先を開く', exact: true }).click();
+  await expect(termsPanel).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Scene Two' })).toBeVisible();
+  expect((await workspaceStorage(page)).raw).toBe(savedLayout);
 
   const outline = page.locator('[data-workspace-panel="outline"]');
   await expect(outline).toBeVisible();

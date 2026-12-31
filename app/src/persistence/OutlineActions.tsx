@@ -12,11 +12,14 @@ interface Props {
   documents: readonly Document[];
   target: Document;
   busy: boolean;
+  canCreate: boolean;
+  onCreate: () => void;
+  onDelete: () => void;
   onClose: () => void;
   onApply: (update: DocumentStructureUpdate) => void;
 }
 
-export function OutlineActions({ documents, target, busy, onClose, onApply }: Props) {
+export function OutlineActions({ documents, target, busy, canCreate, onCreate, onDelete, onClose, onApply }: Props) {
   const dialog = useShownModal();
   const id = useId();
   const [original] = useState(target);
@@ -58,6 +61,7 @@ export function OutlineActions({ documents, target, busy, onClose, onApply }: Pr
     <Modal
       ref={dialog}
       title="文書の名前と位置"
+      description={names.get(original.id)}
       onClose={onClose}
       footer={
         <>
@@ -127,6 +131,32 @@ export function OutlineActions({ documents, target, busy, onClose, onApply }: Pr
         </p>
         {stale ? <p role="alert">構成が変わりました。閉じて対象を選び直してください。</p> : null}
       </form>
+      <div className={library.form}>
+        <Button
+          type="button"
+          tone="outline"
+          size="control"
+          disabled={busy || stale || !canCreate}
+          onClick={() => {
+            dialog.current?.close();
+            onCreate();
+          }}
+        >
+          {target.kind === 'volume' || target.kind === 'chapter' ? '配下に追加' : '同じ階層に追加'}
+        </Button>
+        <Button
+          type="button"
+          tone="dangerOutline"
+          size="control"
+          disabled={busy || stale}
+          onClick={() => {
+            dialog.current?.close();
+            onDelete();
+          }}
+        >
+          文書を削除
+        </Button>
+      </div>
     </Modal>
   );
 }

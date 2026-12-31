@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { coreProposalIdForChangeSet, narrativeReviewState, registeredNarrativeSource } from '@codexia/contracts/narrative-reference';
 import type { AuthorReviewItem, CoreStore } from '@codexia/core';
-import { DRIVE_SYNC_CHANGESET_SOURCE } from '@codexia/persistence-contracts';
 import { z } from 'zod/v4';
 import { httpFailure, isPostgresRevisionId } from './http-support.js';
 import { canReadNativeReceipt, discloseNativeChangeSet, discloseProposalStatus, type ReceiptReader } from './receipt-read.js';
@@ -96,17 +95,12 @@ export function reviewSummary(item: AuthorReviewItem) {
   };
 }
 
-/** A proposal made from external Drive content is read and decided by the Owner only. */
-const isOwnerVisible = (item: AuthorReviewItem, owner: boolean) =>
-  owner || item.kind === 'core-proposal' || item.changeSet.provenance.source !== DRIVE_SYNC_CHANGESET_SOURCE;
-
 export async function reviewReferencePage(
   store: CoreStore,
   projectId: string,
   input: { limit: number; cursor?: z.infer<typeof reviewCursorSchema> },
   privateVisible: boolean,
   actorId: string,
-  owner: boolean,
 ) {
   const subject = createHash('sha256').update(actorId).digest('hex');
   const { cursor } = input;
@@ -114,7 +108,7 @@ export async function reviewReferencePage(
     throw httpFailure(400, 'INVALID_CURSOR', 'Review cursor does not belong to this access scope');
   const page = await store.reviewPage(projectId, input.limit, privateVisible, cursor?.after);
   return {
-    change_sets: page.items.filter(item => isOwnerVisible(item, owner)).map(reviewSummary),
+    change_sets: page.items.map(reviewSummary),
     current: true,
     ...(page.next ? { next_cursor: { projectId, subject, privateVisible, after: page.next } } : {}),
   };
@@ -135,17 +129,15 @@ export async function reviewReferenceDetail(
     privateVisible,
     input.authority === 'core-proposal' ? undefined : coreProposalIdForChangeSet(input.id),
   );
-  const matches = items
-    .filter(item => isOwnerVisible(item, owner))
-    .filter(
-      // An incomplete record cannot establish its original source identity, but the deterministic Core ID
-      // still locates the candidate for the existing payload-unavailable response.
-      item =>
-        item.kind !== 'core-proposal' ||
-        item.id === input.id ||
-        item.status.payloadComplete === false ||
-        reviewSummary(item).change_set_id === input.id,
-    );
+  const matches = items.filter(
+    // An incomplete record cannot establish its original source identity, but the deterministic Core ID
+    // still locates the candidate for the existing payload-unavailable response.
+    item =>
+      item.kind !== 'core-proposal' ||
+      item.id === input.id ||
+      item.status.payloadComplete === false ||
+      reviewSummary(item).change_set_id === input.id,
+  );
   if (matches.length > 1) throw httpFailure(409, 'AMBIGUOUS_REVIEW_REFERENCE', 'Specify the reference_kind of the ChangeSet');
   const item = matches[0];
   if (!item) throw httpFailure(404, 'NOT_FOUND', 'ChangeSet not found');

@@ -5,9 +5,9 @@ flowchart TD
     GUARD -->|いいえ| BLOCK["元の原稿に留まり理由を表示"]
     OPEN_DOC -->|認可OK| WRITE["WRT-01本文"]
     OPEN_DOC -->|対象が消失| TREE
-    TREE -->|作成| CREATE["親/種類/名前と冪等ID"]
-    TREE -->|改名/移動/並替| CHANGE["expectedVersionと循環検査"]
-    TREE -->|削除| CONFIRM["対象と履歴保持を確認"]
+    TREE -->|対象行の追加・作品直下の追加| CREATE["追加先を明示 / 末尾 / 種類・名前と冪等ID"]
+    TREE -->|対象行の改名/移動/並替| CHANGE["expectedVersionと循環検査"]
+    TREE -->|対象行の削除| CONFIRM["対象と履歴保持を確認"]
     CONFIRM --> CHANGE
     CREATE --> RESULT{"DB receiptと階層は一致?"}
     CHANGE --> RESULT

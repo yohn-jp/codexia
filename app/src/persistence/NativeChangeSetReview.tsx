@@ -187,6 +187,28 @@ export function NativeChangeSetReview({
 
   const current = detail?.changeSet;
   const firstOperation = current?.operations[0];
+  const reason = current?.provenance.details.reason;
+  const groups = [
+    { key: 'pending', label: '未確認', items: changeSets?.filter(item => item.status === 'proposed') ?? [] },
+    { key: 'approved', label: '承認済み・適用待ち', items: changeSets?.filter(item => item.status === 'approved') ?? [] },
+    { key: 'history', label: '履歴', items: changeSets?.filter(item => item.status === 'applied' || item.status === 'rejected') ?? [] },
+  ];
+  const feedbackNotice = (
+    <>
+      <div role="status" aria-label="提案の操作結果" aria-atomic="true">
+        {confirmedFeedback ? (
+          <StatusMessage frame="notice" tone="success">
+            {feedback}
+          </StatusMessage>
+        ) : null}
+      </div>
+      {Boolean(feedback) && !confirmedFeedback && (
+        <StatusMessage frame="notice" role="alert" tone="error">
+          {feedback}
+        </StatusMessage>
+      )}
+    </>
+  );
   return (
     <section className={styles.root} aria-labelledby={`${uniqueElementId}-native-review-title`}>
       <header className={styles.masthead}>
@@ -214,147 +236,140 @@ export function NativeChangeSetReview({
           </span>
         )}
       </div>
-      <div role="status" aria-label="提案の操作結果" aria-atomic="true">
-        {confirmedFeedback ? (
-          <StatusMessage frame="notice" tone="success">
-            {feedback}
-          </StatusMessage>
-        ) : null}
-      </div>
-      {Boolean(feedback) && !confirmedFeedback && (
-        <StatusMessage frame="notice" role="alert" tone="error">
-          {feedback}
-        </StatusMessage>
-      )}
-      {Boolean(canWrite) && principal?.role === 'owner' && projectId.length > 0 && (
-        <ProjectAuditPanel
-          projectId={projectId}
-          documentNames={documentNames}
-          navigationDisabled={busy}
-          labelOperation={operationTypeLabel}
-          onOpenChangeSet={id => load(id)}
-          {...(onOpenDocument ? { onOpenDocument } : {})}
-        />
-      )}
-      {Boolean(hasMore) && (
-        <div>
-          <p className={styles.coreNote}>さらに古い提案と過去の記録があります。表示中の件数は全件ではありません。</p>
-          <Button tone="outline" size="control" type="button" disabled={busy} onClick={() => load(undefined, true)}>
-            さらに読み込む
-          </Button>
-        </div>
-      )}
-      {Boolean(truncated) && <p className={styles.coreNote}>直近の提案だけを表示しています。これより古い提案はこの一覧に含まれません。</p>}
-      {coreReviews.length > 0 && (
-        <section className={styles.coreFeed} aria-label="Core提案の承認と適用状況">
-          <div className={styles.queueHeading}>
-            <h3 className={styles.queueTitle}>過去の提案記録</h3>
-            <span className={styles.queueCount}>{coreReviews.length}件</span>
-          </div>
-          <p className={styles.coreFeedIntro}>以前の方式で保存した提案の状態と適用receiptです。閲覧のみで、承認や適用はできません。</p>
-          {unresolvedCoreCount > 0 && (
-            <p className={styles.coreNote} role="status">
-              未完了の記録が{unresolvedCoreCount}
-              件あります。未適用の変更内容を確認し、必要なものは通常の編集か新しい提案で出し直して、改めて承認してください。
-            </p>
+      {(!current || !changeSets?.length) && feedbackNotice}
+      <div className={styles.layout}>
+        <aside className={styles.queue} aria-label="一括適用の提案一覧">
+          {changeSets !== null &&
+            groups.map(group => (
+              <section key={group.key} aria-labelledby={`${uniqueElementId}-${group.key}`} className={styles.queueGroup}>
+                <div className={styles.queueHeading}>
+                  <h3 id={`${uniqueElementId}-${group.key}`} className={styles.queueTitle}>
+                    {group.label}
+                  </h3>
+                  <span className={styles.queueCount}>{group.items.length}件</span>
+                </div>
+                <ul className={`native-changeset-list ${styles.changesetList}`}>
+                  {group.items.map(item => {
+                    const operation = item.operations[0];
+                    const headline = operation ? [...new Set(item.operations.map(operationLabel))].join(' / ') : '内容を確認できません';
+                    const target = operation
+                      ? [...new Set(item.operations.map(operationTarget))].join(' / ')
+                      : '提案payloadを確認してください';
+                    return (
+                      <li key={item.id} className={styles.changesetItem}>
+                        <Button
+                          tone="outline"
+                          size="control"
+                          type="button"
+                          className={`native-changeset-select ${styles.changesetSelect}`}
+                          data-ux-control="REV-01.A"
+                          data-status={item.status}
+                          aria-pressed={selectedId === item.id}
+                          onClick={() => void inspect(item.id)}
+                          disabled={busy}
+                        >
+                          <span className={styles.rowMeta}>
+                            <span className={styles.reviewState({ status: item.status })}>{statusLabel(item.status)}</span>
+                          </span>
+                          <strong className={styles.selectHeadline}>{headline}</strong>
+                          <span className={styles.rowTarget}>{target}</span>
+                          <small className={styles.selectSmall}>
+                            <span className={styles.rowTarget}>{changeActor(item)}</span>
+                            <span>{item.operations.length}件の変更</span>
+                          </small>
+                          <span className={styles.idToken} aria-hidden="true">
+                            {item.id}
+                          </span>
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          {changeSets?.length === 0 && reviewSnapshot.matches('idle') && (
+            <h3 className={styles.queueTitle}>一括適用の提案はありません。</h3>
           )}
-          <ul className={styles.coreList}>
-            {coreReviews.map(item => {
-              const operationCount = item.status.proposal.operations.length;
-              const title = item.status.proposal.operations[0]?.message ?? '元の変更内容は残っていません';
-              return (
-                <li key={item.id}>
-                  <article className={`proposal-card ${styles.coreCard}`}>
-                    <header className={styles.coreMeta}>
-                      <strong className={styles.coreTitle}>{title}</strong>
-                      <span className={styles.metaLabel}>{coreProposalStateLabel(item.state)}</span>
-                    </header>
-                    <p className={styles.coreNote}>
-                      {item.status.proposal.source} · {operationCount}件の操作 · {item.receipts.length}件の適用receipt
-                      {item.status.createdBy !== undefined &&
-                        ` · 提案主体ID: ${item.status.createdBy.subject}${item.status.createdBy.clientId ? `（クライアント: ${item.status.createdBy.clientId}）` : ''}`}
-                    </p>
-                    {item.status.payloadComplete === false && (
-                      <p className={styles.coreNote} role="status">
-                        承認済みの操作だけが残っています。元の提案内容は完全ではありません。
-                      </p>
-                    )}
-                    {item.state !== 'applied' && <UnappliedOperations status={item.status} />}
-                    <details>
-                      <summary>保存済みの承認状態とreceipt</summary>
-                      <ReviewText label="Core提案の承認状態とreceipt" variant="core">
-                        {JSON.stringify(
-                          {
-                            proposalId: item.id,
-                            approvedOperationIds: item.status.approvedOperationIds,
-                            appliedOperationIds: item.status.appliedOperationIds,
-                            receipts: item.receipts,
-                            payloadComplete: item.status.payloadComplete ?? true,
-                          },
-                          null,
-                          2,
-                        )}
-                      </ReviewText>
-                    </details>
-                  </article>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-      {changeSets?.length === 0 && reviewSnapshot.matches('idle') && (
-        <div className={styles.emptyState}>
-          <span aria-hidden="true" className={styles.emptyMark}>
-            —
-          </span>
-          <h3 className={styles.emptyTitle}>一括適用の提案はありません。</h3>
-          <p className={styles.emptyText}>承認待ちや適用済みの変更が届くと、ここに表示されます。</p>
-        </div>
-      )}
-      {changeSets !== null && changeSets.length > 0 && (
-        <div className={styles.layout}>
-          <aside className={styles.queue} aria-label="一括適用の提案一覧">
-            <div className={styles.queueHeading}>
-              <h3 className={styles.queueTitle}>提案一覧</h3>
-              <span className={styles.queueCount}>{changeSets.length}件</span>
+          {Boolean(canWrite) && principal?.role === 'owner' && projectId.length > 0 && (
+            <ProjectAuditPanel
+              projectId={projectId}
+              documentNames={documentNames}
+              navigationDisabled={busy}
+              labelOperation={operationTypeLabel}
+              onOpenChangeSet={id => load(id)}
+              {...(onOpenDocument ? { onOpenDocument } : {})}
+            />
+          )}
+          {Boolean(hasMore) && (
+            <div>
+              <p className={styles.coreNote}>さらに古い提案と過去の記録があります。表示中の件数は全件ではありません。</p>
+              <Button tone="outline" size="control" type="button" disabled={busy} onClick={() => load(undefined, true)}>
+                さらに読み込む
+              </Button>
             </div>
-            <ul className={`native-changeset-list ${styles.changesetList}`}>
-              {changeSets.map(item => {
-                const operation = item.operations[0];
-                const headline = operation ? [...new Set(item.operations.map(operationLabel))].join(' / ') : '内容を確認できません';
-                const target = operation ? [...new Set(item.operations.map(operationTarget))].join(' / ') : '提案payloadを確認してください';
-                return (
-                  <li key={item.id} className={styles.changesetItem}>
-                    <Button
-                      tone="outline"
-                      size="control"
-                      type="button"
-                      className={`native-changeset-select ${styles.changesetSelect}`}
-                      data-ux-control="REV-01.A"
-                      data-status={item.status}
-                      aria-pressed={selectedId === item.id}
-                      onClick={() => void inspect(item.id)}
-                      disabled={busy}
-                    >
-                      <span className={styles.rowMeta}>
-                        <span className={styles.reviewState({ status: item.status })}>{statusLabel(item.status)}</span>
-                      </span>
-                      <strong className={styles.selectHeadline}>{headline}</strong>
-                      <span className={styles.rowTarget}>{target}</span>
-                      <small className={styles.selectSmall}>
-                        <span className={styles.rowTarget}>{changeActor(item)}</span>
-                        <span>{item.operations.length}件の変更</span>
-                      </small>
-                      <span className={styles.idToken} aria-hidden="true">
-                        {item.id}
-                      </span>
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          </aside>
+          )}
+          {Boolean(truncated) && (
+            <p className={styles.coreNote}>直近の提案だけを表示しています。これより古い提案はこの一覧に含まれません。</p>
+          )}
+          {coreReviews.length > 0 && (
+            <details className={styles.coreFeed}>
+              <summary className={styles.summary()}>
+                過去の提案記録（{coreReviews.length}件・未完了{unresolvedCoreCount}件）
+              </summary>
+              <p className={styles.coreFeedIntro}>以前の方式で保存した提案の状態と適用receiptです。閲覧のみで、承認や適用はできません。</p>
+              {unresolvedCoreCount > 0 && (
+                <p className={styles.coreNote} role="status">
+                  未完了の記録が{unresolvedCoreCount}
+                  件あります。未適用の変更内容を確認し、必要なものは通常の編集か新しい提案で出し直して、改めて承認してください。
+                </p>
+              )}
+              <ul className={styles.coreList}>
+                {coreReviews.map(item => {
+                  const operationCount = item.status.proposal.operations.length;
+                  const title = item.status.proposal.operations[0]?.message ?? '元の変更内容は残っていません';
+                  return (
+                    <li key={item.id}>
+                      <article className={`proposal-card ${styles.coreCard}`}>
+                        <header className={styles.coreMeta}>
+                          <strong className={styles.coreTitle}>{title}</strong>
+                          <span className={styles.metaLabel}>{coreProposalStateLabel(item.state)}</span>
+                        </header>
+                        <p className={styles.coreNote}>
+                          {item.status.proposal.source} · {operationCount}件の操作 · {item.receipts.length}件の適用receipt
+                          {item.status.createdBy !== undefined &&
+                            ` · 提案主体ID: ${item.status.createdBy.subject}${item.status.createdBy.clientId ? `（クライアント: ${item.status.createdBy.clientId}）` : ''}`}
+                        </p>
+                        {item.status.payloadComplete === false && (
+                          <p className={styles.coreNote} role="status">
+                            承認済みの操作だけが残っています。元の提案内容は完全ではありません。
+                          </p>
+                        )}
+                        {item.state !== 'applied' && <UnappliedOperations status={item.status} />}
+                        <details>
+                          <summary>保存済みの承認状態とreceipt</summary>
+                          <ReviewText label="Core提案の承認状態とreceipt" variant="core">
+                            {JSON.stringify(
+                              {
+                                proposalId: item.id,
+                                approvedOperationIds: item.status.approvedOperationIds,
+                                appliedOperationIds: item.status.appliedOperationIds,
+                                receipts: item.receipts,
+                                payloadComplete: item.status.payloadComplete ?? true,
+                              },
+                              null,
+                              2,
+                            )}
+                          </ReviewText>
+                        </details>
+                      </article>
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
+          )}
+        </aside>
+        {changeSets !== null && changeSets.length > 0 && (
           <div className={styles.detail}>
             {!current ? (
               loading ? (
@@ -385,53 +400,25 @@ export function NativeChangeSetReview({
                     </time>
                   </div>
                 </header>
-                <section className={`native-review-facts ${styles.facts}`} aria-label="変更操作の記録">
-                  <p className={styles.factItem}>
-                    <span className={styles.factLabel}>{current.provenance.details.mode === 'coauthor' ? '実行主体' : '提案作成主体'}</span>
-                    <strong className={styles.factValue}>{changeActor(current)}</strong>
-                  </p>
-                  {current.provenance.details.mode !== 'coauthor' && current.approvedBy !== null && (
-                    <p className={styles.factItem}>
-                      <span className={styles.factLabel}>承認主体</span>
-                      <strong className={styles.factValue}>{current.approvedBy}</strong>
-                    </p>
+                <div className={current.status === 'proposed' || current.status === 'approved' || feedback ? styles.decision : undefined}>
+                  {feedbackNotice}
+                  {(current.status === 'proposed' || current.status === 'approved') && (
+                    <ChangeSetDecision
+                      status={current.status}
+                      canWrite={canWrite}
+                      busy={busy}
+                      needsRefresh={needsRefresh}
+                      onAction={action => void updateAfterAction(current.id, action)}
+                    />
                   )}
-                  {current.appliedAt !== null && (
-                    <p className={styles.factItem}>
-                      <span className={styles.factLabel}>適用日時</span>
-                      <strong className={styles.factValue}>{formatDateTime(current.appliedAt)}</strong>
-                    </p>
-                  )}
-                  <p className={styles.factItem}>
-                    <span className={styles.factLabel}>変更記録の版</span>
-                    <strong className={styles.factValue}>{current.version}</strong>
+                </div>
+                <section className={styles.changes} aria-label="提案理由と作成主体">
+                  <p className={styles.coreNote}>
+                    {changeActor(current)} · {sourceLabel(current.provenance.source)}
                   </p>
-                  {current.provenance.details.mode === 'coauthor' && (
-                    <>
-                      <p className={styles.factItem}>
-                        <span className={styles.factLabel}>操作モード</span>
-                        <strong className={styles.factValue}>共同執筆モード（個別承認なし）</strong>
-                      </p>
-                      <p className={styles.factItem}>
-                        <span className={styles.factLabel}>作品の版（変更前 → 変更後）</span>
-                        <strong className={styles.factValue}>
-                          {sourceProjectVersion(current)} →{' '}
-                          {typeof current.provenance.details.appliedProjectVersion === 'number'
-                            ? current.provenance.details.appliedProjectVersion
-                            : '記録なし'}
-                        </strong>
-                      </p>
-                    </>
-                  )}
-                  <p className={styles.factItem}>
-                    <span className={styles.factLabel}>提案元</span>
-                    <strong className={styles.factValue}>{sourceLabel(current.provenance.source)}</strong>
-                  </p>
-                  <p className={styles.factItem}>
-                    <span className={styles.factLabel}>適用先</span>
-                    <strong className={styles.factValue}>この作品</strong>
-                  </p>
+                  <p className={styles.target}>{typeof reason === 'string' && reason ? reason : '提案理由の記録はありません。'}</p>
                 </section>
+
                 <section className={styles.changes} aria-labelledby={`${uniqueElementId}-native-review-changes-title`}>
                   <div className={styles.sectionHeading}>
                     <h4 className={styles.sectionTitle} id={`${uniqueElementId}-native-review-changes-title`}>
@@ -472,10 +459,6 @@ export function NativeChangeSetReview({
                             <strong>{mergePlanName(operation.command.plan, 'target')}</strong> (<code>{operation.command.targetId}</code>)
                           </p>
                           <p className={styles.mergeText}>
-                            Preview snapshot: <code>{operation.command.projectVersion}</code> · Digest:{' '}
-                            <code>{operation.command.previewDigest}</code>
-                          </p>
-                          <p className={styles.mergeText}>
                             実際の書き込み対象: 別名 {mergeWriteCount(current, 'knowledge_alias')} 件 · 関係{' '}
                             {mergeWriteCount(current, 'knowledge_relation')} 件 · 根拠リンク {mergeWriteCount(current, 'mention_link')} 件 ·
                             命題 {mergeWriteCount(current, 'assertion')} 件
@@ -494,6 +477,10 @@ export function NativeChangeSetReview({
                           )}
                           <details className={styles.mergeDetails}>
                             <summary className={styles.summary()}>統合計画と対象リソースを確認</summary>
+                            <p className={styles.mergeText}>
+                              Preview snapshot: <code>{operation.command.projectVersion}</code> · Digest:{' '}
+                              <code>{operation.command.previewDigest}</code>
+                            </p>
                             <ReviewText label="知識統合計画">{JSON.stringify(operation.command.plan, null, 2)}</ReviewText>
                           </details>
                         </section>
@@ -541,7 +528,56 @@ export function NativeChangeSetReview({
                   ))}
                 </section>
                 <details className={styles.technicalDetails}>
-                  <summary className={styles.summary()}>read set・write set・作成元を確認</summary>
+                  <summary className={styles.summary()}>操作の記録・技術詳細</summary>
+                  <section className={`native-review-facts ${styles.facts}`} aria-label="変更操作の記録">
+                    <p className={styles.factItem}>
+                      <span className={styles.factLabel}>
+                        {current.provenance.details.mode === 'coauthor' ? '実行主体' : '提案作成主体'}
+                      </span>
+                      <strong className={styles.factValue}>{changeActor(current)}</strong>
+                    </p>
+                    {current.provenance.details.mode !== 'coauthor' && current.approvedBy !== null && (
+                      <p className={styles.factItem}>
+                        <span className={styles.factLabel}>承認主体</span>
+                        <strong className={styles.factValue}>{current.approvedBy}</strong>
+                      </p>
+                    )}
+                    {current.appliedAt !== null && (
+                      <p className={styles.factItem}>
+                        <span className={styles.factLabel}>適用日時</span>
+                        <strong className={styles.factValue}>{formatDateTime(current.appliedAt)}</strong>
+                      </p>
+                    )}
+                    <p className={styles.factItem}>
+                      <span className={styles.factLabel}>変更記録の版</span>
+                      <strong className={styles.factValue}>{current.version}</strong>
+                    </p>
+                    {current.provenance.details.mode === 'coauthor' && (
+                      <>
+                        <p className={styles.factItem}>
+                          <span className={styles.factLabel}>操作モード</span>
+                          <strong className={styles.factValue}>共同執筆モード（個別承認なし）</strong>
+                        </p>
+                        <p className={styles.factItem}>
+                          <span className={styles.factLabel}>作品の版（変更前 → 変更後）</span>
+                          <strong className={styles.factValue}>
+                            {sourceProjectVersion(current)} →{' '}
+                            {typeof current.provenance.details.appliedProjectVersion === 'number'
+                              ? current.provenance.details.appliedProjectVersion
+                              : '記録なし'}
+                          </strong>
+                        </p>
+                      </>
+                    )}
+                    <p className={styles.factItem}>
+                      <span className={styles.factLabel}>提案元</span>
+                      <strong className={styles.factValue}>{sourceLabel(current.provenance.source)}</strong>
+                    </p>
+                    <p className={styles.factItem}>
+                      <span className={styles.factLabel}>適用先</span>
+                      <strong className={styles.factValue}>この作品</strong>
+                    </p>
+                  </section>
                   <div className={styles.technicalGrid}>
                     <section className={styles.technicalCell}>
                       <h4 className={styles.technicalTitle}>読み取り前提</h4>
@@ -588,7 +624,10 @@ export function NativeChangeSetReview({
                       <span className={styles.sectionCount}>{detail.receipt.replayed ? '再確認' : '適用結果'}</span>
                     </div>
                     <p className={styles.receiptText}>正本への適用結果をサーバーのreceiptで確認しました。</p>
-                    <ReviewText label="receiptの詳細JSON">{JSON.stringify(detail.receipt, null, 2)}</ReviewText>
+                    <details>
+                      <summary className={styles.summary()}>receiptの詳細</summary>
+                      <ReviewText label="receiptの詳細JSON">{JSON.stringify(detail.receipt, null, 2)}</ReviewText>
+                    </details>
                   </section>
                 )}
                 {current.status === 'applied' && !detail?.receipt && (
@@ -596,18 +635,11 @@ export function NativeChangeSetReview({
                     適用済みの状態を確認しましたが、receiptを取得できませんでした。最新状態を再確認してください。
                   </p>
                 )}
-                <ChangeSetDecision
-                  status={current.status}
-                  canWrite={canWrite}
-                  busy={busy}
-                  needsRefresh={needsRefresh}
-                  onAction={action => void updateAfterAction(current.id, action)}
-                />
               </article>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </section>
   );
 }

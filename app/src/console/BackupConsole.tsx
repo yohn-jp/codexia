@@ -11,6 +11,7 @@ import {
   type BackupHref,
   BackupRefresh,
   backupQuery,
+  backupRecoveryStateLabel,
   backupStateLabel,
   backupTime,
   backupValue,
@@ -207,16 +208,7 @@ function BackupRecovery({ onReauthenticate }: { onReauthenticate: () => void }) 
       {read.state === 'ready' && (
         <BackupDetails
           items={[
-            [
-              '復元試験',
-              read.value.recovery.status === 'DRILL_PASSED'
-                ? '最新の保全点で合格'
-                : read.value.recovery.status === 'stale'
-                  ? '以前の保全点の記録。最新の保全点は未確認'
-                  : read.value.recovery.status === 'partial'
-                    ? '確認が一部未完了'
-                    : '未確認',
-            ],
+            ['復元試験', backupRecoveryStateLabel(read.value.recovery.status)],
             [
               '最新の遠隔保全',
               read.value.recovery.lastVerifiedOffVmBackup === 'unknown'

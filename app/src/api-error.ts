@@ -9,6 +9,13 @@ export class ApiError extends Error {
   }
 }
 
+/** Shared presentation of request failures; feature-specific conflicts belong to their callers. */
+export function requestErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 401 && error.code === 'UNAUTHORIZED')
+    return 'セッションの有効期限が切れました。もう一度ログインしてください。';
+  return error instanceof Error ? error.message : '処理に失敗しました。';
+}
+
 /** The only status the server uses for a stale version or revision on authoring writes. */
 export function isVersionConflict(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'status' in error && error.status === 409);
