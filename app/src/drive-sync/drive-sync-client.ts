@@ -2,7 +2,6 @@ import * as generated from '../generated/http/client';
 import type * as wire from '../generated/http/schemas';
 
 export type DriveConnection = wire.DriveSyncConnectionResponse;
-export type DriveAuthorization = wire.DriveSyncAuthorizationResponse;
 export type DriveWork = wire.DriveSyncWorkResponse;
 export type DriveLink = NonNullable<DriveWork['link']>;
 export type DriveFileView = DriveLink['files'][number];
@@ -18,11 +17,6 @@ const noContent = () => ({ ...request(), responseMode: 'no-content' as const });
 
 /** Owner-only Google Docs publication operations, generated from the TypeSpec HTTP contract. */
 export const driveSyncApi = {
-  connection: (signal?: AbortSignal) => generated.driveSyncConnectionGet(request(signal)),
-  startAuthorization: (body: wire.DriveSyncAuthorizationRequest) => generated.driveSyncDevicePost(body, request()),
-  pollAuthorization: (flowId: string, signal?: AbortSignal) => generated.driveSyncDevicePollPost(flowId, request(signal)),
-  cancelAuthorization: (flowId: string) => generated.driveSyncDeviceDelete(flowId, noContent()),
-  disconnect: () => generated.driveSyncConnectionDelete(noContent()),
   works: (signal?: AbortSignal) => generated.driveSyncWorksGet(request(signal)),
   work: (projectId: string, signal?: AbortSignal) => generated.driveSyncWorkGet(projectId, request(signal)),
   link: (projectId: string) => generated.driveSyncWorkPost(projectId, request()),

@@ -9,6 +9,8 @@ flowchart TD
     MEMBERS --> HOME
     HOME -->|連携ID| IDENTITY["CON-20/21"]
     HOME -->|アプリのアクセス| IDENTITY
+    HOME -->|原稿の外部公開| DRIVE["CON-23 Google接続・再認可・切断"]
+    DRIVE --> HOME
     HOME -->|バックアップ| BACKUPS["CON-30"]
     BACKUPS --> HOME
     HOME -->|元の作品| AUTHOR["元の執筆画面"]

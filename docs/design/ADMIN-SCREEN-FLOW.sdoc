@@ -24,6 +24,7 @@ VM、リリース、Cloudflare の運用は独立した運用プレーンが担�
 原稿Shellの認証・セキュリティダイアログからも本人向け操作へ進める。
 所有者によるOIDC設定の登録、検証、有効化は採用目標である。[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, 所有者OIDC契約]
 
+全作品共通のGoogleアカウント接続・再認可・切断とOAuth準備案内には `/console/drive-sync` を使う。作品単位の同期設定と状態はマイライブラリの作品導線で管理する。
 バックアップ先の指定、接続検証、実行履歴の参照には `/console/backups` を使う。
 実 S3 保管と独立復旧の受入は運用環境ごとに確認する。
 特権 VM 操作と本番復元は運用プレーンが担う。[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップコンソール契約]
@@ -143,12 +144,12 @@ STATEMENT: >>>
 | `/console/security` | Passkey一覧、追加・名称変更・削除、セッション一覧と終了、再認証 | owner session。危険な操作にはfresh reauthenticationが必要 |
 | `/console/identity` | OIDCの登録・検証・有効化、OAuthクライアント・同意の参照／許可された取消し、MCPクライアントの許可と作品割当 | owner sessionと操作ごとの認可 |
 | `/console/members` | 追加利用者と未使用の招待の一覧、招待、作品権限の変更、停止・再開・セッション失効 | owner session。変更にはfresh reauthenticationが必要 |
+| `/console/drive-sync` | 全作品共通のGoogleアカウント接続、OAuth準備案内 | owner session。接続・切断はfresh reauthenticationが必要 |
 | `/console/backups` | 保存先・認証・設定の状態、最新の実行と定期実行、手動ジョブ要求、設定変更と復元試験の入口 | owner session。操作ごとにfresh reauthenticationが必要 |
 | `/console/backups/destination` | 管理画面上の案内付きモーダルを開く。保存先の選択、接続、運用設定、write-only資格の入力と設定案の保存 | owner sessionと検証済み／active revision |
 | `/console/backups/verification` | 同じモーダルの確認と有効化の段階を開く。draftの接続probeと適用結果の照合 | owner session。202は要求の受付を示す |
 | `/console/backups/history` | 各実行、遠隔保全receipt、復旧演習結果への導線 | owner session。復元ボタンは提供しない |
 | `/console/backups/recovery` | 隔離復元の証拠と保護された運用復旧手順の表示 | owner session。実本番の復元はOPERATORだけが行う |
-| `/console`内のGoogle Drive接続 | Googleアカウントの接続・切断と接続状態。作品ごとの公開操作は作品の同期管理画面が持つ | owner session。接続はfresh reauthenticationが必要 |
 | `/oauth/consent` | OAuthの同意。管理コンソールから**独立**した認可画面 | 既存のBetter Auth/OAuthプロトコル |
 
 静的UIは既存の**Cloudflare Workers Static Assets**で提供し、`/console/*` は同一のWeb UIのルートとして管理する。登録状態、初期キー検証、owner確定、Passkey ceremonyはCloudflare Workersでなく、Cloudflare Tunnel経由の**VM上のFastify + Better Auth / `codexia_auth`**が権威を持つ。**セットアップキーはインフラ権限でも通常のAPI bearerでもない**。Cloudflare AccessはUI入口の保護策として別途承認・検証し、owner権限の根拠としない。
@@ -199,9 +200,9 @@ TITLE: 管理トップと日常的な設定変更のUX
 [TEXT]
 MID: b906562ae529a6c67dda2e42243d2f90
 STATEMENT: >>>
-`/console` は初回登録を終えたownerだけのホームであり、**セキュリティ**（Passkey・セッション）、**利用者**（招待・作品権限・停止）、**連携ID**（OIDC）、**アプリのアクセス**（OAuthクライアント・同意）、**バックアップ**（S3保管先・検証・保全履歴）の五つの操作群を区別する。旧Mobile React設定の再利用は要求しない。iOS NativeはSwiftUI独立UIと同じAPI契約を使用し、別の認証DB・権限正本を作らない。危険操作は対象を明示して確認、fresh reauthentication、サーバー書込結果、再取得の順とする。失敗後も最後の本人認証手段を維持する。
+`/console` は初回登録を終えたownerだけのホームであり、**セキュリティ**（Passkey・セッション）、**利用者**（招待・作品権限・停止）、**連携ID**（OIDC）、**アプリのアクセス**（OAuthクライアント・同意）、**原稿の外部公開**（Googleアカウント接続）、**バックアップ**（S3保管先・検証・保全履歴）の六つの操作群を区別する。旧Mobile React設定の再利用は要求しない。iOS NativeはSwiftUI独立UIと同じAPI契約を使用し、別の認証DB・権限正本を作らない。危険操作は対象を明示して確認、fresh reauthentication、サーバー書込結果、再取得の順とする。失敗後も最後の本人認証手段を維持する。
 
-管理トップは本人認証の確認結果を示し、五つの操作群ごとに導線と準備状況を一つずつ表示する。「連携ID」と「アプリのアクセス」はどちらも`/console/identity`へ進む。準備状況は各管理画面が使う既存の読取りだけから導出し、次の内容に限る。管理トップのための集約APIやダッシュボードは設けない。取得できない項目は未設定や0件とせず、確認できないことを示す。一つの読取りの失敗は、他の項目と導線に影響させない。
+管理トップは本人認証の確認結果を示し、六つの操作群ごとに導線と準備状況を一つずつ表示する。「連携ID」と「アプリのアクセス」はどちらも`/console/identity`へ進む。準備状況は各管理画面が使う既存の読取りだけから導出し、次の内容に限る。管理トップのための集約APIやダッシュボードは設けない。取得できない項目は未設定や0件とせず、確認できないことを示す。一つの読取りの失敗は、他の項目と導線に影響させない。
 
 | 操作群 | 準備状況 |
 | --- | --- |
@@ -209,6 +210,7 @@ STATEMENT: >>>
 | 利用者 | 登録済みの人数、停止中の人数、未使用の招待の件数 |
 | 連携ID | 外部IdPの設定状態。運用者設定だけの場合は連携が未確認であることを区別する |
 | アプリのアクセス | 保存済みOAuth同意の件数 |
+| 原稿の外部公開 | Googleアカウントの接続状態 |
 | バックアップ | 保存先が有効か、稼働状態を確認できるか |
 
 `/console/members` は登録済みの利用者と未使用の招待を分けて示し、主操作は「利用者を招待」とする。所有者は現在のセッションの表示名とメールアドレスで区別して示し、停止や招待の対象にしない。issuerとsubjectは利用者ごとの詳細に収める。招待には管理画面で有効化したIdPが必要で、ない場合は理由と`/console/identity`への導線を示し、状態の読取りに失敗した場合は無効と断定しない。利用者、作品一覧、IdP状態の読取りは個別に扱い、作品一覧を取得できない場合も停止とセッション失効は利用でき、権限の変更だけを止める。

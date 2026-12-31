@@ -7,12 +7,6 @@ export const FILE_STATE_LABELS: Record<DriveFileState, string> = {
   failed: '同期に失敗',
 };
 
-export const CONNECTION_STATE_LABELS: Record<DriveConnection['state'], string> = {
-  disconnected: '未接続',
-  active: '接続中',
-  reauth_required: '再認可が必要',
-};
-
 /** The one state shown for a whole work, most urgent first. */
 export function workStateLabel(connection: DriveConnection, link: DriveLink | undefined): string {
   if (!link) return '未設定';
