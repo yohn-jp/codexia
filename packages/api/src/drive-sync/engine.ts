@@ -519,10 +519,10 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       remote.sha256 !== head.sha256 ||
       after.file.version !== result.file.version
     ) {
-      // Another writer or change got in: the common base does not move.
-      await store.saveUpload(row, null);
+      // Another writer or change got in: persist the stop before releasing the upload; the common base does not move.
       await store.markAttention(row, 'unexplained', null, null);
       await store.record(row.projectId, row.documentId, 'drive', 'unexplained', head.id, DRIVE_SYNC_ACTOR);
+      await store.saveUpload(row, null);
       const current = await store.file(row.projectId, row.documentId);
       if (current) await observe(client, work, current, after.file);
       return;
