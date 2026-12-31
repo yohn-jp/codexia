@@ -6,7 +6,7 @@ import { createDriveSyncEngine } from './drive-sync/engine.js';
 import type { DriveSyncStore, FileRow, PublishedFile, WorkRow } from './drive-sync/store.js';
 
 /** One linked work with one manuscript, against an in-memory Drive. */
-function harness(markdown: string, options: { keepsOtherTabs?: boolean } = {}) {
+function harness(markdown: string, options: { keepsOtherTabs?: boolean; folderOwner?: string } = {}) {
   const work: WorkRow = {
     projectId: 'project',
     folderId: 'folder',
@@ -18,6 +18,7 @@ function harness(markdown: string, options: { keepsOtherTabs?: boolean } = {}) {
   };
   let saved: PublishedFile | undefined;
   let succeeded: boolean | undefined;
+  let savedFolder: string | undefined;
   const files = new Map<string, DriveFile & { body: string }>();
   const writes: string[] = [];
   const file = (id: string, name: string, appProperties: Record<string, string> = {}) => ({
@@ -31,9 +32,12 @@ function harness(markdown: string, options: { keepsOtherTabs?: boolean } = {}) {
     body: '\n',
   });
   const client: DriveClient = {
-    createFolder: async name => file('folder', name),
+    createFolder: async name => file('managed-folder', name),
     findFiles: async () => [],
-    getFile: async () => file('folder', 'Codexia'),
+    getFile: async () => ({
+      ...file('folder', 'Codexia', { codexiaProjectId: options.folderOwner ?? 'project' }),
+      mimeType: 'application/vnd.google-apps.folder',
+    }),
     listFolder: async () => [...files.values()],
     createDocument: async input => {
       const created = { ...file(`doc-${files.size + 1}`, input.name, input.appProperties), mimeType: documentMimeType };
@@ -68,22 +72,26 @@ function harness(markdown: string, options: { keepsOtherTabs?: boolean } = {}) {
   const store = {
     exclusively: (task: () => Promise<void>) => task(),
     publicationAdmission: () => (send: () => Promise<Response>) => send(),
+    saveFolder: async (_generation: string, _work: WorkRow, folderId: string) => {
+      savedFolder = folderId;
+      return true;
+    },
     connection: async () => ({ credential: {}, status: 'active', retryAt: null, lastError: null, generation: '1' }),
     works: async () => [work],
     work: async () => work,
     files: async () => rows(),
-    saveFile: async (_generation: string, _projectId: string, next: PublishedFile) => {
+    saveFile: async (_generation: string, _work: WorkRow, next: PublishedFile) => {
       saved = next;
       return true;
     },
-    markChecked: async (_generation: string, _projectId: string, value: boolean) => {
+    markChecked: async (_generation: string, _work: WorkRow, value: boolean) => {
       succeeded = value;
       return true;
     },
   } as unknown as DriveSyncStore;
-  const persistence = { read: async () => ({ markdown }) } as unknown as Persistence;
+  const persistence = { read: async () => ({ markdown, title: '作品' }) } as unknown as Persistence;
   const engine = createDriveSyncEngine({ store, persistence, provider: { client: () => client } as unknown as DriveProvider });
-  return { engine, files, writes, saved: () => saved, succeeded: () => succeeded };
+  return { engine, files, writes, saved: () => saved, succeeded: () => succeeded, savedFolder: () => savedFolder };
 }
 
 test('a missing document is created, an edited one is overwritten and a matching one is left alone', async () => {
@@ -114,4 +122,10 @@ test('a document that cannot be made to hold exactly the manuscript is an error,
   assert.ok(saved()?.error);
   assert.equal(succeeded(), false);
   assert.equal(files.size, 1);
+});
+
+test("a folder that is not this work's managed folder is replaced by one that is", async () => {
+  const { engine, savedFolder } = harness('本文\n', { folderOwner: 'another-project' });
+  await engine.run();
+  assert.equal(savedFolder(), 'managed-folder');
 });

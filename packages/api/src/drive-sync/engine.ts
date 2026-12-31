@@ -80,7 +80,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
   ): Promise<boolean> {
     const name = publicationName(row.title, row.documentId);
     const save = (fileId: string | null, fileVersion: string | null, error: string | null) =>
-      store.saveFile(generation, work.projectId, {
+      store.saveFile(generation, work, {
         documentId: row.documentId,
         fileId,
         revisionId: row.headRevisionId,
@@ -99,7 +99,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       await save(existing?.id ?? null, null, '原稿にGoogleドキュメントへ公開できない文字があります');
       return false;
     }
-    const admitWrite = store.publicationAdmission(generation, work.projectId, work.folderId);
+    const admitWrite = store.publicationAdmission(generation, work);
     // Docs always ends a body with one paragraph break of its own.
     const expected = `${revision.markdown}\n`;
     let fileId = existing?.id ?? null;
@@ -137,9 +137,11 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
   async function publishWork(client: DriveClient, generation: string, work: WorkRow, rows: readonly FileRow[]) {
     const folder = await client.getFile(work.folderId);
     let target = work;
-    if (!folder || folder.trashed) {
-      const found = await folderFor(client, work.projectId, store.publicationAdmission(generation, work.projectId, work.folderId));
-      await store.saveFolder(generation, work.projectId, found.id, found.name);
+    const managedFolder =
+      folder && !folder.trashed && folder.mimeType === folderMimeType && folder.appProperties.codexiaProjectId === work.projectId;
+    if (!managedFolder) {
+      const found = await folderFor(client, work.projectId, store.publicationAdmission(generation, work));
+      await store.saveFolder(generation, work, found.id, found.name);
       target = { ...work, folderId: found.id };
     }
     const files = await client.listFolder(target.folderId);
@@ -154,7 +156,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       const existing = managed.find(file => file.id === row.fileId) ?? managed[0];
       if (!(await publish(client, generation, target, row, existing))) succeeded = false;
     }
-    await store.markChecked(generation, work.projectId, succeeded);
+    await store.markChecked(generation, work, succeeded);
   }
 
   async function connectionFailed(connection: ConnectionRow, error: unknown) {

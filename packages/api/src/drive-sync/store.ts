@@ -124,8 +124,8 @@ export function createDriveSyncStore(pool: Pool) {
     /** As `exclusively`, after whatever is publishing has finished. */
     afterPublishing: (task: () => Promise<void>) => locked('lock-wait', task),
     connectionAdmission: (generation: string) => admission('connection-guard', [generation]),
-    publicationAdmission: (generation: string, projectId: string, folderId: string) =>
-      admission('publication-guard', [generation, projectId, folderId]),
+    publicationAdmission: (generation: string, work: WorkRow) =>
+      admission('publication-guard', [generation, work.projectId, work.version, work.folderId]),
     /** Serialize authorization completion and disconnect, so that neither acts on a connection it did not see. */
     async changingConnection<T>(task: () => Promise<T>): Promise<T> {
       const client = await pool.connect();
@@ -146,20 +146,22 @@ export function createDriveSyncStore(pool: Pool) {
     work: (projectId: string) => one<WorkRow>('work-get', [projectId]),
     insertWork: (generation: string, projectId: string, folderId: string, folderName: string) =>
       changed('work-insert', [projectId, folderId, folderName, generation]),
-    saveFolder: (generation: string, projectId: string, folderId: string, folderName: string) =>
-      changed('work-folder', [projectId, generation, folderId, folderName]),
+    saveFolder: (generation: string, work: WorkRow, folderId: string, folderName: string) =>
+      changed('work-folder', [work.projectId, generation, work.version, folderId, folderName]),
     updateWork: (projectId: string, expectedVersion: number, paused: boolean | undefined) =>
       changed('work-settings', [projectId, expectedVersion, paused ?? null]),
     pauseAllWorks: () => changed('work-pause-all'),
     requestCheck: (projectId: string) => changed('work-request', [projectId]),
-    markChecked: (generation: string, projectId: string, succeeded: boolean) => changed('work-checked', [projectId, generation, succeeded]),
+    markChecked: (generation: string, work: WorkRow, succeeded: boolean) =>
+      changed('work-checked', [work.projectId, generation, work.version, succeeded]),
     deleteWork: (projectId: string) => changed('work-delete', [projectId]),
 
     files: (projectId: string) => rows<FileRow>('file-list', [projectId]),
-    saveFile: (generation: string, projectId: string, file: PublishedFile) =>
+    saveFile: (generation: string, work: WorkRow, file: PublishedFile) =>
       changed('file-save', [
         generation,
-        projectId,
+        work.projectId,
+        work.version,
         file.documentId,
         file.fileId,
         file.revisionId,
