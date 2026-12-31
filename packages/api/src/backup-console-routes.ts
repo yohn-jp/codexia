@@ -1,6 +1,5 @@
 /// <reference lib="esnext.temporal" />
 
-import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Pool } from 'pg';
@@ -12,7 +11,6 @@ import {
   type SealedBackupCredential,
   sealBackupCredential,
 } from './backup-credential-envelope.js';
-import { GoogleDevicePendingError, GoogleDriveDeviceFlow, ownerDeviceBinding } from './backup-google-device-flow.js';
 import type { createBetterAuthRuntime } from './better-auth.js';
 import { readCodexiaEnvironment } from './environment.js';
 import { type ContractAdmission, httpContract, httpContractLiteralHeader } from './http-contract.js';
@@ -228,7 +226,6 @@ export interface BackupConsoleOptions {
   store: BackupConsoleStore;
   policy: BackupPolicy;
   publicKeyPem?: string;
-  googleDeviceFlow?: GoogleDriveDeviceFlow;
   closeStoreOnShutdown?: boolean;
 }
 
@@ -239,9 +236,6 @@ export function loadBackupConsole(): BackupConsoleOptions | undefined {
   if (!policyPath) throw new Error('Backup console requires CODEXIA_BACKUP_POLICY_FILE');
   const keyPath = readCodexiaEnvironment('BACKUP_PUBLIC_KEY_FILE');
   const publicKeyPem = keyPath ? readFileSync(keyPath, 'utf8') : undefined;
-  const googleClientId = readCodexiaEnvironment('BACKUP_GOOGLE_CLIENT_ID');
-  const googleClientSecret = readCodexiaEnvironment('BACKUP_GOOGLE_CLIENT_SECRET');
-  if (Boolean(googleClientId) !== Boolean(googleClientSecret)) throw new Error('Google Drive OAuth client configuration is incomplete');
   if (publicKeyPem) {
     if (!publicKeyPem.startsWith('-----BEGIN PUBLIC KEY-----')) throw new Error('Backup console requires an executor public key');
     backupCredentialKeyId(publicKeyPem);
@@ -253,14 +247,12 @@ export function loadBackupConsole(): BackupConsoleOptions | undefined {
     policy,
     store: new BackupConsoleStore(pool),
     ...(publicKeyPem ? { publicKeyPem } : {}),
-    ...(policy.ownerManagedDestinations || (googleClientId && googleClientSecret)
-      ? { googleDeviceFlow: new GoogleDriveDeviceFlow(googleClientId, googleClientSecret) }
-      : {}),
     closeStoreOnShutdown: true,
   };
 }
 
 const path = '/api/console/backups';
+const driveSetupDisabled = 'BACKUP_GOOGLE_DRIVE_SETUP_DISABLED';
 const CSRF = httpContractLiteralHeader('backup_console_runs_post');
 // Wire constraints (provider-specific shape, bucket/prefix/region/endpoint patterns, IDs) are owned by the generated TypeSpec schema.
 type DraftCommon = {
@@ -353,11 +345,6 @@ export function registerBackupConsole(
     });
     const configuration = () => options ?? reject(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
     const store = () => configuration().store;
-    const requireCurrentRevision = async (revision: number) => {
-      const current = await store().config();
-      if (current.revision !== revision) reject(412, 'BACKUP_REVISION_CHANGED');
-      return current;
-    };
     app.get<{ Querystring: { requestId?: string } }>(`${path}/status`, wire('status_get'), async request => {
       if (request.validationError) return invalid();
       return store().status(request.query.requestId);
@@ -368,13 +355,14 @@ export function registerBackupConsole(
         ...config,
         scheduleWindowAvailable:
           configuration().policy.ownerManagedDestinations === true || configuration().policy.scheduleWindowId !== undefined,
-        googleDriveAvailable: configuration().googleDeviceFlow !== undefined,
+        googleDriveAvailable: false,
         ownerManagedDestinations: configuration().policy.ownerManagedDestinations === true,
       });
     });
     app.put<{ Body: DraftBody }>(`${path}/config/draft`, { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
       const expected = expectedRevision(request);
       if (request.validationError) return invalid();
+      if (request.body.provider === 'google-drive') return reject(409, driveSetupDisabled);
       let freshlyAuthorized = false;
       const authorizeCredentialChange = async () => {
         if (freshlyAuthorized) return;
@@ -412,43 +400,6 @@ export function registerBackupConsole(
           schedule: schedule ?? 'disabled',
         };
         credential = { sftpPrivateKey, ...(sftpKeyPassphrase ? { sftpKeyPassphrase } : {}), resticPassword };
-      } else if (draft.provider === 'google-drive') {
-        const { provider, resticPassword, schedule, googleFlowId, credentialMode: _credentialMode, ...fields } = draft;
-        const flow = configuration().googleDeviceFlow;
-        if (!flow) return reject(503, 'BACKUP_GOOGLE_OAUTH_UNAVAILABLE');
-        const prefixRule =
-          ownerManaged ||
-          configuration().policy.destinations.some(
-            rule =>
-              rule.provider === 'google-drive' &&
-              rule.credentialModes.includes('google-device') &&
-              (rule.prefix === fields.prefix || fields.prefix.startsWith(`${rule.prefix}/`)),
-          );
-        if (!prefixRule) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
-        await requireCurrentRevision(expected);
-        let googleCredential: ReturnType<typeof flow.consume>;
-        try {
-          googleCredential = flow.consume(ownerDeviceBinding(request.headers.cookie), expected, googleFlowId);
-        } catch {
-          return reject(409, 'BACKUP_GOOGLE_AUTHORIZATION_REQUIRED');
-        }
-        destination = {
-          ...fields,
-          provider,
-          folderId: googleCredential.folderId,
-          folderName: googleCredential.folderName,
-          credentialMode: 'google-device',
-          schedule: schedule ?? 'disabled',
-        };
-        if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
-        credential = {
-          googleClientId: googleCredential.clientId,
-          googleClientSecret: googleCredential.clientSecret,
-          googleAccessToken: googleCredential.accessToken,
-          googleRefreshToken: googleCredential.refreshToken,
-          googleTokenExpiry: googleCredential.expiry,
-          resticPassword,
-        };
       } else {
         const { accessKeyId, secretAccessKey, sessionToken, resticPassword, endpoint, region: inputRegion, ...fields } = draft;
         const destinationRegion = inputRegion ?? 'us-east-1';
@@ -476,103 +427,20 @@ export function registerBackupConsole(
         ...config,
         scheduleWindowAvailable:
           configuration().policy.ownerManagedDestinations === true || configuration().policy.scheduleWindowId !== undefined,
-        googleDriveAvailable: configuration().googleDeviceFlow !== undefined,
+        googleDriveAvailable: false,
         ownerManagedDestinations: configuration().policy.ownerManagedDestinations === true,
       });
     });
-    app.post<{ Body: { revision: number; clientId?: string; clientSecret?: string } }>(
-      `${path}/google/device`,
-      { ...wire('google_device_post'), bodyLimit: 4096 },
-      async (request, reply) => {
-        if (request.validationError) return invalid();
-        const flow = configuration().googleDeviceFlow;
-        if (!flow) return reject(503, 'BACKUP_GOOGLE_OAUTH_UNAVAILABLE');
-        const current = await requireCurrentRevision(request.body.revision);
-        const ownerBinding = ownerDeviceBinding(request.headers.cookie);
-        const { clientId, clientSecret } = request.body;
-        if (Boolean(clientId) !== Boolean(clientSecret) || (clientId && !configuration().policy.ownerManagedDestinations)) return invalid();
-        let created: Awaited<ReturnType<typeof flow.start>>;
-        try {
-          const currentDrive = [current.draft, current.active].find(candidate => candidate?.provider === 'google-drive');
-          const folder =
-            currentDrive?.provider === 'google-drive'
-              ? { folderName: currentDrive.folderName, folderId: currentDrive.folderId }
-              : { folderName: `codexia-${randomUUID()}` };
-          created = await flow.start(
-            ownerBinding,
-            request.body.revision,
-            folder,
-            clientId && clientSecret ? { clientId, clientSecret } : undefined,
-          );
-        } catch (error) {
-          if (error instanceof GoogleDevicePendingError) return reject(409, 'BACKUP_GOOGLE_FLOW_IN_PROGRESS');
-          return reject(503, 'BACKUP_GOOGLE_AUTHORIZATION_UNAVAILABLE');
-        }
-        try {
-          await requireCurrentRevision(request.body.revision);
-        } catch (error) {
-          try {
-            flow.cancel(ownerBinding, request.body.revision, created.flowId);
-          } catch {
-            // A concurrent cancellation already removed the transient flow.
-          }
-          throw error;
-        }
-        return reply.code(202).send(created);
-      },
-    );
-    app.post<{ Params: { flowId: string }; Body: { revision: number } }>(
-      `${path}/google/device/:flowId/poll`,
-      { ...wire('google_device_poll_post'), bodyLimit: 4096 },
-      async (request, reply) => {
-        if (request.validationError) return invalid();
-        const flow = configuration().googleDeviceFlow;
-        if (!flow) return reject(503, 'BACKUP_GOOGLE_OAUTH_UNAVAILABLE');
-        await requireCurrentRevision(request.body.revision);
-        const ownerBinding = ownerDeviceBinding(request.headers.cookie);
-        try {
-          const result = await flow.poll(ownerBinding, request.body.revision, request.params.flowId, () =>
-            requireCurrentRevision(request.body.revision),
-          );
-          try {
-            await requireCurrentRevision(request.body.revision);
-          } catch (error) {
-            try {
-              flow.cancel(ownerBinding, request.body.revision, request.params.flowId);
-            } catch {
-              // The flow may already be terminal or canceled.
-            }
-            throw error;
-          }
-          return reply.send(result);
-        } catch (error) {
-          if (error instanceof BackupConsoleError) {
-            try {
-              flow.cancel(ownerBinding, request.body.revision, request.params.flowId);
-            } catch {
-              // A concurrent cancellation may already have removed the flow.
-            }
-            throw error;
-          }
-          return reject(503, 'BACKUP_GOOGLE_AUTHORIZATION_UNAVAILABLE');
-        }
-      },
-    );
-    app.post<{ Params: { flowId: string }; Body: { revision: number } }>(
-      `${path}/google/device/:flowId/cancel`,
-      { ...wire('google_device_cancel_post'), bodyLimit: 4096 },
-      async (request, reply) => {
-        if (request.validationError) return invalid();
-        const flow = configuration().googleDeviceFlow;
-        if (!flow) return reject(503, 'BACKUP_GOOGLE_OAUTH_UNAVAILABLE');
-        try {
-          flow.cancel(ownerDeviceBinding(request.headers.cookie), request.body.revision, request.params.flowId);
-          return reply.code(204).send();
-        } catch {
-          return reject(404, 'BACKUP_GOOGLE_FLOW_NOT_FOUND');
-        }
-      },
-    );
+    // New Google Drive backup authorizations are not issued (#2508); existing Drive settings keep running.
+    for (const [leaf, operationId] of [
+      ['google/device', 'google_device_post'],
+      ['google/device/:flowId/poll', 'google_device_poll_post'],
+      ['google/device/:flowId/cancel', 'google_device_cancel_post'],
+    ] as const) {
+      app.post(`${path}/${leaf}`, { ...wire(operationId), bodyLimit: 4096 }, async request =>
+        request.validationError ? invalid() : reject(409, driveSetupDisabled),
+      );
+    }
     app.get<{ Params: { probeId: string } }>(`${path}/config/probes/:probeId`, wire('config_probe_get'), async request => {
       if (request.validationError) return reject(404, 'BACKUP_PROBE_NOT_FOUND');
       return store().probe(request.params.probeId);

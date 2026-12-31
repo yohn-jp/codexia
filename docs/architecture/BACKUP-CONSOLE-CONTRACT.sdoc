@@ -153,7 +153,7 @@ MID: eb06ce4cd7f7b7374906dbd25e1f7002
 STATEMENT: >>>
 正規UIの入口は`/console`→`/console/backups`。子画面は`/console/backups/destination`、`/console/backups/verification`、`/console/backups/history`、`/console/backups/recovery`。画面IDは`CON-30`〜`CON-34`。具体的な遷移とコントロールは上記のUI正本に記録する。`destination`と`verification`は`/console/backups`上の案内付きモーダルの段階を開くURLとする。
 
-Google Driveを保存先にする新規の設定と有効化は画面に提供しない（#2508）。既存のDrive設定は状態を表示し、変更・削除を自動で行わない。
+Google Driveを保存先にする新規・変更の設定は、画面とAPIの両方で停止する（#2508）。認可の開始・照会・取消、Driveの設定案の保存、適用中でないDrive設定案の有効化は拒否する。適用中のDrive設定の実行、復元、参照、停止は維持し、変更・削除を自動で行わない。
 <<<
 
 [[/SECTION]]

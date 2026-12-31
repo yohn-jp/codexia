@@ -452,6 +452,10 @@ export class BackupConsoleStore {
       const settings = await readBackupRevision(client, current);
       if (!settings) throw conflict('BACKUP_DESTINATION_MISSING');
       if (kind === 'activate') {
+        // Only a draft that differs from the active settings reaches here, so this is a new or changed Drive setup (#2508).
+        if (settings.destination.provider === 'google-drive' && state.active_revision !== revision) {
+          throw conflict('BACKUP_GOOGLE_DRIVE_SETUP_DISABLED');
+        }
         const probe = probeId ? await readCurrentBackupProbe(client, probeId, revision) : undefined;
         if (state.active_revision === revision || !probe) throw conflict('BACKUP_PROBE_REQUIRED');
         if (!backupRetentionProven(settings.destination.retentionRequest, probe.evidence)) {
