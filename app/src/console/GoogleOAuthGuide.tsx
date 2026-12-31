@@ -41,9 +41,9 @@ export function GoogleOAuthGuide() {
           <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">
             クライアント
           </a>
-          で「テレビと入力が制限されたデバイス」を選び、作成する。表示されたクライアントIDとシークレットを下の入力欄に貼り付ける。
+          で「テレビと入力が制限されたデバイス」を選び、作成する。表示されたクライアントIDとシークレットを接続設定時に入力する。
         </li>
-        <li>Googleに接続し、表示されたURLを開いて認可コードを入力する。必要に応じて所有者のパスキーで再認証する。</li>
+        <li>Googleに接続し、表示されたURLを開いてユーザーコードを入力する。必要に応じて所有者のパスキーで再認証する。</li>
       </ol>
       <p>
         <a href="https://developers.google.com/workspace/guides/configure-oauth-consent" target="_blank" rel="noreferrer">

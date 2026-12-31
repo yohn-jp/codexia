@@ -200,9 +200,10 @@
     },
     {
       "id": "screen-18",
-      "title": "CON-00 — 管理コンソールHome",
+      "title": "CON-00・CON-23 — 管理コンソールHomeとGoogle接続",
       "screenIds": [
-        "CON-00"
+        "CON-00",
+        "CON-23"
       ]
     },
     {
