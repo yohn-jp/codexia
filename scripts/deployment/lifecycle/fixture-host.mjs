@@ -105,31 +105,48 @@ async function convergeSecretsAndBase(ctx, { admin, app }, { databaseInitializat
   const lock = join(ctx.fixtureHome, '.local/state/codexia-deploy/host.lock');
   await ctx.rootless('install', ['-d', '-m', '0700', dirname(lock)]);
   await ctx.rootless('sh', ['-c', 'test -e "$1" || install -m 0600 /dev/null "$1"', 'sh', lock]);
-  await ctx.rootless(process.execPath, [join(ctx.repoRoot, 'scripts/deployment/host/main.mjs'), 'base-secrets'], {
-    input: JSON.stringify({
-      target: {
-        repository: ctx.env.GITHUB_REPOSITORY,
-        repositoryId: Number(ctx.env.GITHUB_REPOSITORY_ID),
-        ownerId: Number(ctx.env.GITHUB_REPOSITORY_OWNER_ID),
-      },
-      approved: true,
-      inputs: { 'codexia-postgres-admin-password': await read(admin), 'codexia-postgres-app-password': await read(app) },
+  // A refused host operation states its reason only on stderr.
+  const operation = async (description, started) => {
+    const result = await started;
+    if (result.code !== 0) process.stderr.write(result.stderr);
+    must(result, description);
+  };
+  await operation(
+    'base secrets operation',
+    ctx.rootless(process.execPath, [join(ctx.repoRoot, 'scripts/deployment/host/main.mjs'), 'base-secrets'], {
+      allowFailure: true,
+      input: JSON.stringify({
+        target: {
+          repository: ctx.env.GITHUB_REPOSITORY,
+          repositoryId: Number(ctx.env.GITHUB_REPOSITORY_ID),
+          ownerId: Number(ctx.env.GITHUB_REPOSITORY_OWNER_ID),
+        },
+        approved: true,
+        inputs: { 'codexia-postgres-admin-password': await read(admin), 'codexia-postgres-app-password': await read(app) },
+      }),
     }),
-  });
-  await sudo(ctx, [
-    'env',
-    'GITHUB_ACTIONS=true',
-    `GITHUB_REPOSITORY=${ctx.env.GITHUB_REPOSITORY}`,
-    `GITHUB_REPOSITORY_ID=${ctx.env.GITHUB_REPOSITORY_ID}`,
-    `GITHUB_REPOSITORY_OWNER_ID=${ctx.env.GITHUB_REPOSITORY_OWNER_ID}`,
-    '/usr/bin/flock',
-    '--exclusive',
-    '--nonblock',
-    lock,
-    process.execPath,
-    join(ctx.repoRoot, 'scripts/deployment/lifecycle/fixture-base-runtime.mjs'),
-    String(databaseInitializationApproved),
-  ]);
+  );
+  await operation(
+    'base runtime operation',
+    sudo(
+      ctx,
+      [
+        'env',
+        'GITHUB_ACTIONS=true',
+        `GITHUB_REPOSITORY=${ctx.env.GITHUB_REPOSITORY}`,
+        `GITHUB_REPOSITORY_ID=${ctx.env.GITHUB_REPOSITORY_ID}`,
+        `GITHUB_REPOSITORY_OWNER_ID=${ctx.env.GITHUB_REPOSITORY_OWNER_ID}`,
+        '/usr/bin/flock',
+        '--exclusive',
+        '--nonblock',
+        lock,
+        process.execPath,
+        join(ctx.repoRoot, 'scripts/deployment/lifecycle/fixture-base-runtime.mjs'),
+        String(databaseInitializationApproved),
+      ],
+      { allowFailure: true },
+    ),
+  );
 }
 
 async function bootstrap(ctx) {

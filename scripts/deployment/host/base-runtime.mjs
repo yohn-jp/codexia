@@ -90,7 +90,9 @@ async function directory(file, { uid, gid, mode, create = false } = {}) {
   check(info.isDirectory() && !info.isSymbolicLink(), `A base runtime directory has an unexpected type: ${file}`);
   if (uid !== undefined) check(info.uid === uid && info.gid === gid, `A base runtime directory has an unexpected owner: ${file}`);
   if (mode !== undefined) check((info.mode & 0o777) === mode, `A base runtime directory has unexpected permissions: ${file}`);
-  else check((info.mode & 0o022) === 0, `A base runtime directory has unexpected permissions: ${file}`);
+  // Without a fixed mode, only others' write is refused: the owner check already limits group write to the service's own
+  // primary group, and distribution umask 002 leaves such directories 0775.
+  else check((info.mode & 0o002) === 0, `A base runtime directory has unexpected permissions: ${file}`);
   return true;
 }
 
@@ -598,9 +600,10 @@ async function databaseRuntime(service, request, { adminPassword, appPassword })
   const volumePresence = await Promise.all(volumes.map(name => podman(['volume', 'exists', name], [0, 1])));
   const dbPresence = await podman(['container', 'exists', 'codexia-db'], [0, 1]);
   const quadletDirectory = path.join(service.home, '.config/containers/systemd');
-  // The account's existing configuration directories are kept as they are when private to their owner.
+  // The account's existing configuration directories are kept as they are; the Quadlet directory is always private.
   for (const configured of [path.join(service.home, '.config'), path.join(service.home, '.config/containers'), quadletDirectory])
     await directory(configured, { uid: service.uid, gid: service.gid, create: true });
+  await chmod(quadletDirectory, 0o700);
   const volume = volumePresence[0].code === 0 ? await podman(['volume', 'inspect', 'codexia-postgres']) : null;
   const volumeInfo = volume ? JSON.parse(volume.stdout)[0] : null;
   const pgdata = volumeInfo?.Mountpoint;
