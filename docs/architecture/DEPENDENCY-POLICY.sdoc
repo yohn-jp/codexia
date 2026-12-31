@@ -222,6 +222,7 @@ STATEMENT: >>>
 **JS/TS/JSXおよび対象となるCSSの静的品質検査はBiomeに一本化する。** 公式の安定ルール・技術ドメイン・設定overrideを優先し、標準機能で表現できない必須の設計制約に限って公式GritQL例または最小限のGritQL pluginを用いる。同じ責務のStylelint、ESLint、独自TypeScript ASTリンターを別基盤として追加しない。SwiftUI、TypeScript型検査、CodeQL、実行時検証、アーキテクチャ検査の責務は独立する。
 
 - ルール選定では正確性、セキュリティ、アクセシビリティ、責務境界、型安全性、保守性を優先する。単なる記述の短縮や個人の好みを強制しない。公式の全安定ルールを試験対象とし、採用技術と一般的なベストプラクティスに合致する標準ルールは原則として全て導入する。既存違反の有無だけで恒久的な不採用にしない。非採用技術の専用ルール、主観的な記法の好み、既存契約と相反する制約は対象外とし、正当な適用範囲を選ぶ。nurseryは既定で採用しない。カノンの構造的制約を強制するルールは [LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY-設計変更の順序, カノンの機械的強制] の採用条件を満たすこと。カスタムルールの導入は標準ルールの選定と分離する。意図的な相反ルールを同時に強制しない。
+- 標準機能で表現できる制約を優先し、標準ルールの導入時実証には実際の違反・正常例と隔離試運転を用いる。検出範囲の専用恒久テストは自動追加せず、恒久検証の採否は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION-reusableoperator, 再利用可能な操作と文言照合の禁止] の基準に従う。
 - 採用する必須ルールはエラーとして非破壊CIで強制する。既存違反の機械的な一括抑制や無関係な全ファイルの整形を避け、修正または適用範囲・理由・解除条件を明示する。必要な例外は最小のルールとスコープに限定する。
 - Desktop Webの実装は [Design System](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md) とプロジェクトに固定した [Modern Web Guidance](https://github.com/yohn-jp/codexia/tree/main/.agents/skills/modern-web-guidance/guides) を参照する。ガイドの要求のうち静的に判定できるものをBiomeに投影し、実画面・ブラウザー互換性・性能・操作結果は既存検証で確認する。製品のWindows Chromium対象契約を超える互換性要求や新規UI基盤を導入しない。
 

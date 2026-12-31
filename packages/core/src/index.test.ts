@@ -2458,7 +2458,7 @@ test('a module ChangeSet writes its own state, manuscript text and scene attribu
       { operations: [{ type: 'module.artifact.save', effect: 'metadata', path: state, content: '{}\n' }] },
       coauthor,
     ),
-    /module ChangeSet|owning module/u,
+    error => error instanceof PersistenceError && error.code === 'validation',
   );
   const metadata = present(await reader.read(metadataPath)).content;
   const reference = await core.proposeModuleChange(

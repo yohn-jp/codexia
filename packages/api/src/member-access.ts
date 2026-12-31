@@ -1,3 +1,4 @@
+import type { GenericEndpointContext } from '@better-auth/core';
 import { CHANGE_OPERATION_EFFECTS, COAUTHOR_PERMISSIONS, type ProjectDelegations } from '@codexia/contracts';
 import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { Pool, PoolClient } from 'pg';
@@ -14,6 +15,7 @@ const SQL_SET_ACTIVE_INSERT_MEMBER = readQueryAsset('member-access/set-active-in
 // Business authorization of additional users (docs/architecture/API-AUTHN-AUTHZ.sdoc). The application database is
 // the only authority and every request reads it again; nothing here is cached. The owner never has a row.
 
+export const MEMBER_MODEL = 'member';
 export const MEMBER_PERMISSIONS = ['read', 'write', 'propose', 'approve', 'publish', 'manage'] as const;
 export type MemberPermission = (typeof MEMBER_PERMISSIONS)[number];
 
@@ -36,6 +38,25 @@ export interface MemberAccessStore {
   /** Replace the whole assignment. Activation state is changed only by `setActive`. */
   assign(userId: string, createProjects: boolean, projects: readonly MemberProjectGrant[]): Promise<void>;
   setActive(userId: string, active: boolean): Promise<void>;
+}
+
+export interface MemberRecord {
+  readonly id: string;
+  readonly issuer: string;
+  readonly subject: string;
+  readonly createdAt: Date;
+}
+
+type AuthAdapter = GenericEndpointContext['context']['adapter'];
+type AuthReader = Pick<AuthAdapter, 'findOne'>;
+
+export async function findMember(adapter: unknown, userId: string): Promise<MemberRecord | null> {
+  return (adapter as AuthReader).findOne<MemberRecord>({ model: MEMBER_MODEL, where: [{ field: 'id', value: userId }] });
+}
+
+/** The identity is in the authentication database; suspension is owned by the application database. */
+export async function isActiveMember(adapter: unknown, access: MemberAccessStore, userId: string): Promise<boolean> {
+  return (await findMember(adapter, userId)) !== null && (await access.read(userId))?.active !== false;
 }
 
 export function hasPermission(access: MemberAccess, projectId: string, permission: MemberPermission): boolean {

@@ -52,6 +52,7 @@ export const operationIds = [
   'member_mcp_clients_get',
   'member_mcp_clients_set_post',
   'member_mcp_clients_remove_post',
+  'member_invitation_start_post',
   'owner_security_identity_get',
   'owner_security_revoke_consent_post',
   'owner_session_confirm_post',
@@ -113,7 +114,7 @@ export const operationIds = [
 
 // Auth capabilities are generated separately so the OAuth Web entrypoint
 // never imports the author API client or its bearer/native transport state.
-export const authMethodsOperationIds = ['auth_methods_get'];
+export const authMethodsOperationIds = ['auth_methods_get', 'member_invitation_start_post'];
 export const mainOperationIds = operationIds.filter(id => !authMethodsOperationIds.includes(id));
 
 const generatedHttpMutator = {
