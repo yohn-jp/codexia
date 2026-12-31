@@ -149,7 +149,7 @@ MID: 9fcfb2068b63593a6f5bd5c07d43c528
 STATEMENT: >>>
 本書の各CTRL IDについて、最低限 **(A) 未認証/不適切な権限主体、(B)正常、(C)入力不正、(D)古い情報・競合、(E)通信断/応答不明、(F)離脱/戻る、(G)キーボード/モバイル操作** を分類して記録する。すべての画面を単一E2Eへ詰めず、権限主体・session・project・revision・operation receiptの実値を証拠とする。
 
-受入時に控えるのは `screen ID / control ID / URL / principal / request(method,path) / outcome HTTP / DB結果 / screenshot / source SHA`。**CON-30〜34ではさらにbackup configuration revision、probe/run/receipt IDと遠隔保全・独立復元の異なる合否を記録する。**目標画面は実装前なら`NOT_IMPLEMENTED`と記録し、モックの成功をPASSにしない。操作フローの正本は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態アトラス] で更新する。
+受入時に控えるのは `screen ID / control ID / URL / principal / request(method,path) / outcome HTTP / DB結果 / screenshot / source SHA`。**CON-30〜34ではさらにbackup configuration revision、probe/run/receipt ID、Restic復旧パスワードのVM外保管申告、SFTP host-key fingerprint と Owner の確認申告、および遠隔保全・独立復元の異なる合否を記録する。申告を独立した host-key 検証の証拠として扱わない。**目標画面は実装前なら`NOT_IMPLEMENTED`と記録し、モックの成功をPASSにしない。操作フローの正本は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態アトラス] で更新する。
 <<<
 
 [[/SECTION]]

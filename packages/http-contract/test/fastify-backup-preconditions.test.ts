@@ -101,6 +101,7 @@ test('generated backup draft schema requires If-Match and serializes the stale r
     region: 'ap-northeast-1',
     endpoint: 'https://backup.example.test',
     resticPassword: 'R'.repeat(43),
+    resticPasswordStoredExternally: true,
     bucket: 'backup-example',
     prefix: 'codexia',
     credentialMode: 'operator-role',
