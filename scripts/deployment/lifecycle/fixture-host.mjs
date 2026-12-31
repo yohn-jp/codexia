@@ -207,7 +207,7 @@ async function bootstrap(ctx) {
     connectorDeferred: true,
     expectedAbsentDatabase: null,
   };
-  await sudo(
+  const operationResult = await sudo(
     ctx,
     [
       'env',
@@ -223,8 +223,17 @@ async function bootstrap(ctx) {
       process.execPath,
       operation,
     ],
-    { input: JSON.stringify(request), timeoutMs: 600_000 },
+    { input: JSON.stringify(request), timeoutMs: 600_000, allowFailure: true },
   );
+  if (operationResult.code !== 0 || operationResult.signal || operationResult.error) {
+    const details = operationResult.stderr
+      .split('\n')
+      .filter(line => /^(CODEXIA_STEP|CODEXIA_FAILURE) /u.test(line))
+      .join('; ');
+    fail(
+      `base runtime operation failed (${operationResult.signal ?? operationResult.code ?? 'start error'}): ${details || 'no safe diagnostic available'}`,
+    );
+  }
   if ((await output(ctx.rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status']))) !== 'closed')
     fail('bootstrap opened the publication gate');
   await ctx.assertManagement();
