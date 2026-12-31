@@ -58,6 +58,7 @@ STATEMENT: >>>
 | `/console` | ownerの管理home | OWNER-SESSION＋API側owner確認 |
 | `/console/setup` | 初回だけの本人登録ウィザード | SETUP＋DBが新規構築承認済みかつowner未登録 |
 | `/console/security` | Passkey/sessionの本人管理 | OWNER-SESSION＋危険操作のfresh再認証 |
+| `/console/members` | 追加利用者の招待、作品権限、停止と失効。[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約] を参照 | OWNER-SESSION、変更はfresh再認証 |
 | `/console/identity` | 連携OIDCとOAuth clients/grantsの管理。[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, ownerのOIDC契約] を参照 | OWNER-SESSION＋owner確認＋対象別権限 |
 | `/console/backups` | S3保管先設定、remote保全・復元証拠、手動保全要求 | OWNER-SESSION、危険変更はfresh reauth |
 | `/console/backups/destination` | S3 draftとwrite-only secretの設定 | OWNER-SESSION。credential登録と有効化はfresh |

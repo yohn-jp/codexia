@@ -1,9 +1,15 @@
+import type { MemberList } from '../settings/member-client';
 import type { OwnerIdentity } from '../settings/owner-security-client';
 
 /** One sentence per operation group on the console home, derived from reads the console screens already make. */
 
 export function securityReadiness(passkeys: number, sessions: number): string {
   return `登録済みパスキー ${passkeys}件・有効なセッション ${sessions}件`;
+}
+
+export function memberReadiness({ members, invitations }: MemberList): string {
+  const suspended = members.filter(member => !member.active).length;
+  return `登録済み ${members.length}人（停止中 ${suspended}人）・招待中 ${invitations.length}件`;
 }
 
 export function identityReadiness(provider: OwnerIdentity['provider']): string {

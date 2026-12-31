@@ -111,6 +111,15 @@ export async function currentOwnerSessionToken(): Promise<string | null> {
   return current?.session?.token ?? null;
 }
 
+/** The signed-in account's display data, for a screen already admitted to the owner; null when there is no session. */
+export async function currentAccountProfile(): Promise<{ name: string; email: string } | null> {
+  const current = authData<{ user?: { name: string; email: string } | null }>(
+    await authClient.getSession(),
+    'Better Auth session is unavailable',
+  );
+  return current?.user ? { name: current.user.name, email: current.user.email } : null;
+}
+
 /** Signs in again with a passkey and returns the token of the session it created. */
 export async function signInWithPasskey(): Promise<string | undefined> {
   const result = authData<{ session?: { token?: string | null } | null }>(

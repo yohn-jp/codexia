@@ -14,6 +14,8 @@ flowchart TD
     GUARD -->|owner以外| FORBID["403: 管理操作を拒否"]
     GUARD -->|owner| HOME["/console 管理トップ"]
     HOME --> SEC["/console/security<br/>Passkey/セッション"]
+    HOME --> MEMBERS["/console/members<br/>招待/作品権限/停止"]
+    MEMBERS --> HOME
     HOME --> IDENT["/console/identity<br/>IdP/OAuth設定"]
     HOME --> BACKUP["/console/backups<br/>保管先/検証/履歴"]
     SEC --> HOME

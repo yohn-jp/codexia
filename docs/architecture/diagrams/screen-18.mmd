@@ -5,6 +5,8 @@ flowchart TD
     LOGIN --> SESSION
     SESSION -->|owner| HOME["認証方法・client・session状態"]
     HOME -->|セキュリティ| SECURITY["CON-10/11"]
+    HOME -->|利用者| MEMBERS["CON-22"]
+    MEMBERS --> HOME
     HOME -->|連携ID| IDENTITY["CON-20/21"]
     HOME -->|アプリのアクセス| IDENTITY
     HOME -->|バックアップ| BACKUPS["CON-30"]

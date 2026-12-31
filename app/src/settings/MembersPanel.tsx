@@ -1,43 +1,30 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
-import { CheckInput, TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
-import {
-  fetchMembers,
-  inviteMember,
-  type Member,
-  type MemberList,
-  type MemberPermission,
-  revokeInvitation,
-  revokeMemberSessions,
-  saveMemberAccess,
-  setMemberActive,
-} from './member-client';
-import { requireFreshOwnerPasskey } from './owner-reauthentication';
-import { OwnerSecurityRequestError, outcomeWasUnconfirmed } from './owner-security-client';
+import type { Work } from './McpClientDialog';
+import { MemberAccessDialog } from './MemberAccessDialog';
+import { type MemberAction, MemberActionDialog } from './MemberActionDialog';
+import { type InvitationProvider, MemberInviteDialog } from './MemberInviteDialog';
+import { permissionLabels } from './member-access-draft';
+import { fetchMembers, type Member, type MemberList, revokeInvitation, revokeMemberSessions, setMemberActive } from './member-client';
+import type { MemberWrite } from './member-write';
+import { currentAccountProfile } from './owner-auth-client';
+import { fetchOwnerOidc, type OwnerOidcSummary } from './owner-security-client';
 
-const PERMISSIONS: readonly { readonly value: MemberPermission; readonly label: string }[] = [
-  { value: 'read', label: '閲覧' },
-  { value: 'write', label: '執筆・編集' },
-  { value: 'propose', label: '提案' },
-  { value: 'approve', label: '提案の承認・適用' },
-  { value: 'publish', label: '公開' },
-  { value: 'manage', label: '作品の管理' },
-];
+/** `undefined` while reading, `null` when the read failed. */
+type Read<T> = T | null | undefined;
 
-interface Work {
-  readonly id: string;
-  readonly title: string;
-}
+type View =
+  | { readonly type: 'invite'; readonly members: MemberList }
+  | { readonly type: 'access'; readonly member: Member; readonly works: readonly Work[] }
+  | { readonly type: 'action'; readonly action: MemberAction };
 
-/** Permissions being edited for one user. Every grant includes read access. */
-interface Draft {
-  readonly userId: string;
-  readonly createProjects: boolean;
-  readonly projects: ReadonlyMap<string, ReadonlySet<MemberPermission>>;
+interface Owner {
+  readonly name: string;
+  readonly email: string;
 }
 
 async function allWorks(): Promise<Work[]> {
@@ -51,238 +38,275 @@ async function allWorks(): Promise<Work[]> {
   return works;
 }
 
-function failureText(error: unknown): string {
-  if (outcomeWasUnconfirmed(error)) return '操作結果を確認できませんでした。再取得した一覧を確認してください。';
-  if (!(error instanceof OwnerSecurityRequestError)) return 'パスキー認証を完了できませんでした。変更していません。';
-  if (error.code === 'MEMBER_INVITATION_PROVIDER_REQUIRED') return '先に外部IDプロバイダーを有効化してください。';
-  if (error.code === 'MEMBER_ALREADY_EXISTS') return 'この対象はすでに利用者です。';
-  return `操作できませんでした（${error.code ?? error.status}）。`;
+function invitationProvider(summary: OwnerOidcSummary): InvitationProvider {
+  if (summary.active && !summary.disabled) return { state: 'active', issuer: summary.active.issuer };
+  if (summary.disabled) return { state: 'inactive', reason: '外部IDプロバイダーが無効なため、招待できません。' };
+  if (summary.candidate) return { state: 'inactive', reason: '外部IDプロバイダーが有効化前のため、招待できません。' };
+  if (summary.status === 'unconfigured') return { state: 'inactive', reason: '外部IDプロバイダーが未設定のため、招待できません。' };
+  return { state: 'inactive', reason: '管理画面で有効化した外部IDプロバイダーを利用できないため、招待できません。' };
 }
 
-function toggled(draft: Draft, projectId: string, permission: MemberPermission, on: boolean): Draft {
-  const projects = new Map(draft.projects);
-  const held = new Set(projects.get(projectId));
-  if (on) held.add('read').add(permission);
-  else if (permission === 'read') held.clear();
-  else held.delete(permission);
-  if (held.size === 0) projects.delete(projectId);
-  else projects.set(projectId, held);
-  return { ...draft, projects };
+function sessionsAction(member: Member): MemberAction {
+  return {
+    title: 'セッションを失効',
+    target: member.name || member.email,
+    effects: [
+      'この利用者のすべてのサインインと、外部AI・アプリの接続と同意を失効します。',
+      member.active ? '利用者は再びサインインできます。接続には再同意が必要です。' : '停止中のため、再開するまでサインインできません。',
+      '他の利用者と所有者には影響しません。',
+    ],
+    confirm: 'パスキーで認証して失効',
+    danger: true,
+    done: 'セッションと外部AIの接続を失効しました。',
+    run: () => revokeMemberSessions(member.userId),
+  };
+}
+
+function statusAction(member: Member): MemberAction {
+  const target = member.name || member.email;
+  return member.active
+    ? {
+        title: '利用者を停止',
+        target,
+        effects: [
+          'ただちに利用を拒否し、サインインと外部AI・アプリの接続と同意を失効します。',
+          '再開するまでサインインできません。作品は削除しません。',
+          'IDプロバイダー側で停止するだけでは、Codexiaの既存セッションは終了しません。',
+        ],
+        confirm: 'パスキーで認証して停止',
+        danger: true,
+        done: '利用者を停止しました。',
+        run: () => setMemberActive(member.userId, false),
+      }
+    : {
+        title: '利用者を再開',
+        target,
+        effects: ['割り当て済みの権限で再びサインインできます。', '外部AI・アプリは再接続が必要です。'],
+        confirm: 'パスキーで認証して再開',
+        danger: false,
+        done: '利用者を再開しました。',
+        run: () => setMemberActive(member.userId, true),
+      };
 }
 
 /** Owner-only management of additional users. The server requires a fresh passkey for every change. */
-export function MembersPanel() {
+export function MembersPanel({ identityHref }: { identityHref: string }) {
   const id = useId();
-  const [loaded, setLoaded] = useState<{ list: MemberList; works: Work[] } | null>(null);
-  const [email, setEmail] = useState('');
-  const [subject, setSubject] = useState('');
-  const [issued, setIssued] = useState('');
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [members, setMembers] = useState<Read<MemberList>>(undefined);
+  const [works, setWorks] = useState<Read<readonly Work[]>>(undefined);
+  const [provider, setProvider] = useState<InvitationProvider>();
+  const [owner, setOwner] = useState<Owner | null>(null);
+  const [view, setView] = useState<View | null>(null);
   const [message, setMessage] = useState('');
+  const inviteButton = useRef<HTMLButtonElement>(null);
 
-  const reload = async () => {
-    try {
-      const [list, works] = await Promise.all([fetchMembers(), allWorks()]);
-      setLoaded({ list, works });
-      return true;
-    } catch {
-      setLoaded(null);
-      setMessage('利用者を読み込めませんでした。');
-      return false;
-    }
+  // Each read settles on its own, so a failed one does not take the other operations away.
+  const loadMembers = () => {
+    setMembers(undefined);
+    void fetchMembers().then(setMembers, () => setMembers(null));
+  };
+  const loadWorks = () => {
+    setWorks(undefined);
+    void allWorks().then(setWorks, () => setWorks(null));
   };
 
   useEffect(() => {
-    void reload();
+    loadMembers();
+    loadWorks();
+    void fetchOwnerOidc().then(
+      summary => setProvider(invitationProvider(summary)),
+      () => setProvider({ state: 'unknown' }),
+    );
+    void currentAccountProfile().then(setOwner, () => setOwner(null));
   }, []);
 
-  async function run(action: () => Promise<unknown>, done: string) {
-    if (busy) return;
-    setBusy(true);
-    setMessage('');
-    let result = done;
-    try {
-      await requireFreshOwnerPasskey();
-      await action();
-    } catch (error) {
-      result = failureText(error);
-    }
-    setDraft(null);
-    setMessage((await reload()) ? result : `${result}一覧を更新できませんでした。`);
-    setBusy(false);
+  // The browser returns focus to the invoker. A changed row can leave none, which is only settled once it is redrawn.
+  const shown = useRef(false);
+  useEffect(() => {
+    if (view === null && shown.current && document.activeElement === document.body) inviteButton.current?.focus();
+    shown.current = view !== null;
+  }, [view]);
+
+  function written(write: MemberWrite, done: string) {
+    if (write.kind === 'not-sent') return;
+    setMembers(write.members);
+    const result = write.kind === 'saved' ? done : write.message;
+    setMessage(write.members === null ? `${result}一覧を更新できませんでした。` : result);
   }
 
-  const edit = (member: Member) =>
-    setDraft({
-      userId: member.userId,
-      createProjects: member.createProjects,
-      projects: new Map(member.projects.map(project => [project.projectId, new Set(project.permissions)])),
-    });
-  const titleOf = (projectId: string) => loaded?.works.find(work => work.id === projectId)?.title ?? '削除された作品';
+  const open = (next: View) => {
+    setMessage('');
+    setView(next);
+  };
+  const closed = () => setView(null);
+
+  const assignment = (projectId: string) => {
+    if (works === undefined) return '作品名を確認しています';
+    if (works === null) return '作品名を取得できません';
+    return works.find(work => work.id === projectId)?.title ?? '削除された作品';
+  };
 
   return (
-    <section className={styles.section} aria-labelledby={`${id}-title`}>
-      <h2 className={styles.heading({ level: 'h2' })} id={`${id}-title`}>
-        追加の利用者
-      </h2>
-      <p className={styles.intro}>
-        招待した相手だけが、有効化済みの外部IDプロバイダーでサインインできます。追加直後は何も利用できないため、作品ごとに権限を割り当ててください。IDプロバイダー側で停止しても既存のセッションは残るため、ここでも停止してください。
-      </p>
-      <form
-        className={styles.providerForm}
-        onSubmit={event => {
-          event.preventDefault();
-          const target = subject.trim() ? { subject: subject.trim() } : { email: email.trim() };
-          if (Boolean(subject.trim()) === Boolean(email.trim())) {
-            setMessage('メールアドレスとsubjectのどちらか一方を入力してください。');
-            return;
-          }
-          setIssued('');
-          void run(async () => {
-            const created = await inviteMember(target);
-            setIssued(created.url);
-            setEmail('');
-            setSubject('');
-          }, '招待を発行しました。URLを本人に安全な方法で渡してください。');
-        }}
-      >
-        <label htmlFor={`${id}-email`}>確認済みメールアドレス</label>
-        <TextInput id={`${id}-email`} type="email" value={email} onChange={event => setEmail(event.target.value)} />
-        <label htmlFor={`${id}-subject`}>またはIDプロバイダーのsubject</label>
-        <TextInput id={`${id}-subject`} value={subject} onChange={event => setSubject(event.target.value)} />
-        <Button type="submit" disabled={busy}>
-          パスキーで認証して招待
-        </Button>
-      </form>
-      {Boolean(issued) && (
-        <p className={styles.meta}>
-          招待URL（この画面を離れると再表示できません）: <code>{issued}</code>
+    <div className={styles.content}>
+      <section className={styles.section} aria-labelledby={`${id}-members`}>
+        <div className={styles.titleRow}>
+          <h2 className={styles.heading({ level: 'h2' })} id={`${id}-members`}>
+            登録済みの利用者
+          </h2>
+          <Button
+            ref={inviteButton}
+            type="button"
+            disabled={!members || provider === undefined || provider.state === 'inactive'}
+            onClick={() => members && open({ type: 'invite', members })}
+          >
+            利用者を招待
+          </Button>
+        </div>
+        <p className={styles.intro}>
+          招待した相手だけがサインインできます。登録直後は何も利用できないため、作品ごとに権限を割り当ててください。
         </p>
-      )}
-      {loaded && loaded.list.invitations.length > 0 && (
-        <ul className={styles.list} aria-label="未使用の招待">
-          {loaded.list.invitations.map(invitation => (
-            <li className={styles.listItem} key={invitation.invitationId}>
-              <p className={styles.meta}>
-                {invitation.email ?? invitation.subject}（期限 {formatDateTime(invitation.expiresAt)}）
-              </p>
-              <Button
-                tone="dangerOutline"
-                type="button"
-                disabled={busy}
-                onClick={() => void run(() => revokeInvitation(invitation.invitationId), '招待を取り消しました。')}
-              >
-                取り消す
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {loaded && loaded.list.members.length === 0 && <p className={styles.empty}>追加の利用者はいません。</p>}
-      {loaded && loaded.list.members.length > 0 && (
-        <ul className={styles.list} aria-label="追加の利用者">
-          {loaded.list.members.map(member => (
-            <li className={styles.listItem} key={member.userId}>
+        {provider?.state === 'inactive' && (
+          <p className={styles.hint} role="status">
+            {provider.reason} <a href={identityHref}>連携IDを設定</a>
+          </p>
+        )}
+        {provider?.state === 'unknown' && (
+          <p className={styles.hint} role="status">
+            外部IDプロバイダーの状態を確認できません。招待の可否は発行時に確認します。
+          </p>
+        )}
+        {Boolean(message) && <StatusMessage role="status">{message}</StatusMessage>}
+        {owner !== null && (
+          <ul className={styles.list} aria-label="所有者">
+            <li className={styles.listItem}>
               <div className={styles.itemMain}>
-                <h3 className={styles.heading({ level: 'h3' })}>
-                  {member.name || member.email}
-                  {member.active ? '' : '（停止中）'}
-                </h3>
-                <p className={styles.meta}>
-                  {member.issuer} / {member.subject}
-                </p>
-                {member.projects.map(project => (
-                  <p className={styles.meta} key={project.projectId}>
-                    {titleOf(project.projectId)}:{' '}
-                    {PERMISSIONS.filter(({ value }) => project.permissions.includes(value))
-                      .map(({ label }) => label)
-                      .join('、')}
-                  </p>
-                ))}
+                <h3 className={styles.heading({ level: 'h3' })}>{owner.name || owner.email}（所有者）</h3>
+                <p className={styles.meta}>{owner.email}</p>
+                <p className={styles.meta}>この配備の唯一の管理者です。停止や招待の対象ではありません。</p>
               </div>
-              {draft?.userId === member.userId ? (
-                <div className={styles.providerForm}>
-                  <label className={styles.meta}>
-                    <CheckInput
-                      type="checkbox"
-                      checked={draft.createProjects}
-                      onChange={event => setDraft({ ...draft, createProjects: event.target.checked })}
-                    />{' '}
-                    新しい作品を作成できる
-                  </label>
-                  {loaded.works.map(work => (
-                    <fieldset key={work.id}>
-                      <legend>{work.title}</legend>
-                      {PERMISSIONS.map(({ value, label }) => (
-                        <label className={styles.meta} key={value}>
-                          <CheckInput
-                            type="checkbox"
-                            checked={draft.projects.get(work.id)?.has(value) ?? false}
-                            onChange={event => setDraft(toggled(draft, work.id, value, event.target.checked))}
-                          />{' '}
-                          {label}
-                        </label>
-                      ))}
-                    </fieldset>
+            </li>
+          </ul>
+        )}
+        {members === undefined && (
+          <p className={styles.hint} role="status">
+            利用者を確認しています。
+          </p>
+        )}
+        {members === null && (
+          <>
+            <StatusMessage tone="error" className={styles.errorBox} role="alert">
+              利用者と招待を読み込めませんでした。
+            </StatusMessage>
+            <Button tone="quiet" type="button" onClick={loadMembers}>
+              利用者を再読み込み
+            </Button>
+          </>
+        )}
+        {works === null && (
+          <>
+            <StatusMessage tone="error" className={styles.errorBox} role="alert">
+              作品一覧を読み込めないため、権限は変更できません。停止とセッションの失効は利用できます。
+            </StatusMessage>
+            <Button tone="quiet" type="button" onClick={loadWorks}>
+              作品一覧を再読み込み
+            </Button>
+          </>
+        )}
+        {members && members.members.length === 0 && <p className={styles.empty}>追加の利用者はいません。</p>}
+        {members && members.members.length > 0 && (
+          <ul className={styles.list} aria-label="追加の利用者">
+            {members.members.map(member => (
+              <li className={styles.listItem} key={member.userId}>
+                <div className={styles.itemMain}>
+                  <h3 className={styles.heading({ level: 'h3' })}>
+                    {member.name || member.email}（{member.active ? '有効' : '停止中'}）
+                  </h3>
+                  {/* The server stores a placeholder under `.invalid` when another identity already holds the address. */}
+                  {Boolean(member.email) && !member.email.endsWith('.invalid') && <p className={styles.meta}>{member.email}</p>}
+                  <p className={styles.meta}>
+                    {member.projects.length === 0 ? '割り当てた作品はありません' : `割り当てた作品 ${member.projects.length}件`}・作品の作成
+                    {member.createProjects ? 'を許可' : 'は不可'}
+                  </p>
+                  {member.projects.map(project => (
+                    <p className={styles.meta} key={project.projectId}>
+                      {assignment(project.projectId)}: {permissionLabels(project.permissions)}
+                    </p>
                   ))}
-                  <Button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(
-                        () =>
-                          saveMemberAccess({
-                            userId: draft.userId,
-                            createProjects: draft.createProjects,
-                            projects: [...draft.projects].map(([projectId, permissions]) => ({
-                              projectId,
-                              permissions: [...permissions],
-                            })),
-                          }),
-                        '権限を保存しました。',
-                      )
-                    }
-                  >
-                    パスキーで認証して保存
-                  </Button>
-                  <Button tone="quiet" type="button" disabled={busy} onClick={() => setDraft(null)}>
-                    戻る
-                  </Button>
+                  <details>
+                    <summary>識別情報</summary>
+                    <p className={styles.meta}>issuer: {member.issuer}</p>
+                    <p className={styles.meta}>subject: {member.subject}</p>
+                  </details>
                 </div>
-              ) : (
                 <div className={styles.providerActions}>
-                  <Button tone="quiet" type="button" disabled={busy} onClick={() => edit(member)}>
+                  <Button tone="quiet" type="button" disabled={!works} onClick={() => works && open({ type: 'access', member, works })}>
                     権限を変更
                   </Button>
-                  <Button
-                    tone="quiet"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void run(() => revokeMemberSessions(member.userId), 'セッションと外部AIの接続を失効しました。')}
-                  >
+                  <Button tone="quiet" type="button" onClick={() => open({ type: 'action', action: sessionsAction(member) })}>
                     セッションを失効
                   </Button>
                   <Button
-                    tone="dangerOutline"
+                    tone={member.active ? 'dangerOutline' : 'quiet'}
                     type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(
-                        () => setMemberActive(member.userId, !member.active),
-                        member.active ? '利用者を停止しました。' : '利用者を再開しました。',
-                      )
-                    }
+                    onClick={() => open({ type: 'action', action: statusAction(member) })}
                   >
-                    {member.active ? 'パスキーで認証して停止' : 'パスキーで認証して再開'}
+                    {member.active ? '停止' : '再開'}
                   </Button>
                 </div>
-              )}
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {members ? (
+        <section className={styles.section} aria-labelledby={`${id}-invitations`}>
+          <h2 className={styles.heading({ level: 'h2' })} id={`${id}-invitations`}>
+            招待中
+          </h2>
+          {members.invitations.length === 0 ? (
+            <p className={styles.empty}>未使用の招待はありません。</p>
+          ) : (
+            <ul className={styles.list} aria-label="未使用の招待">
+              {members.invitations.map(invitation => (
+                <li className={styles.listItem} key={invitation.invitationId}>
+                  <div className={styles.itemMain}>
+                    <p className={styles.meta}>{invitation.email ?? `subject: ${invitation.subject}`}</p>
+                    <p className={styles.meta}>issuer: {invitation.issuer}</p>
+                    <p className={styles.meta}>未使用・期限 {formatDateTime(invitation.expiresAt)}</p>
+                  </div>
+                  <div className={styles.providerActions}>
+                    <Button
+                      tone="dangerOutline"
+                      type="button"
+                      onClick={() =>
+                        open({
+                          type: 'action',
+                          action: {
+                            title: '招待を取り消す',
+                            target: invitation.email ?? `subject: ${invitation.subject}`,
+                            effects: [`issuer: ${invitation.issuer}`, 'この招待URLからは登録できなくなります。'],
+                            confirm: 'パスキーで認証して取り消す',
+                            danger: true,
+                            done: '招待を取り消しました。',
+                            run: () => revokeInvitation(invitation.invitationId),
+                          },
+                        })
+                      }
+                    >
+                      取り消す
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
+      {view?.type === 'invite' && provider !== undefined && (
+        <MemberInviteDialog provider={provider} members={view.members} onWritten={written} onClose={closed} />
       )}
-      {Boolean(message) && <StatusMessage role="status">{message}</StatusMessage>}
-    </section>
+      {view?.type === 'access' && <MemberAccessDialog member={view.member} works={view.works} onWritten={written} onClose={closed} />}
+      {view?.type === 'action' && <MemberActionDialog action={view.action} onWritten={written} onClose={closed} />}
+    </div>
   );
 }
