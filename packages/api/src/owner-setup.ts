@@ -398,12 +398,12 @@ export function createOwnerSetupApp(
       );
     }
 
-    setup.get('/api/auth/passkey/generate-register-options', { exposeHeadRoute: false }, async (request, reply) => {
+    setup.get(`${OWNER_SETUP_PATH}/passkey/generate-register-options`, { exposeHeadRoute: false }, async (request, reply) => {
       const result = await ceremony('GET', request.headers[SETUP_TRANSACTION_HEADER], request.headers.cookie, undefined);
       if (!result.ok) return reply.code(result.status).send({ code: 'SETUP_CEREMONY_UNAVAILABLE' });
       return reply.header('Set-Cookie', result.headers.getSetCookie()).send(await result.json());
     });
-    setup.post('/api/auth/passkey/verify-registration', async (request, reply) => {
+    setup.post(`${OWNER_SETUP_PATH}/passkey/verify-registration`, async (request, reply) => {
       const result = await ceremony('POST', request.headers[SETUP_TRANSACTION_HEADER], request.headers.cookie, request.body);
       if (!result.ok) {
         const status = result.status === 409 || result.status === 403 ? result.status : 400;

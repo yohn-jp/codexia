@@ -193,7 +193,8 @@ async function registerPasskey(
     async ({ token, createSession, setup, hold, tamper, rpId, context }) => {
       const header = setup ? 'x-codexia-setup-transaction' : 'x-codexia-owner-enrollment';
       const query = setup ? '' : `?context=${encodeURIComponent(context)}`;
-      const optionsResponse = await fetch(`/api/auth/passkey/generate-register-options${query}`, {
+      const basePath = setup ? '/api/auth/codexia/setup' : '/api/auth';
+      const optionsResponse = await fetch(`${basePath}/passkey/generate-register-options${query}`, {
         method: 'GET',
         headers: { [header]: token },
         credentials: 'same-origin',
@@ -261,7 +262,7 @@ async function registerPasskey(
       }
       const verified = hold
         ? undefined
-        : await fetch('/api/auth/passkey/verify-registration', {
+        : await fetch(`${basePath}/passkey/verify-registration`, {
             method: 'POST',
             headers: {
               'content-type': 'application/json',
@@ -1264,7 +1265,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       }));
       assert.ok(Object.values(noCredential).every(value => !value.includes(key)));
       const prompt = wizard.getByRole('button', { name: 'パスキーを作成' });
-      const verificationPath = `${config.publicOrigin}/api/auth/passkey/verify-registration`;
+      const verificationPath = `${config.publicOrigin}/api/auth/codexia/setup/passkey/verify-registration`;
       // Hold the ceremony at the browser boundary so the independent race below
       // can exercise two verified registrations with an unconsumed setup grant.
       await wizard.route(
@@ -1307,7 +1308,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     const finish = async (page: Page, token: string, response: Record<string, unknown> | undefined) =>
       page.evaluate(
         async ({ token, response }) => {
-          const result = await fetch('/api/auth/passkey/verify-registration', {
+          const result = await fetch('/api/auth/codexia/setup/passkey/verify-registration', {
             method: 'POST',
             headers: { 'content-type': 'application/json', 'x-codexia-setup-transaction': token },
             body: JSON.stringify({ response }),

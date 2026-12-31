@@ -142,7 +142,7 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
       let code: string | undefined;
       try {
         const setupAuth = createAuthClient({
-          basePath: '/api/auth',
+          basePath: '/api/auth/codexia/setup',
           fetchOptions: {
             credentials: 'same-origin',
             cache: 'no-store',
