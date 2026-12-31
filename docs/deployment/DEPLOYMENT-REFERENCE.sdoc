@@ -116,7 +116,7 @@ TITLE: VMの環境設定と秘密情報
 [TEXT]
 MID: bb79e466ffb79cf6ef2ef02e43c37383
 STATEMENT: >>>
-[LINK: DOC-DEPLOYMENT-IAC, IaC設計] がVM所望状態を所有する。既存Ansibleはhost、rootless secrets、storage、network、PostgreSQL、host connectorを宣言的に収束・検証する。初回はVMローカル実行とし、アプリ配備は [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Backend配備]、独立復旧は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧] に従う。
+[LINK: DOC-DEPLOYMENT-IAC, IaC設計] がVM所望状態を所有する。Node.js host programはOS標準機能でhost identity、rootless mappings、linger、SSH、Connectorを収束・検証する。Ansibleはrootless secrets、storage、network、PostgreSQL、API gate等の残る責務を担う。初回はVMローカル実行とし、アプリ配備は [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Backend配備]、独立復旧は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧] に従う。
 
 API containerのruntime宣言は[`deploy/quadlet/codexia-api.container`](https://github.com/yohn-jp/codexia/blob/main/deploy/quadlet/codexia-api.container)が正本であり、値を本書へ複製しない。運用上の不変条件は以下のとおりである。
 

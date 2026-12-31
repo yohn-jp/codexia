@@ -16,13 +16,12 @@ STATEMENT: >>>
 
 専用の[push-host workflow](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/push-host.yml)は手動実行でき、関連するpull requestでも検証を行う。隔離されたUbuntu 26.04 runnerを使い、本番SSH、registry credential、application secretを保持しない。
 
-fixtureは専用bootstrap accountで正規の `host` stageを2回実行し、`codexia` rootless account、systemd lingering、network generator、rootless Podmanを確認する。source SHAとrunに結び付いたJSON evidenceと、量を制限して秘匿処理したlogを出力し、fixtureが作成したaccountの後始末も検証する。
+fixtureは専用bootstrap accountから固定Node.js host programを2回実行し、`codexia` UID/GIDとprivate home、systemd lingering、rootless Podmanを確認する。subuid/subgidの重複を拒否し、native convergenceのsource SHAとrunに結び付いたJSON evidenceを出力する。fixtureが作成したaccountとgroupの後始末も検証する。
 
-使い捨てhost CIは、CI用の依存宣言に従ってAnsible CoreとMitogenを固定し、対応するstrategyを有効にして、初回と冪等再実行時の収束時間を測定する。fixture UIDに一時付与した実行専用directory ACLは後始末時に削除する。この設定は本番Ansible controllerやSSH接続方式を変更しない。
+host fixtureはAnsibleや本番資格情報を導入せず、OS標準のshadow-utils、APT、loginctl、systemdと同じNode.js host programを使う。R4特権leaseやSSH接続方式を変更しない。
 
 このworkflowは、本番配備、backup復元、application health、再起動後の復旧を受け入れる検証ではない。本番配備workflowとbackup/restore受入は、独立した証明範囲を持つ。
 
 この配備契約ではpolling、署名付きupdate channel、別のdeployment controllerによる経路を設けない。
 
-fixtureは隔離bootstrap identityを使い、`CODEXIA_HOST_CONVERGENCE` 経由で正規のhost stageを実行する。
 <<<

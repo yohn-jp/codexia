@@ -13,7 +13,7 @@ test('push-host refuses an unmarked runner before inspecting or changing the hos
   t.after(() => rm(directory, { recursive: true, force: true }));
   const observed = path.join(directory, 'host-inspected');
   await writeFile(path.join(directory, 'lsb_release'), '#!/bin/bash\n: > "$OBSERVED"\n', { mode: 0o755 });
-  const script = path.join(root, 'deploy/ansible/test-push-host.sh');
+  const script = path.join(root, 'scripts/deployment/host/test-host-convergence.sh');
   for (const env of [
     { GITHUB_ACTIONS: 'true', CODEXIA_DISPOSABLE_HOST: 'other-fixture' },
     { GITHUB_ACTIONS: 'false', CODEXIA_DISPOSABLE_HOST: 'push-host' },

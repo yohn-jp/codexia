@@ -70,7 +70,7 @@ TITLE: 運用サイクルと実行主体（全操作の責務境界）
 [TEXT]
 MID: 9d4d6a6788912b5183e04d17a07cae5a
 STATEMENT: >>>
-新規VMの初回登録は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] を正本とする。R4〜R6は専用VM上のNode.js/TypeScript Bootstrapと共通配備処理のみで完結させる。R8もローカルを先行し、将来Actionsは同一Preflight、承認、host lock、Ansible、公開・復旧処理を起動する。初回にGitHub App、保護Environment、管理SSH Tunnel経由のRunner接続を要求しない。認定済みsource/Full成果物と配備先identityの照合、外部資源権限・明示承認は維持する。
+新規VMの初回登録は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] を正本とする。R4〜R6は専用VM上のNode.js/TypeScript Bootstrapと共通配備処理のみで完結させる。OS標準機能とNode.js host programがhost基盤・Connectorを所有し、残るAnsible責務がsecrets、DB/Auth、API gate等を収束する。R8もローカルを先行し、将来Actionsは同一Preflight、承認、host lock、固定host program、残るAnsible、公開・復旧処理を起動する。初回にGitHub App、保護Environment、管理SSH Tunnel経由のRunner接続を要求しない。認定済みsource/Full成果物と配備先identityの照合、外部資源権限・明示承認は維持する。
 
 以下は運用の規範的な目標契約であり、実装済みとは主張しない。実装は本表に従う。新しいWorkflow・Environment・秘密情報管理経路・バックアップ形式を暗黙に追加する許可ではない。個々の詳細はリンク先の既存正本に従う。人が同一でも役割と資格情報は混同しない。
 
@@ -86,7 +86,7 @@ STATEMENT: >>>
 | --- | --- | --- | --- |
 | 外部基盤準備・VM交換 | インフラ管理者／VM提供元・Cloudflare管理面 | 対応OS、SSH管理者/sudo、独立確認済みhost pin、対象Account/Zone。S3・Actions資格は初回不要 | 管理接続と公開経路の観測。失敗はR0 |
 | 新規installの判断 | 配備運用者／VMローカルPreflight | 検証済み配備先identity、認定済みFull成果物、DBの真の不在とinstall意図・初期化承認 | R4またはR0/R2。到達不能を空と見なさない |
-| Bootstrap (R4) | 配備運用者／VMローカルBootstrap | Ansible host/secrets/base、State専用DB/Role、OpenTofu、Tunnel、閉鎖gateを収束 | BOOTSTRAPPED。既存秘密・DBを勝手に再生成しない。S3/復号鍵/バックアップreceipt/Actions資格を要求しない |
+| Bootstrap (R4) | 配備運用者／VMローカルBootstrap | Node.js host setup、Ansible secrets/base、State専用DB/Role、OpenTofu、Tunnel、閉鎖gateを収束 | BOOTSTRAPPED。既存秘密・DBを勝手に再生成しない。S3/復号鍵/バックアップreceipt/Actions資格を要求しない |
 | 初回Frontend、登録キー、本人登録 (R5) | VMローカル配備／Owner本人のブラウザー操作 | 同じ認定済みFull pair。通常Frontendと登録専用APIを公開し、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う | Owner登録を観測後、activation準備へ |
 | 初回Backend (R6) | 配備運用者／VMローカル共通Backend handoff | 認定済みFull、互換Frontend、DB/Auth/owner、clean API slot、承認、host lock、readiness・公開検証 | ACTIVE。純新規に事前backup/restore receipt不要。既存データ採用は保全・同一性確認。失敗はR1/R3 |
 | バックアップ機能の配備 | 配備運用者／既存Ansible・通常認定成果物 | 既存のbackup実行主体、権限分離、運用schema、保護されたVM内設定。必要なローカル公開鍵・実行秘密はVM/独立秘密保管で管理 | OWNERがConsoleで設定できる。設定未完了は未保護、R4〜R6の失敗にしない。追加の手製bundle/常設GitHub secret不要 |
@@ -294,7 +294,7 @@ Workflowファイル数は固定しない。論理モードと権限・承認・
 | 実行経路 | 実行者・入力 | 完了と引き渡し |
 | --- | --- | --- |
 | Production Preflight | 保護された読取専用運用者、対象pin、読取権限 | 状態・経路判定。VM接続/syntaxだけでは完了しない |
-| Production Bootstrap | 独立管理者・sudo、認定済みFull、承認済み配備先identity、stage別承認 | VMローカルhost/secrets/base/OpenTofu/auth-runtime。通常APIを起動しない |
+| Production Bootstrap | 独立管理者・sudo、認定済みFull、承認済み配備先identity、stage別承認 | VMローカルNode.js host/Connector、Ansible secrets/base、OpenTofu/auth-runtime。通常APIを起動しない |
 | Production Activation | 保護運用者、rootless配備identity、初回・DB使用・公開の別承認、owner本人 | setup-onlyを閉じ、互換な通常Frontendを維持し、認定済みBackendを通常deployで有効化 |
 | Production Update | 認定済みmainのcomponent release、保護された有効化承認 | 互換Backend/Frontend更新、no-op、rollback |
 | Production Maintenance / Recovery | 明示保守/復旧承認、Cloudflare管理権限、復旧証拠 | 基盤修復、DB/Auth復元、通常deployの切戻し。非互換移行は実行しない |

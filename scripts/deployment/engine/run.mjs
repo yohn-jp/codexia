@@ -153,7 +153,7 @@ export const ownerSetupVerdict = (state, host, edge, enrollment) => {
  * ports:   { observe() → {host, edge, hostPinSha256, authSchemaQuery?}, ansible: { run(stage, {target, extraVarsFile}, lock?) },
  *            deployBackend(variables, {target}), lifecycle: { journalPresent(), recover(), observeRelease() },
  *            publishFrontend({admitted, lock}) }
- * The Frontend candidate, the Backend image, the certificate, the Ansible stages and the activation evidence are
+ * The Frontend candidate, the Backend image, the certificate, the native host setup, remaining Ansible stages and activation evidence are
  * all derived from the admitted evidence. A checkpoint is recorded only inside the transaction that made the change,
  * only if the observation after it equals the observation before it except for what that phase owns and only if the
  * phase's own convergence condition holds. Between phases the next one must start from exactly that checkpoint.

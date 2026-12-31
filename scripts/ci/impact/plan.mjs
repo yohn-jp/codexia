@@ -121,11 +121,10 @@ export function matchesFullModelOciPath(file) {
 }
 
 // Reviewed independent inputs: root unit owns script/route/Worker proof;
-// dedicated Ansible, audit and static-delivery workflows own
+// dedicated host, Ansible, audit and static-delivery workflows own
 // their corresponding executable integration proofs. New paths fail closed.
 export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   '.github/workflows/ansible-base-secrets.yml',
-  '.github/workflows/ansible-host.yml',
   '.github/workflows/backend-deployment-handoff.yml',
   '.github/workflows/deployment-config.yml',
   '.github/workflows/apt-publish.yml',
@@ -141,8 +140,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/ansible/codexia-api-gate',
   'deploy/ansible/codexia-api-gate.sudoers.j2',
   'deploy/ansible/prepare-api-gate.yml',
-  'deploy/ansible/verify-api-connector.yml',
-  'deploy/ansible/connector.yml',
+  'deploy/connector.json',
   'deploy/systemd/codexia-cloudflared.service',
   'deploy/ansible/base-runtime.yml',
   'deploy/ansible/base-secrets.yml',
@@ -152,9 +150,10 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/ansible/ci-mitogen-playbook.sh',
   'deploy/ansible/preflight-writer-observe.sh',
   'deploy/ansible/test-preflight-writer-observe.sh',
-  'deploy/ansible/host-contract.py',
-  'deploy/ansible/host-validate.yml',
-  'deploy/ansible/host.yml',
+  'scripts/deployment/host/configure.mjs',
+  'scripts/deployment/host/configure.test.mjs',
+  'scripts/deployment/host/main.mjs',
+  'scripts/deployment/host/test-host-convergence.sh',
   'deploy/ansible/inventory.example.yml',
   'deploy/ansible/lifecycle.mjs',
   'scripts/ci/ansible/strategy_env.py',
@@ -165,8 +164,6 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/ansible/test-publication-gate-fixture.sh',
   'deploy/ansible/test-base-secrets-integration.sh',
   'deploy/ansible/test-base-secrets.sh',
-  'deploy/ansible/test-host-integration.sh',
-  'deploy/ansible/test-host-validation.sh',
   'scripts/deployment/lifecycle/fixture.mjs',
   'scripts/deployment/lifecycle/fixture-app.mjs',
   'scripts/deployment/lifecycle/fixture-auth.mjs',
@@ -176,8 +173,6 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/deployment/lifecycle/fixture-report.mjs',
   'scripts/deployment/lifecycle/management-ready.py',
   'scripts/deployment/lifecycle/verify-publication-gate.py',
-  'deploy/ansible/test-push-host.sh',
-  'deploy/ansible/test_host_contract.py',
   'deploy/ansible/test_postgres_volume_layout.py',
   'deploy/ansible/verify-service-runtime.yml',
   'deploy/systemd/codexia-api-gate.service',
@@ -243,8 +238,9 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/ansible/reset-absent-app-database.py',
   'deploy/ansible/test_preflight_observe.py',
   'deploy/ansible/prepare-api-gate.yml',
-  'deploy/ansible/verify-api-connector.yml',
-  'deploy/ansible/connector.yml',
+  'deploy/connector.json',
+  'scripts/deployment/host/configure.mjs',
+  'scripts/deployment/host/main.mjs',
   'deploy/systemd/codexia-cloudflared.service',
   'deploy/ansible/prepare-deploy-ssh.sh',
   'scripts/deployment/preflight/observe.mjs',

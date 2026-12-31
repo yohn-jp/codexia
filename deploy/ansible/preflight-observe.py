@@ -991,8 +991,8 @@ def observe():
         base_unknown = facts["baseDrift"] or legacy_tunnel
         connector_ready = bool(system_evidence["unitsMatch"] and system_evidence["connectorActive"] and system_evidence["connectorReady"])
         gate_ready = system_evidence["gateState"] == "closed" or (connector_ready and system_evidence["gateState"] == "open")
-        # Everything the host stage owns except the management connector, which the `connector` stage installs
-        # only after the approved Cloudflare IaC produced its credential.
+        # Everything the native Node host setup owns except the management connector, which is installed only after
+        # the approved Cloudflare IaC produced its credential.
         core_ready = bool(facts["hostReady"] and gate_ready and all(networks.values()) and all(volumes.values())
                           and all(secrets.values()) and containers["codexia-db"] and facts["baseEvidence"]["database"]
                           and set(unit_hashes) == set(facts["quadlets"]))

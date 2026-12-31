@@ -33,8 +33,10 @@ on:
       - scripts/deployment/bootstrap/**
       - scripts/deployment/preflight/**
       - deploy/ansible/site.yml
-      - deploy/ansible/host.yml
-      - deploy/ansible/deploy-ssh-key.yml
+      - scripts/deployment/host/configure.mjs
+      - deploy/systemd/codexia-cloudflared.service
+      - deploy/connector.json
+      - scripts/deployment/ssh/install-cloudflared.sh
       - deploy/ansible/prepare-deploy-ssh.sh
       - docs/deployment/PRODUCTION-BOOTSTRAP.sdoc
 permissions:
@@ -246,6 +248,14 @@ jobs:
           control="$RUNNER_TEMP/codexia-ssh"
           export ANSIBLE_SSH_COMMON_ARGS="-F $control/config"
           [[ "$(ssh -F "$control/config" codexia-target 'id -un')" == codexia ]]
+          node --input-type=module - "$control/config" <<'NODE'
+          import { runHostProgram } from './scripts/deployment/engine/host-program.mjs';
+          await runHostProgram({
+            operation: 'verify-connector', request: {},
+            connection: { kind: 'ssh', config: process.argv[2], host: 'codexia-target' },
+            env: process.env, timeoutMs: 90_000,
+          });
+          NODE
           printf 'codexia ansible_host=codexia-target ansible_user=codexia\n' > "$control/inventory"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
           "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i "$control/inventory" deploy/ansible/site.yml \

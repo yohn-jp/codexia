@@ -800,7 +800,8 @@ test('the bootstrap route needs neither a running Backend nor a deployed UI and 
     });
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
     assert.deepEqual(effects(calls), ['ansible:bootstrap:locked']);
-    assert.deepEqual(captured.vars.codexia_bootstrap_stages, ['host', 'secrets', 'base', 'auth-runtime']);
+    assert.deepEqual(captured.vars.codexia_bootstrap_stages, ['secrets', 'base', 'auth-runtime']);
+    assert.equal(captured.vars.codexia_native_host_stage, true);
     // the bootstrap route cannot activate the ordinary Backend, and an update cannot configure the host
     await assert.rejects(run(s, state, [], undefined, { changes: { backend: true } }), /bootstrap route/u);
     const upd = setup('update');

@@ -3,11 +3,15 @@
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { account, HostFailure, run } from './common.mjs';
+import { configureHost, installConnector, verifyConnector } from './configure.mjs';
 import { deployBackend } from './deploy.mjs';
 import { inspectHost, observeHost } from './observe.mjs';
 import { planSchema } from './schema-plan.mjs';
 
-const operations = { inspect: () => inspectHost(), observe: observeHost, 'schema-plan': planSchema, deploy: deployBackend };
+const operations = {
+  inspect: () => inspectHost(), observe: observeHost, 'schema-plan': planSchema, deploy: deployBackend,
+  'configure-host': configureHost, connector: installConnector, 'verify-connector': verifyConnector,
+};
 
 async function readStdin() {
   const parts = [];
@@ -19,6 +23,11 @@ async function main() {
   const operation = process.argv[2];
   if (!Object.hasOwn(operations, operation)) throw new HostFailure('Unknown host operation');
   const input = await readStdin();
+  if (['configure-host', 'connector'].includes(operation) && process.getuid?.() !== 0) {
+    const { stdout } = await run('/usr/bin/sudo', ['-n', '--', process.execPath, fileURLToPath(import.meta.url), operation], { input });
+    process.stdout.write(`${stdout}\n`);
+    return;
+  }
   // An administrator observation reads an existing rootless runtime under its owning identity.
   if (operation === 'observe' || operation === 'inspect') {
     const service = await account('codexia');

@@ -72,11 +72,6 @@ if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operati
   world.host.database = { ...world.host.database, authState: 'ready', settingsSha256: 'd'.repeat(64) }; world.host.backend = { state: 'absent' };
   apiRuntime(false);
 }
-if (stage === 'connector') {
-  world.host = { ...world.host, H: 'ready', topology: { ...world.host.topology, systemUnits: { gateState: 'closed' } } };
-  if (process.env.SETUP_IMAGE) world.host.topology.secretHashes = { 'codexia-auth-secret': 'a'.repeat(64) };
-  world.edge = { ...world.edge, routesReady: true };
-}
 if (stage === 'bootstrap') {
   world.host = { ...world.host, H: 'partial', topology: { hostReadyExceptConnector: true, ...world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } },
     database: { ...world.host.database, state: 'initialized', clusterId: '123', schemaPlan: ${JSON.stringify(directSchemaPlan)}, authSchemaSha256: ${JSON.stringify(schema)}, ownerBindingSha256: ${JSON.stringify(digest('d'))}, authState: 'pending' } };
@@ -236,6 +231,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
           .map(line => JSON.parse(line))
       : [];
   const uploads = [];
+  const hostCalls = [];
   const edge = {
     stage: async input => {
       uploads.push(input);
@@ -341,6 +337,17 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     ports: {
       observe: observeWorld,
       ansible,
+      host: {
+        connector: async ({ token }) => {
+          assert.equal(token, 'tunnel-secret-token', 'the connector operation receives only the approved State output');
+          hostCalls.push({ stage: 'connector', credential: 'approved-state' });
+          const value = readWorld();
+          value.host = { ...value.host, H: 'ready', topology: { ...value.host.topology, systemUnits: { gateState: 'closed' } } };
+          if (baseEnvironment.SETUP_IMAGE) value.host.topology.secretHashes = { 'codexia-auth-secret': 'a'.repeat(64) };
+          value.edge = { ...value.edge, routesReady: true };
+          fs.writeFileSync(world, JSON.stringify(value));
+        },
+      },
       deployBackend,
       lifecycle: lifecyclePort({
         stateDirectory: state,
@@ -371,6 +378,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     env: baseEnvironment,
     notices,
     calls,
+    hostCalls: () => hostCalls,
     uploads,
     readWorld,
     archiveFiles,

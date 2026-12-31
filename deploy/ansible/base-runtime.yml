@@ -189,7 +189,7 @@
   when: >-
     base_runtime_db_container_presence.rc == 1 and
     (base_runtime_pgdata_before is skipped or (base_runtime_pgdata_before.stdout | from_json).state == 'empty')
-- name: Converge the independent management connector and closed product publication gate
+- name: Converge the closed product publication gate
   ansible.builtin.include_tasks: prepare-api-gate.yml
 - name: Inspect the PostgreSQL init-script directory without following links
   become: true

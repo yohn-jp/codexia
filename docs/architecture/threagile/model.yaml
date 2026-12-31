@@ -1074,7 +1074,7 @@ trust_boundaries:
     trust_boundaries_nested:
   Protected host operations:
     id: host-operations
-    description: Pinned SSH, Ansible host actions and host-locked backup executor on the Codexia VM
+    description: Pinned SSH, native Node host and Connector operations, retained Ansible roles, and host-locked backup executor on the Codexia VM
     type: execution-environment
     tags:
       - codexia

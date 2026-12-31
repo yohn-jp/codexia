@@ -433,13 +433,6 @@ export async function verifyReusableMainProof(options) {
 // The exact job and positive verification steps are the proof boundary for each
 // independent workflow. These are not substitutes for the canonical source graph.
 export const DEDICATED_PROOFS = Object.freeze({
-  '.github/workflows/ansible-host.yml': {
-    job: 'Verify real Ubuntu rootless host convergence',
-    steps: [
-      'Install supported Ansible control environment',
-      'Exercise host stage twice and run Quadlet with Actions-only environment isolation',
-    ],
-  },
   '.github/workflows/ansible-base-secrets.yml': {
     job: 'Verify rootless Podman, PostgreSQL, and the publication gate',
     steps: [
@@ -459,7 +452,7 @@ export const DEDICATED_PROOFS = Object.freeze({
   },
   '.github/workflows/deployment-config.yml': {
     job: 'Verify Ansible configuration',
-    steps: ['Check Ansible configuration'],
+    steps: ['Check remaining Ansible configuration and native host contracts'],
   },
   '.github/workflows/full-model-oci-acceptance.yml': {
     job: FULL_MODEL_JOB,

@@ -29,8 +29,8 @@ export const stablePlanDigest = plan => digestEvidence({ ...plan, observation: {
  * The guided Local Bootstrap session. It owns only the operator-facing control flow: environment check, verified
  * Release, target identity, fresh observation and an independently approved engine operation at each stage. Every change goes through
  * the common deployment engine (`runDeployment`) or, for Cloudflare convergence, the engine's own OpenTofu transaction
- * functions under the engine's host lock. Nothing here talks to Cloudflare, Ansible or the host directly: those are the
- * injected `deps`, wired to the real implementations in `bootstrap.mjs`.
+ * functions under the engine's host lock. Host and Ansible operations remain injected `deps`, wired to their single
+ * implementations in `bootstrap.mjs`.
  */
 
 export const EXIT = Object.freeze({ OK: 0, FAILED: 1, NEEDS_ACTION: 2, UNKNOWN: 3, INTERRUPTED: 130 });
@@ -694,8 +694,7 @@ export async function convergeCloudflareWith({
 
 /**
  * Install the management connector after the approved IaC: the credential comes only from the approved State outputs
- * (never the environment, argv or a prompt) and is handed to Ansible through a private 0600 file that is removed
- * afterwards.
+ * (never the environment, argv or a prompt) and is passed to the fixed native host operation over stdin.
  */
 export async function installConnector({ deps, target, adoption, expected, assertHost }) {
   const { engine, infrastructure, ui } = deps;
@@ -713,7 +712,7 @@ export async function installConnector({ deps, target, adoption, expected, asser
     impact: [
       'この VM に cloudflared（固定版）を配置し、systemd の常駐サービスとして起動する',
       '公開経路（製品の公開 origin）と管理経路（SSH）の出入口になる',
-      'connector の資格は承認済み State の出力から所有者限定ファイルで Ansible に渡し、画面・argv・環境変数に出さない',
+      'connector の資格は承認済み State の出力から固定 Node 処理の標準入力で渡し、画面・argv・環境変数・ログに出さない',
       '資格は State に残り、この操作で再発行しない',
     ],
     details: [
@@ -738,16 +737,9 @@ export async function installConnector({ deps, target, adoption, expected, asser
     if (typeof outputs.tunnel_token !== 'string' || !outputs.tunnel_token) {
       throw new NeedsAction('CONNECTOR_CREDENTIAL', 'Stateにconnector資格がない。無断で再発行しない', 'Cloudflare収束（承認）からやり直す');
     }
-    await engine.withPrivateDirectory('codexia-connector-', async directory => {
-      const extraVarsFile = path.join(directory, 'vars.json');
-      fs.writeFileSync(extraVarsFile, JSON.stringify({ codexia_connector_approved: true, codexia_connector_token: outputs.tunnel_token }), {
-        mode: 0o600,
-        flag: 'wx',
-      });
-      // The external supervisor owns the terminal while asking for temporary sudo.
-      (ui.step ?? ui.notice)('connector の配置（別途、一時 sudo の確認が表示されます）');
-      await deps.ports.ansible.run('connector', { target: deps.target, extraVarsFile }, lock);
-    });
+    // The external supervisor owns the terminal while asking for temporary sudo.
+    (ui.step ?? ui.notice)('connector の配置（別途、一時 sudo の確認が表示されます）');
+    await deps.ports.host.connector({ token: outputs.tunnel_token });
     // The reason is never dropped: a failed observation reports its own (fixed-text) message, an unmet condition is named.
     const unverified = reason =>
       new UnknownState(

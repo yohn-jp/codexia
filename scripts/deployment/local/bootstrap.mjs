@@ -9,7 +9,9 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { deployBackendRelease } from '../engine/backend-deployment.mjs';
+import { connectorPin as nativeConnectorPin } from '../host/configure.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
+import { runHostProgram } from '../engine/host-program.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { runDeployment } from '../engine/run.mjs';
@@ -190,18 +192,7 @@ const certifiedAuthSchemas = () => {
   return values;
 };
 
-const connectorPin = () => {
-  const vars = fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/repository-vars.yml'), 'utf8');
-  const url = /^codexia_connector_binary_url: (\S+)$/mu.exec(vars)?.[1];
-  const binarySha = /^codexia_connector_binary_sha256: ([a-f0-9]{64})$/mu.exec(vars)?.[1];
-  const version = /\/download\/([0-9.]+)\/cloudflared-linux-amd64$/u.exec(url ?? '')?.[1];
-  assert.ok(url && binarySha && version, 'The pinned connector release is not declared');
-  return {
-    version,
-    sha256: binarySha,
-    unitSha256: sha(fs.readFileSync(path.join(repositoryRoot, 'deploy/systemd/codexia-cloudflared.service'))),
-  };
-};
+const connectorPin = () => nativeConnectorPin;
 /** Longer than the longest single apply that uses one token. */
 const TOKEN_RENEWAL_MS = 15 * 60_000;
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -1013,8 +1004,15 @@ export async function buildDeps(
   const ports = {
     observe: observeWorld,
     // The approvals and public identity exist only in the inventory written for the stage run the operator approved.
+    host: {
+      connector: request => withStagePrivilege(
+        'connector',
+        () => runHostProgram({ operation: 'connector', request, env: baseEnvironment, timeoutMs: 180_000, onProgress }),
+        { assertRunning: () => lifecycle.assertRunning() },
+      ),
+    },
     ansible: {
-      run: (stage, ...rest) => {
+      run: (stage, options, lock) => {
         assert.ok(state.origin, 'The signed Frontend origin is required before an Ansible stage runs');
         const inputs = seam.bootstrapInventoryInputs({ origin: state.origin.origin });
         stageRuns += 1;
@@ -1027,11 +1025,25 @@ export async function buildDeps(
           variables: inputs.variables,
           name: `inventory-${stage}-${stageRuns}.yml`,
         });
-        return withStagePrivilege(
-          stage,
-          () => ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest),
-          { assertRunning: () => lifecycle.assertRunning() },
-        );
+        const run = async () => {
+          const variables = options.extraVarsFile ? JSON.parse(fs.readFileSync(options.extraVarsFile, 'utf8')) : {};
+          if (stage === 'bootstrap') {
+            if (variables.codexia_native_host_stage === true) {
+              await runHostProgram({
+                operation: 'configure-host',
+                request: { deployPublicKey: variables.codexia_deploy_ssh_public_key },
+                env: baseEnvironment,
+                timeoutMs: 540_000,
+                onProgress,
+              });
+            }
+          }
+          if (stage === 'base' && variables.codexia_connector_deferred !== true) {
+            await runHostProgram({ operation: 'verify-connector', request: {}, env: baseEnvironment, timeoutMs: 90_000, onProgress });
+          }
+          return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, options, lock);
+        };
+        return withStagePrivilege(stage, run, { assertRunning: () => lifecycle.assertRunning() });
       },
       // Protected operator playbooks (owner-setup) run against an inventory carrying only the service account identity; their
       // approvals come from the approved exact plan through extra-vars.
@@ -1195,7 +1207,7 @@ export async function buildDeps(
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
     resumeCommand: ({ privileged = true, stateRecovery = false } = {}) => {
       const quote = value => (/^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`);
-      // R4（host/connector の特権 Ansible）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
+      // R4（native host/connector または残る特権Ansible）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
       const parts = [`${privileged ? 'sudo' : 'sudo -u codexia -H'} /usr/bin/codexia-bootstrap run`];
       // 導入時に確認した対象identityを失わない。インストール済みセットは再開時も指定不要。
       if (target.repository) parts.push('--repository', quote(target.repository));
@@ -1269,7 +1281,8 @@ export async function buildDeps(
             fs.writeFileSync(
               extraVarsFile,
               JSON.stringify({
-                codexia_bootstrap_stages: ['host', 'secrets', 'base', 'auth-runtime'],
+                codexia_bootstrap_stages: ['secrets', 'base', 'auth-runtime'],
+                codexia_native_host_stage: true,
                 codexia_host_lock_holder_pid: process.pid,
                 codexia_auth_bootstrap_image: state.release.admission.certificate.image,
                 codexia_bootstrap_host_id: binding.hostId,

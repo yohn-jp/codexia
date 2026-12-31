@@ -32,7 +32,7 @@
     - name: Reject unsupported or obsolete deployment operations
       ansible.builtin.assert:
         that:
-          - codexia_stage in ['bootstrap', 'connector', 'host', 'secrets', 'base', 'auth-runtime', 'restore-drill']
+          - codexia_stage in ['bootstrap', 'secrets', 'base', 'auth-runtime', 'restore-drill']
         fail_msg: Select a supported operation from the Ansible inventory example.
 
     - name: Require local execution for a restore drill
@@ -54,7 +54,7 @@
     - name: Gather target host facts
       ansible.builtin.setup:
         # Host convergence needs platform/service facts; other stages require the effective user only.
-        gather_subset: "{{ ['!all', '!min', 'user', 'distribution', 'architecture', 'service_mgr'] if codexia_stage in ['host', 'bootstrap'] else ['!all', '!min', 'user'] }}"
+        gather_subset: "{{ ['!all', '!min', 'user'] }}"
 
     - name: Inspect the retired deployment journal before ordinary convergence
       ansible.builtin.stat:
@@ -66,14 +66,14 @@
       become: "{{ ansible_facts.user_id != (codexia_service_user | default('codexia')) }}"
       become_user: root
       register: codexia_retired_journal
-      when: codexia_stage in ['bootstrap', 'host', 'secrets', 'base', 'auth-runtime']
+      when: codexia_stage in ['bootstrap', 'secrets', 'base', 'auth-runtime']
 
     - name: Reject ordinary convergence when a retired deployment journal remains
       ansible.builtin.assert:
         that:
           - not codexia_retired_journal.stat.exists
         fail_msg: Retired deployment journal requires explicit operator recovery before ordinary convergence.
-      when: codexia_stage in ['bootstrap', 'host', 'secrets', 'base', 'auth-runtime']
+      when: codexia_stage in ['bootstrap', 'secrets', 'base', 'auth-runtime']
 
     - name: Require the certified browser client before fresh install convergence
       ansible.builtin.assert:
@@ -85,21 +85,6 @@
         - codexia_stage == 'bootstrap'
         - codexia_bootstrap_stages is defined
         - codexia_owner_setup_install_intent | default(false)
-
-    - name: Converge the rootless host account and dependencies
-      ansible.builtin.include_tasks: host.yml
-      when: >-
-        codexia_stage == 'host' or
-        (codexia_stage == 'bootstrap' and 'host' in (codexia_bootstrap_stages | default(['host', 'secrets', 'base', 'auth-runtime'])))
-
-    - name: Converge the protected runtime SSH key when the existing host stage is not required
-      ansible.builtin.include_tasks: deploy-ssh-key.yml
-      when:
-        - codexia_stage == 'bootstrap'
-        - codexia_bootstrap_stages is defined
-        - "'host' not in codexia_bootstrap_stages"
-        - codexia_deploy_ssh_public_key is defined
-        - codexia_host_approved | default(false) | bool
 
     - name: Converge managed credentials on every admitted R4 run
       when: codexia_stage == 'bootstrap' and codexia_managed_bootstrap_secrets | default(false)
@@ -118,7 +103,7 @@
           environment: "{{ service_runtime_env }}"
       when: >-
         codexia_stage == 'secrets' or
-        (codexia_stage == 'bootstrap' and not (codexia_managed_bootstrap_secrets | default(false)) and 'secrets' in (codexia_bootstrap_stages | default(['host', 'secrets', 'base', 'auth-runtime'])))
+        (codexia_stage == 'bootstrap' and not (codexia_managed_bootstrap_secrets | default(false)) and 'secrets' in (codexia_bootstrap_stages | default(['secrets', 'base', 'auth-runtime'])))
 
     - name: Converge an observed absent Codexia database before base and auth initialization
       ansible.builtin.include_tasks:
@@ -129,10 +114,6 @@
           environment: "{{ service_runtime_env }}"
       when: codexia_stage == 'bootstrap' and codexia_expected_absent_database is defined
 
-    - name: Install the management Tunnel connector from the approved IaC credential
-      ansible.builtin.include_tasks: connector.yml
-      when: codexia_stage == 'connector'
-
     - name: Converge canonical database, networks, volumes and the closed publication gate
       ansible.builtin.include_tasks:
         file: base-runtime.yml
@@ -142,7 +123,7 @@
           environment: "{{ service_runtime_env }}"
       when: >-
         (codexia_stage == 'base' and not (codexia_backup_runtime_approved | default(false) is sameas true)) or
-        (codexia_stage == 'bootstrap' and 'base' in (codexia_bootstrap_stages | default(['host', 'secrets', 'base', 'auth-runtime'])))
+        (codexia_stage == 'bootstrap' and 'base' in (codexia_bootstrap_stages | default(['secrets', 'base', 'auth-runtime'])))
 
     - name: Provision the backup runtime on an explicitly approved ACTIVE installation
       ansible.builtin.include_tasks:
@@ -165,5 +146,5 @@
           environment: "{{ service_runtime_env }}"
       when: >-
         codexia_stage == 'auth-runtime' or (codexia_stage == 'bootstrap' and
-        'auth-runtime' in (codexia_bootstrap_stages | default(['host', 'secrets', 'base', 'auth-runtime']))
+        'auth-runtime' in (codexia_bootstrap_stages | default(['secrets', 'base', 'auth-runtime']))
         and codexia_auth_runtime_approved | default(false) | bool)

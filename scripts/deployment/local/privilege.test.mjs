@@ -360,8 +360,8 @@ def scenario(stop_at=None, *, group=None, account=None, record=True):
         if name == "groupadd":
             world["group"] = SimpleNamespace(gr_gid=GID, gr_mem=[])
         if name == "useradd":
+            assert "--no-create-home" in command and "--create-home" not in command
             world["account"] = SimpleNamespace(pw_uid=UID, pw_gid=GID, pw_dir=str(home))
-            home.mkdir(mode=0o750)
         if name == "passwd":
             world["locked"] = True
     def call(run=run):
@@ -385,7 +385,6 @@ for stop_at, created in (("useradd", ["groupadd", "useradd", "passwd"]), ("passw
         s.world["calls"].append(name)
         if name == "useradd":
             s.world["account"] = SimpleNamespace(pw_uid=UID, pw_gid=GID, pw_dir=str(s.home))
-            s.home.mkdir(mode=0o750)
         if name == "passwd":
             s.world["locked"] = True
     s.call(resume)

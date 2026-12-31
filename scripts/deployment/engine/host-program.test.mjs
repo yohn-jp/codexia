@@ -35,5 +35,7 @@ test('remote connections run only the fixed entry, with no request data on the c
   const ssh = await remoteCommand({ connection: { kind: 'ssh', config: '/pinned', host: 'codexia-target' }, operation: 'observe' });
   assert.deepEqual(ssh.args.slice(0, 3), ['-F', '/pinned', 'codexia-target']);
   assert.match(ssh.args[3], /host\/main\.mjs" observe < "\$d\/request\.json"$/u);
+  assert.match(ssh.args[3], /umask 077/u);
+  assert.doesNotMatch(ssh.args[3], /chmod 0755/u);
   await assert.rejects(remoteCommand({ connection: { kind: 'telnet' }, operation: 'observe' }), /Unknown host connection/u);
 });

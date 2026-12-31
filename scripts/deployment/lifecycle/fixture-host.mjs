@@ -162,14 +162,26 @@ async function bootstrap(ctx) {
   const key = join(tmp, 'deploy_key');
   await keygen(ctx, key);
   s.deployPublicKey = (await read(`${key}.pub`)).trim().split(/\s+/).slice(0, 2).join(' ');
+  await sudo(ctx, ['/usr/sbin/groupadd', '--gid', String(ctx.fixtureGid), user]);
+  s.userCreated = true;
+  await sudo(ctx, [
+    '/usr/sbin/useradd', '--uid', String(uid), '--gid', String(ctx.fixtureGid), '--no-create-home', '--home-dir', home,
+    '--shell', '/bin/bash', '-K', 'SUB_UID_COUNT=65536', '-K', 'SUB_GID_COUNT=65536', user,
+  ]);
+  await sudo(ctx, ['/usr/bin/passwd', '--lock', user]);
+  await sudo(ctx, ['/usr/bin/install', '-d', '-o', user, '-g', user, '-m', '0700', home]);
+  const nativeHost = await sudo(ctx, ['/usr/bin/node', join(ctx.repoRoot, 'scripts/deployment/host/main.mjs'), 'configure-host'], {
+    input: JSON.stringify({ deployPublicKey: s.deployPublicKey }),
+    allowFailure: true,
+  });
+  must(nativeHost, 'native host setup');
+  s.runtimeReady = true;
   const vars = join(tmp, 'bootstrap.yml');
   await put(
     vars,
     [
       'codexia_stage: bootstrap',
-      'codexia_host_approved: true',
-      'codexia_create_service_account: true',
-      `codexia_deploy_ssh_public_key: ${JSON.stringify(s.deployPublicKey)}`,
+      'codexia_bootstrap_stages: [secrets, base]',
       'codexia_secrets_approved: true',
       `codexia_postgres_admin_password_file: ${JSON.stringify(admin)}`,
       `codexia_postgres_app_password_file: ${JSON.stringify(app)}`,
@@ -179,10 +191,12 @@ async function bootstrap(ctx) {
     ].join('\n'),
   );
   s.systemConfigCreated = true;
-  s.userCreated = true;
-  s.runtimeReady = true;
   await grantTraversal(ctx);
   await ctx.startManagement();
+  const connectorVerification = await sudo(ctx, [
+    '/usr/bin/node', join(ctx.repoRoot, 'scripts/deployment/host/main.mjs'), 'verify-connector',
+  ], { input: '{}', allowFailure: true });
+  must(connectorVerification, 'native connector verification');
   const result = await ctx.runPlaybook(vars, 'bootstrap');
   if (result?.code !== 0 || result.signal || result.error) fail('host bootstrap playbook failed');
   if ((await output(ctx.rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status']))) !== 'closed')

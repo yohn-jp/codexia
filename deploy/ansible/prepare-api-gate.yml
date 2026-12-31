@@ -1,10 +1,5 @@
 ---
-# The connector is installed by the `connector` stage after the approved Cloudflare IaC produced its credential. A
-# fresh installation defers only this verification (`codexia_connector_deferred`); the closed gate below is unaffected.
-- name: Verify the Codexia-managed management connector
-  ansible.builtin.include_tasks: verify-api-connector.yml
-  when: not (codexia_connector_deferred | default(false) | bool)
-
+# Connector files and readiness are verified by the fixed Node host program before this retained API-gate stage.
 - name: Require the system socket proxy binary
   ansible.builtin.stat:
     path: /usr/lib/systemd/systemd-socket-proxyd

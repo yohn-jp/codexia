@@ -13,7 +13,9 @@ export function bootstrapAnsibleVariables({ admission, image, host, plan, candid
   assert.match(image ?? '', /^[^@\s]+@sha256:[a-f0-9]{64}$/u, 'The certified immutable Full image is required');
   const databaseApproved = Array.isArray(plan.requiredApprovals) && plan.requiredApprovals.includes('database-initialization');
   const overrides = {
-    codexia_bootstrap_stages: admission.stages,
+    // Host identity, packages, rootless mappings, SSH and linger are owned by the Node host program.
+    codexia_bootstrap_stages: admission.stages.filter(stage => stage !== 'host'),
+    codexia_native_host_stage: admission.stages.includes('host'),
     codexia_bootstrap_host_id: host.hostId,
     codexia_bootstrap_secret_hashes: host.topology?.secretHashes ?? {},
     codexia_owner_setup_install_intent: admission.installIntent,

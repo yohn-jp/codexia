@@ -535,11 +535,11 @@ test('R4 runs host configuration (connector deferred), then approved Cloudflare 
         animatedTask = false;
       }
     };
-    const ansible = s.deps.ports.ansible;
-    const runAnsible = ansible.run;
-    ansible.run = (...args) => {
+    const host = s.deps.ports.host;
+    const install = host.connector;
+    host.connector = (...args) => {
       assert.equal(animatedTask, false, 'the supervisor approval owns the terminal during R4 and connector execution');
-      return runAnsible(...args);
+      return install(...args);
     };
     r4Infrastructure(s, { outputs: outputsOf });
     const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
@@ -547,12 +547,10 @@ test('R4 runs host configuration (connector deferred), then approved Cloudflare 
     const calls = s.calls();
     assert.deepEqual(
       calls.map(call => call.stage),
-      ['bootstrap', 'connector'],
+      ['bootstrap'],
     );
-    assert.equal(calls[0].vars.codexia_connector_deferred, true, 'the host stage defers the connector (it needs the IaC credential)');
-    assert.equal(calls[1].locked, true, 'the connector stage runs under the host lock');
-    assert.equal(calls[1].vars.codexia_connector_approved, true);
-    assert.equal(calls[1].vars.codexia_connector_token, 'tunnel-secret-token', 'the credential comes from the approved State output');
+    assert.equal(calls[0].vars.codexia_connector_deferred, true, 'the Ansible bootstrap defers connector readiness until IaC provides its credential');
+    assert.deepEqual(s.hostCalls(), [{ stage: 'connector', credential: 'approved-state' }]);
     assert.deepEqual(approvals, ['r4', 'connector-install']);
     assert.equal(s.uploads.length, 0, 'no Frontend publication under the R4 approval');
     assert.equal(s.readWorld().host.backend.state, 'absent', 'no activation under the R4 approval');
@@ -584,7 +582,7 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
     assert.deepEqual(
       s.calls().map(call => call.stage),
-      ['bootstrap', 'connector'],
+      ['bootstrap'],
     );
     assert.ok(diagnostics.records().some(entry => entry.id === 'phase.cloudflare' && entry.status === 'VERIFIED'));
     assert.ok(!diagnostics.records().some(entry => entry.id === 'phase.connector' && entry.status === 'VERIFIED'));
@@ -596,7 +594,7 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
     assert.deepEqual(
       s.calls().map(call => call.stage),
-      ['bootstrap', 'connector'],
+      ['bootstrap'],
     );
     openGate = false;
 
@@ -611,7 +609,7 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
     assert.deepEqual(approvals, ['connector-install']);
     assert.deepEqual(
       s.calls().map(call => call.stage),
-      ['bootstrap', 'connector', 'connector'],
+      ['bootstrap'],
     );
     assert.equal(s.uploads.length, 0);
   } finally {
@@ -675,13 +673,13 @@ test('R4 connector completion never advances on unknown or mismatched retained h
         const observe = s.deps.observeWorld;
         s.deps.observeWorld = async () => {
           const result = await observe();
-          if (s.calls().some(call => call.stage === 'connector')) invalidate(result);
+          if (s.hostCalls().some(call => call.stage === 'connector')) invalidate(result);
           return result;
         };
         assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
         assert.deepEqual(
           s.calls().map(call => call.stage),
-          ['bootstrap', 'connector'],
+          ['bootstrap'],
         );
         assert.ok(!diagnostics.records().some(entry => entry.id === 'phase.connector' && entry.status === 'VERIFIED'));
       } finally {
@@ -843,7 +841,7 @@ test('an interrupted R4 (connector refused) resumes: the rerun converges the rem
     assert.ok(hostLockFree(s.state));
     s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.equal(s.calls().at(-1).stage, 'connector');
+    assert.equal(s.hostCalls().at(-1).stage, 'connector');
     assert.equal(s.readWorld().host.H, 'ready');
   } finally {
     s.cleanup();
@@ -1437,13 +1435,12 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
     };
     const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.equal(status, EXIT.OK, s.notices.join('\n'));
-    // base then connector, in order; the connector runs under the host lock with the State's credential, delivered by file
+    // Base convergence precedes the native connector operation, which receives the approved State credential directly.
     assert.deepEqual(
       s.calls().map(call => call.stage),
-      ['bootstrap', 'connector'],
+      ['bootstrap'],
     );
-    assert.equal(s.calls()[1].locked, true);
-    assert.equal(s.calls()[1].vars.codexia_connector_token, 'tunnel-secret-token');
+    assert.deepEqual(s.hostCalls(), [{ stage: 'connector', credential: 'approved-state' }]);
     // the import is its own approval, bound to exactly the observed resources, and every one was imported through `tofu import`
     assert.deepEqual(
       approvals.map(request => request.id),
@@ -1483,7 +1480,7 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
       ['r5'],
       'only the R5 stage approval is requested: no R4, cloudflare-adopt or connector-install',
     );
-    assert.equal(s.calls().length, callsBefore, 'no Ansible stage (base, connector) is placed again');
+    assert.equal(s.calls().length, callsBefore, 'no Ansible stage is placed again');
     assert.equal(
       fs.readFileSync(path.join(work, 'tofu.log'), 'utf8'),
       tofuLogBefore,
@@ -1702,8 +1699,9 @@ test('a registered owner with an empty work database recovers missing protected 
             );
             assert.deepEqual(
               s.calls().map(call => call.stage),
-              authState === 'ready' ? ['connector', 'deploy'] : ['connector', 'prepare-owner-activation.yml', 'deploy'],
+              authState === 'ready' ? ['deploy'] : ['prepare-owner-activation.yml', 'deploy'],
             );
+            assert.deepEqual(s.hostCalls().map(call => call.stage), ['connector']);
             assert.equal(s.uploads.length, 1);
             assert.deepEqual(s.deps.revealed, []);
             assert.deepEqual(

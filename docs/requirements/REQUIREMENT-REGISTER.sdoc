@@ -1240,7 +1240,7 @@ UID: OBL-REQ-OPS-001-O01
 TITLE: REQ-OPS-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml
-SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/auth-runtime.yml; ansibleSource=deploy/ansible/base-runtime.yml; ansibleSource=deploy/ansible/base-secrets.yml; ansibleSource=deploy/ansible/deploy-ssh-key.yml; ansibleSource=deploy/ansible/host-validate.yml; ansibleSource=deploy/ansible/host.yml; ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/managed-bootstrap-secrets.yml; ansibleSource=deploy/ansible/owner-setup.yml; ansibleSource=deploy/ansible/recreate-missing-app-database.yml; ansibleSource=deploy/ansible/site.yml; ansibleSource=deploy/ansible/prepare-api-gate.yml
+SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/auth-runtime.yml; ansibleSource=deploy/ansible/base-runtime.yml; ansibleSource=deploy/ansible/base-secrets.yml; ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/managed-bootstrap-secrets.yml; ansibleSource=deploy/ansible/owner-setup.yml; ansibleSource=deploy/ansible/recreate-missing-app-database.yml; ansibleSource=deploy/ansible/site.yml; ansibleSource=deploy/ansible/prepare-api-gate.yml
 TEST_IDS: TEST-OPS-001-001
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う
 RELATIONS:
@@ -1249,17 +1249,17 @@ RELATIONS:
 - TYPE: File
   PATH: deploy/ansible/site.yml
 - TYPE: File
+  PATH: scripts/deployment/host/configure.mjs
+- TYPE: File
+  PATH: scripts/deployment/host/main.mjs
+- TYPE: File
+  PATH: deploy/connector.json
+- TYPE: File
   PATH: deploy/ansible/auth-runtime.yml
 - TYPE: File
   PATH: deploy/ansible/base-runtime.yml
 - TYPE: File
   PATH: deploy/ansible/base-secrets.yml
-- TYPE: File
-  PATH: deploy/ansible/deploy-ssh-key.yml
-- TYPE: File
-  PATH: deploy/ansible/host-validate.yml
-- TYPE: File
-  PATH: deploy/ansible/host.yml
 - TYPE: File
   PATH: deploy/ansible/inventory.example.yml
 - TYPE: File

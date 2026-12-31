@@ -40,6 +40,7 @@ const runtimeEntries = [
   'deploy/ansible/require-clean-api-target.mjs',
   'scripts/deployment/engine/schema-fingerprint.mjs',
   'scripts/deployment/host/main.mjs', // 対象VM上の観測・DB計画・配備。子プロセスとして起動する
+  'scripts/deployment/host/configure.mjs', // Ubuntu標準機能によるR4ホスト・Connector収束
 ];
 const runtimeAssets = [
   ...[
@@ -56,13 +57,8 @@ const runtimeAssets = [
     'check_postgres_volume.py',
     'codexia-api-gate',
     'codexia-api-gate.sudoers.j2',
-    'connector.yml',
-    'deploy-ssh-key.yml',
     'follow-backup-release.yml',
-    'host-contract.py',
     'host-lock-held.py',
-    'host-validate.yml',
-    'host.yml',
     'managed-bootstrap-secrets.py',
     'managed-bootstrap-secrets.yml',
     'owner-setup.container.j2',
@@ -85,7 +81,6 @@ const runtimeAssets = [
     'site.yml',
     'state-backend-files.py',
     'state-backend.yml',
-    'verify-api-connector.yml',
     'verify-postgres-roles.sql',
     'verify-service-runtime.yml',
     'with-host-lock.sh',
@@ -125,6 +120,7 @@ const runtimeAssets = [
   'deploy/cloudflare/ui-routes.json',
   'deploy/postgres/010-create-app-role.sh',
   'deploy/product-contract.json',
+  'deploy/connector.json',
   // base-runtime.yml などが標準入力で実行する共通の DB コンテナ検証。
   'scripts/deployment/host/db-container.mjs',
   'deploy/release-impact-paths.json',

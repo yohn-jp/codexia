@@ -14,6 +14,7 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   ...['candidate-identity', 'common', 'db-container', 'deploy', 'main', 'observe', 'schema-plan'].map(
     name => `scripts/deployment/host/${name}.mjs`,
   ),
+  'scripts/deployment/host/configure.mjs',
   'scripts/deployment/admission/validate.mjs',
   'scripts/deployment/engine/target.mjs',
   'scripts/deployment/policy/decisions.mjs',
@@ -21,6 +22,9 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   'scripts/release/backend/update-identity.mjs',
   'scripts/release/components/version.mjs',
   'scripts/shared/api-epoch.mjs',
+  'deploy/product-contract.json',
+  'deploy/connector.json',
+  'deploy/systemd/codexia-cloudflared.service',
   ...[
     'check_postgres_volume.py',
     'host-lock-held.py',
@@ -50,8 +54,11 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   ...['codexia-api-gate.service', 'codexia-api.socket', 'codexia-cloudflared.service'].map(name => `deploy/systemd/${name}`),
 ]);
 
-const labels = { observe: 'observation', inspect: 'observation', 'schema-plan': 'schema plan', deploy: 'stage deploy' };
-const readOnlyOperations = ['observe', 'inspect'];
+const labels = {
+  observe: 'observation', inspect: 'observation', 'schema-plan': 'schema plan', deploy: 'stage deploy',
+  'configure-host': 'host setup', connector: 'connector setup', 'verify-connector': 'connector verification',
+};
+const readOnlyOperations = ['observe', 'inspect', 'verify-connector'];
 // The staged run needs Node on the target; a host that has none yet is retried once with the controller's own binary.
 const NEEDS_NODE = 86;
 
@@ -162,10 +169,9 @@ function archive(files, { directory, extra }) {
 export const remoteScript = operation =>
   [
     'set -eu',
-    'umask 022',
+    'umask 077',
     'd=$(mktemp -d /tmp/codexia-host.XXXXXX)',
     `trap 'rm -rf -- "$d"' EXIT`,
-    'chmod 0755 "$d"',
     'tar -C "$d" -xf -',
     'n=$(command -v node || true)',
     'if [ -x "$d/node" ] && [ -z "$n" ]; then n="$d/node"; fi',
@@ -217,7 +223,7 @@ export async function runHostProgram({
   } else {
     const directory = await mkdtemp(join(tmpdir(), 'codexia-program-'));
     try {
-      await writeFile(join(directory, 'request.json'), JSON.stringify(request), { mode: 0o644, flag: 'wx' });
+      await writeFile(join(directory, 'request.json'), JSON.stringify(request), { mode: 0o600, flag: 'wx' });
       const { program, args } = await remoteCommand({ connection, operation, env: targetEnvironment });
       const attempt = async extra =>
         run({

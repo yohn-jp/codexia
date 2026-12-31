@@ -17,7 +17,7 @@ import { redactText } from './diagnostics.mjs';
 
 export const SAFE_PATH = '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin';
 // Pre-start preconditions the Node entry cannot create itself (the codexia-bootstrap package and the installer provide them). Podman is not one of them:
-// the R4 host stage installs and verifies it, so its absence on an empty VM is PENDING, never a blocker for R4.
+// the native R4 host program installs and verifies it, so its absence on an empty VM is PENDING, never a blocker for R4.
 export const REQUIRED_TOOLS = Object.freeze(['ansible-playbook', 'git', 'flock', 'gh']);
 export const R4_PROVIDED_TOOLS = Object.freeze(['podman']);
 const INITIAL_HOST_REMEDY = '新規VMでは独立した運用者が sudo codexia-bootstrap run を実行し、起動前提の準備を承認してください。';
@@ -315,7 +315,7 @@ export async function checkEnvironment({
       unknown
         ? `State 資格を確認できませんでした: ${error.message}`
         : `State 資格が未準備、または所有者・modeが不正です（host→secrets→base 未収束の可能性）。`,
-      unknown ? 'サービスホームの権限を確認してください。' : 'Ansible の host → secrets → base を承認のもとで順に収束させてください。',
+      unknown ? 'サービスホームの権限を確認してください。' : 'Node.js host programとAnsible secrets/baseを承認のもとで順に収束させてください。',
     );
     // Only positively absent files mark the initial run; an unreadable or unsafe one is not evidence of it. Ansible writes the
     // passphrase before the PGPASSFILE, so a PGPASSFILE alone is a lost passphrase and is never completed with a new one.
@@ -652,7 +652,6 @@ export function bootstrapInventoryInputs({
   const contract = JSON.parse(fs.readFileSync(contractFile, 'utf8'));
   return {
     approvals: {
-      codexia_host_approved: true,
       codexia_secrets_approved: true,
       codexia_base_approved: true,
       codexia_auth_runtime_approved: true,

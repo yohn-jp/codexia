@@ -641,12 +641,6 @@
   ],
   "ansibleOverrides": [
     {
-      "id": "source-deploy-ssh-key",
-      "path": "deploy/ansible/deploy-ssh-key.yml",
-      "mappingBasis": "semantic",
-      "classification": "Candidate REQ-OPS-001; access-key source role remains unverified."
-    },
-    {
       "id": "source-example-inventory",
       "path": "deploy/ansible/inventory.example.yml",
       "mappingBasis": "semantic",
@@ -706,7 +700,6 @@
       ],
       "ids": [
         ".github/workflows/ansible-base-secrets.yml",
-        ".github/workflows/ansible-host.yml",
         ".github/workflows/backend-deployment-handoff.yml",
         ".github/workflows/backend-handoff-revalidate.yml",
         ".github/workflows/backend-release.yml",
@@ -807,10 +800,8 @@
         "deploy/ansible/backup-helpers.yml",
         "deploy/ansible/backup-release.yml",
         "deploy/ansible/backup-runtime.yml",
-        "deploy/ansible/connector.yml",
         "deploy/ansible/repository-vars.yml",
-        "deploy/ansible/state-backend.yml",
-        "deploy/ansible/verify-api-connector.yml"
+        "deploy/ansible/state-backend.yml"
       ]
     }
   ]

@@ -25,9 +25,9 @@ TITLE: 初回導入
 [TEXT]
 MID: 70dea02104b62424998e7344b56480c5
 STATEMENT: >>>
-専用Ubuntu VMに、提供者コンソール等で独立に確認したhost keyを用いてSSH接続する。パッケージ配布の規範は [LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, 署名付きAPT配布契約]、導入の操作は [ローカルBootstrap運用手順](https://github.com/yohn-jp/codexia/blob/main/scripts/deployment/local/README.md) を参照する。APTの署名・digest検証と、別途行う製品配備Manifestの認定・署名検証を混同しない。新規VMでの初回配備は、独立した運用者が `sudo codexia-bootstrap run` で開始する。`doctor` と `plan` は、サービスアカウントと起動前提の準備後に、そのサービスアカウントで実行できる任意の診断とする。R4の特権Ansible実行直前だけ10分の期限付きsudoを承認し、終了時に自動撤去する。入口は署名済みの製品配備Manifest（成分のsource・digest・Backend証明書・認定された組合せ）を共通Admissionで検証する。導入の範囲・手順・起動コマンドは [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] が所有する。
+専用Ubuntu VMに、提供者コンソール等で独立に確認したhost keyを用いてSSH接続する。パッケージ配布の規範は [LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, 署名付きAPT配布契約]、導入の操作は [ローカルBootstrap運用手順](https://github.com/yohn-jp/codexia/blob/main/scripts/deployment/local/README.md) を参照する。APTの署名・digest検証と、別途行う製品配備Manifestの認定・署名検証を混同しない。新規VMでの初回配備は、独立した運用者が `sudo codexia-bootstrap run` で開始する。`doctor` と `plan` は、サービスアカウントと起動前提の準備後に、そのサービスアカウントで実行できる任意の診断とする。R4の特権Node.js host/Connector操作と残るAnsible実行の直前に10分の期限付きsudoを別途承認し、終了時に自動撤去する。入口は署名済みの製品配備Manifest（成分のsource・digest・Backend証明書・認定された組合せ）を共通Admissionで検証する。導入の範囲・手順・起動コマンドは [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] が所有する。
 
-公式cf Device FlowでCloudflareの対象・権限を確認し、短期Account API Tokenを発行する。共通Ansibleのhost/secrets/baseでPostgreSQL 18と独立State DB/Roleを準備し、OpenTofuが承認されたHCLにより対象資源をplanし、必要な既存資源をimportしたうえでapplyする。別source・不明な資源・過剰権限・未承認差分は停止する。独立SSH経路は維持する。
+公式cf Device FlowでCloudflareの対象・権限を確認し、短期Account API Tokenを発行する。Node.js host programでOS基盤を整え、残るAnsibleのsecrets/baseでPostgreSQL 18と独立State DB/Roleを準備し、OpenTofuが承認されたHCLにより対象資源をplanし、必要な既存資源をimportしたうえでapplyする。別source・不明な資源・過剰権限・未承認差分は停止する。独立SSH経路は維持する。
 
 認定済みFull Backend/Frontendを取得し、同じローカル入口でR4からR6まで進める。初回設定のためのGitHub保護設定書込みを要求しない。
 <<<
@@ -76,7 +76,7 @@ MID: 6a430cdb64890e41124f88c7c8ada887
 STATEMENT: >>>
 | 操作 | VM内の実行入口 | 受入条件 |
 | --- | --- | --- |
-| R4 | 承認済みhost/secrets/base/DB準備 | host・DB identity、内部資格、明示的DB初期化承認。新規にバックアップ前提を課さない。 |
+| R4 | Node.js host setupとAnsible secrets/base/DB準備 | host・DB identity、内部資格、明示的DB初期化承認。新規にバックアップ前提を課さない。 |
 | R5 Frontend | 認定済み不変Frontendを通常Workerへ配備 | source/digest、origin・Access・Tunnel経路、owner pending、通常writer不在。 |
 | R5 owner | 登録専用API | [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, 初回登録ランブック]。 |
 | R5 activation準備 | ownerとclientを再観測しsetup-only停止 | 公開ゲート閉、clean API slot。 |
