@@ -1,12 +1,13 @@
 import { codePointLength, codePointLimitMessage, LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/contracts';
 import { VOCABULARY_EXPRESSION_MAX_LENGTH, VOCABULARY_MEMO_MAX_LENGTH, type VocabularyEntry } from '@codexia/contracts/vocabulary';
-import { useEffect } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useWorkAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
-import { Select, TextArea, TextInput } from '../../ui/Field';
+import { TextArea, TextInput } from '../../ui/Field';
+import { Modal, useShownModal } from '../../ui/Modal';
 import * as style from '../PersistenceKnowledge.css';
 import { ProposalMarker } from '../proposals/SubjectProposals';
-import type { Vocabulary, VocabularyDraft } from '../useVocabulary';
+import type { Vocabulary } from '../useVocabulary';
 
 const ratingLabels = { like: '好き', avoid: '避けたい' } as const;
 const stateLabels = { current: '現在の版', previous: '旧版', unavailable: '版はこの作品にありません' } as const;
@@ -38,6 +39,7 @@ export function VocabularyPanel({
   projectId,
   manuscriptRevision,
   vocabulary,
+  onRegister,
   onOpen,
 }: {
   idPrefix: string;
@@ -45,9 +47,11 @@ export function VocabularyPanel({
   /** A saved manuscript changes which entries are current, so the list is read again. */
   manuscriptRevision: string;
   vocabulary: Vocabulary;
+  onRegister: () => void;
   onOpen: (path: string) => void;
 }) {
-  const { draft, setDraft, list, read, examples, search, busy } = vocabulary;
+  const { list, read, examples, search, busy } = vocabulary;
+  const [query, setQuery] = useState('');
   // A change here is proposed, approved and applied in one step.
   const { canPropose, canApprove } = useWorkAccess(projectId);
   const canChange = canPropose && canApprove;
@@ -61,74 +65,36 @@ export function VocabularyPanel({
       </aside>
     );
   const field = (name: string) => `${idPrefix}-vocabulary-${name}`;
-  const expressionExcess = codePointLimitMessage(draft.expression, VOCABULARY_EXPRESSION_MAX_LENGTH);
   const searchable = (expression: string) => codePointLength(expression) <= LITERAL_SEARCH_QUERY_MAX_LENGTH;
   return (
     <aside className={style.aside} aria-label="語彙庫">
       <section className={style.panel}>
-        <h2 className={style.heading}>表現を残す</h2>
+        <h2 className={style.heading}>表現の用例を探す</h2>
         <form
           className={style.form}
           onSubmit={event => {
             event.preventDefault();
-            void vocabulary.save();
+            void search(query);
           }}
         >
-          <label className={style.label} htmlFor={field('expression')}>
-            表現
+          <label className={style.label} htmlFor={field('search')}>
+            検索する表現
           </label>
           <TextInput
-            id={field('expression')}
-            maxCodePoints={VOCABULARY_EXPRESSION_MAX_LENGTH}
-            value={draft.expression}
-            onChange={event => setDraft({ ...draft, expression: event.target.value })}
+            id={field('search')}
+            value={query}
+            maxCodePoints={LITERAL_SEARCH_QUERY_MAX_LENGTH}
+            onChange={event => setQuery(event.target.value)}
           />
-          {/* A selection can arrive over the limit, so the reason is shown without waiting for a submission. */}
-          {Boolean(expressionExcess) && <p role="alert">表現は{expressionExcess}</p>}
-          {codePointLength(draft.expression) > LITERAL_SEARCH_QUERY_MAX_LENGTH && (
-            <p className={style.note}>
-              用例検索は{LITERAL_SEARCH_QUERY_MAX_LENGTH}文字までです。保存は{VOCABULARY_EXPRESSION_MAX_LENGTH}文字まで可能です。
-            </p>
-          )}
-          <label className={style.label} htmlFor={field('rating')}>
-            評価（任意）
-          </label>
-          <Select
-            id={field('rating')}
-            value={draft.rating}
-            onChange={event => setDraft({ ...draft, rating: event.target.value as VocabularyDraft['rating'] })}
-          >
-            <option value="">指定しない</option>
-            <option value="like">{ratingLabels.like}</option>
-            <option value="avoid">{ratingLabels.avoid}</option>
-          </Select>
-          <label className={style.label} htmlFor={field('memo')}>
-            メモ（任意）
-          </label>
-          <TextArea
-            id={field('memo')}
-            maxCodePoints={VOCABULARY_MEMO_MAX_LENGTH}
-            value={draft.memo}
-            onChange={event => setDraft({ ...draft, memo: event.target.value })}
-          />
-          <p className={style.note}>
-            {draft.source ? `出典: ${draft.source.title}「${draft.source.quote}」` : (draft.sourceNotice ?? '出典なし')}
-          </p>
-          {Boolean(canChange) && (
-            <Button type="submit" tone="outline" size="control" disabled={busy || !draft.expression.trim()}>
-              語彙庫に保存
-            </Button>
-          )}
-          <Button
-            type="button"
-            tone="outline"
-            size="control"
-            disabled={!draft.expression.trim() || !searchable(draft.expression)}
-            onClick={() => search(draft.expression)}
-          >
+          <Button type="submit" tone="outline" size="control" disabled={!query.trim() || !searchable(query)}>
             用例を探す
           </Button>
         </form>
+        {Boolean(canChange) && (
+          <Button type="button" tone="outline" size="control" disabled={busy} onClick={onRegister}>
+            表現を登録
+          </Button>
+        )}
         {Boolean(vocabulary.message) && <p role="status">{vocabulary.message}</p>}
         {Boolean(vocabulary.error) && <p role="alert">{vocabulary.error}</p>}
       </section>
@@ -203,5 +169,85 @@ export function VocabularyPanel({
         )}
       </section>
     </aside>
+  );
+}
+
+/** The same vocabulary draft/save contract, used for selected or manually entered expressions. */
+export function VocabularySaveDialog({ vocabulary, onClose }: { vocabulary: Vocabulary; onClose: (saved: boolean) => void }) {
+  const dialog = useShownModal();
+  const form = useId();
+  const { draft, setDraft, busy } = vocabulary;
+  const expressionExcess = codePointLimitMessage(draft.expression, VOCABULARY_EXPRESSION_MAX_LENGTH);
+  return (
+    <Modal
+      ref={dialog}
+      size="form"
+      title="語彙庫に表現を登録"
+      dismiss={busy ? 'none' : 'request'}
+      onClose={event => onClose(event.currentTarget.returnValue === 'saved')}
+      footer={
+        <>
+          <Button type="button" tone="outline" size="control" disabled={busy} onClick={() => dialog.current?.close()}>
+            キャンセル
+          </Button>
+          <Button type="submit" form={form} tone="primary" size="control" disabled={busy || !draft.expression.trim() || !!expressionExcess}>
+            語彙庫に保存
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={form}
+        className={style.form}
+        onSubmit={event => {
+          event.preventDefault();
+          if (!busy && !expressionExcess && draft.expression.trim())
+            void vocabulary.save().then(saved => {
+              if (saved) dialog.current?.close('saved');
+            });
+        }}
+      >
+        <label className={style.label}>
+          表現
+          <TextInput
+            value={draft.expression}
+            disabled={busy}
+            maxCodePoints={VOCABULARY_EXPRESSION_MAX_LENGTH}
+            onChange={event => setDraft({ ...draft, expression: event.target.value })}
+          />
+        </label>
+        {expressionExcess && <p role="alert">表現は{expressionExcess}</p>}
+        <fieldset className={style.form}>
+          <legend className={style.label}>評価（任意）</legend>
+          {(['like', 'avoid', ''] as const).map(rating => (
+            <label key={rating || 'none'} className={style.label}>
+              <input
+                type="radio"
+                name={form}
+                value={rating}
+                disabled={busy}
+                checked={draft.rating === rating}
+                onChange={() => setDraft({ ...draft, rating })}
+              />
+              {rating ? ratingLabels[rating] : '保存だけ'}
+            </label>
+          ))}
+        </fieldset>
+        <label className={style.label}>
+          メモ（任意）
+          <TextArea
+            value={draft.memo}
+            disabled={busy}
+            maxCodePoints={VOCABULARY_MEMO_MAX_LENGTH}
+            onChange={event => setDraft({ ...draft, memo: event.target.value })}
+          />
+        </label>
+        <p className={style.note}>
+          {draft.source ? `出典: ${draft.source.title}「${draft.source.quote}」` : (draft.sourceNotice ?? '出典なし')}
+        </p>
+        <p className={style.note}>保存した評価とメモは、この作品の執筆文脈に利用します。原稿を自動で変更することはありません。</p>
+        {Boolean(vocabulary.writeError) && <p role="alert">{vocabulary.writeError}</p>}
+      </form>
+    </Modal>
   );
 }

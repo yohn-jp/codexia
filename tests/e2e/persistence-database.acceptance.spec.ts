@@ -353,7 +353,7 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   await focusWriting.click();
   await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
   await editor.press('Shift+Home');
-  await page.locator('.pg-editor-command-menu > summary').click();
+  await page.locator('.pg-editor-selection-menu > summary').click();
   await page.getByRole('button', { name: persistenceLabels.anchorSelection }).click();
   await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました: Last.A');
   // Creating an anchor is a host request to the Inspector without a destination focus callback.
@@ -736,7 +736,7 @@ preparedAuthorTest('the manuscript opens and remains editable while its anchor r
     const evidence = page.locator('.pg-knowledge section').filter({ has: page.getByRole('heading', { name: '本文の根拠', exact: true }) });
     await expect(evidence.getByText('このRevisionに本文の根拠はありません。', { exact: false })).toHaveCount(0);
     await expect(evidence.getByText('本文の根拠を読み込んでいます。', { exact: false })).toBeVisible();
-    const commands = page.locator('.pg-editor-command-menu');
+    const commands = page.locator('.pg-editor-selection-menu');
     if (!(await commands.evaluate(element => (element as HTMLDetailsElement).open))) await commands.locator('summary').click();
     await expect(commands.getByRole('button', { name: persistenceLabels.anchorSelection })).toBeDisabled();
     await commands.locator('summary').click();
@@ -3111,7 +3111,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await expectNoUnsavedDeviceChanges(page);
 
   await editor.press('Control+A');
-  await page.locator('.pg-editor-command-menu > summary').click();
+  await page.locator('.pg-editor-selection-menu > summary').click();
   await page.getByRole('button', { name: persistenceLabels.anchorSelection }).click();
   await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました');
   await openResearchInspector(page);

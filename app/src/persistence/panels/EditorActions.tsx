@@ -1,5 +1,6 @@
 import { type Dispatch, type ReactNode, type RefObject, type SetStateAction, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { EDITOR_DISMISS, type ManuscriptInputHandle } from '../../editor/ManuscriptInput';
+import type { SelectionAction } from '../../editor/MarkupCommands';
 import { TypographyPresets } from '../../editor/TypographyPresets';
 import { FONT_SIZE_RANGE, parseFontSizeInput, storeTypographySettings, type TypographySettings } from '../../editor/typography';
 import { WritingPalette } from '../../editor/WritingPalette';
@@ -36,6 +37,8 @@ export function EditorActions({
   setReadingDirection,
   editorReadOnly,
   proposalMarker,
+  selectionActions,
+  reviewTools,
 }: {
   coordinator: WorkspaceAuthoringCoordinator;
   documentKey: string;
@@ -56,6 +59,8 @@ export function EditorActions({
   editorReadOnly: boolean;
   /** 原稿への提案の入口。本文を動かさないよう、操作列の中に置く。 */
   proposalMarker: ReactNode;
+  selectionActions: readonly SelectionAction[];
+  reviewTools: readonly { label: string; run: () => void }[];
 }) {
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   const menuGroup = useId();
@@ -66,39 +71,82 @@ export function EditorActions({
       <button className={editorStyle.actionButton} type="button" data-ux-control="WRT-01.B" aria-pressed={reading} onClick={toggleReading}>
         {reading ? persistenceLabels.backToEditing : persistenceLabels.read}
       </button>
+      {!reading && (
+        <>
+          <details name={menuGroup} className={`pg-editor-selection-menu ${editorStyle.menu}`}>
+            <summary className={editorStyle.menuSummary}>選択範囲</summary>
+            <div className={editorStyle.menuPanel}>
+              <button
+                className={editorStyle.actionButton}
+                type="button"
+                disabled={editorReadOnly}
+                onClick={event => {
+                  if (editorRef.current?.openSelectionToolbar()) {
+                    const details = event.currentTarget.closest('details');
+                    if (details) details.open = false;
+                  }
+                }}
+              >
+                選択範囲の操作
+              </button>
+              {selectionActions.map(action => (
+                <button
+                  className={editorStyle.actionButton}
+                  type="button"
+                  key={action.label}
+                  data-ux-control={action.control}
+                  disabled={editorReadOnly || action.disabled}
+                  onClick={event => {
+                    const editor = editorRef.current;
+                    if (!editor || editor.isComposing()) return;
+                    if (!editor.getSelection()?.text.trim()) {
+                      editor.openSelectionToolbar();
+                      return;
+                    }
+                    const details = event.currentTarget.closest('details');
+                    if (details) details.open = false;
+                    action.run();
+                  }}
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
+          </details>
+          <button
+            className={editorStyle.actionButton}
+            type="button"
+            disabled={editorReadOnly}
+            onClick={() => editorRef.current?.openWorkCompletion()}
+          >
+            作品補完
+          </button>
+        </>
+      )}
+      {reviewTools.length > 0 && (
+        <details name={menuGroup} className={editorStyle.menu}>
+          <summary className={editorStyle.menuSummary}>見直す</summary>
+          <div className={editorStyle.menuPanel}>
+            {reviewTools.map(tool => (
+              <button
+                className={editorStyle.actionButton}
+                type="button"
+                key={tool.label}
+                onClick={event => {
+                  const details = event.currentTarget.closest('details');
+                  if (details) details.open = false;
+                  tool.run();
+                }}
+              >
+                {tool.label}
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
       <details name={menuGroup} className={`pg-editor-command-menu ${editorStyle.menu}`}>
-        <summary className={editorStyle.menuSummary}>その他</summary>
+        <summary className={editorStyle.menuSummary}>原稿</summary>
         <div className={editorStyle.menuPanel}>
-          {!reading && (
-            <button
-              className={editorStyle.actionButton}
-              type="button"
-              disabled={editorReadOnly}
-              onClick={event => {
-                if (editorRef.current?.openSelectionToolbar()) {
-                  const details = event.currentTarget.closest('details');
-                  if (details) details.open = false;
-                }
-              }}
-            >
-              選択範囲の操作
-            </button>
-          )}
-          {!reading && (
-            <button
-              className={editorStyle.actionButton}
-              type="button"
-              disabled={editorReadOnly}
-              onClick={event => {
-                if (editorRef.current?.openWorkCompletion()) {
-                  const details = event.currentTarget.closest('details');
-                  if (details) details.open = false;
-                }
-              }}
-            >
-              作品補完
-            </button>
-          )}
           <button className={editorStyle.actionButton} type="button" onClick={requestPrint}>
             印刷
           </button>
@@ -111,21 +159,23 @@ export function EditorActions({
           >
             {persistenceLabels.revisionHistory}
           </button>
-          <button
-            className={editorStyle.actionButton}
-            type="button"
-            data-ux-control="WRT-01.C"
-            onClick={() => void createAnchor()}
-            disabled={
-              saveProjection.dirty ||
-              hasConflict ||
-              saveProjection.save !== 'saved' ||
-              documentEvidence.loading ||
-              Boolean(documentEvidence.issue)
-            }
-          >
-            {persistenceLabels.anchorSelection}
-          </button>
+          {Boolean(reading) && (
+            <button
+              className={editorStyle.actionButton}
+              type="button"
+              data-ux-control="WRT-01.C"
+              onClick={() => void createAnchor()}
+              disabled={
+                saveProjection.dirty ||
+                hasConflict ||
+                saveProjection.save !== 'saved' ||
+                documentEvidence.loading ||
+                Boolean(documentEvidence.issue)
+              }
+            >
+              {persistenceLabels.anchorSelection}
+            </button>
+          )}
         </div>
       </details>
       <details name={menuGroup} className={`pg-editor-display-menu ${editorStyle.menu}`}>
