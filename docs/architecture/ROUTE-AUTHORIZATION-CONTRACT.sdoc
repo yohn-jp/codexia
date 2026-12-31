@@ -120,6 +120,7 @@ STATEMENT: >>>
 | `GET /api/console/backups/{status,config,runs,recovery}`と `GET /api/console/backups/config/probes/:id` | **OWNER-SESSIONのみ**。CSRF/Origin、server owner subject、no-store。実行resultは別途receipt照合 | OWNER-API bearer、MCP-CLIENT、SETUP、ANON、SHARE-READER、EDGE-CI、secret平文返却 |
 | `PUT /api/console/backups/config/draft` | OWNER-SESSION＋fresh（credential登録時）、If-Match revision、write-only secretとoperator allowlist | 認証不足、任意S3 endpoint egress、任意VM path、Podman/SSH/Ansible引数、秘密再取得 |
 | `POST /api/console/backups/config/{probes,activate,disable}` | OWNER-SESSION。activate/disableはfresh再認証、probeとrevision一致、必要な確認。全operationはbounded requestとdurable receipt | 未検証設定のactive化、required off-VM不成立で無承認disable、S3 object削除・IAM管理 |
+| `POST /api/console/backups/config/sftp/host-key` | OWNER-SESSION、CSRF。Owner 管理 policy に限り、公開 address の SSH server から host key だけを取得 | 認証の試行、内部 address への接続、取得した鍵の自動信頼 |
 | `POST /api/console/backups/runs` | OWNER-SESSION＋fresh・writer停止の影響確認。202はdurable request受付のみ | MCP/外部OAuth bearerからのbackup要求、実行未確認の成功、任意コマンドや本番restore |
 | `/api/drive-sync/*`、`/api/projects/:p/drive-sync/*`(通知の受信を除く) | **Owner限定**。追加利用者とMCP-CLIENTは不可。上位の`GET /api/projects/:id/*`より優先する。[LINK: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-認可と資格情報, Drive同期の認可] | MCP・追加利用者・SHARE-READERからの接続、設定、承認、候補本文の参照 |
 | `POST /api/drive-sync/google/notifications` | ANONで到達し、channel ID・token・resource ID・接続の対応を検証。変更確認要求の登録だけ。[LINK: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-通知と公開経路, 通知経路] | 通知からの本文書込、任意URL取得、作品選択、秘密の応答 |

@@ -119,6 +119,7 @@
     "POST /api/console/backups/config/activate",
     "POST /api/console/backups/config/disable",
     "POST /api/console/backups/config/probes",
+    "POST /api/console/backups/config/sftp/host-key",
     "POST /api/console/backups/google/device",
     "POST /api/console/backups/google/device/{flowId}/cancel",
     "POST /api/console/backups/google/device/{flowId}/poll",

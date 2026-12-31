@@ -24,9 +24,9 @@ TITLE: 構成
 MID: a5afe269fb0ce42db122925f399d1451
 STATEMENT: >>>
 1. Bootstrapは固定版Restic/rcloneと制限付き実行主体・保護設定を宣言配備する。外部保存先が未設定なら休止する。公開のhost管理入口を追加しない。
-2. 保存先のbucket/prefixまたはSFTP/Driveの独立資源・資格と削除耐性を準備する。R2/S3は専用bucket/prefixの明示資格、SFTPはhost keyを利用する。新規配備ではOwnerの再認証と明示承認を保存先境界とし、通常の所有者設定はConsole上でwrite-onlyに行い、ターミナルでのage鍵生成・交換を求めない。
-3. 保存先ごとの準備手順（R2/S3の資格、SFTPのホスト鍵とSSH鍵）は、Consoleの「保存先を設定」の接続段階に表示する。Consoleで候補設定を作り、接続検証・Restic repository IDの固定と有効化を行う。失敗時は既存activeを維持する。定期実行はsystemd timer、手動・更新前は同じ固定操作とhost lockに従う。
-4. Restic password、provider独立資格、repository ID、VM秘密等はVM外で保護して独立復元する。旧age保全物は元releaseの独立復旧資料として保持し、通常運用に並存させない。
+2. 保存先のbucket/prefixまたはSFTP/Driveの独立資源・資格と削除耐性を準備する。R2/S3は専用bucket/prefixの明示資格を使う。SFTPは専用userを用意し、server管理画面などでhost keyのfingerprintを確認できるようにする。専用のSSH鍵はConsoleで発行できる。
+3. 保存先ごとの準備手順はConsoleの「保存先を設定」に表示する。SFTPはhost keyを取得して独立経路で照合し、SSH passwordまたは既存の秘密鍵で専用鍵を登録する。自動登録できないserverでは表示した公開鍵を登録する。Consoleで候補設定を作り、接続検証・Restic repository IDの固定と有効化を行う。失敗時は既存activeを維持する。定期実行はsystemd timer、手動・更新前は同じ固定操作とhost lockに従う。鍵更新は同じ手順で新しい候補を作り、有効化の完了後に旧公開鍵をserverの`authorized_keys`から削除する。
+4. Restic password、provider独立資格、repository ID、VM秘密等はVM外で保護して独立復元する。Restic password の保管申告は復元試験結果として扱わない。最新restore drillと独立復元手順をConsoleから確認する。旧age保全物は元releaseの独立復旧資料として保持し、通常運用に並存させない。
 <<<
 
 [[/SECTION]]
@@ -43,7 +43,7 @@ STATEMENT: >>>
 
 各POSTに`Idempotency-Key`を付与し、応答が不明な場合も同じ値を再利用する。Probeには`revision`を指定する。Activateには`revision`、`probeId`、`confirmed: true`を指定する。Disableにはactiveな`revision`と`confirmed: true`を指定する。Probe結果は`GET /api/console/backups/config/probes/:id`で、設定操作の結果は`GET /api/console/backups/status?requestId=<Idempotency-Key>`で取得する。
 
-保持期間と世代数はRestic標準保持機能で検証する。providerが提供する削除耐性は別に確認し、既存の必須保護を無断で弱めない。候補revisionと実repositoryを照合して有効化する。接続合格・有効化・snapshot取得・独立復元は異なる事実である。
+保持期間と世代数はRestic標準保持機能で検証する。providerが提供する削除耐性は別に確認し、既存の必須保護を無断で弱めない。候補revisionと実repositoryを照合して有効化する。接続合格・有効化・snapshot取得・独立復元は異なる事実である。Restic password は保存前にVM外の安全な保管先へコピーする。Consoleに表示する保管確認は利用者の申告であり、password を後から読み戻したり独立復元成功として扱ったりしない。SFTPのhost keyを再承認する場合も、旧activeを保ったまま別revisionを検証する。
 <<<
 
 [[/SECTION]]

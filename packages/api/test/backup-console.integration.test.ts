@@ -58,6 +58,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     accessKeyId: 'test-fixture-access-key',
     secretAccessKey: 'test-fixture-secret-key',
     resticPassword: 'R'.repeat(43),
+    resticPasswordStoredExternally: true,
   } as const;
   const restoreDirectory = await mkdtemp(join(tmpdir(), 'codexia-restore-receipt-'));
   t.after(() => rm(restoreDirectory, { recursive: true, force: true }));
@@ -239,6 +240,10 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   assert.equal((await put({ ...draft, endpoint: 'https://169.254.169.254' })).status, 422);
   assert.equal((await put({ ...draft, prefix: 'install/backup-other' })).status, 422);
   assert.equal((await put({ ...draft, staging: '/tmp/override' })).status, 422);
+  const { resticPasswordStoredExternally: _passwordStoredExternally, ...unconfirmedDraft } = draft;
+  const unconfirmedPassword = await put(unconfirmedDraft);
+  assert.equal(unconfirmedPassword.status, 422);
+  assert.equal((await unconfirmedPassword.json()).code, 'BACKUP_RECOVERY_PASSWORD_CONFIRMATION_REQUIRED');
   const { endpoint: _endpoint, ...withoutEndpoint } = draft;
   for (const body of [
     withoutEndpoint,
@@ -663,6 +668,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
       googleFlowId: randomUUID(),
       offVmPolicy: 'secondary',
       resticPassword: draft.resticPassword,
+      resticPasswordStoredExternally: true,
     },
     `"${driveRevision}"`,
     freshHeaders,
@@ -817,4 +823,15 @@ test('a manual backup that misses its window is blocked, a pre-admission runner 
       }[current],
     );
   }
+  // Routes that may open outbound SSH connections are bounded per client.
+  const observe = () =>
+    server.inject({
+      method: 'POST',
+      url: `${path}/config/sftp/host-key`,
+      headers: { 'content-type': 'application/json', 'x-codexia-csrf': '1' },
+      payload: { host: 'backups.fixture.test', port: 22 },
+    });
+  for (let attempt = 0; attempt < 20; attempt++) assert.equal((await observe()).statusCode, 422);
+  const limited = await observe();
+  assert.deepEqual([limited.statusCode, limited.json().code], [429, 'BACKUP_RATE_LIMITED']);
 });

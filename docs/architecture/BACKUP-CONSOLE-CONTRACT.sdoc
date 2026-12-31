@@ -112,6 +112,8 @@ STATEMENT: >>>
 
 既知の対象revision、明示確認、probeやmaintenance windowの指定は上記の操作の意味に従う。未知のリクエスト項目は受け付けない。同じ冪等キーで同じ入力を再送したときは同じ受付結果を返し、異なる入力は拒否する。タイムアウト・応答不明時は受付を再照会し、二重実行しない。資格・endpoint・バケット詳細は応答とログで安全にマスキングする。未認証、権限不足、存在隠蔽、稼働状態不整合、revision不一致、入力不正、頻度超過、executor/DB/S3停止を区別する。
 
+SFTP の host key 取得は OWNER-SESSION と CSRF を要し、応答は公開鍵と fingerprint だけとする。
+
 公開ワイヤ（操作一覧、HTTP method、path、認証宣言、受付項目、制約、ヘッダー、応答）は [LINK: DOC-ARCHITECTURE-API-CONTRACT, API契約] が指すTypeSpecが所有する。生成OpenAPIと公開API参照画面はそこから導出し、実行時の受付と一致させる。Backup ConsoleはOWNER-SESSION専用であり、公開認証宣言にBearerを継承しない。BKC-IDは安定した要求識別子であり、HTTP handler名に依存しない。
 <<<
 
@@ -140,6 +142,31 @@ STATEMENT: >>>
 <<<
 
 [[/SECTION]]
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: c418f9a225114d328b30f2a011512511
+UID: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT-sftp鍵ライフサイクルと復旧情報
+TITLE: SFTP鍵ライフサイクルと復旧情報
+
+[TEXT]
+MID: 4c6f08a3251149afb14aa17be91c511
+STATEMENT: >>>
+Owner 管理の SFTP 設定は、次の固定操作を API が Owner の要求の中で実行する。初期認証情報を要求の外へ出さないため、executor の queue と DB には渡さない。汎用 SSH/RPC、任意 remote command、任意 file editing、SSH shell は提供しない。
+
+- **host key の取得:** 指定した host と port から鍵交換中の host key だけを読み、利用者認証を始める前に切断する。取得した鍵は信頼せず、fingerprint を独立信頼経路と照合した Owner の確認を保存の条件にする。既知の host key の手入力も受け付ける。
+- **専用鍵の発行と登録:** Ed25519 鍵を生成し、秘密鍵は sealed credential にだけ保存する。Owner が SSH password または既存の秘密鍵を一回だけ入力した場合は、承認した host key に一致する接続に限り認証し、`.ssh/authorized_keys` へ公開鍵の一行を追記する。既存の行・オプション・権限は書き換えない。同じ鍵の行があれば追記しない。`.ssh` が directory でない、または `authorized_keys` が通常 file でない server は自動登録せず手動登録へ案内する。
+- **独立検証:** 生成した鍵だけを使う新しい接続で、prefix の作成と一時 file の書込・読戻し・削除を確認してから draft を保存する。初期認証情報は保存しない。
+- **手動登録:** 初期認証情報を入力しない場合は接続せずに draft を保存し、公開鍵を表示する。登録後の接続は既存の probe が検証する。
+- **鍵更新:** 同じ手順で新しい鍵の draft を作り、probe と activate を経て切り替える。有効化まで現行の鍵と設定を維持する。旧公開鍵の削除は server の file 全体の書換えを伴うため自動化せず、有効化後の削除を案内する。Restic password は Owner が再入力し、誤った値は既存 repository を開けないため probe で失敗する。
+
+API は名前解決した address がすべて公開 address の場合だけ接続し、解決した address へ直接接続する。内部ネットワークの保存先は host key の手入力と既存の専用秘密鍵で設定し、接続は executor が行う。失敗は、接続不可、host key 不一致、認証失敗、自動登録不可、新鍵の検証失敗、保存先の操作不可、接続先 address 不許可を区別して返し、入力値や接続先の応答を含めない。接続先への SSH 接続を開き得る host key 取得と draft 保存は、client ごとに毎分 20 回までとし、超過は 429 で拒否する。保存前の失敗で追記済みの公開鍵が server に残る場合は、comment `codexia-backup-<日付>` の行として Owner が識別する。
+
+Restic password は暗号化 repository の復号に必要で、Codexia VM 喪失後も必要となる。設定時は保存前に生成値を VM 外へコピーでき、利用者が保管を申告したかを「確認済み/未確認」として表示する。この申告は独立復元成功の証拠ではない。password 平文の読み戻し/API は作らない。概要には独立復元に必要な repository ID、保存先、資格の再取得・host-key 再照合方法、標準 Restic による復元手順、および最新 restore drill の結果を案内する。有効な Restic password をすべて失った場合は復号不能であることを SSH key 再発行可能性と区別する。
+
+S3 と SFTP に共通する復旧説明は本画面の共通案内で所有し、provider 固有の接続案内とは重複させない。設定完了、初回保全成功、独立復元成功を別状態として扱う。
+<<<
 
 [[/SECTION]]
 

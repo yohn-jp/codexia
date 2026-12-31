@@ -30,6 +30,9 @@ catalogs:
 allowBuilds:
   # Zvec ships its platform addon as an optional dependency; no install script is needed.
   "@zvec/zvec": false
+  # ssh2 runs pure JavaScript; its optional native accelerators are not built.
+  cpu-features: false
+  ssh2: false
   esbuild: true
   onnxruntime-node: false
   sharp: false
