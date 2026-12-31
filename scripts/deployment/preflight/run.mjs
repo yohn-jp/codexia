@@ -79,7 +79,7 @@ export function parsePreflightRequest(raw) {
   return request;
 }
 
-export async function readLifecycleHost({ inventory, targetHost, sshDirectory = 'codexia-ssh', recovery = false, adoption = false }) {
+export async function readLifecycleHost({ targetHost, sshDirectory = 'codexia-ssh', recovery = false, adoption = false }) {
   const context = actionsRepository(env);
   const pin = (await readFile(join(env.RUNNER_TEMP, sshDirectory, 'known_hosts'), 'utf8')).trimEnd();
   let authSchemaQuery;
@@ -96,10 +96,10 @@ export async function readLifecycleHost({ inventory, targetHost, sshDirectory = 
   assert.ok(authSchemaQuery);
   return observeLifecycleHost({
     context,
-    inventory,
+    // The pinned connection prepared by `prepare-deploy-ssh.sh`; only the fixed host program travels over it.
+    connection: { kind: 'ssh', config: join(env.RUNNER_TEMP, sshDirectory, 'config'), host: 'codexia-target' },
     targetHost,
     pin,
-    scratchRoot: env.RUNNER_TEMP,
     authSchemaQuery,
     environment: env,
     recovery,
@@ -110,7 +110,6 @@ export async function readLifecycleHost({ inventory, targetHost, sshDirectory = 
 async function hostObservation() {
   const binding = runBinding();
   const { host, hostPinSha256 } = await readLifecycleHost({
-    inventory: join(env.RUNNER_TEMP, 'codexia-preflight-inventory.yml'),
     targetHost: env.CODEXIA_PREFLIGHT_TARGET_HOST,
     recovery: env.CODEXIA_PREFLIGHT_INTENT === 'restore',
     adoption: env.CODEXIA_PREFLIGHT_INTENT === 'adopt',

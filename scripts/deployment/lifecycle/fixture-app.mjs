@@ -272,9 +272,10 @@ async function runEpochUpgrade(ctx, baseKey, baseImage) {
   await fileMissing(ctx, journalFile(ctx));
   await assertHealthy(ctx, baseImage);
 
-  const approved = 'codexia_api_epoch_upgrade_approved: true\ncodexia_backup_omission_approved: true\n';
-  const oldScreen = join(ctx.tmp, 'epoch-vars-old-screen.yml');
-  await writeFile(oldScreen, `${approved}codexia_deployed_ui_epoch: ${installed}\n`);
+  // JSON is read both by the deployment program and, for a historical source, by its own playbook.
+  const approved = { codexia_api_epoch_upgrade_approved: true, codexia_backup_omission_approved: true };
+  const oldScreen = join(ctx.tmp, 'epoch-vars-old-screen.json');
+  await writeFile(oldScreen, JSON.stringify({ ...approved, codexia_deployed_ui_epoch: installed }));
   await ctx.runDeploy('epoch-upgrade', { stage: 'deploy-epoch-held', varsFile: oldScreen });
   await assertHold(ctx);
   const intent = await jsonRootless(ctx, journalFile(ctx));
@@ -288,11 +289,11 @@ async function runEpochUpgrade(ctx, baseKey, baseImage) {
   await assertHold(ctx);
 
   // The Frontend now serves the candidate epoch; the approved resumption opens publication.
-  const resume = join(ctx.tmp, 'epoch-vars-resume.yml');
+  const resume = join(ctx.tmp, 'epoch-vars-resume.json');
   const held = { prior: baseImage, backupOmitted: true };
   await writeFile(
     resume,
-    `${approved}codexia_expected_prior_image: ${baseImage}\ncodexia_expected_held_schema_change: ${JSON.stringify(held)}\n`,
+    JSON.stringify({ ...approved, codexia_expected_prior_image: baseImage, codexia_expected_held_schema_change: held }),
   );
   await expectDeployFailure(ctx, 'epoch-upgrade', {
     stage: 'deploy-epoch-resume-killed',

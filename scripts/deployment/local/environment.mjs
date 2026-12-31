@@ -549,7 +549,7 @@ export function localInventory({
   serviceUid,
   serviceGid,
   serviceHome,
-  stage = 'inspect',
+  stage,
   approvals = {},
   variables = {},
   name = 'inventory.yml',
@@ -567,7 +567,7 @@ export function localInventory({
     Number.isSafeInteger(serviceUid) && serviceUid > 0 && Number.isSafeInteger(serviceGid) && serviceGid > 0,
     'service uid/gid are invalid',
   );
-  assert.ok(ANSIBLE_STAGES.includes(stage), `Unknown Ansible stage ${stage}`);
+  assert.ok(stage === undefined || ANSIBLE_STAGES.includes(stage), `Unknown Ansible stage ${stage}`);
   for (const [name, value] of Object.entries(approvals)) {
     assert.ok(
       /^codexia_[a-z0-9_]+_approved$/u.test(name) && typeof value === 'boolean',
@@ -587,7 +587,7 @@ export function localInventory({
     codexia_target_repository: target.repository,
     codexia_target_repository_id: target.repositoryId,
     codexia_target_owner_id: target.ownerId,
-    codexia_stage: stage,
+    ...(stage && { codexia_stage: stage }),
     codexia_service_user: serviceUser,
     codexia_service_group: serviceGroup ?? serviceUser,
     codexia_service_uid: serviceUid,
@@ -595,7 +595,7 @@ export function localInventory({
     codexia_service_home: serviceHome,
   };
   for (const key of Object.keys(variables)) {
-    assert.ok(!(key in identity) && !/_approved$/u.test(key), `Reserved inventory variable: ${key}`);
+    assert.ok(!(key in identity) && key !== 'codexia_stage' && !/_approved$/u.test(key), `Reserved inventory variable: ${key}`);
   }
   const vars = { ...identity, ...variables, ...approvals };
   const lines = [
@@ -694,13 +694,11 @@ export async function readAuthSchemaQuery() {
 }
 
 /**
- * Host observer for the local VM. `observe()` runs the existing read-only Ansible observation through
+ * Host observer for the local VM. `observe()` runs the existing read-only observation through
  * `observeLifecycleHost` and returns `{host, hostPinSha256, authSchemaQuery}`. The caller adds the edge observation.
  */
 export function localHostObserver({
   context,
-  inventory,
-  scratchRoot,
   authSchemaQuery,
   observeLifecycleHost: observe = observeLifecycleHost,
   pin = localHostPin(),
@@ -713,19 +711,14 @@ export function localHostObserver({
     context?.repository && Number.isSafeInteger(context.repositoryId) && Number.isSafeInteger(context.ownerId),
     'A target context is required',
   );
-  assert.ok(
-    path.isAbsolute(inventory) && path.isAbsolute(scratchRoot) && typeof authSchemaQuery === 'string',
-    'Inventory, scratch root and auth query are required',
-  );
+  assert.ok(typeof authSchemaQuery === 'string', 'The auth query is required');
   return {
     // Under the engine's host lock the read-only observation verifies this process as the holder; it never re-locks.
     observe: () =>
       observe({
         context,
-        inventory,
         targetHost,
         pin,
-        scratchRoot,
         authSchemaQuery,
         environment: process.env,
         onProgress,

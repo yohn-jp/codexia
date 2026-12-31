@@ -5,13 +5,13 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { assertActivationMode } from '../host/deploy.mjs';
 
 const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
 const { parse } = require('yaml');
 const workflow = parse(readFileSync(new URL('../../../.github/workflows/backend-release.yml', import.meta.url), 'utf8'));
 const handoff = parse(readFileSync(new URL('../../../.github/workflows/backend-deployment-handoff.yml', import.meta.url), 'utf8'));
 const preflight = parse(readFileSync(new URL('../../../.github/workflows/production-preflight.yml', import.meta.url), 'utf8'));
-const transactionTasks = parse(readFileSync(new URL('../../../deploy/ansible/deploy-transaction.yml', import.meta.url), 'utf8'));
 const workflowValue = expression => `\${{ ${expression} }}`;
 
 test('pull request backend validation cannot obtain production credentials or deploy', () => {
@@ -48,37 +48,44 @@ test('production deployment consumes the verified Full digest and provenance cer
   assert.equal(liveUi.env.CODEXIA_ACCESS_CLIENT_ID, workflowValue('secrets.CODEXIA_ACCESS_CLIENT_ID'));
   assert.equal(liveUi.env.CODEXIA_EXPECTED_BACKEND_API_EPOCH, workflowValue('needs.verify-handoff.outputs.certified-full-api-epoch'));
   assert.match(liveUi.run, /\bscripts\/release\/frontend\/verify-compatibility\.mjs\b[^\n]*\bbackend-preflight\b/u);
-  const ansible = deploy.steps.find(step => step.run?.includes('ansible-playbook') && step.run.includes('deploy/ansible/site.yml'));
-  assert.ok(ansible, 'production deployment must apply the digest through Ansible');
-  assert.equal(ansible.env.CODEXIA_CERTIFIED_FULL_IMAGE, workflowValue('needs.verify-handoff.outputs.certified-full-image'));
-  assert.equal(ansible.env.CODEXIA_PROFILE, 'full');
-  assert.ok(deploy.steps.indexOf(ssh) < deploy.steps.indexOf(ansible));
-  assert.ok(deploy.steps.indexOf(liveUi) < deploy.steps.indexOf(ansible));
-  assert.equal(ansible.env.CODEXIA_DEPLOYED_UI_EPOCH, `\${{ steps.${liveUi.id}.outputs.frontendApiEpoch }}`);
-  assert.doesNotMatch(JSON.stringify(ansible), /BACKUP_(DESTINATION|AGE_RECIPIENT)|codexia_backup_/u);
-  assert.equal(ansible.env.CODEXIA_DEPLOYMENT_CERTIFICATE_B64, workflowValue('needs.verify-handoff.outputs.deployment-certificate'));
-  assert.equal(ansible.env.CODEXIA_INITIAL_INSTALL_APPROVED, workflowValue("vars.CODEXIA_INITIAL_INSTALL_APPROVED || 'false'"));
+  const apply = deploy.steps.find(step => step.run?.includes('scripts/deployment/handoff/deploy-backend.mjs'));
+  assert.ok(apply, 'production deployment must apply the digest through the shared Backend deployment');
+  assert.equal(apply.env.CODEXIA_CERTIFIED_FULL_IMAGE, workflowValue('needs.verify-handoff.outputs.certified-full-image'));
+  assert.equal(apply.env.CODEXIA_PROFILE, 'full');
+  assert.ok(deploy.steps.indexOf(ssh) < deploy.steps.indexOf(apply));
+  assert.ok(deploy.steps.indexOf(liveUi) < deploy.steps.indexOf(apply));
+  assert.equal(apply.env.CODEXIA_DEPLOYED_UI_EPOCH, `\${{ steps.${liveUi.id}.outputs.frontendApiEpoch }}`);
+  assert.doesNotMatch(JSON.stringify(apply), /BACKUP_(DESTINATION|AGE_RECIPIENT)|codexia_backup_/u);
+  assert.equal(apply.env.CODEXIA_DEPLOYMENT_CERTIFICATE_B64, workflowValue('needs.verify-handoff.outputs.deployment-certificate'));
+  assert.equal(apply.env.CODEXIA_INITIAL_INSTALL_APPROVED, workflowValue("vars.CODEXIA_INITIAL_INSTALL_APPROVED || 'false'"));
   assert.equal(
-    ansible.env.CODEXIA_DATABASE_INITIALIZATION_APPROVED,
+    apply.env.CODEXIA_DATABASE_INITIALIZATION_APPROVED,
     workflowValue("vars.CODEXIA_DATABASE_INITIALIZATION_APPROVED || 'false'"),
   );
-  assert.equal(ansible.env.CODEXIA_DATABASE_ADOPTION_APPROVED, workflowValue("vars.CODEXIA_DATABASE_ADOPTION_APPROVED || 'false'"));
+  assert.equal(apply.env.CODEXIA_DATABASE_ADOPTION_APPROVED, workflowValue("vars.CODEXIA_DATABASE_ADOPTION_APPROVED || 'false'"));
 });
 
-test('the convergence step forwards the certified identity, private certificate and typed approvals to Ansible', t => {
-  const converge = handoff.jobs['deploy-production'].steps.find(
-    step => step.run?.includes('ansible-playbook') && step.run.includes('deploy/ansible/site.yml'),
+test('the convergence step forwards the certified identity, certificate and typed approvals to the Backend deployment', t => {
+  const converge = handoff.jobs['deploy-production'].steps.find(step =>
+    step.run?.includes('scripts/deployment/handoff/deploy-backend.mjs'),
   );
   const directory = mkdtempSync(path.join(tmpdir(), 'codexia-handoff-converge-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const bin = path.join(directory, 'codexia-ansible', 'bin');
-  const invocation = path.join(directory, 'ansible-invocation');
+  const invocation = path.join(directory, 'deploy-invocation');
   mkdirSync(bin, { recursive: true });
-  writeFileSync(path.join(bin, 'ansible-playbook'), '#!/bin/bash\nprintf "%s\\n" "$@" > "$RUNNER_TEMP/ansible-invocation"\n', {
-    mode: 0o700,
-  });
+  mkdirSync(path.join(directory, 'scripts', 'deployment', 'handoff'), { recursive: true });
+  writeFileSync(
+    path.join(directory, 'scripts', 'deployment', 'handoff', 'deploy-backend.mjs'),
+    "import { writeFileSync } from 'node:fs';\nimport { join } from 'node:path';\nwriteFileSync(join(process.env.RUNNER_TEMP, 'deploy-invocation'), process.argv.slice(2).join('\\n'));\n",
+  );
+  mkdirSync(path.join(directory, 'deploy'));
+  writeFileSync(
+    path.join(directory, 'deploy', 'product-contract.json'),
+    readFileSync(new URL('../../../deploy/product-contract.json', import.meta.url)),
+  );
   symlinkSync(process.execPath, path.join(bin, 'node'));
-  for (const command of ['base64', 'cat', 'chmod']) {
+  for (const command of ['base64', 'cat', 'chmod', 'jq']) {
     const lookup = spawnSync('sh', ['-c', 'command -v "$1"', 'sh', command], { encoding: 'utf8' });
     assert.ifError(lookup.error);
     assert.equal(lookup.status, 0, `${command} must be installed`);
@@ -128,7 +135,7 @@ test('the convergence step forwards the certified identity, private certificate 
     });
     assert.ifError(result.error);
     assert.equal(result.status, 1, `invalid ${key} must be rejected`);
-    assert.equal(existsSync(invocation), false, `invalid ${key} reached Ansible`);
+    assert.equal(existsSync(invocation), false, `invalid ${key} reached the deployment`);
   }
 
   for (const [installApproved, databaseApproved] of [
@@ -146,24 +153,20 @@ test('the convergence step forwards the certified identity, private certificate 
     const result = spawnSync('/bin/bash', ['-c', converge.run], { cwd: directory, env, encoding: 'utf8' });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
-    const args = readFileSync(invocation, 'utf8').trimEnd().split('\n');
-    assert.equal(args.length, 5);
-    assert.equal(args[0], '-i');
-    assert.equal(args[2], 'deploy/ansible/site.yml');
-    assert.equal(args[3], '--extra-vars');
-    assert.match(args[4], /^@/u);
-
-    const inventory = parse(readFileSync(args[1], 'utf8'));
-    assert.equal(inventory.all.hosts.codexia.codexia_stage, 'deploy');
-    const { codexia_deployment_certificate_file: certificate, ...variables } = JSON.parse(readFileSync(args[4].slice(1), 'utf8'));
-    assert.deepEqual(readFileSync(certificate), certificateBytes);
-    assert.equal(statSync(certificate).mode & 0o777, 0o600);
+    const args = readFileSync(invocation, 'utf8').split('\n');
+    assert.equal(args.length, 2);
+    const inventory = parse(readFileSync(args[0], 'utf8'));
+    assert.equal(inventory.all.hosts.codexia.ansible_user, 'codexia');
+    assert.equal(inventory.all.hosts.codexia.codexia_service_uid, 1001);
+    const variables = JSON.parse(readFileSync(args[1], 'utf8'));
+    assert.equal(statSync(args[1]).mode & 0o777, 0o600);
     assert.deepEqual(variables, {
       codexia_image: digest,
       codexia_source_sha: producer,
       codexia_profile: 'full',
       codexia_verified_main_sha: verified,
       codexia_deployed_ui_epoch: 17,
+      codexia_deployment_certificate: JSON.parse(certificateBytes),
       codexia_initial_install_approved: false,
       codexia_database_initialization_approved: false,
       codexia_database_adoption_approved: false,
@@ -253,19 +256,22 @@ test('the convergence step forwards the certified identity, private certificate 
 // App/Auth lifecycle workflow. Never use source-code text offsets as a proxy for
 // a safety property: function signatures and helper extraction are not contracts.
 
-test('explicit first activation approval is required by the Ansible admission boundary', () => {
-  const approval = transactionTasks.find(
-    task =>
-      Array.isArray(task['ansible.builtin.assert']?.that) &&
-      task['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_initial_install_approved')),
-  );
-  assert.ok(approval, 'fresh installation needs explicit approval');
-  assert.ok(approval['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_database_initialization_approved')));
-  assert.ok(approval['ansible.builtin.assert'].that.some(rule => rule.includes('codexia_expected_first_activation')));
+test('explicit first activation approval is required by the Backend deployment admission', () => {
+  const fresh = { apiPresent: false, fixture: false };
+  const approved = {
+    codexia_initial_install_approved: true,
+    codexia_database_initialization_approved: true,
+    codexia_expected_first_activation: {},
+  };
+  assert.doesNotThrow(() => assertActivationMode(approved, fresh));
+  for (const key of Object.keys(approved)) {
+    const { [key]: _omitted, ...partial } = approved;
+    assert.throws(() => assertActivationMode(partial, fresh), /requires the approved R6 plan/u, key);
+  }
   const deploy = handoff.jobs['deploy-production'];
   assert.equal(deploy.concurrency.group, 'codexia-production');
   const admit = deploy.steps.find(step => step.run?.includes('activate-backend.mjs admit'));
-  const apply = deploy.steps.find(step => step.run?.includes('ansible-playbook') && step.run.includes('deploy/ansible/site.yml'));
+  const apply = deploy.steps.find(step => step.run?.includes('scripts/deployment/handoff/deploy-backend.mjs'));
   assert.ok(
     admit && apply && deploy.steps.indexOf(admit) < deploy.steps.indexOf(apply),
     'protected production admission runs after entering the queue, before application',
@@ -283,28 +289,7 @@ test('actual approval-window predicate accepts both boundaries and rejects inval
   assert.throws(() => approvedWindow({ notBeforeMs: 0, notAfterMs: 2000 }, 1500));
 });
 
-test('auth configuration is staged before launch, with secret checks and canonical initialization', () => {
-  const installGuard = transactionTasks.find(
-    task =>
-      Array.isArray(task['ansible.builtin.assert']?.that) &&
-      task['ansible.builtin.assert'].that.some(rule => rule.includes('CODEXIA_OIDC_')),
-  );
-  assert.ok(installGuard, 'OIDC public configuration must be checked at admission');
-  const secretProof = transactionTasks.find(task => {
-    const argv = task['ansible.builtin.command']?.argv;
-    return (
-      typeof argv === 'string' &&
-      argv.includes('codexia_auth_secret_names') &&
-      argv.includes('podman') &&
-      argv.includes('secret') &&
-      argv.includes('inspect')
-    );
-  });
-  assert.ok(secretProof, 'Podman must inspect every required secret by name');
-  assert.equal(secretProof.no_log, true, 'secret admission results stay private');
-  assert.match(secretProof.failed_when, /codexia_auth_secret_names/u, 'missing or replaced Podman secrets must prevent API activation');
-  const candidate = transactionTasks.find(task => task['ansible.builtin.copy']?.dest?.includes('codexia_candidate_unit_filename'));
-  assert.ok(candidate, 'a digest-specific candidate is prepared outside the running writer');
+test('auth configuration is staged before launch, with canonical initialization', () => {
   const authRuntime = parse(readFileSync(new URL('../../../deploy/ansible/auth-runtime.yml', import.meta.url), 'utf8'));
   const initialize = authRuntime.findIndex(task => task['ansible.builtin.command']?.argv?.includes('initialize-application'));
   const converge = authRuntime.findIndex(task => task['ansible.builtin.command']?.argv?.includes('converge'));

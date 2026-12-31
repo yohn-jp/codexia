@@ -167,6 +167,7 @@ async function runDeploy(
   assert.match(stage, /^[a-z0-9-]+$/u);
   assert.equal(typeof approved, 'boolean');
   const values = {
+    // Read only by a historical source's own playbook.
     codexia_stage: 'deploy-lifecycle-fixture',
     codexia_service_user: fixtureUser,
     codexia_service_uid: fixtureUid,
@@ -189,7 +190,7 @@ async function runDeploy(
   const vars = join(tmp, `${stage}-input.json`);
   await writeFile(vars, `${JSON.stringify(values)}\n`, { mode: 0o600 });
   const started = report.now();
-  const execution = await report.runPlaybook(vars, stage, { overridesFile: varsFile, sourceDirectory });
+  const execution = await report.runDeployment(vars, stage, { overridesFile: varsFile, sourceDirectory });
   await report.update(value => {
     value.timings ??= {};
     value.timings.ansible ??= [];

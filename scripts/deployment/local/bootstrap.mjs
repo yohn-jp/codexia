@@ -17,6 +17,7 @@ import {
   validPublicOverrides,
 } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
+import { deployBackendRelease } from '../engine/backend-deployment.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
@@ -790,7 +791,6 @@ export async function buildDeps(
     return configured;
   };
 
-  let inventory = null;
   let stageRuns = 0;
   let preflight = null;
   const PREFLIGHT_REUSE_MS = 3 * 60 * 1000;
@@ -802,12 +802,9 @@ export async function buildDeps(
       : null;
   };
   const hostObserver = async ({ skipSchemaPlan = false } = {}) => {
-    inventory ??= seam.localInventory({ scratch, target, ...seam.serviceIdentity({ userInfo: () => os.userInfo() }) });
     const observed = await seam
       .localHostObserver({
         context: target,
-        inventory,
-        scratchRoot: scratch,
         authSchemaQuery: await seam.readAuthSchemaQuery(),
         recovery: values['recover-restored'] === true,
         onProgress,
@@ -837,8 +834,6 @@ export async function buildDeps(
         }
         const { verifiedSourceAuth: proof, ...nativePlan } = await seam.planSchema({
           context: target,
-          inventory,
-          scratchRoot: scratch,
           environment: process.env,
           candidateImage: candidate.image,
           sourceAuth,
@@ -1354,12 +1349,19 @@ export async function buildDeps(
           scratch,
           target,
           ...seam.serviceIdentity({ userInfo: () => os.userInfo() }),
-          stage: 'inspect',
           name: `inventory-playbook-${stageRuns}.yml`,
         });
         return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).playbook(playbook, ...rest);
       },
     },
+    deployBackend: (variables, { target: deploymentTarget }) =>
+      deployBackendRelease({
+        target: deploymentTarget,
+        variables,
+        env: baseEnvironment,
+        onProgress,
+        followBackup: () => ports.ansible.playbook('follow-backup-release.yml', { target: deploymentTarget }),
+      }),
     lifecycle: lifecyclePort({
       stateDirectory,
       quadletDirectory: path.join(serviceHome, '.config/containers/systemd'),

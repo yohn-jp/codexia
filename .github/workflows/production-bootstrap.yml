@@ -23,7 +23,10 @@ on:
       - deploy/ansible/owner-setup*
       - deploy/ansible/test_owner_setup.py
       - deploy/ansible/auth-runtime*
-      - deploy/ansible/preflight-observe*
+      - deploy/ansible/preflight-observe.py
+      - deploy/ansible/test_preflight_observe.py
+      - scripts/deployment/host/**
+      - scripts/deployment/engine/host-*.mjs
       - deploy/ansible/preflight-writer-observe.sh
       - deploy/ansible/test-preflight-writer-observe.sh
       - scripts/release/frontend/initial-publication*.mjs

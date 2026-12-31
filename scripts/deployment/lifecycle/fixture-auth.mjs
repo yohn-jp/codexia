@@ -293,11 +293,12 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
     return;
   }
   const rejectDeploy = (key, options) => runDeploy(key, { ...options, allowFailure: true });
-  await rejection(
-    await rejectDeploy('head', { stage: 'auth-first-install-unapproved' }),
-    'auth-first-install-unapproved',
-    'Refuse implicit first activation without explicit verified schema approval',
+  const unapproved = await rejectDeploy('head', { stage: 'auth-first-install-unapproved' });
+  assert.ok(
+    Number.isInteger(unapproved.code) && unapproved.code > 0 && !unapproved.signal && !unapproved.error,
+    'An unapproved first activation unexpectedly succeeded',
   );
+  await matchesLog('auth-first-install-unapproved', /A fresh production activation requires the approved R6 plan/u);
   assert.equal(await observeDatabase(), databaseBefore);
   await inactive();
   await rootless('tee', [release], { input: 'previous release\n' });

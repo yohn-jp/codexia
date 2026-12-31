@@ -230,11 +230,9 @@ export async function createFixtureReport(ctx) {
   }
   async function runPlaybook(varsPath, stage, { defaultsFile, overridesFile, sourceDirectory = repoRoot } = {}) {
     if (!/^[a-z0-9-]+$/u.test(stage)) throw new Error('Invalid lifecycle playbook stage');
-    const log = join(tmp, `${stage}.log`);
-    const started = now();
-    const result = await ctx.run(
-      env.ANSIBLE_PLAYBOOK ?? 'ansible-playbook',
-      [
+    const command = {
+      program: env.ANSIBLE_PLAYBOOK ?? 'ansible-playbook',
+      args: [
         '-i',
         join(tmp, 'inventory.yml'),
         join(sourceDirectory, 'deploy/ansible/site.yml'),
@@ -245,8 +243,36 @@ export async function createFixtureReport(ctx) {
         `@${varsPath}`,
         ...(overridesFile ? ['--extra-vars', `@${overridesFile}`] : []),
       ],
-      { env: { ...env, ANSIBLE_LOCAL_TEMP: join(tmp, 'ansible-local') }, allowFailure: true, stdoutFile: log, stderrFile: log },
+    };
+    return runStage(stage, command);
+  }
+  /** The Backend deployment of the reviewed checkout; only a historical source still deploys through its own playbook. */
+  async function runDeployment(varsPath, stage, { overridesFile, sourceDirectory = repoRoot } = {}) {
+    const present = await stat(join(sourceDirectory, 'scripts/deployment/host/main.mjs')).then(
+      () => true,
+      () => false,
     );
+    if (!present) return runPlaybook(varsPath, stage, { overridesFile, sourceDirectory });
+    if (!/^[a-z0-9-]+$/u.test(stage)) throw new Error('Invalid lifecycle deployment stage');
+    return runStage(stage, {
+      program: process.execPath,
+      args: [
+        join(sourceDirectory, 'scripts/deployment/lifecycle/fixture-deploy.mjs'),
+        join(tmp, 'inventory.yml'),
+        varsPath,
+        ...(overridesFile ? [overridesFile] : []),
+      ],
+    });
+  }
+  async function runStage(stage, { program, args }) {
+    const log = join(tmp, `${stage}.log`);
+    const started = now();
+    const result = await ctx.run(program, args, {
+      env: { ...env, ANSIBLE_LOCAL_TEMP: join(tmp, 'ansible-local') },
+      allowFailure: true,
+      stdoutFile: log,
+      stderrFile: log,
+    });
     console.log(`LIFECYCLE_ANSIBLE_TIMING stage=${stage} duration_ms=${now() - started} status=${result.code}`);
     const output = await readFile(log, 'utf8');
     for (const row of output.split(/\r?\n/u)) {
@@ -274,5 +300,18 @@ export async function createFixtureReport(ctx) {
     if (result.code !== 0 || result.signal) console.error(sanitized.trimEnd().split('\n').slice(-80).join('\n'));
     return { ...result, stdout: output };
   }
-  return { init, update, setState, markUnavailable, appendObservation, now, phase, redactLog, recordFailure, finalize, runPlaybook };
+  return {
+    init,
+    update,
+    setState,
+    markUnavailable,
+    appendObservation,
+    now,
+    phase,
+    redactLog,
+    recordFailure,
+    finalize,
+    runPlaybook,
+    runDeployment,
+  };
 }

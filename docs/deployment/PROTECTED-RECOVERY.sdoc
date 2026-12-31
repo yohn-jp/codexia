@@ -101,7 +101,7 @@ digest はすり替えを検出する手掛かりで、証拠の発行元は保�
 VMローカルの共通handoffは既存host lockの下で、同じ記録の digest、承認期限、配備対象の repository と repository/owner ID、対象の host/cluster/OID、復元内容、実DBから候補宣言へのschema plan、owner と Auth、候補および Frontend を再照合する。
 元の writer の停止または遮断が現在も有効なことを確認し、製品公開ゲートの開放直前に承認期限と対象を再確認する。
 別の対象や古い記録は R0 で停止し、再判定する。
-[Preflight の binding](https://github.com/yohn-jp/codexia/blob/main/scripts/deployment/preflight/observe.mjs) [配備トランザクション](https://github.com/yohn-jp/codexia/blob/main/deploy/ansible/deploy-transaction.yml)
+[Preflight の binding](https://github.com/yohn-jp/codexia/blob/main/scripts/deployment/preflight/observe.mjs) [配備トランザクション](https://github.com/yohn-jp/codexia/blob/main/scripts/deployment/host/deploy.mjs)
 <<<
 
 [[/SECTION]]

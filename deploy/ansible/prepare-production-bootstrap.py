@@ -139,7 +139,7 @@ def prepare(env: dict[str, str]) -> dict[str, str]:
     }}}}
     (control / "inventory.yml").write_text(yaml.safe_dump(inventory, sort_keys=False), encoding="utf-8")
 
-    overrides = {"codexia_stage": "inspect"}
+    overrides = {}
     runtime = control / "runtime-vars.json"
     runtime.write_text(json.dumps(overrides, separators=(",", ":")) + "\n", encoding="utf-8")
     runtime.chmod(0o600)
