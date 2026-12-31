@@ -5,9 +5,9 @@ import { formatDateTime } from '../ui/date-time';
 import { TextInput } from '../ui/Field';
 import { Modal, useShownModal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
+import * as styles from './drive-sync.css';
 import { type DriveAuthorization, type DriveConnection, driveSyncApi } from './drive-sync-client';
 import { CONNECTION_STATE_LABELS, failureText } from './drive-sync-labels';
-import * as styles from './drive-sync.css';
 
 const ENDED_AUTHORIZATION = {
   denied: 'Googleで許可されませんでした。',

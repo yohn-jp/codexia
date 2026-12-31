@@ -5,8 +5,8 @@ import { driveSummaryLabel, useDriveSyncWorks } from '../drive-sync/useDriveSync
 import { HelpView } from '../help/HelpView';
 import { requireFreshOwnerPasskey } from '../settings/owner-reauthentication';
 import { DesktopPage } from '../shells/desktop/DesktopPage';
-import * as page from '../ui/desktop-page.css';
 import { DesktopLink } from '../ui/DesktopLink';
+import * as page from '../ui/desktop-page.css';
 import { storedSelection, type WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { LibraryHome } from './library/LibraryHome';
 import { PersistenceWorkspace } from './PersistenceWorkspace';
