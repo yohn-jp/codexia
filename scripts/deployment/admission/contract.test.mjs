@@ -455,3 +455,50 @@ test('the declared VM must resolve to a protected SSH pin in both diagnosis and 
   targetEnvironment.RUNNER_TEMP = targetRunner;
   assert.notEqual(spawnSync('bash', [script], { encoding: 'utf8', env: targetEnvironment }).status, 0);
 });
+
+test('an ordinary protected update resumes an interrupted backup runtime with the prepared Ansible environment', t => {
+  const { steps } = handoff.jobs['deploy-production'];
+  const prepare = steps.find(step => step.run?.includes('deploy/ansible/requirements.txt'));
+  const converge = steps.find(step => step.run?.includes('scripts/deployment/handoff/deploy-backend.mjs'));
+  // Resume does not need a first-install approval, so neither may the environment it runs in.
+  assert.equal(prepare.if, converge.if);
+
+  const directory = mkdtempSync(path.join(tmpdir(), 'codexia-handoff-resume-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const invocation = path.join(directory, 'playbook-invocation');
+  // The pinned target answers an applied update whose selected release still has no built executor.
+  writeFileSync(
+    path.join(directory, 'ssh'),
+    `#!/bin/sh
+cat >/dev/null
+case "$*" in
+  *'main.mjs" backup-release'*) echo '{"provisioningPending":true,"changed":false}' ;;
+  *) echo '{"outcome":"UPDATED","image":"fixture","apiPresent":true,"backupRuntimeSelected":true}' ;;
+esac
+`,
+    { mode: 0o700 },
+  );
+  writeFileSync(path.join(directory, 'ansible-playbook'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$RUNNER_TEMP/playbook-invocation"\n', {
+    mode: 0o700,
+  });
+  const variables = path.join(directory, 'vars.json');
+  writeFileSync(variables, JSON.stringify({ codexia_initial_install_approved: false }));
+  const root = new URL('../../../', import.meta.url).pathname;
+  const result = spawnSync(process.execPath, ['scripts/deployment/handoff/deploy-backend.mjs', 'inventory.yml', variables], {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      PATH: `${directory}:${process.env.PATH}`,
+      RUNNER_TEMP: directory,
+      GITHUB_REPOSITORY: 'yohn-jp/codexia',
+      GITHUB_REPOSITORY_ID: '401',
+      GITHUB_REPOSITORY_OWNER_ID: '502',
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(readFileSync(invocation, 'utf8').trim().split('\n'), [
+    '-i',
+    'inventory.yml',
+    'deploy/ansible/follow-backup-release.yml',
+  ]);
+});

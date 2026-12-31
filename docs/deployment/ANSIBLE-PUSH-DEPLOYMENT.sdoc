@@ -28,7 +28,7 @@ STATEMENT: >>>
 ansible-playbook -i /private/codexia-inventory.yml deploy/ansible/site.yml -e codexia_stage=base
 ```
 
-Ansible `site.yml`のstageは `bootstrap`、`connector`、`host`、`owner-setup`、`restore-drill` と、承認済みACTIVE installation向けbackup runtime専用の `base` である。`secrets`、`auth-runtime`、初回PostgreSQL base operationは固定Node.js host operationであり、Ansible stageとしては公開しない。
+Ansible `site.yml`のstageは `bootstrap`、`connector`、`host`、`owner-setup` と、承認済みACTIVE installation向けbackup runtime専用の `base` である。`secrets`、`auth-runtime`、初回PostgreSQL base operationは固定Node.js host operationであり、Ansible stageとしては公開しない。独立Restic復元訓練は `scripts/deployment/recovery/restore-drill.mjs` が実行し、Ansibleのstageではない。
 
 **対象VM上のプログラム。** 秘密・Auth runtime・観測・DB schema計画・Backend配備はAnsibleのstageではなく、`scripts/deployment/host/main.mjs` の固定操作（`base-secrets`、`managed-secrets`、`state-backend`、`auth-runtime`、`observe`、`inspect`、`schema-plan`、`deploy`）が実行する。ローカルでは認定済みcheckoutを直接実行する。固定SSHと使い捨てfixtureでは、`engine/host-program.mjs` が固定の一覧にあるfileだけを対象の一時directoryへ標準入力で送り、同じ入口を実行して削除する。接続方法以外は共通である。要求は標準入力で渡し、外部processは固定executableと引数配列で起動する。失敗は固定の理由と開始したstep名だけを返し、command出力を返さない。汎用のremote実行は提供しない。配備の `disposable fixture` modeはGitHub Actionsの使い捨てhostだけで許可し、本番操作には使用しない。
 
@@ -87,7 +87,7 @@ Owner登録と有効化準備の後、保護された本番workflowは、初回�
 
 imageだけを更新するpush workflowでは、schemaやpersistence formatを変更できない。起動時のschema変更による迂回を認めない。承認、backup、実行、検証、restore試験を定める独立したschema変更手順が整うまでは、該当候補を停止状態にする。
 
-host lockと配備状態は `~/.local/state/codexia-deploy` に置く。backupの実行fileは `deploy/backup/backup.sh` である。`restore-drill` stageは隔離されたローカル復旧hostで実行し、本番データを復元しない。[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push配備]と[LINK: DOC-DEPLOYMENT-BACKUP, backup]を参照する。
+host lockと配備状態は `~/.local/state/codexia-deploy` に置く。backupの唯一の実行fileは `deploy/backup/backup.sh` である。独立Restic復元は `restore-drill.mjs` が固定snapshotと独立設定を照合し、このhelperの隔離scratch restoreを実行する。本番データを復元しない。[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, push配備]と[LINK: DOC-DEPLOYMENT-BACKUP, backup]を参照する。
 
 本手順にpolling、timer、署名付き配布channel、route selector、互換controllerによる別の配備経路を設けない。repositoryの変更は稼働中VMを直接変更しない。
 <<<

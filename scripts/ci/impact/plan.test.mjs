@@ -758,7 +758,9 @@ test('known operational inputs retain root proof and trace evidence for register
       [
         '.github/workflows/backend-deployment-handoff.yml',
         '.github/workflows/push-backup.yml',
-        'deploy/ansible/restore-drill.yml',
+        'deploy/backup/backup-extract-runtime.sh',
+        'deploy/backup/follow-release.sh',
+        'scripts/deployment/recovery/restore-drill.mjs',
         'docs/deployment/BACKUP.sdoc',
         'docs/deployment/DEPLOYMENT-REFERENCE.sdoc',
       ].includes(file)
@@ -895,7 +897,7 @@ test('push backup changes and registered tests retain trace selection with indep
   const source = [
     'deploy/backup/backup.sh',
     'deploy/ansible/site.yml',
-    'deploy/ansible/restore-drill.yml',
+    'scripts/deployment/recovery/restore-drill.mjs',
     'deploy/ansible/lifecycle.mjs',
     'scripts/deployment/recovery/backup.test.mjs',
     'scripts/deployment/recovery/recovery.test.mjs',
@@ -908,7 +910,7 @@ test('push backup changes and registered tests retain trace selection with indep
     if (
       [
         'deploy/ansible/site.yml',
-        'deploy/ansible/restore-drill.yml',
+        'scripts/deployment/recovery/restore-drill.mjs',
         '.github/workflows/push-backup.yml',
         'deploy/ansible/lifecycle.mjs',
       ].includes(file)

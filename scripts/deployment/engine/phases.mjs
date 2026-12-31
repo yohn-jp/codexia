@@ -8,7 +8,7 @@ export { targetEnvironment };
 // that the Frontend switches before `backend` publishes the new pair.
 export const PHASES = Object.freeze(['host-config', 'backend-hold', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
 /** Every `codexia_stage` the remaining Ansible site accepts; secret and Auth operations use the fixed host program. */
-export const SITE_STAGES = Object.freeze(['bootstrap', 'connector', 'host', 'base', 'owner-setup', 'restore-drill']);
+export const SITE_STAGES = Object.freeze(['bootstrap', 'connector', 'host', 'base', 'owner-setup']);
 
 /** Select the phases one change needs. */
 export function selectPhases({ changes }) {

@@ -3,6 +3,7 @@
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { prepareAuthRuntime } from './auth-runtime.mjs';
+import { followBackupRelease } from './backup-release.mjs';
 import { convergeBaseRuntime } from './base-runtime.mjs';
 import { account, HostFailure, run } from './common.mjs';
 import { deployBackend } from './deploy.mjs';
@@ -19,6 +20,7 @@ const operations = {
   'base-secrets': convergeBaseSecrets,
   'managed-secrets': convergeManagedSecrets,
   'auth-runtime': prepareAuthRuntime,
+  'backup-release': followBackupRelease,
 };
 
 async function readStdin() {

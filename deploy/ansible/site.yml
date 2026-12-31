@@ -1,7 +1,7 @@
 ---
 - name: Converge the Codexia push-deployment runtime
   # Recovery is always local; host and bootstrap target the declared VM. The Backend deployment is scripts/deployment/host/deploy.mjs.
-  hosts: "{{ 'localhost' if (codexia_stage | default('')) == 'restore-drill' else 'codexia' }}"
+  hosts: codexia
   gather_facts: false
   serial: 1
   any_errors_fatal: true
@@ -32,24 +32,8 @@
     - name: Reject unsupported or obsolete deployment operations
       ansible.builtin.assert:
         that:
-          - codexia_stage in ['bootstrap', 'connector', 'host', 'base', 'owner-setup', 'restore-drill']
+          - codexia_stage in ['bootstrap', 'connector', 'host', 'base', 'owner-setup']
         fail_msg: Select a supported operation from the Ansible inventory example.
-
-    - name: Require local execution for a restore drill
-      ansible.builtin.assert:
-        that:
-          - inventory_hostname == 'localhost'
-          - not ansible_check_mode
-        fail_msg: Restore drills run on an isolated local recovery host.
-      when: codexia_stage == 'restore-drill'
-
-    - name: Verify an encrypted backup in isolated recovery storage
-      ansible.builtin.include_tasks: restore-drill.yml
-      when: codexia_stage == 'restore-drill'
-
-    - name: End isolated recovery before connecting to the VM
-      ansible.builtin.meta: end_host
-      when: codexia_stage == 'restore-drill'
 
     - name: Gather target host facts
       ansible.builtin.setup:

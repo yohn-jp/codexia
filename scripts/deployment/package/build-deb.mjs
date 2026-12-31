@@ -39,12 +39,13 @@ const runtimeEntries = [
   'deploy/ansible/lifecycle.mjs',
   'scripts/deployment/engine/schema-fingerprint.mjs',
   'scripts/deployment/host/main.mjs', // 対象VM上の秘密、Auth、基盤、観測、DB計画、配備。固定操作として起動する
+  'scripts/deployment/recovery/restore-drill.mjs',
+  'scripts/deployment/host/backup-release.mjs',
   'scripts/deployment/host/base-runtime.mjs',
 ];
 const runtimeAssets = [
   ...[
     'backup-database.yml',
-    'backup-extract-runtime.sh',
     'backup-helpers.yml',
     'backup-follow.yml',
     'backup-release.yml',
@@ -69,13 +70,14 @@ const runtimeAssets = [
     'recover-passkey-owner.sh',
     'repository-vars.yml',
     'requirements.txt',
-    'restore-drill.yml',
     'site.yml',
     'verify-api-connector.yml',
     'with-host-lock.sh',
   ].map(name => `deploy/ansible/${name}`),
   ...[
     'backup-control.sh',
+    'backup-extract-runtime.sh',
+    'follow-release.sh',
     'backup-runner.sh',
     'backup.sh',
     'entrypoints.json',
