@@ -49,6 +49,7 @@ async function main() {
   // An administrator observation reads an existing rootless runtime under its owning identity.
   if (operation === 'observe' || operation === 'inspect' || operation === 'owner' || operation === 'backup-release') {
     const service = await account('codexia');
+    if (!service && operation === 'backup-release') throw new HostFailure('Backup release follow requires the deployment service account');
     if (service && userInfo().username !== service.name) {
       const { stdout } = await run('sudo', ['-n', '-u', service.name, '--', process.execPath, fileURLToPath(import.meta.url), operation], {
         input,
