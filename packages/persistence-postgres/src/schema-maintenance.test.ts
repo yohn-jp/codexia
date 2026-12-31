@@ -6,7 +6,14 @@ import path from 'node:path';
 import { after, type TestContext, test } from 'node:test';
 import { Pool } from 'pg';
 import { packagedSchemaTemplate } from '../tests/schema-template.js';
-import { assertPostgresSchemaConverged, convergeBackupSchema, initializeFreshPostgresSchema, inspectPostgresSchema } from './schema.js';
+import {
+  applyPostgresMigration,
+  assertPostgresSchemaConverged,
+  convergeBackupSchema,
+  initializeFreshPostgresSchema,
+  inspectPostgresSchema,
+  planPostgresMigration,
+} from './schema.js';
 import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
 
 function requiredDatabaseUrl(): string {
@@ -266,4 +273,13 @@ test('an unknown object in an existing managed schema refuses initialization bef
   const before = await physical();
   await assert.rejects(initializeFreshPostgresSchema(url, { ownerRole: owner }));
   assert.deepEqual(await physical(), before, 'no managed namespace was created by the refusal');
+});
+
+test('maintenance adds a schema that the installed release did not have, without writing while planning', async t => {
+  const { url, pool, owner, directory } = await fixture(t, true);
+  await asOwner(pool, owner, 'DROP SCHEMA codexia_drive_sync CASCADE');
+  const plan = await planPostgresMigration(url, { ownerRole: owner }, directory);
+  assert.equal((await pool.query("SELECT to_regnamespace('codexia_drive_sync') AS schema")).rows[0].schema, null);
+  await applyPostgresMigration(url, { ownerRole: owner, digest: plan.digest }, directory);
+  await assertPostgresSchemaConverged(url);
 });

@@ -1,6 +1,8 @@
 import type { Project } from '@codexia/persistence-contracts';
 import { useCallback, useId, useRef, useState } from 'react';
-import { applicationPath } from '../application/navigation';
+import { applicationPath, driveSyncPath } from '../application/navigation';
+import type { DriveWorkSummary } from '../drive-sync/drive-sync-client';
+import { driveSummaryLabel, useDriveSyncWorks } from '../drive-sync/useDriveSyncWorks';
 import type { WorkspaceAuthoringCoordinator } from '../persistence/authoring-composition';
 import { persistenceLabels } from '../persistence/labels';
 import { useWorkspaceJournal } from '../persistence/use-workspace-journal';
@@ -29,6 +31,8 @@ function arrange(projects: readonly Project[], query: string, order: Order): Pro
     );
 }
 
+const driveSummary = (work: DriveWorkSummary | undefined) => (work ? `: ${driveSummaryLabel(work)}` : '');
+
 const nothing = () => {};
 
 /** The library: where writing starts. Works are listed, created, imported and taken out through the existing features. */
@@ -52,6 +56,7 @@ export function LibraryHome({
   const importInput = useRef<HTMLInputElement>(null);
   const noProject = useRef('');
   const canCreateWork = useCanCreateWork();
+  const drive = useDriveSyncWorks(sessionBlocked);
   const { journal, journalError } = useWorkspaceJournal(coordinator);
   const library = useProjectLibrary(coordinator, { projectId: '', sessionBlocked }, { onSuggested: nothing });
   const { projects } = library;
@@ -148,11 +153,24 @@ export function LibraryHome({
         {projects.length > 0 && shown.length === 0 && <p role="status">一致する作品はありません。</p>}
         <ul className={styles.shelf}>
           {shown.map(project => (
-            <li key={project.id}>
+            <li className={styles.shelfItem} key={project.id}>
               <DesktopLink className={styles.card} href={applicationPath('desktop', { projectId: project.id })} onNavigate={navigate}>
-                <span className={styles.cardTitle}>{project.title}</span>
+                <span className={styles.cardTitle} id={`${id}-title-${project.id}`}>
+                  {project.title}
+                </span>
                 <span className={styles.hint}>更新: {new Date(project.updatedAt).toLocaleDateString('ja-JP')}</span>
               </DesktopLink>
+              {drive.owner ? (
+                // The work title describes the link instead of naming it: the card stays the one link named by the title.
+                <DesktopLink
+                  className={styles.hint}
+                  href={driveSyncPath(project.id)}
+                  onNavigate={navigate}
+                  aria-describedby={`${id}-title-${project.id}`}
+                >
+                  Drive同期{driveSummary(drive.works.get(project.id))}
+                </DesktopLink>
+              ) : null}
             </li>
           ))}
         </ul>

@@ -14,6 +14,8 @@ import { WebSocketServer } from 'ws';
 import { verifyAuthSchema } from './auth-schema.js';
 import { type BackupConsoleOptions, loadBackupConsole, registerBackupConsole } from './backup-console-routes.js';
 import type { createBetterAuthRuntime } from './better-auth.js';
+import { createDriveSyncHandlers, type DriveSyncService } from './drive-sync/routes.js';
+import { createDriveSyncService } from './drive-sync/service.js';
 import { readCodexiaEnvironment } from './environment.js';
 import { type EventStreamClock, EventStreams } from './event-streams.js';
 import { httpContract, httpContractSchemaController } from './http-contract.js';
@@ -93,6 +95,7 @@ if (
 ) {
   throw new Error('Invalid API release identity');
 }
+const DRIVE_SYNC_TICK_MS = 5_000;
 const STYLE_NONCES = new WeakMap<IncomingMessage, string>();
 
 export interface ApiServerOptions {
@@ -124,6 +127,8 @@ export interface ApiServerOptions {
   trustProxy?: boolean;
   /** A deployment-selected, metadata-first runtime. Omitted modules are never imported. */
   runtime?: ModuleRuntime;
+  /** Google Drive Markdown sync; without it its operations answer 503. */
+  driveSync?: DriveSyncService;
   /** Trusted profile composition; loaders remain lazy until their module is activated. */
   runtimeOptions?: Omit<ModuleRuntimeOptions, 'cacheDirectory'> & { cacheDirectory?: string };
   profile?: string;
@@ -350,8 +355,16 @@ function createApiServer(
     }
     void reply.code(failure.status).send({ error: failure.message, code: failure.code });
   });
+  const driveSync = options.driveSync;
+  // Pending uploads and missed notifications are found again by each pass, so a restart needs no replay.
+  const driveSyncTimer =
+    driveSync &&
+    setInterval(() => {
+      void driveSync.engine.run().catch(() => console.error('Codexia Drive sync pass failed.'));
+    }, DRIVE_SYNC_TICK_MS).unref();
   app.addHook('onClose', async () => {
     try {
+      clearInterval(driveSyncTimer);
       localInferenceBridges.close();
       if (!lifecycle.closed) await shutdownRuntime();
     } finally {
@@ -385,6 +398,7 @@ function createApiServer(
     ...createProjectHandlers({ store: options.store, access, recentActivity }),
     ...createProjectActionHandlers({ runtime, actionHost, freshReader, jobHistory, asyncDomainJobControllers }),
     ...createAuthHandlers({ betterAuth: options.betterAuth, trustProxy, oauthMcpMetadata: requestAdmission.oauthMcpMetadata }),
+    ...createDriveSyncHandlers({ service: options.driveSync, persistence: options.persistence, betterAuth: options.betterAuth }),
   };
   for (const schema of httpContract.schemas) app.addSchema(schema);
 
@@ -551,6 +565,7 @@ function createApiServer(
     persistence: options.persistence,
     access,
     admit: requestAdmission.admit,
+    driveSync: options.driveSync?.engine,
   });
   for (const route of httpContract.routes) {
     const policy = route.admission.kind;
@@ -860,6 +875,12 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
         ...(backupConsole ? { backupConsole } : {}),
         store,
         ...persistenceOptions,
+        driveSync: createDriveSyncService({
+          database: persistenceOptions.hostDatabase,
+          persistence: persistenceOptions.persistence,
+          authSecret,
+          publicOrigin,
+        }),
         oauthOwner,
         oauthMcp,
         betterAuth,

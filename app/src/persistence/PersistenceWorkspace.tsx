@@ -18,16 +18,17 @@ import {
 import { createPortal, flushSync } from 'react-dom';
 import { api } from '../api';
 import type { AuthoringEvent } from '../application/authoring-coordinator';
-import { helpPath, LIBRARY_PATH, parseApplicationLocation } from '../application/navigation';
+import { driveSyncPath, helpPath, LIBRARY_PATH, parseApplicationLocation } from '../application/navigation';
 import { selectPersistenceSaveProjection } from '../application/persistence-save-machine';
 import type { ActiveDocument as PersistenceActiveDocument } from '../application/persistence-save-state';
 import { shouldProtectBeforeUnload } from '../application/unload-protection';
 import { JobInbox } from '../components/JobInbox';
 import { ThemeControl, useThemeSetting } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
+import { DriveSyncDocumentStatus } from '../drive-sync/DriveSyncDocumentStatus';
 import type { EvidenceRangeRequest, ManuscriptInputHandle } from '../editor/ManuscriptInput';
 import { loadTypographySettings } from '../editor/typography';
-import { useWorkAccess } from '../session-access';
+import { useSessionPrincipal, useWorkAccess } from '../session-access';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
 import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../styles.css';
 import { themeVars } from '../theme.css';
@@ -338,6 +339,9 @@ export function PersistenceWorkspace({
   const missingExplicitRouteDocument = Boolean(project && explicitRouteDocumentUnavailable);
   const openDocumentMissingFromOutline = active?.document.projectId === projectId && outlineReadyProject === projectId && !selectedDocument;
   const { canWrite, canApprove } = useWorkAccess(projectId);
+  const isOwner = useSessionPrincipal()?.role === 'owner';
+  const drivePath = projectId ? driveSyncPath(projectId, documentId || undefined) : '';
+  const openDriveSync = () => void navigateAway(drivePath);
   const canCreateDocument = canWrite && outlineReadyProject === projectId && !!projectId && documents.length < 999;
   const documentOutline = useMemo(() => buildDocumentOutline(documents), [documents]);
   // Only the open project's list names documents; a list still held for another project names none.
@@ -1365,6 +1369,7 @@ export function PersistenceWorkspace({
         <DesktopShell
           onHome={goHome}
           onHelp={() => void navigateAway(helpPath())}
+          driveSync={isOwner && drivePath ? { href: drivePath, onOpen: openDriveSync } : undefined}
           header={
             <>
               <h1 className={visuallyHidden}>作品ワークスペース</h1>
@@ -1406,7 +1411,20 @@ export function PersistenceWorkspace({
           }
           documentTitle={active?.document.title}
           documentContext={writingContext}
-          status={loading && <p role="status">作品の状態を読み込んでいます。</p>}
+          status={
+            <>
+              {loading ? <p role="status">作品の状態を読み込んでいます。</p> : null}
+              {active && (
+                <DriveSyncDocumentStatus
+                  projectId={active.document.projectId}
+                  documentId={active.document.id}
+                  revisionId={active.revision.id}
+                  sessionBlocked={sessionBlocked}
+                  onOpen={openDriveSync}
+                />
+              )}
+            </>
+          }
           workspaceScope={`postgres:${authorScope}`}
           panels={panels}
           commands={workspaceCommands}
