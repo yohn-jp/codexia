@@ -1,7 +1,7 @@
 // PostgreSQL, OpenTofu State and the closed API gate are converged from their canonical Quadlet, SQL and systemd
 // assets. This program is deliberately an operation, not a second resource or migration manager.
 import { createHash, randomUUID } from 'node:crypto';
-import { chown, link, lstat, mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { chmod, chown, link, lstat, mkdir, open, readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -81,6 +81,7 @@ async function directory(file, { uid, gid, mode, create = false } = {}) {
   if (!info && create) {
     await mkdir(file, { mode, recursive: false });
     if (uid !== undefined) await chown(file, uid, gid);
+    if (mode !== undefined) await chmod(file, mode);
     info = await safeStat(file);
   }
   if (!info) return false;
