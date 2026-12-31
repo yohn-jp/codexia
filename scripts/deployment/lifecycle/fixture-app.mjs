@@ -72,8 +72,13 @@ const killAfterStart =
   '#!/bin/bash\n/usr/bin/systemctl "$@"\nstatus=$?\nif [[ "$*" == "--user start codexia-api.service" ]] && grep -q \'"frontendPending":true\' /home/codexia/.local/state/codexia-deploy/deploy-transaction.json 2>/dev/null; then\n  kill -KILL "$PPID"\nfi\nexit "$status"\n';
 
 // Kills the lifecycle between the durable commit of its journal and the journal's removal, where no command runs.
+// Only the installed transaction is faulted: the deployment program that starts it is run by the same `node` name.
 const killAtCommit = `#!/bin/bash
-export PATH="\${PATH#*:}"
+real_path="\${PATH#*:}"
+if [[ "\${1:-}" != */codexia-lifecycle.mjs ]]; then
+  exec "$(PATH="$real_path" command -v node)" "$@"
+fi
+export PATH="$real_path"
 exec node --require "\${BASH_SOURCE[0]%/*}/fault.cjs" "$@"
 `;
 const killAtCommitPreload = `const fs = require('node:fs');
