@@ -27,7 +27,7 @@ MID: ac0ddb97a20c8146b5284a1d90eaf6d8
 STATEMENT: >>>
 | ID | 通信・データの向き | protocolと入口 | 資格情報と境界 | 正本・実装の所有先 |
 | --- | --- | --- | --- | --- |
-| EXT-EDGE-001 | ブラウザー → Cloudflare Workers Static Assets | HTTPSで配信するUI route。path一覧は宣言設定を参照 | AccessでUI入口を保護。ただしUIのAccess認証はAPIのproject認可にならない | [デプロイ概要](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)、deploy/cloudflare/ui-routes.json、app/ |
+| EXT-EDGE-001 | ブラウザー → Cloudflare Workers Static Assets | HTTPSで配信するUI route。path一覧は宣言設定を参照 | Accessで保護するのは初回Owner登録画面だけで、project認可はAPIが所有する | [デプロイ概要](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)、deploy/cloudflare/ui-routes.json、app/ |
 | EXT-EDGE-002 | ブラウザー・iOS・MCP client → Cloudflare Tunnel → VM Fastify | HTTPSで公開するAPIとmetadataのroute。path一覧は宣言設定を参照 | TLS/Edge audienceとアプリ内Session/OAuth・resource authorizationを分離 | deploy/cloudflare/ui-routes.json、public-protocol-paths.json、packages/api/src/server.ts |
 | EXT-AUTH-001 | ブラウザー・iOS・MCP client → Codexia Better Auth | Desktopの同一Origin Cookie session、iOS/MCPのOAuth Code + PKCE S256・Opaque AT、ログイン/同意、AS metadata | session/CSRF、登録済み公開client、redirect URIの完全一致、issuer/resource/scope、cacheしないintrospection | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証]、packages/api/src/better-auth.ts |
 | EXT-AUTH-002 | Better Auth ↔ 任意の外部OIDC IdP | OIDC discovery、認可、callback、token/identity | 外部IdP credentialをCodexia API bearerとみなさない。設定がなくてもPasskeyを使える | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証]、packages/api/src/auth-mode.ts、better-auth.ts |
@@ -55,7 +55,7 @@ TITLE: Edge routeと公開protocolの契約
 MID: 7c4954a476692c4d2e449f92ed0b2746
 STATEMENT: >>>
 - 静的Workerとoriginへ渡すroute familyは [Edgeルート宣言](https://github.com/yohn-jp/codexia/blob/main/deploy/cloudflare/ui-routes.json) を参照する。このroute定義はEdge公開の候補経路であり、API側のmethod/認可を保証しない。
-- 公開可能なプロトコルのパスは [公開プロトコル経路の宣言](https://github.com/yohn-jp/codexia/blob/main/deploy/cloudflare/public-protocol-paths.json) を参照する。実際に許可するmethodとpayloadはBetter Auth/API実装と照合する。
+- 外部クライアントが使うプロトコルのパスは [公開プロトコル経路の宣言](https://github.com/yohn-jp/codexia/blob/main/deploy/cloudflare/public-protocol-paths.json) を参照する。実際に許可するmethodとpayloadはBetter Auth/API実装と照合する。
 - /oauth/login、/oauth/consentと静的assetsはWorkers側のUI。OAuth protocol endpointはAPI側。Desktopは権威的Cookie Sessionを作品APIに使用し、Bearerへ変換しない。iOS/MCPのAT用JWKSと下流ID Token関連の不要な公開経路は廃止目標とし、上流OIDC callbackは維持する。
 - 管理画面の入口と認可は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT-静的webのurlと認証境界, 静的WebのURLと認証境界] に従う。
 - 任意のCORS originを安全とみなさず、same-originと例外の正規宣言、Origin/CSRF/PKCEをそれぞれ検証する。

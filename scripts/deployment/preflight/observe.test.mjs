@@ -26,7 +26,7 @@ test('R4 publication readiness and its diagnosis come from one decision and requ
     topology: { systemUnits: { gateState: 'closed' } },
     backend: { state: 'absent' },
   };
-  const edge = { routesReady: true, ingressConverged: true, publicProtocolEnabled: false, backend: null };
+  const edge = { routesReady: true, ingressConverged: true, backend: null };
   assert.equal(r4PublicationReady(host, edge), true);
   assert.deepEqual(r4PublicationUnmet(host, edge), []);
   const stale = { ...edge, ingressConverged: false };
@@ -829,7 +829,7 @@ test('prepared owner Frontend recovery requires the exact fresh installation and
     bootstrapIntent: { clusterId: '123', databaseOid: '456', image: f.candidateBackend.image },
   });
   f.host.topology.systemUnits = { gateState: 'closed' };
-  Object.assign(f.edge, { routesReady: true, publicProtocolEnabled: false });
+  Object.assign(f.edge, { routesReady: true });
   const admitted = () => {
     const { plan } = planFromObservations(f);
     assert.equal(plan.candidateRoute, 'R5');
@@ -840,7 +840,6 @@ test('prepared owner Frontend recovery requires the exact fresh installation and
   Object.assign(f.edge, fixture().edge, {
     backend: null,
     routesReady: true,
-    publicProtocolEnabled: false,
     frontend: { ...f.candidateFrontend.identity, version: '0.9.0', apiEpoch: 1 },
   });
   admitted();

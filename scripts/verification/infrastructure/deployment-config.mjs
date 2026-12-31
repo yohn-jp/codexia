@@ -148,20 +148,9 @@ assert.match(gateSocket, /^WantedBy=sockets\.target$/mu);
 assert.match(gateService, /^ExecStart=\S*systemd-socket-proxyd --connections-max=256 \/var\/lib\/codexia-origin\/api\.sock$/mu);
 assert.doesNotMatch(gateService, /^(?:Requires|Wants)=.*codexia-(?:api\.service|db|cloudflared)/mu);
 assert.match(backendDockerfile, /--server-only/u);
-const identityProbes = JSON.parse(await read('deploy/cloudflare/identity-probes.json'));
-assert.deepEqual(Object.keys(identityProbes), ['backend', 'frontend']);
-assert.equal(identityProbes.backend.path, '/api/version');
-assert.equal(identityProbes.frontend.path, '/desktop/update-identity.json');
-for (const probe of Object.values(identityProbes)) {
-  assert.equal(probe.tunnelPath, `^${probe.path.replaceAll('.', '\\.')}$`);
-  const matcher = new RegExp(probe.tunnelPath, 'u');
-  assert.ok(matcher.test(probe.path));
-  assert.ok(!matcher.test(`${probe.path}/other`));
-}
 assert.ok(uiRoutes.originRoutes.includes('/api*'));
 assert.ok(uiRoutes.originRoutes.includes('/mcp*'));
 assert.ok(uiRoutes.originRoutes.includes('/.well-known/*'));
-assert.ok(!uiRoutes.originRoutes.some(pattern => identityProbes.frontend.path.startsWith(pattern.replace(/\*$/u, ''))));
 const publicEndpointPaths = Object.fromEntries(Object.entries(publicProtocolPaths).map(([key, endpoint]) => [key, endpoint.path]));
 assert.deepEqual(publicEndpointPaths, {
   mcp: '/mcp',
@@ -192,32 +181,6 @@ assert.deepEqual(publicEndpointPaths, {
   native_persistence: '/api/v1/persistence/*',
   native_browser_version: '/api/browser/version',
 });
-const nativePaths = Object.entries(publicProtocolPaths).filter(([, endpoint]) => endpoint.nativeAccess);
-assert.equal(nativePaths.length, 8);
-assert.deepEqual(
-  nativePaths.filter(([, endpoint]) => endpoint.nativeAccess !== 'standalone').map(([key]) => key),
-  ['native_projects', 'native_project_modules'],
-  'project collection and module discovery remain exact parent exceptions, not prefix Access apps',
-);
-assert.ok(nativePaths.every(([, endpoint]) => ['parent', 'standalone'].includes(endpoint.nativeAccess)));
-const protectedPaths = [
-  '/desktop',
-  '/console',
-  '/api/projects/project-id/local-inference',
-  '/api/projects/project-id/modules/mcp/streamable',
-  '/api/projects/project-id/modules/assistant/inference',
-  '/api/projects/project-id/actions',
-  '/api/auth/codexia/owner-security/mcp-clients',
-  ...Object.values(identityProbes).map(probe => probe.path),
-];
-for (const protectedPath of protectedPaths) {
-  assert.ok(
-    Object.values(publicProtocolPaths)
-      .filter(endpoint => endpoint.tunnelPath !== null)
-      .every(endpoint => !new RegExp(endpoint.tunnelPath, 'u').test(protectedPath)),
-    `${protectedPath} must remain outside every bypass Tunnel rule`,
-  );
-}
 // The HTTP contract owns the MCP route; the public contract may only publish a route it declares.
 assert.ok(
   (await read('packages/http-contract/src/routes-core.tsp')).includes(`@route("${publicProtocolPaths.mcp.path}")`),
@@ -226,37 +189,14 @@ assert.ok(
 for (const endpoint of Object.values(publicProtocolPaths)) {
   assert.equal(typeof endpoint.name, 'string');
   assert.ok(endpoint.name.startsWith('Codexia '));
-  if (endpoint.tunnelPath !== null) {
-    assert.equal(
-      endpoint.tunnelPath.startsWith('^') && endpoint.tunnelPath.endsWith('$'),
-      true,
-      `${endpoint.path} must be an exact Tunnel ingress match`,
-    );
-    const matcher = new RegExp(endpoint.tunnelPath, 'u');
-    const example = endpoint.path.replaceAll('*', 'example');
-    assert.ok(matcher.test(example), `${endpoint.path} must match its Tunnel rule`);
-    if (endpoint.path === publicProtocolPaths.native_persistence.path) {
-      assert.ok(matcher.test('/api/v1/persistence/projects/example/documents'), 'the native Persistence subtree is intentional');
-      assert.ok(!matcher.test('/api/v1/persistence'), 'the persistence prefix must not admit its parent');
-    } else {
-      assert.ok(!matcher.test(`${example}/unexpected`), `${endpoint.path} must not admit nested routes`);
-    }
-  }
 }
-assert.deepEqual(
-  Object.values(publicProtocolPaths)
-    .filter(endpoint => endpoint.tunnelPath === null)
-    .map(endpoint => endpoint.path),
-  ['/oauth/login', '/oauth/consent', '/oauth/assets/*'],
-  'only the dedicated OAuth pages and their isolated static asset prefix bypass Access outside the Tunnel',
-);
 assert.ok(
   !Object.values(publicProtocolPaths).some(endpoint => endpoint.path === '/assets/*'),
-  'the generic UI asset bundle must remain under the parent Access boundary',
+  'the generic UI asset bundle is not a protocol path',
 );
 assert.ok(
   Object.values(publicProtocolPaths)
-    .filter(endpoint => endpoint.tunnelPath === null)
+    .filter(endpoint => endpoint.path.startsWith('/oauth/'))
     .every(endpoint => !uiRoutes.originRoutes.some(route => endpoint.path.startsWith(route.replace(/\*$/u, '')))),
   'static OAuth pages and assets must continue to be served by the existing static Worker route',
 );
@@ -271,7 +211,7 @@ assert.ok(
   !Object.values(publicProtocolPaths).some(endpoint =>
     /(?:registration|register|admin|provider|passkey\/(?:add|list|update|delete))/u.test(endpoint.path),
   ),
-  'OAuth client registration, admin, provider management, and Passkey management stay behind the author boundary',
+  'OAuth client registration, admin, provider management, and Passkey management are not published protocol paths',
 );
 const release = await read('.github/workflows/frontend-release.yml');
 const preflight = await read('.github/workflows/production-preflight.yml');
@@ -280,7 +220,6 @@ assert.match(release, /workflow_run:[\s\S]*?types: \[completed\]/u);
 assert.match(release, /source-gate\.mjs frontend/u);
 assert.doesNotMatch(release, /timeout-minutes: 70/u, 'Frontend release must not reserve a runner while waiting for Verify');
 const preflightJob = release.split('  preflight:\n')[1].split('  build:\n')[0];
-const deployJob = release.split('  deploy:\n')[1];
 assert.match(preflightJob, /environment: codexia-production/u);
 assert.match(preflightJob, /verify-compatibility\.mjs preflight/u);
 assert.doesNotMatch(
@@ -288,13 +227,7 @@ assert.doesNotMatch(
   /uses: \.\/\.github\/workflows\//u,
   'Production preflight must obtain secrets directly from the production environment',
 );
-for (const key of ['CODEXIA_ACCESS_CLIENT_ID', 'CODEXIA_ACCESS_CLIENT_SECRET']) {
-  const binding = `${key}: \${{ secrets.${key} }}`;
-  assert.ok(
-    preflightJob.includes(binding) && deployJob.includes(binding) && preflight.includes(binding),
-    `All production probes must use the same credential binding: ${key}`,
-  );
-}
+assert.doesNotMatch(release + preflight, /CODEXIA_ACCESS_CLIENT/u, 'Production probes hold no Access credential');
 assert.doesNotMatch(preflightJob, /CLOUDFLARE_API_TOKEN|wrangler deploy/u);
 assert.match(preflight, /verify-compatibility\.mjs preflight/u);
 assert.doesNotMatch(preflight, /CLOUDFLARE_API_TOKEN|wrangler deploy/u);

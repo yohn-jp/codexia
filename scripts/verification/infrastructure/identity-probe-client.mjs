@@ -1,18 +1,11 @@
-// Exact-path production identity probing; independent of deployment/polling controllers.
-/** @param {string} endpoint @param {URL} origin @param {{clientId:string,clientSecret:string}|null} credentials @param {typeof fetch} fetchImpl */
-async function requestProbe(endpoint, origin, credentials, fetchImpl) {
+// Exact-path production identity and boundary probing; independent of deployment/polling controllers.
+// Requests carry no Access or application credential: Cloudflare Access protects only first-owner setup.
+/** @param {string} endpoint @param {URL} origin @param {typeof fetch} fetchImpl */
+async function requestProbe(endpoint, origin, fetchImpl) {
   try {
     return await fetchImpl(new URL(endpoint, origin), {
-      headers: {
-        ...(credentials
-          ? {
-              'CF-Access-Client-Id': credentials.clientId,
-              'CF-Access-Client-Secret': credentials.clientSecret,
-            }
-          : {}),
-        Accept: 'application/json',
-        'Cache-Control': 'no-cache',
-      },
+      headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+      credentials: 'omit',
       redirect: 'manual',
       cache: 'no-store',
       signal: AbortSignal.timeout(15_000),
@@ -33,23 +26,21 @@ function accessDenied(status) {
   return [301, 302, 303, 307, 308, 401, 403].includes(status);
 }
 
-/** @param {string} endpoint @param {URL} origin @param {{clientId:string,clientSecret:string}} credentials @param {typeof fetch} fetchImpl */
-export async function readLiveJson(endpoint, origin, credentials, fetchImpl) {
-  const response = await requestProbe(endpoint, origin, credentials, fetchImpl);
+/** @param {string} endpoint @param {URL} origin @param {typeof fetch} fetchImpl */
+export async function readLiveJson(endpoint, origin, fetchImpl) {
+  const response = await requestProbe(endpoint, origin, fetchImpl);
   if (response.headers.get('cf-mitigated') === 'challenge') {
     const evidence = statusEvidence(response);
     await response.body?.cancel().catch(() => undefined);
     throw new Error(
-      `EDGE_CHALLENGE: ${endpoint} (${evidence}); exclude only the exact GET identity paths from interactive edge challenges, not Access authentication.`,
+      `EDGE_CHALLENGE: ${endpoint} (${evidence}); exclude only the exact GET identity paths from interactive edge challenges.`,
     );
   }
   if (!response.ok) {
     const evidence = statusEvidence(response);
     await response.body?.cancel().catch(() => undefined);
     if (accessDenied(response.status)) {
-      throw new Error(
-        `ACCESS_DENIED: ${endpoint} (${evidence}); check CI token pair, exact-path Service Auth policy and Tunnel AUD for this endpoint.`,
-      );
+      throw new Error(`ACCESS_DENIED: ${endpoint} (${evidence}); this public identity path must not require Cloudflare Access.`);
     }
     throw new Error(`IDENTITY_UNAVAILABLE: ${endpoint} (${evidence}); check origin route and deployed identity artifact.`);
   }
@@ -79,36 +70,41 @@ function accessBoundaryDenied(response, origin) {
   }
 }
 
-/** @param {string} endpoint @param {URL} origin @param {{clientId:string,clientSecret:string}|null} credentials @param {typeof fetch} fetchImpl */
-export async function assertProbeDenied(endpoint, origin, credentials, fetchImpl) {
-  const response = await requestProbe(endpoint, origin, credentials, fetchImpl);
+/** First-owner setup stays behind Cloudflare Access. @param {string} endpoint @param {URL} origin @param {typeof fetch} fetchImpl */
+export async function assertAccessDenied(endpoint, origin, fetchImpl) {
+  const response = await requestProbe(endpoint, origin, fetchImpl);
   const evidence = statusEvidence(response);
   await response.body?.cancel().catch(() => undefined);
   if (response.headers.get('cf-mitigated') === 'challenge') {
-    if (!credentials)
-      throw new Error(
-        `EDGE_CHALLENGE: anonymous identity request to ${endpoint} (${evidence}); cannot verify Access denial behind an interactive challenge.`,
-      );
-    // Author routes may be blocked by the geographic WAF before Access.
-    // This proves external denial, not the specific Access policy decision.
-    return;
+    throw new Error(
+      `EDGE_CHALLENGE: anonymous request to ${endpoint} (${evidence}); cannot verify Access denial behind an interactive challenge.`,
+    );
   }
   if (!accessBoundaryDenied(response, origin)) {
     throw new Error(
-      `ACCESS_BOUNDARY: ${credentials ? 'CI token' : 'anonymous'} request to ${endpoint} was not denied (${evidence}). Check parent Access policy and route scope.`,
+      `ACCESS_BOUNDARY: anonymous request to ${endpoint} was not denied (${evidence}). Check the owner setup Access application.`,
     );
   }
 }
 
-// The certified identity-probes.json is checked against these paths by the release gate.
+/** The product API and MCP never serve an anonymous request; the application's own authorization owns them. */
+export async function assertAnonymousNotServed(endpoint, origin, fetchImpl) {
+  const response = await requestProbe(endpoint, origin, fetchImpl);
+  const evidence = statusEvidence(response);
+  await response.body?.cancel().catch(() => undefined);
+  if (response.ok) throw new Error(`APP_BOUNDARY: anonymous request to ${endpoint} was served (${evidence}).`);
+}
+
 export const IDENTITY_PROBE_PATHS = Object.freeze({ backend: '/api/version', frontend: '/desktop/update-identity.json' });
-/** Canonical exact-path identity probe for protected frontend release preflight.
+export const OWNER_SETUP_PATHS = Object.freeze(['/console/setup', '/api/auth/codexia/setup/status']);
+export const APPLICATION_AUTHORIZED_PATHS = Object.freeze(['/api/projects', '/mcp']);
+
+/** Canonical identity probe for protected frontend release preflight.
  * @template Backend, Frontend
- * @param {{origin:URL,credentials:{clientId:string,clientSecret:string},fetchImpl?:typeof fetch,checkBoundary?:boolean,includeBackend?:boolean,includeFrontend?:boolean,validateBackend?:(value:unknown)=>Backend,validateFrontend:(value:unknown)=>Frontend}} options
+ * @param {{origin:URL,fetchImpl?:typeof fetch,checkBoundary?:boolean,includeBackend?:boolean,includeFrontend?:boolean,validateBackend?:(value:unknown)=>Backend,validateFrontend:(value:unknown)=>Frontend}} options
  */
 export async function probeScopedIdentityAccess({
   origin,
-  credentials,
   fetchImpl = fetch,
   checkBoundary = false,
   includeBackend = true,
@@ -116,21 +112,15 @@ export async function probeScopedIdentityAccess({
   validateBackend,
   validateFrontend,
 }) {
-  const backend = includeBackend
-    ? readLiveJson(IDENTITY_PROBE_PATHS.backend, origin, credentials, fetchImpl).then(validateBackend)
-    : undefined;
-  const deployed = includeFrontend
-    ? readLiveJson(IDENTITY_PROBE_PATHS.frontend, origin, credentials, fetchImpl).then(validateFrontend)
-    : undefined;
+  const backend = includeBackend ? readLiveJson(IDENTITY_PROBE_PATHS.backend, origin, fetchImpl).then(validateBackend) : undefined;
+  const deployed = includeFrontend ? readLiveJson(IDENTITY_PROBE_PATHS.frontend, origin, fetchImpl).then(validateFrontend) : undefined;
   const checks = [
     ...(backend ? [backend] : []),
     ...(deployed ? [deployed] : []),
     ...(checkBoundary
       ? [
-          assertProbeDenied(IDENTITY_PROBE_PATHS.backend, origin, null, fetchImpl),
-          assertProbeDenied(IDENTITY_PROBE_PATHS.frontend, origin, null, fetchImpl),
-          assertProbeDenied('/', origin, credentials, fetchImpl),
-          assertProbeDenied('/api/ready', origin, credentials, fetchImpl),
+          ...OWNER_SETUP_PATHS.map(path => assertAccessDenied(path, origin, fetchImpl)),
+          ...APPLICATION_AUTHORIZED_PATHS.map(path => assertAnonymousNotServed(path, origin, fetchImpl)),
         ]
       : []),
   ];

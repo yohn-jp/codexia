@@ -157,7 +157,6 @@ async function cloudflareContractSurfaces(root, directory) {
         ['cloudflareRoute.origin', input.originRoutes],
       ],
     ],
-    ['identity-probes.json', input => [['cloudflareAccess.probe', Object.values(input).map(entry => entry?.path)]]],
     ['public-protocol-paths.json', input => [['cloudflareAccess.protocol', Object.values(input).map(entry => entry?.path)]]],
   ]) {
     const file = path.join(directory, filename);

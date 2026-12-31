@@ -353,6 +353,23 @@ Desktop Web は、運用者による OIDC 設定の状態と保存済み OAuth �
 [[/SECTION]]
 
 [[SECTION]]
+MID: 7c1e4b90d2a84f6e9b3a5d18c4f07a62
+UID: DOC-DESIGN-SCREEN-STATE-ATLAS-con-22--利用者の招待と権限管理
+TITLE: CON-22 — 利用者の招待と権限管理
+
+[TEXT]
+MID: 2a9f0d64b8c14e7ea5b30c9d71f8e254
+STATEMENT: >>>
+所有者は `/console/members` で追加利用者と未使用の招待を確認し、招待、作品権限の変更、停止、再開、セッション失効を行う。[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約]
+
+[ANCHOR: ATLAS-DIAGRAM-screen-27]
+
+[Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/screen-27.mmd) · [設計図ポータル](https://yohn-jp.github.io/codexia/architecture/?diagram=screen-27)
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: 813098a700aa62d05bd17cc5f9fc0cf1
 UID: DOC-DESIGN-SCREEN-STATE-ATLAS-con-30--バックアップ管理トップdesktop-web-実装
 TITLE: CON-30 — バックアップ管理トップ

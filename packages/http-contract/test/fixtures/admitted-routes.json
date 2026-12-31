@@ -211,8 +211,8 @@
       "POST /api/auth/get-session"
     ],
     "excludedApplicationWrappers": [
-      "GET /api/auth/passkey/generate-register-options",
-      "POST /api/auth/passkey/verify-registration"
+      "GET /api/auth/codexia/setup/passkey/generate-register-options",
+      "POST /api/auth/codexia/setup/passkey/verify-registration"
     ]
   }
 }

@@ -67,7 +67,6 @@ export function createTerminalApprover({
 
 /** Gates that always need an explicit approval, even with --auto-approve. */
 export const MANUAL_GATES = Object.freeze([
-  'public-protocol',
   'owner-registered',
   'r5',
   'r8-auth-settings',
@@ -75,7 +74,6 @@ export const MANUAL_GATES = Object.freeze([
   'r8-api-epoch',
   'auth-settings-stage',
   'state-adoption',
-  'probe-repair',
   'state-recovery',
 ]);
 

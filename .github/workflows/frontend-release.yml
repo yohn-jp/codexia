@@ -196,8 +196,6 @@ jobs:
       - name: Probe production identity endpoints and Access boundary
         id: probe
         env:
-          CODEXIA_ACCESS_CLIENT_ID: ${{ secrets.CODEXIA_ACCESS_CLIENT_ID }}
-          CODEXIA_ACCESS_CLIENT_SECRET: ${{ secrets.CODEXIA_ACCESS_CLIENT_SECRET }}
         run: node scripts/release/frontend/verify-compatibility.mjs preflight
       - name: Select exact tested PR frontend artifact
         id: promotion
@@ -372,8 +370,6 @@ jobs:
         env:
           CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
           CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN: ${{ secrets.CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN }}
-          CODEXIA_ACCESS_CLIENT_ID: ${{ secrets.CODEXIA_ACCESS_CLIENT_ID }}
-          CODEXIA_ACCESS_CLIENT_SECRET: ${{ secrets.CODEXIA_ACCESS_CLIENT_SECRET }}
         run: |
           node scripts/release/frontend/initial-publication.mjs observe-ingress
           node scripts/release/frontend/verify-compatibility.mjs
@@ -398,8 +394,6 @@ jobs:
         id: verify-deployed
         if: always() && steps.compatibility.outcome == 'success'
         env:
-          CODEXIA_ACCESS_CLIENT_ID: ${{ secrets.CODEXIA_ACCESS_CLIENT_ID }}
-          CODEXIA_ACCESS_CLIENT_SECRET: ${{ secrets.CODEXIA_ACCESS_CLIENT_SECRET }}
         run: node scripts/release/frontend/verify-compatibility.mjs deployed
       - name: Recover the prior Worker on publication or identity verification failure
         if: >-

@@ -31,7 +31,7 @@ STATEMENT: >>>
 | OWNER-API | DesktopのOWNER-SESSION、または登録iOS clientのOpaque AT（非cache Introspectionでissuer/audience/expiry/client/owner subject/`codexia:api`検証） | PostgreSQL作品の参照・編集・レビュー承認/適用 | MCP登録client、任意IdP subject、Cookie/Bearerの曖昧な併用 |
 | MCP-CLIENT | OAuth access token、登録client allowlist、server側project assignment、`mcp:read/compute/propose` | 指定作品の許可effect、既定は提案、許可した共同執筆Actionのみ同一取引で新規要求を適用 | 直接Persistence、既存提案の承認・適用、owner-wide通知・認証設定 |
 | SHARE-READER | 公開readerの非推測capabilityと対象範囲・失効の照合 | [LINK: DOC-DESIGN-PUBLISHING, 共有設計]が定める閲覧用投影（固定版ではない）のGETのみ | 下書き・別作品・履歴・private Evidence・mutation |
-| EDGE-CI | Cloudflare Service Authによる明示されたread-only identity probe | exact pathだけのHTTP観測 | 作者API、認証同意、作品、運用SSH |
+| EDGE-CI | 資格を持たない読取り専用の公開経路観測 | 公開identityのHTTP観測と、初回Owner登録・API・MCPの匿名拒否の確認 | 作者API、認証同意、作品、運用SSH |
 | OPERATOR | protected GitHub Environment、管理SSH専用Access Service Auth、pinned SSH、別途承認（移行目標） | IaC、DB保全、秘密管理、配備、Edge policy | Webのowner session/SETUPキーをインフラ資格として利用 |
 
 **認可の判定順序:** mode/method/path → HTTPS/Origin/CORS/CSRF → 証明のissuer・audience・credential状態 → principal分類 → project assignment → 実際のobject/revisionとaction effect → durable transaction条件。**一箇所でも否定・不明ならfail closed**。UIボタンの非表示、Cloudflare Access通過、IDをURLに入力できることは認可の根拠にならない。
@@ -58,6 +58,7 @@ STATEMENT: >>>
 | `/console` | ownerの管理home | OWNER-SESSION＋API側owner確認 |
 | `/console/setup` | 初回だけの本人登録ウィザード | SETUP＋DBが新規構築承認済みかつowner未登録 |
 | `/console/security` | Passkey/sessionの本人管理 | OWNER-SESSION＋危険操作のfresh再認証 |
+| `/console/members` | 追加利用者の招待、作品権限、停止と失効。[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約] を参照 | OWNER-SESSION、変更はfresh再認証 |
 | `/console/identity` | 連携OIDCとOAuth clients/grantsの管理。[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, ownerのOIDC契約] を参照 | OWNER-SESSION＋owner確認＋対象別権限 |
 | `/console/backups` | S3保管先設定、remote保全・復元証拠、手動保全要求 | OWNER-SESSION、危険変更はfresh reauth |
 | `/console/backups/destination` | S3 draftとwrite-only secretの設定 | OWNER-SESSION。credential登録と有効化はfresh |
@@ -88,7 +89,7 @@ STATEMENT: >>>
 
 | HTTP path/method群 | 必須資格・境界 | 拒否すべき操作 |
 | --- | --- | --- |
-| `GET /health/*`、`GET /api/version`、`GET /api/browser/version` | ANONから最小readiness/identityのみ。EDGE-CIもexact probe限定 | DB URL、owner/秘密、原稿一覧の露出 |
+| `GET /health/*`、`GET /api/version`、`GET /api/browser/version` | ANONから最小readiness/identityのみ | DB URL、owner/秘密、原稿一覧の露出 |
 | `GET /.well-known/oauth-*`、OAuth metadata | ANONへ公開プロトコルmetadataのみ | Dynamic Client Registration許可との混同 |
 | `/api/auth/oauth2/{authorize,token,revoke}` | Better Auth protocol、登録済みclient、PKCE、exact redirect、audience、grant/token状態 | 未登録client、他IdP token、静的API bearer |
 | `POST /api/auth/oauth2/introspect` | Better Authが検証する機密Introspection client認証のみ。Fastifyの同一プロセス検証が使用する。登録済みowner/MCP clientと同一にしない | 公開client、ANON、owner session、MCP/OWNER-API bearerからの呼出し、Refresh Tokenの有効判定 |
@@ -104,7 +105,7 @@ STATEMENT: >>>
 | `POST /api/auth/sign-in/sso`、`GET /api/auth/sso/callback/codexia-owner-oidc` | 通常ログインは同一 origin と固定 provider key。callback は Better Auth が検証した state と、候補の紐付け時には開始した owner session を照合する | ブラウザー指定の任意 provider、任意の戻り先、未検証の state での紐付け |
 | `GET /api/auth/codexia/setup/status` | ANONへ機密のない登録可否状態のみ | ownerの存在詳細、grant値の漏えい・cache |
 | `POST /api/auth/codexia/setup/authorize` | owner不在＋NEW_APPROVED、期限内grant、CSRF/Origin、rate limit。短命setup transactionのみ生成 | 普通のAPI bearerやowner session発行、キーreplay、復旧DBでの新規owner |
-| `GET /api/auth/passkey/generate-register-options`、`POST /api/auth/passkey/verify-registration`（setup時） | 短命setup transactionに拘束されたWebAuthn ceremony、RP/origin/UV/challenge、原子的なowner登録＋grant消費 | 部分owner作成、同時登録二重成功、既存ownerの上書き |
+| `GET /api/auth/codexia/setup/passkey/generate-register-options`、`POST /api/auth/codexia/setup/passkey/verify-registration` | 短命setup transactionに拘束されたWebAuthn ceremony、RP/origin/UV/challenge、原子的なowner登録＋grant消費 | 部分owner作成、同時登録二重成功、既存ownerの上書き |
 | `GET /api/session`、`GET /api/v1/persistence/status` | OWNER-API。workspace認証とDBの独立観測 | 画面stateをowner資格とみなす。`/api/session`は認証済みownerの安定識別子を返す |
 | `GET /api/v1/persistence/projects*` | OWNER-API、毎回project/object scopeを検証 | MCP直アクセス、project列挙 |
 | `POST/PATCH/PUT/DELETE /api/v1/persistence/*` | OWNER-API、対象・version/revision・冪等キー・transaction前提 | stale write、他作品、提案による承認迂回 |

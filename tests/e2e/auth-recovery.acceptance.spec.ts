@@ -151,6 +151,7 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   const groups = page.getByRole('navigation', { name: '設定項目' }).getByRole('link');
   await expect(groups).toHaveText([
     /^セキュリティ.*登録済みパスキー \d+件・有効なセッション [1-9]\d*件/u,
+    /^利用者.*登録済み 0人（停止中 0人）・招待中 0件/u,
     /^連携ID.*外部IDプロバイダー/u,
     /^アプリのアクセス.*保存したアプリ同意 \d+件/u,
     /^バックアップ.*準備状況を確認できません。/u,

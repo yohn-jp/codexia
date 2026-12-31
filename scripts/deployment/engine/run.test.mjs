@@ -175,7 +175,6 @@ function build({ mode = 'update', sources, git, main, mutateCertificate, candida
       frontend: null,
       backend: null,
       routesReady: true,
-      publicProtocolEnabled: false,
     };
   } else if (mode === 'bootstrap') {
     intent = 'install';
@@ -1427,7 +1426,6 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
       frontendArtifactDigest: s.archiveSha256,
       backend: null,
       routesReady: true,
-      publicProtocolEnabled: false,
     };
     s.world.host.topology = { secretHashes: { 'codexia-auth-secret': h('1') }, systemUnits: { gateState: 'open' } };
     s.world.host.database.ownerSetupCheckpoint = {
@@ -1505,7 +1503,6 @@ test('R5 starts a setup-only API that is no longer running even though its publi
       frontendArtifactDigest: s.archiveSha256,
       backend: null,
       routesReady: true,
-      publicProtocolEnabled: false,
     };
     s.world.host.topology = { secretHashes: { 'codexia-auth-secret': h('1') }, systemUnits: { gateState: 'open' } };
     s.world.host.database.ownerSetupCheckpoint = {

@@ -75,7 +75,7 @@ if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operati
 if (stage === 'connector') {
   world.host = { ...world.host, H: 'ready', topology: { ...world.host.topology, systemUnits: { gateState: 'closed' } } };
   if (process.env.SETUP_IMAGE) world.host.topology.secretHashes = { 'codexia-auth-secret': 'a'.repeat(64) };
-  world.edge = { ...world.edge, routesReady: true, publicProtocolEnabled: false };
+  world.edge = { ...world.edge, routesReady: true };
 }
 if (stage === 'bootstrap') {
   world.host = { ...world.host, H: 'partial', topology: { hostReadyExceptConnector: true, ...world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } },
@@ -217,7 +217,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
         backend: { state: 'setup', containerSha256: 'c'.repeat(64) },
         topology: { secretHashes: { 'codexia-auth-secret': h('1') }, systemUnits: { gateState: 'open' } },
       },
-      edge: { deployment: null, frontendState: 'absent', frontend: null, backend: null, routesReady: true, publicProtocolEnabled: false },
+      edge: { deployment: null, frontendState: 'absent', frontend: null, backend: null, routesReady: true },
     },
     r4: {
       host: { H: 'absent', database: { state: 'absent', authState: 'absent' }, backend: { state: 'absent' }, topology: {} },
@@ -248,7 +248,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
         deployment: { versionId: 'v2' },
         frontend: frontendIdentity,
         frontendArtifactDigest: archiveSha256,
-        ...(kind === 'r5' || kind === 'r4' ? { frontendState: 'running', routesReady: true, publicProtocolEnabled: false } : {}),
+        ...(kind === 'r5' || kind === 'r4' ? { frontendState: 'running', routesReady: true } : {}),
       };
       fs.writeFileSync(world, JSON.stringify(value));
     },
@@ -392,16 +392,13 @@ export const r4Infrastructure = (s, { outputs }) => {
     prepare: async () => {},
     connectorPin: { version: '2026.11.0', sha256: h('1'), unitSha256: h('2') },
   };
-  s.deps.rememberProbe = probe => {
-    s.probe = probe;
-  };
   s.deps.engine = {
     ...s.deps.engine,
     changeInfrastructure: async () => ({ status: 'NOOP' }),
     importObservedResources: async () => ({ status: 'NOOP' }),
     readSensitiveOutputs: async (lock, _config, { names }) => {
       assert.ok(lock.held());
-      assert.deepEqual(names, ['tunnel_id', 'tunnel_token', 'service_token_credentials']);
+      assert.deepEqual(names, ['tunnel_id', 'tunnel_token']);
       return outputs;
     },
   };
@@ -409,5 +406,4 @@ export const r4Infrastructure = (s, { outputs }) => {
 export const outputsOf = {
   tunnel_id: 'tunnel-1',
   tunnel_token: 'tunnel-secret-token',
-  service_token_credentials: { probe: { client_id: 'probe-id', client_secret: 'probe-secret' } },
 };

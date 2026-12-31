@@ -20,11 +20,12 @@ import { consoleLabels } from './labels';
 
 const SECTIONS = [
   { path: '/console/security', title: 'セキュリティ' },
+  { path: '/console/members', title: '利用者' },
   { path: '/console/identity', title: '連携ID' },
   { path: '/console/backups', title: 'バックアップ' },
 ] as const;
 
-type ConsoleRoute = 'home' | 'setup' | 'security' | 'identity' | 'backups' | 'not-found';
+type ConsoleRoute = 'home' | 'setup' | 'security' | 'members' | 'identity' | 'backups' | 'not-found';
 type ConsoleAccess = OwnerSessionState | 'checking';
 
 // The console path set is defined once by the edge static redirects the app is served through.
@@ -322,11 +323,14 @@ export function ConsoleEntry() {
               <div className={styles.pageBody}>
                 <IdentityManagementPanel placement="console" />
               </div>
+            ) : route === 'members' ? (
+              <div className={`identity-management ${styles.pageBody}`}>
+                <MembersPanel identityHref={consoleHref('/console/identity')} />
+              </div>
             ) : route === 'identity' ? (
               <div className={`identity-management ${styles.pageBody}`}>
                 <OwnerIdentityPanel headingLevel={2} />
                 <McpClientPanel />
-                <MembersPanel />
               </div>
             ) : (
               <BackupConsole href={consoleHref} onReauthenticate={() => void inspect()} />

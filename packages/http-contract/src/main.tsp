@@ -89,8 +89,8 @@ using TypeSpec.OpenAPI;
       "POST /api/auth/codexia/setup/complete"
     ],
     setupOnlyOfficialLibraryPaths: #[
-      "GET /api/auth/passkey/generate-register-options",
-      "POST /api/auth/passkey/verify-registration"
+      "GET /api/auth/codexia/setup/passkey/generate-register-options",
+      "POST /api/auth/codexia/setup/passkey/verify-registration"
     ],
     setupOnlyOverlay: "packages/api/src/owner-setup.ts forwards these two requests to the official Better Auth passkey handler only after setup transaction, same-origin, secure transport, and pending-grant checks; their protocol schemas remain owned by Better Auth."
   },

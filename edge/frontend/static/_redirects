@@ -7,6 +7,8 @@
 /console/setup/ /desktop/index.html 200
 /console/security /desktop/index.html 200
 /console/security/ /desktop/index.html 200
+/console/members /desktop/index.html 200
+/console/members/ /desktop/index.html 200
 /console/identity /desktop/index.html 200
 /console/identity/ /desktop/index.html 200
 /console/backups /desktop/index.html 200

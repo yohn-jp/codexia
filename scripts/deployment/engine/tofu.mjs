@@ -352,7 +352,7 @@ const asSet = value => (value instanceof Set ? value : new Set(value ?? []));
 export async function changeInfrastructure(
   lock,
   config,
-  { variables = {}, allow = {}, replace = [], approvedTarget, observe, contract, confirm, initializedDataDirectory } = {},
+  { variables = {}, allow = {}, approvedTarget, observe, contract, confirm, initializedDataDirectory } = {},
 ) {
   assert.ok(lock?.held?.(), 'An infrastructure change requires the host lock');
   assert.equal(typeof confirm, 'function', 'An approval of the reviewed Plan is required before apply');
@@ -394,8 +394,7 @@ export async function changeInfrastructure(
     assertStateAvailableForApply({ stateExists, keyReadable: true, observation });
     if (stateExists) assertStateBoundToObservation({ state, observation });
     const planFile = path.join(directory, 'change.plan');
-    const replacements = replace.map(address => `-replace=${address}`);
-    const planned = await run(['plan', '-input=false', '-detailed-exitcode', `-out=${planFile}`, ...replacements], vars);
+    const planned = await run(['plan', '-input=false', '-detailed-exitcode', `-out=${planFile}`], vars);
     if (planned.code === 0) return { status: 'NOOP' };
     if (planned.code !== 2) throw new Error(`OpenTofu plan failed (${failureDetail(planned.stderr)})`);
     const shown = await run(['show', '-json', planFile]);
@@ -411,7 +410,6 @@ export async function changeInfrastructure(
       allowRotate: asSet(allow.rotate),
       allowDelete: asSet(allow.delete),
       limitUpdates: allow.attributes,
-      removePublicIngressOnly: asSet(allow.removePublicIngressOnly),
     });
     if (review.verdict !== 'PASS') throw new PlanStopped(review, plan);
     // The approval is checked against the exact saved Plan about to be applied, under the same lock; a mismatch applies nothing.
@@ -526,7 +524,7 @@ export async function importObservedResources(
 const OUTPUT_NAMES = Object.freeze(['tunnel_token', 'service_token_credentials', 'access_aud', 'tunnel_id']);
 
 /**
- * Read named outputs of the approved State (the only place the Tunnel credential and the probe Service Token secret
+ * Read named outputs of the approved State (the only place the Tunnel credential and the Service Token secrets
  * exist after creation). Under the host lock; the values are returned in memory and never logged or written here.
  * An output the State does not hold is absent from the result (never guessed or re-issued).
  */
@@ -538,22 +536,6 @@ export async function readSensitiveOutputs(lock, config, { names } = {}) {
   const stdout = await readState(lock, config, ['output', '-json'], 'State outputs are unreadable (missing database, key or credentials)');
   const all = JSON.parse(stdout.trim() || '{}');
   return Object.fromEntries(names.filter(name => all[name] && 'value' in all[name]).map(name => [name, all[name].value]));
-}
-
-/** The attributes of the requested managed instances, from one State pull. Never log or persist Secrets. */
-export async function readStateAttributes(lock, config, address) {
-  const stdout = await readState(lock, config, ['state', 'pull'], 'State is unreadable (missing database, key or credentials)');
-  const addresses = Array.isArray(address) ? address : [address];
-  const found = {};
-  for (const resource of stdout.trim() ? (JSON.parse(stdout).resources ?? []) : []) {
-    if (resource.mode !== 'managed') continue;
-    for (const instance of resource.instances ?? []) {
-      const key = instance.index_key === undefined ? '' : `[${JSON.stringify(instance.index_key)}]`;
-      const name = `${resource.type}.${resource.name}${key}`;
-      if (addresses.includes(name)) found[name] = instance.attributes ?? null;
-    }
-  }
-  return Array.isArray(address) ? found : (found[address] ?? null);
 }
 
 async function readState(lock, config, args, unreadable) {
