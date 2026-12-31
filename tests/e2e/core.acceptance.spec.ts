@@ -829,7 +829,7 @@ test('undoing an autosave draft back to the saved revision removes only that dra
   await expectServerSaved(page);
   await expectNoUnsavedDeviceChanges(page);
   await editor(page).press('Control+A');
-  await page.locator('.pg-editor-command-menu > summary').click();
+  await page.locator('.pg-editor-selection-menu > summary').click();
   await expect(page.getByRole('button', { name: persistenceLabels.anchorSelection })).toBeEnabled();
   await page.locator('.pg-document-list').getByRole('treeitem', { name: 'Scene Two シーン', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene Two', exact: true })).toBeVisible();

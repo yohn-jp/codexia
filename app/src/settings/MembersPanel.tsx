@@ -167,7 +167,7 @@ export function MembersPanel({ identityHref }: { identityHref: string }) {
         </p>
         {provider?.state === 'inactive' && (
           <p className={styles.hint} role="status">
-            {provider.reason} <a href={identityHref}>連携IDを設定</a>
+            {provider.reason} <a href={identityHref}>ログイン方式を設定</a>
           </p>
         )}
         {provider?.state === 'unknown' && (
@@ -219,12 +219,12 @@ export function MembersPanel({ identityHref }: { identityHref: string }) {
               <li className={styles.listItem} key={member.userId}>
                 <div className={styles.itemMain}>
                   <h3 className={styles.heading({ level: 'h3' })}>
-                    {member.name || member.email}（{member.active ? '有効' : '停止中'}）
+                    {member.name || member.email}（{member.active ? '登録済み' : '停止中'}）
                   </h3>
                   {/* The server stores a placeholder under `.invalid` when another identity already holds the address. */}
                   {Boolean(member.email) && !member.email.endsWith('.invalid') && <p className={styles.meta}>{member.email}</p>}
                   <p className={styles.meta}>
-                    {member.projects.length === 0 ? '割り当てた作品はありません' : `割り当てた作品 ${member.projects.length}件`}・作品の作成
+                    {member.projects.length === 0 ? '作品権限：未割当' : `割り当てた作品 ${member.projects.length}件`}・作品の作成
                     {member.createProjects ? 'を許可' : 'は不可'}
                   </p>
                   {member.projects.map(project => (
@@ -240,7 +240,7 @@ export function MembersPanel({ identityHref }: { identityHref: string }) {
                 </div>
                 <div className={styles.providerActions}>
                   <Button tone="quiet" type="button" disabled={!works} onClick={() => works && open({ type: 'access', member, works })}>
-                    権限を変更
+                    {member.projects.length === 0 ? '作品権限を割り当てる' : '権限を変更'}
                   </Button>
                   <Button tone="quiet" type="button" onClick={() => open({ type: 'action', action: sessionsAction(member) })}>
                     セッションを失効

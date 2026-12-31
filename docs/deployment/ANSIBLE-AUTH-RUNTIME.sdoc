@@ -80,7 +80,7 @@ TITLE: 独立MCP OAuth clientの設定
 [TEXT]
 MID: 670f2498a80963ea1cb04bd1df6ad2c6
 STATEMENT: >>>
-owner登録後、MCPクライアントの許可と作品割当は `/console/identity` で追加、変更、解除する。契約は [LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, MCPクライアントと作品割当の管理] が所有する。Bootstrap入力とruntime snapshotは許可を持たない。クライアントには承認済みのHTTPS metadata document URL（例: `https://chatgpt.com/oauth/client.json`）を指定し、初回認可時に公式Providerが登録する。事前のDB登録・Client Secret配布は不要である。許可の変更にBackendの再有効化は要らず、許可の追加だけで外部プロトコルを公開しない。
+owner登録後、MCPクライアントの許可と作品割当は `/console/mcp` で追加、変更、解除する。契約は [LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, MCPクライアントと作品割当の管理] が所有する。Bootstrap入力とruntime snapshotは許可を持たない。クライアントには承認済みのHTTPS metadata document URL（例: `https://chatgpt.com/oauth/client.json`）を指定し、初回認可時に公式Providerが登録する。事前のDB登録・Client Secret配布は不要である。許可の変更にBackendの再有効化は要らず、許可の追加だけで外部プロトコルを公開しない。
 
 公開後の観測は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, Bootstrap] に従う。外部AIには、作品のURLに含まれるUUIDを用いて `https://<公開ホスト>/mcp?projectId=<作品UUID>` を登録する。単一の作品を割り当てた場合は `/mcp` だけでも接続できる。承認済みクライアントでOAuth同意後、`mcp:read` で `list_knowledge_nodes` に `{"limit":1}` を渡して実行する。空の結果も正常とする。匿名の401応答やメタデータの公開は、認可された読み取りの成功とは区別する。
 <<<

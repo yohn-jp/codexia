@@ -927,7 +927,7 @@ preparedAuthorTest(
     await expectServerSaved(page);
     await expect(editor(page)).toHaveAttribute('data-original-editor', 'retained');
     await editor(page).press('Control+A');
-    await page.locator('.pg-editor-command-menu > summary').click();
+    await page.locator('.pg-editor-selection-menu > summary').click();
     await page.getByRole('button', { name: persistenceLabels.anchorSelection }).click();
     await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました');
   },
@@ -1367,13 +1367,21 @@ preparedAuthorTest(
 
     // The same tools are explicitly reachable by keyboard, without a native context menu.
     await select(0, 2);
-    const actions = page.locator('.pg-editor-command-menu');
+    const actions = page.locator('.pg-editor-selection-menu');
     await actions.locator('summary').press('Enter');
     await actions.getByRole('button', { name: '選択範囲の操作' }).press('Enter');
     await expect(toolbar.getByRole('button', { name: 'ルビ' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(input).toBeFocused();
     await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('東京');
+    await input.press('Control+a');
+    await actions.locator('summary').press('Enter');
+    await actions.getByRole('button', { name: '選択範囲の操作' }).press('Enter');
+    await expect(toolbar.getByRole('button', { name: 'ルビ' })).toBeDisabled();
+    await expect(toolbar.locator('button:not(:disabled)').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(input).toBeFocused();
+    await select(0, 2);
     await openMenu();
     await input.press('ArrowRight');
     await expect(toolbar).toBeHidden();
@@ -1383,6 +1391,27 @@ preparedAuthorTest(
     await expect(toolbar).toBeHidden();
     await input.dispatchEvent('compositionend', { data: '' });
     await expect(firstLine).toHaveText('東京の秘密');
+
+    // Saving a preferred expression is an explicit action, not a change to the selected manuscript.
+    await select(0, 2);
+    await (await openMenu()).getByRole('button', { name: '語彙登録' }).click();
+    const vocabularyDialog = page.getByRole('dialog', { name: '語彙庫に表現を登録' });
+    await expect(vocabularyDialog.getByLabel('表現', { exact: true })).toHaveValue('東京');
+    await vocabularyDialog.getByRole('radio', { name: '好き', exact: true }).check();
+    await vocabularyDialog.getByLabel('メモ（任意）').fill('物語の舞台');
+    await vocabularyDialog.getByRole('button', { name: '語彙庫に保存' }).click();
+    await expect(vocabularyDialog).toHaveCount(0);
+    await expect(input).toBeFocused();
+    await expect(firstLine).toHaveText('東京の秘密');
+    const panelMenu = page.locator('.st-workspace-panel-menu');
+    await panelMenu.locator('summary').click();
+    await panelMenu.getByRole('searchbox').fill('語彙庫');
+    await panelMenu.getByRole('button', { name: '語彙庫を一時参照' }).click();
+    const vocabulary = page.locator('[data-reference-panel="vocabulary"]');
+    const entry = vocabulary.getByRole('listitem').filter({ hasText: '東京' });
+    await expect(entry).toContainText('好き');
+    await expect(entry).toContainText('物語の舞台');
+    await vocabulary.getByRole('button', { name: '閉じる', exact: true }).click();
 
     // Registering a term only opens the existing draft, and does not overwrite a draft already there.
     await select(0, 2);
@@ -1712,7 +1741,7 @@ preparedAuthorTest('a selection stays visible and its tools never act on text sc
   await input.press('Shift+ArrowRight');
   // Matches the line with or without the marks that the operations below add around its number.
   const line = page.locator('.cm-line', { hasText: /^\D*40\D*行目の本文。$/u });
-  const actions = page.locator('.pg-editor-command-menu');
+  const actions = page.locator('.pg-editor-selection-menu');
   await actions.locator('summary').focus();
   await page.keyboard.press('Enter');
   const scrolledAway = await panel();
@@ -1761,10 +1790,8 @@ test('work completion writes only the chosen ruby base, as one undo step, and ke
   await expectServerSaved(page);
   await input.press('ArrowLeft'); // before the closing 。
 
-  const actions = page.locator('.pg-editor-command-menu');
   const request = async () => {
-    await actions.locator('summary').press('Enter');
-    await actions.getByRole('button', { name: '作品補完' }).press('Enter');
+    await page.getByRole('button', { name: '作品補完', exact: true }).press('Enter');
   };
   const candidate = page.getByRole('toolbar', { name: '作品補完の候補' }).getByRole('button', { name: /星喰いの獣/ });
 

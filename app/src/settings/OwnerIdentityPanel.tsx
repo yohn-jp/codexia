@@ -1,6 +1,7 @@
 import { useActorRef, useSelector } from '@xstate/react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { formatDateTime } from '../ui/date-time';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
@@ -34,9 +35,11 @@ function errorMessage(error: unknown): string {
 
 export function OwnerIdentityPanel({
   headingLevel = 3,
+  showOidc = true,
   onBusyChange,
 }: {
   headingLevel?: 2 | 3;
+  showOidc?: boolean;
   /** Reports a write or re-authentication in flight, so that an enclosing modal stays open. */
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -77,7 +80,6 @@ export function OwnerIdentityPanel({
   );
   const revocationActor = useActorRef(revocationMachine);
   const revocation = useSelector(revocationActor, snapshot => snapshot);
-  const activeGrantId = revocation.context.grant?.id ?? null;
   const revocationBusy = (['reauthenticating', 'revoking', 'reloading'] as const).some(stateName => revocation.matches(stateName));
 
   const [providerBusy, setProviderBusy] = useState(false);
@@ -123,22 +125,24 @@ export function OwnerIdentityPanel({
 
   return (
     <>
-      <section className={styles.section} aria-labelledby={`${id}-oidc`}>
-        <Heading className={headingClass} id={`${id}-oidc`}>
-          外部IDプロバイダー
-        </Heading>
-        {state.status === 'loading' && (
-          <p className={styles.intro} role="status">
-            設定状態を確認しています。
-          </p>
-        )}
-        {state.status === 'unavailable' && (
-          <p className={styles.intro} role="alert">
-            設定状態を確認できませんでした。
-          </p>
-        )}
-        <OwnerOidcPanel onBusyChange={setProviderBusy} />
-      </section>
+      {Boolean(showOidc) && (
+        <section className={styles.section} aria-labelledby={`${id}-oidc`}>
+          <Heading className={headingClass} id={`${id}-oidc`}>
+            外部IDプロバイダー
+          </Heading>
+          {state.status === 'loading' && (
+            <p className={styles.intro} role="status">
+              設定状態を確認しています。
+            </p>
+          )}
+          {state.status === 'unavailable' && (
+            <p className={styles.intro} role="alert">
+              設定状態を確認できませんでした。
+            </p>
+          )}
+          <OwnerOidcPanel onBusyChange={setProviderBusy} />
+        </section>
+      )}
       <section className={styles.section} aria-labelledby={`${id}-consents`}>
         <Heading className={headingClass} id={`${id}-consents`}>
           アプリに保存した同意
@@ -171,7 +175,6 @@ export function OwnerIdentityPanel({
               {state.identity.consents.map(consent => {
                 const client = clients.get(consent.clientId);
                 const confirming = confirmingId === consent.id;
-                const busy = revocationBusy && activeGrantId === consent.id;
                 return (
                   <li className={styles.listItem} key={consent.id}>
                     <div className={styles.itemMain}>
@@ -181,31 +184,26 @@ export function OwnerIdentityPanel({
                       <p className={styles.meta}>更新: {formatDateTime(consent.updatedAt)}</p>
                       {Boolean(client?.disabled) && <p className={styles.meta}>このアプリは現在無効です。</p>}
                     </div>
-                    {confirming ? (
-                      <div>
-                        <p className={styles.hint}>
-                          パスキーで再認証した後、このアプリの同意と既発行のアクセス・更新トークンを取り消します。
-                        </p>
-                        <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => withdraw(consent)}>
-                          {busy ? '再認証・取り消し中…' : 'パスキーで認証して取り消す'}
-                        </Button>
-                        <Button tone="quiet" type="button" disabled={busy} onClick={() => setConfirmingId(null)}>
-                          戻る
-                        </Button>
-                      </div>
-                    ) : (
-                      <Button
-                        tone="quiet"
-                        type="button"
-                        disabled={revocationBusy}
-                        onClick={() => {
-                          setMessage('');
-                          setConfirmingId(consent.id);
-                        }}
-                      >
-                        同意を取り消す
-                      </Button>
+                    {confirming && (
+                      <ConfirmDialog
+                        title={`${client?.name ?? consent.clientId} の同意を取り消す`}
+                        description="パスキーで再認証した後、このアプリの同意と既発行のアクセス・更新トークンを取り消します。"
+                        confirmLabel="パスキーで認証して取り消す"
+                        onClose={() => setConfirmingId(null)}
+                        onConfirm={() => withdraw(consent)}
+                      />
                     )}
+                    <Button
+                      tone="quiet"
+                      type="button"
+                      disabled={revocationBusy}
+                      onClick={() => {
+                        setMessage('');
+                        setConfirmingId(consent.id);
+                      }}
+                    >
+                      同意を取り消す
+                    </Button>
                   </li>
                 );
               })}

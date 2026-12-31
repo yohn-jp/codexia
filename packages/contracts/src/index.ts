@@ -1103,6 +1103,12 @@ export interface SubjectReference {
   readonly id: string;
 }
 
+/** A one-shot UI intent; not an inference request or an authorization. */
+export interface BrowserSelectionRevisionRequest {
+  sceneId: string;
+  documentRevision: string | null;
+  selectedText: string;
+}
 export interface BrowserModuleContext {
   projectId: string;
   snapshot: SnapshotId;
@@ -1115,6 +1121,8 @@ export interface BrowserModuleContext {
   readCurrentEditor?(): BrowserEditorDocument | null;
   /** Re-read the active editor when the host commits an updated editor view, without remounting the panel. */
   subscribeCurrentEditor?(listener: () => void): () => void;
+  /** Opens the existing revision task with the explicitly selected passage. */
+  subscribeSelectionRevision?(listener: (request: BrowserSelectionRevisionRequest) => void): () => void;
   /** Null while no manuscript is on screen or an input conversion is unfinished. */
   readManuscript?(): BrowserManuscript | null;
   /** Selects a range of the open manuscript. False, with nothing moved, once that manuscript is no longer exactly `text`. */

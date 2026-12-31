@@ -6,6 +6,7 @@ import { IdentityManagementPanel } from '../settings/IdentityManagementPanel';
 import { McpClientPanel } from '../settings/McpClientPanel';
 import { MembersPanel } from '../settings/MembersPanel';
 import { OwnerIdentityPanel } from '../settings/OwnerIdentityPanel';
+import { OwnerOidcPanel } from '../settings/OwnerOidcPanel';
 import { signInLabels } from '../sign-in-labels';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
@@ -15,19 +16,12 @@ import { ConsoleHome } from './ConsoleHome';
 import { ConsoleSetup } from './ConsoleSetup';
 import * as styles from './console.css';
 import { CONSOLE_RETURN_FALLBACK, consumeConsoleReturnLocation, resolveConsoleReturnLocation } from './console-return';
+import { CONSOLE_SECTIONS } from './console-sections';
 import { checkOwnerSession, type OwnerSessionState } from './console-session';
 import { DriveConnectionPanel } from './DriveConnectionPanel';
 import { consoleLabels } from './labels';
 
-const SECTIONS = [
-  { path: '/console/security', title: 'セキュリティ' },
-  { path: '/console/members', title: '利用者' },
-  { path: '/console/identity', title: '連携ID' },
-  { path: '/console/drive-sync', title: '原稿の外部公開' },
-  { path: '/console/backups', title: 'バックアップ' },
-] as const;
-
-type ConsoleRoute = 'home' | 'setup' | 'security' | 'members' | 'identity' | 'drive-sync' | 'backups' | 'not-found';
+type ConsoleRoute = 'home' | 'setup' | 'security' | 'members' | 'identity' | 'mcp' | 'consents' | 'drive-sync' | 'backups' | 'not-found';
 type ConsoleAccess = OwnerSessionState | 'checking';
 
 // The console path set is defined once by the edge static redirects the app is served through.
@@ -39,7 +33,7 @@ const CONSOLE_PATHS = new Set(
     .map(path => path.replace(/\/$/u, '')),
 );
 
-const KNOWN_ROUTES = new Set<string>(['setup', ...SECTIONS.map(section => section.path.split('/')[2] ?? '')]);
+const KNOWN_ROUTES = new Set<string>(['setup', ...CONSOLE_SECTIONS.map(section => section.path.split('/')[2] ?? '')]);
 
 function routeFor(pathname: string): ConsoleRoute {
   const path = pathname.replace(/\/$/u, '') || '/console';
@@ -52,7 +46,7 @@ function routeFor(pathname: string): ConsoleRoute {
 
 function routeTitle(route: ConsoleRoute): string {
   if (route === 'home') return consoleLabels.title;
-  const section = SECTIONS.find(candidate => candidate.path === `/console/${route}`);
+  const section = CONSOLE_SECTIONS.find(candidate => candidate.path === `/console/${route}`);
   if (section) return section.title;
   if (route === 'setup') return '初回所有者登録';
   return 'ページが見つかりません';
@@ -298,7 +292,7 @@ export function ConsoleEntry() {
               <a className={styles.sidebarLink} href={consoleHref('/console')} aria-current={route === 'home' ? 'page' : undefined}>
                 ホーム
               </a>
-              {SECTIONS.map(section => (
+              {CONSOLE_SECTIONS.map(section => (
                 <a
                   className={styles.sidebarLink}
                   key={section.path}
@@ -331,8 +325,18 @@ export function ConsoleEntry() {
               </div>
             ) : route === 'identity' ? (
               <div className={`identity-management ${styles.pageBody}`}>
-                <OwnerIdentityPanel headingLevel={2} />
+                <section>
+                  <h2>外部IDプロバイダー</h2>
+                  <OwnerOidcPanel />
+                </section>
+              </div>
+            ) : route === 'mcp' ? (
+              <div className={`identity-management ${styles.pageBody}`}>
                 <McpClientPanel />
+              </div>
+            ) : route === 'consents' ? (
+              <div className={`identity-management ${styles.pageBody}`}>
+                <OwnerIdentityPanel headingLevel={2} showOidc={false} />
               </div>
             ) : route === 'drive-sync' ? (
               <DriveConnectionPanel />

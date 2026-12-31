@@ -1,6 +1,8 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { TextInput } from '../ui/Field';
+import { Modal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
 import { requireFreshOwnerPasskey } from './owner-reauthentication';
@@ -61,6 +63,7 @@ export function OwnerOidcPanel({ onBusyChange }: { onBusyChange?: (busy: boolean
   const [message, setMessage] = useState('');
   const [unconfirmed, setUnconfirmed] = useState<UnconfirmedCommand | null>(null);
   const [confirming, setConfirming] = useState<Removal | null>(null);
+  const stageDialog = useRef<HTMLDialogElement>(null);
 
   const reload = async (failureMessage = '管理プロバイダーの状態を読み込めませんでした。') => {
     try {
@@ -149,71 +152,98 @@ export function OwnerOidcPanel({ onBusyChange }: { onBusyChange?: (busy: boolean
             </p>
           ),
       )}
-      {confirming && removal ? (
-        <div>
-          <p className={styles.hint}>パスキーで再認証した後、{removal.hint}</p>
-          <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => void run(confirming)}>
-            パスキーで認証して{removal.label}
+      <div className={styles.providerActions}>
+        {Boolean(verificationTarget && !verificationTarget.verified) && (
+          <Button type="button" disabled={busy} onClick={() => void run({ type: 'link' })}>
+            プロバイダーで本人確認
           </Button>
-          <Button tone="quiet" type="button" disabled={busy} onClick={() => setConfirming(null)}>
-            戻る
+        )}
+        {Boolean(verificationTarget?.verified) && (
+          <Button type="button" disabled={busy} onClick={() => void run({ type: 'activate' })}>
+            有効化
           </Button>
-        </div>
-      ) : (
-        <div className={styles.providerActions}>
-          {Boolean(verificationTarget && !verificationTarget.verified) && (
-            <Button type="button" disabled={busy} onClick={() => void run({ type: 'link' })}>
-              プロバイダーで本人確認
-            </Button>
-          )}
-          {Boolean(verificationTarget?.verified) && (
-            <Button type="button" disabled={busy} onClick={() => void run({ type: 'activate' })}>
-              有効化
-            </Button>
-          )}
-          {Boolean(candidate) && (
-            <Button tone="quiet" type="button" disabled={busy} onClick={() => setConfirming({ type: 'remove', target: 'candidate' })}>
-              候補を削除
-            </Button>
-          )}
-          {Boolean(active && !summary.disabled) && (
-            <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => setConfirming({ type: 'disable' })}>
-              無効化
-            </Button>
-          )}
-          {Boolean(active && summary.disabled) && (
-            <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => setConfirming({ type: 'remove', target: 'active' })}>
-              設定を削除
-            </Button>
-          )}
-        </div>
+        )}
+        {Boolean(candidate) && (
+          <Button tone="quiet" type="button" disabled={busy} onClick={() => setConfirming({ type: 'remove', target: 'candidate' })}>
+            候補を削除
+          </Button>
+        )}
+        {Boolean(active && !summary.disabled) && (
+          <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => setConfirming({ type: 'disable' })}>
+            無効化
+          </Button>
+        )}
+        {Boolean(active && summary.disabled) && (
+          <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => setConfirming({ type: 'remove', target: 'active' })}>
+            設定を削除
+          </Button>
+        )}
+      </div>
+      {confirming != null && removal != null && (
+        <ConfirmDialog
+          title={removal.label}
+          description={`パスキーで再認証した後、${removal.hint}`}
+          confirmLabel={`パスキーで認証して${removal.label}`}
+          onClose={() => setConfirming(null)}
+          onConfirm={() => void run(confirming)}
+        />
       )}
       {summary.allowedOrigins.length > 0 && (
-        <form
-          className={styles.providerForm}
-          onSubmit={event => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            const value = (name: string) => String(form.get(name) ?? '').trim();
-            // The write-only secret does not stay on screen once it has been read.
-            const secret = event.currentTarget.elements.namedItem('clientSecret');
-            if (secret instanceof HTMLInputElement) secret.value = '';
-            void run({ type: 'stage', issuer: value('issuer'), clientId: value('clientId'), clientSecret: value('clientSecret') });
-          }}
-        >
-          <p className={styles.meta}>
-            プロバイダー側のコールバックURLには {summary.callbackURL} を登録します。許可された接続先: {summary.allowedOrigins.join('、')}
-          </p>
-          <label htmlFor={`${id}-issuer`}>Issuer URL</label>
-          <TextInput id={`${id}-issuer`} name="issuer" type="url" required />
-          <label htmlFor={`${id}-client`}>クライアントID</label>
-          <TextInput id={`${id}-client`} name="clientId" required autoComplete="off" />
-          <label htmlFor={`${id}-secret`}>クライアントシークレット</label>
-          <TextInput id={`${id}-secret`} name="clientSecret" type="password" required minLength={16} autoComplete="new-password" />
-          <Button type="submit" disabled={busy}>
-            {busy ? '確認中…' : '候補を登録'}
+        <>
+          <Button
+            tone={active || candidate ? 'outline' : undefined}
+            type="button"
+            disabled={busy}
+            onClick={() => stageDialog.current?.showModal()}
+          >
+            {active || candidate ? '設定を変更' : 'ログイン方式を設定'}
           </Button>
-        </form>
+          <Modal
+            ref={stageDialog}
+            size="form"
+            title="ログイン方式の設定"
+            onClose={() => {
+              const secret = stageDialog.current?.querySelector<HTMLInputElement>('input[name="clientSecret"]');
+              if (secret) secret.value = '';
+            }}
+            footer={
+              <>
+                <Button tone="quiet" type="button" onClick={() => stageDialog.current?.close()}>
+                  キャンセル
+                </Button>
+                <Button type="submit" form={`${id}-stage-form`} disabled={busy}>
+                  候補を登録
+                </Button>
+              </>
+            }
+          >
+            <form
+              className={styles.providerForm}
+              id={`${id}-stage-form`}
+              onSubmit={event => {
+                event.preventDefault();
+                const form = new FormData(event.currentTarget);
+                const value = (name: string) => String(form.get(name) ?? '').trim();
+                // The write-only secret does not stay on screen once it has been read.
+                const secret = event.currentTarget.elements.namedItem('clientSecret');
+                if (secret instanceof HTMLInputElement) secret.value = '';
+                stageDialog.current?.close();
+                void run({ type: 'stage', issuer: value('issuer'), clientId: value('clientId'), clientSecret: value('clientSecret') });
+              }}
+            >
+              <p className={styles.meta}>
+                プロバイダー側のコールバックURLには {summary.callbackURL} を登録します。許可された接続先:{' '}
+                {summary.allowedOrigins.join('、')}
+              </p>
+              <label htmlFor={`${id}-issuer`}>Issuer URL</label>
+              <TextInput id={`${id}-issuer`} name="issuer" type="url" required />
+              <label htmlFor={`${id}-client`}>クライアントID</label>
+              <TextInput id={`${id}-client`} name="clientId" required autoComplete="off" />
+              <label htmlFor={`${id}-secret`}>クライアントシークレット</label>
+              <TextInput id={`${id}-secret`} name="clientSecret" type="password" required minLength={16} autoComplete="new-password" />
+            </form>
+          </Modal>
+        </>
       )}
       {Boolean(message) && (
         <p className={styles.intro} role="status">

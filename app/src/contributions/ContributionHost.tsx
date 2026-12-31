@@ -1,6 +1,7 @@
 import {
   type BrowserEditorDocument,
   type BrowserModuleContext,
+  type BrowserSelectionRevisionRequest,
   type ModuleStatus,
   type SnapshotId,
   type SubjectReference,
@@ -35,6 +36,8 @@ export function MountedContribution({
   mountProposalMarker,
   openSubject,
   entityRequest,
+  selectionRevision,
+  consumeSelectionRevision,
   keepAcrossSnapshots = false,
   flagStaleResults = false,
   writesFromRead = false,
@@ -56,6 +59,8 @@ export function MountedContribution({
   openSubject?: (subject: SubjectReference) => void;
   /** A new object is a new request, also for the same entity. */
   entityRequest?: { readonly entityId: string };
+  selectionRevision?: BrowserSelectionRevisionRequest;
+  consumeSelectionRevision?: (request: BrowserSelectionRevisionRequest) => void;
   keepAcrossSnapshots?: boolean;
   /** The panel keeps showing what it read; say so once the work has moved past the version of its last request. */
   flagStaleResults?: boolean;
@@ -94,6 +99,18 @@ export function MountedContribution({
   const snapshotRef = useRef(snapshot);
   const snapshotControllerRef = useRef<AbortController | null>(null);
   const editorListeners = useRef(new Set<() => void>());
+  const revisionListener = useRef<((request: BrowserSelectionRevisionRequest) => void) | undefined>(undefined);
+  const pendingRevision = useRef(selectionRevision);
+  const consumeRevision = useRef(consumeSelectionRevision);
+  useLayoutEffect(() => {
+    consumeRevision.current = consumeSelectionRevision;
+    pendingRevision.current = selectionRevision;
+    if (selectionRevision && revisionListener.current) {
+      revisionListener.current(selectionRevision);
+      pendingRevision.current = undefined;
+      consumeSelectionRevision?.(selectionRevision);
+    }
+  }, [selectionRevision, consumeSelectionRevision]);
   const entityListeners = useRef(new Set<(entityId: string) => void>());
   const entityRequestRef = useRef(entityRequest);
   useLayoutEffect(() => {
@@ -233,6 +250,18 @@ export function MountedContribution({
             const listeners = editorListeners.current;
             listeners.add(listener);
             return () => listeners.delete(listener);
+          },
+          subscribeSelectionRevision: listener => {
+            revisionListener.current = listener;
+            const request = pendingRevision.current;
+            if (request) {
+              pendingRevision.current = undefined;
+              listener(request);
+              consumeRevision.current?.(request);
+            }
+            return () => {
+              if (revisionListener.current === listener) revisionListener.current = undefined;
+            };
           },
           readDocumentTitle: path => hostCallbacksRef.current.readDocumentTitle?.(path),
           listDocuments: () => hostCallbacksRef.current.listDocuments?.() ?? [],

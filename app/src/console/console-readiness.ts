@@ -9,7 +9,8 @@ export function securityReadiness(passkeys: number, sessions: number): string {
 
 export function memberReadiness({ members, invitations }: MemberList): string {
   const suspended = members.filter(member => !member.active).length;
-  return `登録済み ${members.length}人（停止中 ${suspended}人）・招待中 ${invitations.length}件`;
+  const unassigned = members.filter(member => member.active && member.projects.length === 0).length;
+  return `登録済み ${members.length}人（作品未割当 ${unassigned}人・停止中 ${suspended}人）・招待中 ${invitations.length}件`;
 }
 
 export function identityReadiness(provider: OwnerIdentity['provider']): string {
