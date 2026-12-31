@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
+import { fetchMembers } from '../settings/member-client';
 import { listPasskeys, listSessions } from '../settings/owner-auth-client';
 import { fetchOwnerIdentity } from '../settings/owner-security-client';
 import { backupConsoleClient } from './backup-client';
 import * as styles from './console.css';
-import { backupReadiness, consentReadiness, identityReadiness, securityReadiness } from './console-readiness';
+import { backupReadiness, consentReadiness, identityReadiness, memberReadiness, securityReadiness } from './console-readiness';
 
 const GROUPS = [
   { key: 'security', path: '/console/security', title: 'セキュリティ', description: 'パスキーとセッションを管理します。' },
+  { key: 'members', path: '/console/members', title: '利用者', description: '招待と作品ごとの権限を管理します。' },
   { key: 'identity', path: '/console/identity', title: '連携ID', description: '外部IDプロバイダーの設定を管理します。' },
   { key: 'apps', path: '/console/identity', title: 'アプリのアクセス', description: 'アプリの同意と外部AIの許可を管理します。' },
   { key: 'backups', path: '/console/backups', title: 'バックアップ', description: '保管先と保全状況を確認します。' },
@@ -34,6 +36,7 @@ function useReadiness(): Readiness {
       ([passkeys, sessions]) => ({ security: securityReadiness(passkeys.length, sessions.length) }),
       { security: UNCONFIRMED },
     );
+    settle(fetchMembers(), members => ({ members: memberReadiness(members) }), { members: UNCONFIRMED });
     settle(
       fetchOwnerIdentity(fetch, signal),
       identity => ({ identity: identityReadiness(identity.provider), apps: consentReadiness(identity.consents.length) }),

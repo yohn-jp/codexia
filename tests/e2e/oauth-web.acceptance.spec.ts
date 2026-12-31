@@ -186,6 +186,23 @@ ownerConsoleTest(
       await page.getByRole('button', { name: '有効化', exact: true }).click();
       await expect(page.getByText('有効です。このプロバイダーでサインインできます。', { exact: true })).toBeVisible();
 
+      // Users are invited and the unused invitation withdrawn from their own console section.
+      await page.goto(`${origin}/console/members`);
+      const invite = page.getByRole('button', { name: '利用者を招待', exact: true });
+      const inviteDialog = page.getByRole('dialog');
+      await invite.click();
+      await inviteDialog.getByRole('textbox', { name: 'メールアドレス' }).fill('member@example.test');
+      await inviteDialog.getByRole('button', { name: '内容を確認', exact: true }).click();
+      await inviteDialog.getByRole('button', { name: 'パスキーで認証して招待', exact: true }).click();
+      await expect(inviteDialog.getByLabel('招待URL', { exact: true })).toHaveValue(/\/oauth\/login#invitation=/u);
+      await inviteDialog.getByRole('button', { name: '閉じる', exact: true }).click();
+      await expect(invite).toBeFocused();
+      const invitations = page.getByRole('list', { name: '未使用の招待' });
+      await expect(invitations).toContainText('member@example.test');
+      await invitations.getByRole('button', { name: '取り消す', exact: true }).click();
+      await inviteDialog.getByRole('button', { name: 'パスキーで認証して取り消す', exact: true }).click();
+      await expect(page.getByText('未使用の招待はありません。', { exact: true })).toBeVisible();
+
       await page.context().clearCookies();
       await page.goto(`${origin}/console/identity`);
       await page.getByRole('button', { name: signInLabels.identityProvider, exact: true }).click();

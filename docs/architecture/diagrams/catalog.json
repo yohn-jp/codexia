@@ -264,6 +264,13 @@
       "title": "Cross-shell — 原稿を保持した端末と画面遷移"
     },
     {
+      "id": "screen-27",
+      "title": "CON-22 — 利用者の招待と権限管理",
+      "screenIds": [
+        "CON-22"
+      ]
+    },
+    {
       "id": "first-1",
       "title": "初期構築・公開までの状態遷移"
     },

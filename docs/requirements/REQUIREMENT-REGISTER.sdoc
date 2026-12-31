@@ -466,7 +466,7 @@ UID: REQ-AUTH-005
 TITLE: 所有者管理操作の再認証
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [管理画面フロー](../design/ADMIN-SCREEN-FLOW.sdoc)、[経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: app/src/console/ConsoleEntry.tsx; packages/api/src/owner-security.ts; `/console/security`; `/console/identity`
+IMPLEMENTATION_IDENTIFIERS: app/src/console/ConsoleEntry.tsx; packages/api/src/owner-security.ts; `/console/security`; `/console/identity`; `/console/members`
 VERIFICATION_IDENTIFIERS: tests/e2e/auth-recovery.acceptance.spec.ts; packages/api/src/better-auth.test.ts; packages/api/src/owner-security.test.ts
 STATEMENT: `/console`管理、Passkey/session、OIDC設定はowner権限と再認証に拘束する
 RELATIONS:

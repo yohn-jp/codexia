@@ -1,0 +1,17 @@
+flowchart TD
+    ENTRY["/console/members"] --> OWNER{"owner sessionを確認"}
+    OWNER -->|拒否| LOGIN["安全に再認証"]
+    OWNER -->|OK| LIST["利用者と未使用の招待の一覧"]
+    LIST -->|招待| IDP{"有効なIdPがあるか"}
+    IDP -->|なし| SETTINGS["/console/identity で設定"]
+    IDP -->|あり| INVITE["対象の指定→確認→fresh Passkey"]
+    INVITE -->|発行成功| URL["招待URLを一度だけ表示・コピー"]
+    INVITE -->|結果不明| REFETCH["一覧を再取得し、再送せず取消と再発行を案内"]
+    LIST -->|権限を変更| ACCESS["作品・操作の選択と差分の確認"]
+    LIST -->|取消・停止・再開・失効| CONFIRM["対象と影響を確認"]
+    ACCESS --> WRITE["fresh Passkeyの後に一度だけ書込"]
+    CONFIRM --> WRITE
+    WRITE -->|拒否・中止| KEEP["入力を保持して理由を表示"]
+    WRITE -->|成功・結果不明| REFETCH
+    URL --> LIST
+    REFETCH --> LIST

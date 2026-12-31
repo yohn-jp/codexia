@@ -71,13 +71,14 @@
   },
   {
     "id": "journey-107",
-    "label": "CON-10/11/20/21",
+    "label": "CON-10/11/20/21/22",
     "summary": "認証手段/セッション、fresh確認、OIDC検証/有効化、OAuth同意/失効、拒否",
     "screens": [
       "CON-10",
       "CON-11",
       "CON-20",
-      "CON-21"
+      "CON-21",
+      "CON-22"
     ]
   },
   {
