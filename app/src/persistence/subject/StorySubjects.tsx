@@ -6,7 +6,7 @@ import { Button } from '../../ui/Button';
 import { StatusMessage } from '../../ui/StatusMessage';
 import { linkedKnowledge, type SubjectAssociations, type SubjectTab, soleKnowledgeSubject, subjectCategory } from './subject';
 import * as styles from './subject.css';
-import { type StoryRead, type StorySubject, useStoryReferences } from './useStorySubjects';
+import { type StoryRead, type StorySubject, useStoryReferences, useStoryThreadEvidence } from './useStorySubjects';
 
 /** Story entities that are structure or text rather than a subject the author looks up. */
 const NON_SUBJECT_TYPES = new Set(['manuscript', 'volume', 'chapter', 'scene', 'dialogue_sketch']);
@@ -148,6 +148,14 @@ export interface StorySubjectDetailProps {
 export function StorySubjectDetail(props: StorySubjectDetailProps) {
   const { entity, entities, tab, onOpen, sceneOpener, onEdit } = props;
   const references = useStoryReferences(props.projectId, props.snapshot, entity.id, tab);
+  const [requestedThread, setRequestedThread] = useState('');
+  const wantsThread = entity.type === 'thread' && tab === 'appearances' && requestedThread === `${props.projectId}:${entity.id}`;
+  const threadEvidence = useStoryThreadEvidence(props.projectId, props.snapshot, entity.id, wantsThread);
+  const outgoing = Array.isArray(entity.raw.relations)
+    ? entity.raw.relations.filter(
+        (item): item is { target: string; kind?: string } => typeof (item as { target?: unknown } | null)?.target === 'string',
+      )
+    : [];
 
   const reference = (id: unknown): ReactNode => {
     const found = typeof id === 'string' ? entities.get(id) : undefined;
@@ -235,11 +243,6 @@ export function StorySubjectDetail(props: StorySubjectDetailProps) {
       </>
     );
   } else if (tab === 'relations') {
-    const outgoing = Array.isArray(entity.raw.relations)
-      ? entity.raw.relations.filter(
-          (item): item is { target: string; kind?: string } => typeof (item as { target?: unknown } | null)?.target === 'string',
-        )
-      : [];
     const incoming = references.state === 'ready' ? references.data.backlinks : [];
     body = (
       <>
@@ -261,15 +264,25 @@ export function StorySubjectDetail(props: StorySubjectDetailProps) {
     );
   } else if (tab === 'appearances') {
     const appearances = references.state === 'ready' ? references.data.appearances : [];
-    const shown = new Set(appearances.map(item => item.scene.id));
-    // Threads are planted and paid off by scenes; those are references, not appearances.
+    // A scene may both mention a subject and be a registered plant/payoff. Keep the independent meanings.
     const threadScenes =
       references.state === 'ready'
-        ? references.data.backlinks.filter(item => item.entity.type === 'scene' && !shown.has(item.entity.id))
+        ? references.data.backlinks.filter(
+            item =>
+              item.entity.type === 'scene' &&
+              !appearances.some(appearance => appearance.scene.id === item.entity.id && appearance.kinds.includes(item.link.kind)),
+          )
         : [];
-    const registered = ['planted', 'payoff', 'resolution', 'first_appears'].flatMap(key =>
-      typeof entity.raw[key] === 'string' ? [{ key, id: entity.raw[key] as string }] : [],
-    );
+    const outgoingScenes = entity.type === 'thread' ? outgoing.filter(item => item.kind === 'planted' || item.kind === 'payoff') : [];
+    const registered = ['planted', 'payoff', 'resolution', 'first_appears'].flatMap(key => {
+      const field = entity.raw[key];
+      const values = Array.isArray(field) ? field : [field];
+      return values.flatMap(id => (typeof id === 'string' ? [{ key, id }] : []));
+    });
+    const sceneReference = (id: string): ReactNode => {
+      const scene = entities.get(id);
+      return scene?.type === 'scene' ? sceneLine(scene) : <span>登録先の場面を確認できません（{id}）</span>;
+    };
     body = (
       <>
         {failure}
@@ -284,15 +297,63 @@ export function StorySubjectDetail(props: StorySubjectDetailProps) {
               {labelOf(SCENE_LINK_LABELS, item.link.kind)}: {sceneLine(entities.get(item.entity.id) ?? item.entity)}
             </li>
           ))}
-          {registered.map(item => (
-            <li key={item.key}>
-              {STORY_ENTITY_FIELDS[entity.type]?.find(field => field.key === item.key)?.label ?? labelOf(STORY_RELATION_LABELS, item.key)}:{' '}
-              {reference(item.id)}
+          {keyed(outgoingScenes, item => `out:${item.kind}:${item.target}`).map(({ key, item }) => (
+            <li key={key}>
+              {labelOf(STORY_RELATION_LABELS, item.kind ?? 'related')}（登録された関連）: {sceneReference(item.target)}
+            </li>
+          ))}
+          {keyed(registered, item => `${item.key}:${item.id}`).map(({ key, item }) => (
+            <li key={key}>
+              {STORY_ENTITY_FIELDS[entity.type]?.find(field => field.key === item.key)?.label ?? labelOf(STORY_RELATION_LABELS, item.key)}
+              （設定された場面）: {sceneReference(item.id)}
             </li>
           ))}
         </ul>
-        {references.state === 'ready' && appearances.length + threadScenes.length + registered.length === 0 && (
+        {references.state === 'ready' && appearances.length + threadScenes.length + outgoingScenes.length + registered.length === 0 && (
           <p className={styles.note}>登場・参照の記録は0件です。名前が本文にあるだけでは登場としません。</p>
+        )}
+        {entity.type === 'thread' && (
+          <section className={styles.group} aria-label="伏線の経過">
+            <h4 className={styles.groupTitle}>伏線の経過</h4>
+            {!wantsThread ? (
+              <Button type="button" tone="outline" size="compact" onClick={() => setRequestedThread(`${props.projectId}:${entity.id}`)}>
+                経過を確認
+              </Button>
+            ) : threadEvidence.state === 'loading' ? (
+              <p role="status">伏線の経過を読み込んでいます。</p>
+            ) : threadEvidence.state === 'failed' ? (
+              <div role="alert">
+                <StatusMessage tone="error">{threadEvidence.message}</StatusMessage>
+                <Button type="button" tone="outline" size="compact" onClick={() => setRequestedThread('')}>
+                  経過を閉じる
+                </Button>
+              </div>
+            ) : threadEvidence.data === null ? (
+              <p className={styles.note}>経過の記録を確認できません。</p>
+            ) : (
+              <>
+                <p className={styles.note}>
+                  仕込み候補は登録を優先し、登録がなければ最初の言及から推定します。回収場面は登録された情報に限ります。検出した言及候補を作者の確定事実とはしません。
+                </p>
+                <ul className={styles.list}>
+                  <li>
+                    仕込み候補:{' '}
+                    {threadEvidence.data.plantedSceneId !== undefined ? sceneReference(threadEvidence.data.plantedSceneId) : '未確認'}
+                  </li>
+                  <li>
+                    登録された回収場面:{' '}
+                    {threadEvidence.data.resolvedSceneId !== undefined ? sceneReference(threadEvidence.data.resolvedSceneId) : '未確認'}
+                  </li>
+                  {keyed(threadEvidence.data.mentions, mention => mention.sceneId).map(({ key, item }) => (
+                    <li key={key}>
+                      言及候補（{item.via === 'embedding' ? '意味の近さ' : item.matchedKeywords.join('、') || 'キーワード'}）:{' '}
+                      {sceneReference(item.sceneId)}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
         )}
       </>
     );

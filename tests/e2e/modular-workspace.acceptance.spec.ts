@@ -1791,9 +1791,9 @@ test('full profile exposes optional lexical search and terminology without chang
   const sameDocument = searchPanel.getByRole('listitem').filter({ has: page.locator('strong').filter({ hasText: 'Scene One' }) });
   await sameDocument.getByTestId('search-result-open').click();
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('Beacon Quay');
-  await page.getByRole('button', { name: '検索前の原稿へ戻る', exact: true }).click();
+  await page.getByRole('button', { name: '参照前の原稿へ戻る', exact: true }).click();
   await expect.poll(caret).toEqual(beforeSameDocument);
-  await toolbar.getByRole('button', { name: '検索結果へ戻る', exact: true }).click();
+  await toolbar.getByRole('button', { name: '参照へ戻る', exact: true }).click();
   await query.fill('submerged brass archive');
   await query.press('Enter');
   const hit = searchPanel.getByRole('listitem').filter({ hasText: 'submerged brass archive' });
@@ -1804,13 +1804,13 @@ test('full profile exposes optional lexical search and terminology without chang
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('submerged brass archive');
   // The one temporary reference is suspended while editing; reopening restores its real form and results.
   await expect(searchPanel).toBeHidden();
-  await toolbar.getByRole('button', { name: '検索結果へ戻る', exact: true }).click();
+  await toolbar.getByRole('button', { name: '参照へ戻る', exact: true }).click();
   await expect(searchPanel).toBeVisible();
   await expect(query).toHaveValue('submerged brass archive');
   await expect(hit.locator('strong')).toHaveText('Scene Two');
   await hit.getByTestId('search-result-open').click();
   await expect(searchPanel).toBeHidden();
-  await page.getByRole('button', { name: '検索前の原稿へ戻る', exact: true }).click();
+  await page.getByRole('button', { name: '参照前の原稿へ戻る', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene One' })).toBeVisible();
 
   const savedLayout = (await workspaceStorage(page)).raw;

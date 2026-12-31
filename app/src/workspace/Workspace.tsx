@@ -1212,7 +1212,7 @@ export function Workspace({
       )}
       {referenceSuspended && referencePanel ? (
         <Button type="button" tone="toolbar" size="toolbar" onClick={() => revealPanel({ id: referencePanel.id })}>
-          検索結果へ戻る
+          参照へ戻る
         </Button>
       ) : null}
       <details

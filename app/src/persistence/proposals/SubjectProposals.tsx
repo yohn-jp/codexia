@@ -129,7 +129,7 @@ export function SubjectProposalsProvider({
   canWrite: boolean;
   /** 未保存の原稿など、この画面の状態から適用できない理由。 */
   blockedReason(changeSet: ChangeSet): string | undefined;
-  onOpenReview(changeSetId: string): void;
+  onOpenReview(changeSetId: string, invoker: HTMLElement): void;
   children: ReactNode;
 }) {
   const [target, setTarget] = useState<OpenTarget | null>(null);
@@ -146,7 +146,7 @@ export function SubjectProposalsProvider({
         const first = ids[0];
         if (!first) return;
         // 狭い画面では固定カードを出さず、一覧の確認面を使う。
-        if (window.innerWidth < 640) onOpenReview(first);
+        if (window.innerWidth < 640) onOpenReview(first, invoker);
         else setTarget({ subject, label, ids, invoker });
       },
     }),
@@ -211,7 +211,7 @@ function ProposalCard({
   capped: boolean;
   canWrite: boolean;
   blockedReason(changeSet: ChangeSet): string | undefined;
-  onOpenReview(changeSetId: string): void;
+  onOpenReview(changeSetId: string, invoker: HTMLElement): void;
   onClose(): void;
 }) {
   const titleId = useId();
@@ -362,7 +362,7 @@ function ProposalCard({
         size="control"
         onClick={() => {
           card.current?.hidePopover();
-          onOpenReview(id);
+          onOpenReview(id, target.invoker);
         }}
       >
         提案一覧で全体を確認
