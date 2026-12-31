@@ -12,10 +12,12 @@ const override = `${overrideDir}/fixture.conf`;
 const management = '/run/codexia-fixture-management.py';
 const gate = '/usr/local/sbin/codexia-api-gate';
 const sudoers = '/etc/sudoers.d/codexia-api-gate';
+const connectorCache = '/var/lib/codexia-aqua';
 const appSocket = 'codexia-api.socket';
 const appGate = 'codexia-api-gate.service';
 const paths = [
   '/usr/bin/cloudflared',
+  connectorCache,
   `/etc/systemd/system/${connector}`,
   `/etc/systemd/system/multi-user.target.wants/${connector}`,
   overrideDir,
@@ -40,6 +42,7 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
     run('curl', ['--noproxy', '*', '--fail', '--silent', '--show-error', ...extra, '--max-time', '3', connectorReady], options);
   async function assertRunner() {
     assert.equal(env.GITHUB_ACTIONS, 'true');
+    assert.ok(['base-integration', 'push-app-lifecycle'].includes(env.CODEXIA_DISPOSABLE_HOST));
     assert.equal((await run('lsb_release', ['-rs'])).stdout.trim(), '26.04');
   }
   async function start() {
@@ -80,10 +83,19 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
     await sudo(['install', '-m', '0644', join(sources, 'management-ready.py'), management]);
     await sudo(['install', '-d', '-m', '0755', overrideDir]);
     await sudo(['tee', override], { input: `[Service]\nLoadCredential=\nExecStart=\nExecStart=/usr/bin/python3 ${management}\n` });
-    const installed = await sudo([process.execPath, join(repoRoot, 'scripts/deployment/host/main.mjs'), 'connector'], {
-      input: JSON.stringify({ token: randomUUID() }),
-      allowFailure: true,
-    });
+    const installed = await sudo(
+      [
+        '/usr/bin/env',
+        `CODEXIA_DISPOSABLE_HOST=${env.CODEXIA_DISPOSABLE_HOST}`,
+        process.execPath,
+        join(repoRoot, 'scripts/deployment/host/main.mjs'),
+        'connector',
+      ],
+      {
+        input: JSON.stringify({ token: randomUUID() }),
+        allowFailure: true,
+      },
+    );
     if (installed.code !== 0 || installed.signal || installed.error) {
       const detail = installed.stderr.trim().split(/\r?\n/u).slice(-12).join('\n');
       process.stderr.write(`${detail || installed.signal || installed.error?.code || installed.code}\n`);
@@ -136,7 +148,8 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
     await sudo(['systemctl', 'stop', appSocket, appGate, connector], { allowFailure: true });
     const results = [];
     for (const args of [
-      ['rm', '-f', '--', ...paths.filter(file => file !== overrideDir), override],
+      ['rm', '-f', '--', ...paths.filter(file => file !== overrideDir && file !== connectorCache), override],
+      ['rm', '-rf', '--', connectorCache],
       ['rmdir', overrideDir],
       ['systemctl', 'daemon-reload'],
     ]) {

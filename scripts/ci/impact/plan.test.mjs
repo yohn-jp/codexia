@@ -785,7 +785,17 @@ test('known operational inputs retain root proof and trace evidence for register
       const required = VERIFICATION_TASKS.filter(
         task =>
           /^(unit-|browser-)/u.test(task) ||
-          ['db-contract', 'http-conformance', 'mcp-conformance', 'build-core', 'build-full', 'audit-core', 'oci-full', 'coverage', 'requirements-trace'].includes(task) ||
+          [
+            'db-contract',
+            'http-conformance',
+            'mcp-conformance',
+            'build-core',
+            'build-full',
+            'audit-core',
+            'oci-full',
+            'coverage',
+            'requirements-trace',
+          ].includes(task) ||
           (file.endsWith('.mjs') && task === 'biome-ci'),
       );
       assert.deepEqual(selected.tasks, required, file);

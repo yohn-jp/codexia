@@ -97,7 +97,7 @@ async function nativeAqua(rootDirectory) {
       await writeFile(archivePath, archive, { mode: 0o600, flag: 'wx' });
       const tar =
         os === 'windows' ? join(process.env.SystemRoot ?? process.env.SYSTEMROOT ?? 'C:/Windows', 'System32/tar.exe') : '/usr/bin/tar';
-      await execute(tar, ['-xf', archivePath, '-C', stage, executable]);
+      await execute(tar, [...(os === 'windows' ? [] : ['--no-same-owner']), '-xf', archivePath, '-C', stage, executable]);
       await rm(archivePath);
       await chmod(join(stage, executable), 0o755);
       try {

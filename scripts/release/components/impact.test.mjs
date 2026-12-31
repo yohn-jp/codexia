@@ -8,7 +8,12 @@ test('verified main release respects prior frontend and backend push path scopes
   assert.equal(componentReleaseAffected('frontend', ['README.md']), false);
   assert.equal(componentReleaseAffected('backend', ['packages/api/src/server.ts']), true);
   assert.equal(componentReleaseAffected('backend', ['Dockerfile.backend']), true);
-  for (const file of ['scripts/shared/aqua.mjs', 'deploy/tools/aqua.yaml', 'deploy/tools/aqua-checksums.json', 'deploy/tools/bootstrap-pin.json'])
+  for (const file of [
+    'scripts/shared/aqua.mjs',
+    'deploy/tools/aqua.yaml',
+    'deploy/tools/aqua-checksums.json',
+    'deploy/tools/bootstrap-pin.json',
+  ])
     assert.equal(componentReleaseAffected('backend', [file]), true, file);
   assert.equal(componentReleaseAffected('backend', ['modules/story/src/browser.tsx']), false);
   assert.equal(componentReleaseAffected('backend', ['modules/story/src/browser.tsx', 'Dockerfile.backend']), true);

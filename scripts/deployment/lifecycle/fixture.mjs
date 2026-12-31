@@ -12,7 +12,7 @@ import { createFixtureProcess, must } from './fixture-process.mjs';
 import { createFixtureReport } from './fixture-report.mjs';
 
 process.umask(0o077);
-const env = { ...process.env };
+const env = { ...process.env, CODEXIA_DISPOSABLE_HOST: 'push-app-lifecycle' };
 const { start: spawnFixture, run: runFixture } = createFixtureProcess(env);
 const required = name => {
   assert.ok(env[name], `Missing required lifecycle setting: ${name}`);
