@@ -17,7 +17,7 @@ TITLE: 目的・正本・適用範囲
 [TEXT]
 MID: d1e6a4b8c2f59e0730ab147900000003
 STATEMENT: >>>
-**初回Bootstrap検証の追加契約:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] を参照する。既存DLV-R0〜R8のケースID、oracle、拒否・回復の意味、ケース、F0〜F7は維持する。CLIの実装手段にかかわらず、別の状態遷移・認定engineを追加しない。Cloudflare cf→短命Account API Token→OpenTofu、pg Backend Unix Socket/暗号化/lock、既存資源のimport/identity/共有資源保護、専用VMでのローカルAnsible、GitHub Actions R6引渡し、secret漏えい防止、State消失後の再構築・不明状態での停止を独立した適格性gateとして実証する。旧実装に対するtestの経緯はGit履歴で参照する。
+**初回Bootstrap検証の追加契約:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] を参照する。既存DLV-R0〜R8のケースID、oracle、拒否・回復の意味、ケース、F0〜F7は維持する。CLIの実装手段にかかわらず、別の状態遷移・認定engineを追加しない。Cloudflare cf→短命Account API Token→OpenTofu、pg Backend Unix Socket/暗号化/lock、既存資源のimport/identity/共有資源保護、専用VMでのNode.js host operationsと未移管Ansible、GitHub Actions R6引渡し、secret漏えい防止、State消失後の再構築・不明状態での停止を独立した適格性gateとして実証する。旧実装に対するtestの経緯はGit履歴で参照する。
 
 **種別: 正本・規範的な検証契約。** 所有領域は配備状態遷移に対する検証義務の全量と証拠境界。対象読者は配備設計者、実装者、検証・CI担当者、運用受入担当者。本書は製品仕様そのものを定義し直さない。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番Deploymentライフサイクル] のM/H/D/A/B/F/T状態軸、R0〜R8（R7廃止）、成功段階と経路優先順位が最上位。初回・更新・Backup・復旧の詳細はそれぞれ [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備]、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡し] が所有する。本書はそれらの適合性を確認する独立した検証義務の対応表である。
 
@@ -88,7 +88,7 @@ STATEMENT: >>>
 
 | ケースID | 事前状態・イベント・入力 | 必須Oracle（事後条件・禁止事項） | 証明層 | 証明への参考入口 |
 | --- | --- | --- | --- | --- |
-| `DLV-R4-01` | 真に未構築のVMに正当なinstall意図と承認 | host/secrets/base/auth-runtimeを正規のAnsibleで収束。APIは通常公開しない | H | H,X,Y |
+| `DLV-R4-01` | 真に未構築のVMに正当なinstall意図と承認 | Node.js host setupとNode.js secrets、PostgreSQL base operation（State backendを含む）、承認済みauth-runtimeを収束。APIは通常公開しない | H | H,X,Y |
 | `DLV-R4-02` | 外部Cloudflare資源のみ既存、VM基盤なし | 外部資源を上書きせずVM側のみ構築し管理接続・公開遮断を維持 | H＋E | H |
 | `DLV-R4-03` | VM connectorのみ既存、外部資源・設定が部分欠落 | 同一性を再検証し不足だけ収束。別ownerのconnectorを流用しない | H＋E | H |
 | `DLV-R4-04` | canonicalな部分構築、既存UID/volume/Secret・roleがある | 既存同一性を保った冪等収束。Secret自動rotation・別DB削除なし | H | H,X |
@@ -281,7 +281,7 @@ STATEMENT: >>>
 | O | `scripts/deployment/preflight/observe.test.mjs` |
 | V | `deploy/ansible/test_preflight_observe.py` |
 | A | `scripts/deployment/admission/contract.test.mjs` |
-| H | `.github/workflows/push-host.yml` / `deploy/ansible/test-push-host.sh` |
+| H | `.github/workflows/push-host.yml` / `scripts/deployment/host/test-host-convergence.sh` |
 | S | `deploy/ansible/test_owner_setup.py` |
 | U | `packages/api/src/owner-setup.test.ts` |
 | X | `scripts/deployment/lifecycle/fixture.mjs` |

@@ -22,6 +22,7 @@ import { databaseImage, verifyDatabaseContainer } from './db-container.mjs';
 const repositoryRoot = new URL('../../../', import.meta.url);
 const asset = path => new URL(path, repositoryRoot);
 const ansibleAsset = name => asset(`deploy/ansible/${name}`);
+const postgresAsset = name => asset(`deploy/postgres/${name}`);
 
 export const baseQuadletNames = Object.freeze([
   'codexia.network',
@@ -142,7 +143,7 @@ async function verifyRuntime(facts, request, system, env) {
       const mount = await execute('podman', ['volume', 'inspect', '--format', '{{.Mountpoint}}', 'codexia-postgres'], { env });
       const observed = await execute(
         'podman',
-        ['unshare', 'python3', '-c', await readFile(ansibleAsset('check_postgres_volume.py'), 'utf8'), mount.stdout],
+        ['unshare', 'python3', '-c', await readFile(postgresAsset('check-volume.py'), 'utf8'), mount.stdout],
         { env },
       );
       evidence.volumeLayout = JSON.parse(observed.stdout).state;

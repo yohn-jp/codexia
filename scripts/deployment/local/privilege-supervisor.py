@@ -219,7 +219,7 @@ def ensure_service_account(contract_file=None, *, ask=ask, run=subprocess.run, l
     if account is None:
         if find(grp.getgrnam, "codexia") is None:
             run(["/usr/sbin/groupadd", "--gid", str(gid), "codexia"], check=True)
-        run(["/usr/sbin/useradd", "--uid", str(uid), "--gid", str(gid), "--create-home", "--home-dir", service_home, "--shell", "/bin/bash", "codexia"],
+        run(["/usr/sbin/useradd", "--uid", str(uid), "--gid", str(gid), "--no-create-home", "--home-dir", service_home, "--shell", "/bin/bash", "codexia"],
             check=True)
         account = lookup("codexia")
     run(["/usr/bin/passwd", "--lock", "codexia"], check=True, stdout=subprocess.DEVNULL)
@@ -239,17 +239,22 @@ def ensure_service_account(contract_file=None, *, ask=ask, run=subprocess.run, l
 
 
 def ensure_linger(*, run=subprocess.run, identity=service_identity):
-    """The service account needs /run/user/<uid> (tmpfs) before the R4 host stage; R4 enables the same linger idempotently."""
+    """Compatibility helper for uninstall's user-manager verification; host setup owns linger convergence."""
     if not os.path.isdir("/run/systemd/system"):
         return
-    shown = run(["/usr/bin/loginctl", "show-user", "codexia", "--property=Linger", "--value"], capture_output=True, text=True, check=False)
+    service = identity()
+    shown = run(["/usr/bin/loginctl", "show-user", service["username"], "--property=Linger", "--value"], capture_output=True, text=True, check=False)
     if shown.stdout.strip() != "yes":
-        service = identity()
-        run(
-            ["/usr/bin/python3", "-I", f"{PACKAGE}/deploy/ansible/host-contract.py", "before-linger", str(service["uid"]), service["home"]],
-            check=True,
-        )
-        run(["/usr/bin/loginctl", "enable-linger", "codexia"], check=True)
+        manager = run(["/usr/bin/systemctl", "is-active", f"user@{service['uid']}.service"], capture_output=True, text=True, timeout=15, check=False)
+        if manager.returncode == 0:
+            pass
+        elif manager.returncode in (3, 4):
+            for relative in (".config/containers/systemd", ".config/systemd/user"):
+                if os.path.lexists(Path(service["home"]) / relative):
+                    raise RuntimeError("既存user unitが停止したまま。uninstall前に明示的な保守が必要")
+        else:
+            raise RuntimeError("user managerの状態を確認できない")
+        run(["/usr/bin/loginctl", "enable-linger", service["username"]], check=True)
 
 
 def ensure_ansible(*, run=subprocess.run):
@@ -286,7 +291,6 @@ def prepare_host():
     none of this; nothing here is changed before the matching approval."""
     ensure_original_sudo()
     ensure_service_account()
-    ensure_linger()
     ensure_ansible()
 
 

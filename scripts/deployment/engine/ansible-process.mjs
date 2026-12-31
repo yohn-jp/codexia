@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 
-// One `ansible-playbook` process boundary shared by the engine's stages and the read-only host observation. It has no
-// other dependency so the observation entrypoint keeps loading from a minimal checkout.
+// Process boundary for the remaining Backup provisioning playbook. Host observations use the native host program.
 
 /** The neutral target-identity environment of every Ansible run (the playbooks' `repository-vars.yml` reads exactly these). */
 export const targetEnvironment = target => ({
@@ -30,15 +29,12 @@ export class AnsibleFailure extends Error {
     assertion = null,
     failures = [],
     warnings = 0,
-    timeoutMs = null,
-    readOnly = false,
   }) {
     const resolved = kind ?? (unreachable ? 'unreachable' : signal ? 'signal' : 'failed');
     super(
-      `Ansible ${label} ${resolved === 'timeout' ? 'timed out' : resolved === 'signal' ? `was stopped by ${signal}` : 'failed'}${task ? ` at task "${task}"` : ''}${message ? `: ${message}` : ''}`,
+      `Ansible ${label} ${resolved === 'signal' ? `was stopped by ${signal}` : 'failed'}${task ? ` at task "${task}"` : ''}${message ? `: ${message}` : ''}`,
     );
-    this.code =
-      { unreachable: 'ANSIBLE_UNREACHABLE', timeout: 'ANSIBLE_TIMEOUT', signal: 'ANSIBLE_SIGNALED' }[resolved] ?? 'ANSIBLE_STAGE_FAILED';
+    this.code = { unreachable: 'ANSIBLE_UNREACHABLE', signal: 'ANSIBLE_SIGNALED' }[resolved] ?? 'ANSIBLE_STAGE_FAILED';
     this.label = label;
     this.exitCode = code ?? null;
     this.signal = signal ?? null;
@@ -58,8 +54,6 @@ export class AnsibleFailure extends Error {
       assertion,
       failures: failures.slice(0, 5),
       warnings,
-      timeoutMs,
-      readOnly,
     });
   }
 }
@@ -164,23 +158,11 @@ export function summarizeAnsibleOutput(stdout, stderr = '') {
  * `ANSIBLE_START_FAILED` failure). stdout and stderr tails are kept separately so a flood of warnings on one stream
  * cannot push the real failure out of the other. Output is never forwarded or stored.
  */
-export function runAnsibleProcess({ label, program, args, env, cwd, stdio, timeoutMs = null, readOnly = false, onProgress = null }) {
+export function runAnsibleProcess({ label, program, args, env, cwd, stdio, onProgress = null }) {
   return new Promise((resolve, reject) => {
-    // A run with a time limit (the read-only observation) gets its own process group so that a timeout can stop every
-    // descendant; a mutating stage has no limit, stays in the caller's group and is only ever settled by its pipes' `close`.
-    const child = spawn(program, args, { cwd, env, stdio: stdio ?? ['ignore', 'pipe', 'pipe'], detached: timeoutMs !== null });
-    const stop = signal => {
-      try {
-        if (timeoutMs !== null) process.kill(-child.pid, signal);
-        else child.kill(signal);
-      } catch {
-        /* already gone */
-      }
-    };
+    const child = spawn(program, args, { cwd, env, stdio: stdio ?? ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
-    let timer = null;
-    let timedOut = false;
     const keep = (current, part) => (current + part).slice(-OUTPUT_TAIL);
     // Progress is the playbook's own task names only (public source text); results, no_log output and other lines never leave here.
     let pending = '';
@@ -209,18 +191,7 @@ export function runAnsibleProcess({ label, program, args, env, cwd, stdio, timeo
     child.stderr?.setEncoding('utf8').on('data', part => {
       err = keep(err, part);
     });
-    if (timeoutMs)
-      timer = setTimeout(() => {
-        timedOut = true;
-        stop('SIGTERM');
-        // Descendants that survive SIGTERM are killed with the group; only a read-only run may be settled without `close`.
-        setTimeout(() => {
-          stop('SIGKILL');
-          setTimeout(() => finish(null, 'SIGKILL'), 2000).unref();
-        }, 5000).unref();
-      }, timeoutMs);
     child.on('error', error => {
-      clearTimeout(timer);
       reject(
         Object.assign(new Error(`Ansible ${label} could not start: ${error.code ?? error.message}`), {
           code: 'ANSIBLE_START_FAILED',
@@ -238,38 +209,18 @@ export function runAnsibleProcess({ label, program, args, env, cwd, stdio, timeo
             assertion: null,
             failures: [],
             warnings: 0,
-            timeoutMs: null,
-            readOnly,
           }),
         }),
       );
     });
-    let settled = false;
     // The run is finished only when every holder of its stdout/stderr has exited (`close`): a signalled parent whose
     // descendants keep changing the VM must not look finished, or the engine would release the host lock too early.
-    child.on('close', (code, signal) => finish(code, signal));
-    function finish(code, signal) {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      child.stdout?.destroy();
-      child.stderr?.destroy();
-      if (code === 0 && !timedOut) {
+    child.on('close', (code, signal) => {
+      if (code === 0) {
         resolve();
         return;
       }
-      const summary = summarizeAnsibleOutput(out, err);
-      reject(
-        new AnsibleFailure({
-          label,
-          code,
-          signal,
-          ...summary,
-          kind: timedOut ? 'timeout' : summary.unreachable ? 'unreachable' : signal ? 'signal' : 'failed',
-          timeoutMs: timedOut ? timeoutMs : null,
-          readOnly,
-        }),
-      );
-    }
+      reject(new AnsibleFailure({ label, code, signal, ...summarizeAnsibleOutput(out, err) }));
+    });
   });
 }

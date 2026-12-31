@@ -7,8 +7,8 @@ export { targetEnvironment };
 // `backend-hold` exists only for an approved API epoch step: it proves the candidate and keeps publication closed, so
 // that the Frontend switches before `backend` publishes the new pair.
 export const PHASES = Object.freeze(['host-config', 'backend-hold', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
-/** Every `codexia_stage` the one `site.yml` accepts (its first assertion); the local inventory and the command builder share this list. */
-export const SITE_STAGES = Object.freeze(['bootstrap', 'connector', 'host', 'secrets', 'base', 'auth-runtime']);
+/** Every `codexia_stage` the remaining Ansible site accepts; secret and Auth operations use the fixed host program. */
+export const SITE_STAGES = Object.freeze(['base', 'backup-dormant']);
 
 /** Select the phases one change needs. */
 export function selectPhases({ changes }) {
@@ -23,16 +23,6 @@ export function selectPhases({ changes }) {
   const phases = PHASES.filter(phase => wanted[phase]);
   assert.ok(phases.length > 0, 'No deployment change requested');
   return phases;
-}
-
-/** A protected operator playbook (the same one the Actions `owner-setup` mode runs), with the same target identity environment. */
-export function playbookCommand({ inventory, playbook, target, extraVarsFile }) {
-  assert.ok(['follow-backup-release.yml', 'prepare-owner-activation.yml'].includes(playbook), 'Unsupported operator playbook');
-  return {
-    program: 'ansible-playbook',
-    args: ['-i', inventory, `deploy/ansible/${playbook}`, ...(extraVarsFile ? ['--extra-vars', `@${extraVarsFile}`] : [])],
-    env: targetEnvironment(target),
-  };
 }
 
 export function ansibleCommand({ inventory, stage, target, extraVarsFile }) {

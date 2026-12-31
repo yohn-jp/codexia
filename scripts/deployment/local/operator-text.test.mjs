@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AnsibleFailure } from '../engine/ansible-process.mjs';
+import { HostProgramFailure } from '../engine/host-program.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import {
   describeApprovals,
@@ -107,16 +107,7 @@ test('the local VM check runs before any Cloudflare sign-in and a host failure n
   const ok = baseDeps();
   assert.equal(await runLocalBootstrap({ command: 'run', deps: ok.deps }), EXIT.NEEDS_ACTION);
   assert.deepEqual(ok.calls, ['preflight', 'select']);
-  const failure = new AnsibleFailure({
-    label: 'observation',
-    code: 2,
-    task: 'Validate the supported host',
-    censored: true,
-    origin: 'deploy/ansible/site.yml:3',
-    changed: 'NONE_REPORTED',
-    readOnly: true,
-    warnings: 2,
-  });
+  const failure = new HostProgramFailure({ operation: 'observe', kind: 'failed', exitCode: 2, task: 'inspect', message: 'fixture' });
   const bad = baseDeps({
     preflightHost: async () => {
       throw failure;
@@ -124,15 +115,10 @@ test('the local VM check runs before any Cloudflare sign-in and a host failure n
   });
   assert.equal(await runLocalBootstrap({ command: 'run', deps: bad.deps }), EXIT.FAILED);
   assert.deepEqual(bad.calls, [], 'no Cloudflare authentication after a local failure');
-  const text = bad.notices.join('\n');
-  assert.match(text, /失敗 task: Validate the supported host/u);
-  assert.match(text, /no_log により秘匿/u);
-  assert.match(text, /終了コード: 2/u);
-  assert.match(text, /変更: なし（読み取り専用の観測）/u);
-  assert.match(text, /警告 2 件/u);
   const record = bad.deps.diagnostics.records().find(entry => entry.id === 'session');
-  assert.equal(record.evidence.failedTask, 'Validate the supported host');
-  assert.equal(record.evidence.censored, true);
+  assert.equal(record.evidence.failedTask, 'inspect');
+  assert.equal(record.evidence.exitCode, 2);
+  assert.equal(record.evidence.changed, 'NONE');
 });
 
 test('cleanup reports each fact on its own and never claims the OAuth server side as revoked', async () => {

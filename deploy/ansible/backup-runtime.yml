@@ -24,7 +24,7 @@
 - name: Require the admitted backup policy
   ansible.builtin.assert:
     that:
-      - codexia_stage | default('') == 'base' or (codexia_stage | default('') == 'deploy' and codexia_initial_install_approved | default(false) | bool) or codexia_backup_dormant_provision | default(false) | bool
+      - codexia_stage | default('') == 'base' or codexia_backup_dormant_provision | default(false) | bool
       - backup_policy_file.stat.isreg | default(false) and not (backup_policy_file.stat.islnk | default(false)) and backup_policy_file.stat.pw_name == codexia_service_user
       - not ansible_check_mode
     fail_msg: The declared backup policy is absent or not owned by the runtime identity.
@@ -36,27 +36,46 @@
       - codexia_backup_expected_policy_sha256 is not defined or backup_policy_file.stat.checksum == codexia_backup_expected_policy_sha256
     fail_msg: The backup inputs changed after approval. Review them and approve again.
 
-- name: Create the private backup release directory before selecting the committed release
-  ansible.builtin.file:
-    path: "{{ backup_root }}"
-    state: directory
-    mode: '0700'
-
-- name: Install the fixed extractor consumed by the shared backup release helper
-  ansible.builtin.copy:
-    src: "{{ repo_root }}/deploy/backup/backup-extract-runtime.sh"
-    dest: "{{ backup_root }}/backup-extract-runtime.sh"
-    owner: codexia
-    group: "{{ codexia_service_group | default('codexia') }}"
-    mode: '0700'
-
 - name: Recover an interrupted backup attachment before observing the API
   ansible.builtin.script: "{{ repo_root }}/deploy/ansible/lifecycle.mjs recover-backup"
   register: backup_attachment_recovery
   changed_when: "'RECOVERED_PREVIOUS_RELEASE' in backup_attachment_recovery.stdout"
 
-- name: Select the admitted executor from the running Full image
-  ansible.builtin.include_tasks: backup-release.yml
+- name: Read the committed Backend release for Backup API attachment
+  ansible.builtin.slurp:
+    src: "{{ home }}/.local/state/codexia-deploy/deployed-release.json"
+  register: codexia_backup_committed_release
+
+- name: Bind Backup API attachment to the committed Backend image
+  ansible.builtin.set_fact:
+    codexia_backup_release_image: "{{ (codexia_backup_committed_release.content | b64decode | from_json).image }}"
+
+- name: Select the committed Backup runtime through the Node.js host operation
+  ansible.builtin.include_tasks: host-program.yml
+  vars:
+    codexia_host_operation: backup-release
+    codexia_host_request:
+      target:
+        repository: "{{ codexia_target_repository }}"
+        repositoryId: "{{ codexia_target_repository_id | int }}"
+        ownerId: "{{ codexia_target_owner_id | int }}"
+      profile: "{{ codexia_lifecycle_profile_backup | default(false) | bool }}"
+      resumeEnabled: "{{ codexia_backup_release_resume_enabled | default(false) | bool }}"
+      provision: >-
+        {{ codexia_initial_install_approved | default(false) | bool or
+           codexia_backup_dormant_provision | default(false) | bool or
+           codexia_backup_runtime_approved | default(false) | bool }}
+
+- name: Stop before staging a runtime when the systemd executor is fenced or unselected
+  ansible.builtin.meta: end_host
+  when: >-
+    not (codexia_host_result.selected | default(false)) or (codexia_host_result.fenced | default(false))
+
+- name: Ensure the private Backup tool directory after release selection
+  ansible.builtin.file:
+    path: "{{ backup_root }}"
+    state: directory
+    mode: '0700'
 
 - name: Validate the policy with the selected API schema
   ansible.builtin.command:
@@ -324,9 +343,6 @@
           - backup_env_file.stat.isreg and not backup_env_file.stat.islnk
           - backup_env_file.stat.checksum == backup_managed_env | hash('sha256')
         fail_msg: Existing executor settings differ. Reconcile them under protected maintenance without replacing credentials.
-
-- name: Install the canonical producer, launcher and user unit
-  ansible.builtin.include_tasks: backup-helpers.yml
 
 - name: Observe the database clock before enabling the executor
   ansible.builtin.command:

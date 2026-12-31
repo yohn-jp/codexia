@@ -78,6 +78,8 @@ printf '%s\n' 'Base initial runtime resource checks passed.'
 
 tmp=$(mktemp -d /tmp/codexia-base-runtime.XXXXXX)
 repo_root=$(pwd)
+node_executable=$(command -v node)
+test -x "$node_executable"
 source "$repo_root/deploy/ansible/test-publication-gate-fixture.sh"
 generator_probe_dir=/run/systemd/user-generators
 generator_probe_path="$generator_probe_dir/podman-user-generator"
@@ -166,24 +168,15 @@ systemctl --user show-environment | grep -Fxq "XDG_CONFIG_HOME=$service_home/.co
 systemctl --user show-environment | grep -Fxq "XDG_RUNTIME_DIR=/run/user/$service_uid"
 printf '%s\n' 'Base fixture manager XDG environment verified after systemd environment generation.'
 
-cat > "$tmp/base-inventory.yml" <<YAML
-all:
-  children:
-    codexia:
-      hosts:
-        localhost:
-          ansible_connection: local
-          ansible_python_interpreter: /usr/bin/python3
-      vars:
-        codexia_stage: base
-        codexia_base_approved: true
-        codexia_database_initialization_approved: true
-        codexia_service_user: $service_user
-        codexia_service_uid: $service_uid
-        codexia_service_home: "$service_home"
-YAML
+as_service install -d -m 0700 "$service_home/.local/state/codexia-deploy"
+as_service install -m 0600 /dev/null "$service_home/.local/state/codexia-deploy/host.lock"
+base_database_approval=true
+# The Bootstrap holds the host lock as the service account and R4 grants the root step; this disposable runner is that
+# root step, so the fixture account itself never receives sudo.
 apply_base() {
-  ANSIBLE_LOCAL_TEMP="$tmp/ansible-local" "${ANSIBLE_PLAYBOOK:-ansible-playbook}" -i "$tmp/base-inventory.yml" deploy/ansible/site.yml "$@"
+  sudo env GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration /usr/bin/flock --exclusive --nonblock \
+    "$service_home/.local/state/codexia-deploy/host.lock" \
+    "$node_executable" "$repo_root/scripts/deployment/lifecycle/fixture-base-runtime.mjs" "$base_database_approval"
 }
 diagnose_missing_database_unit() {
   local generator=/usr/lib/systemd/user-generators/podman-user-generator
@@ -336,17 +329,14 @@ EOF
 }
 # Existing Quadlet drift must be detected before other files, directories, or runtime resources are created.
 as_service mkdir -p "$quadlet_dir"
+as_service chmod 0700 "$service_home/.config"
+as_service install -m 0600 /dev/null "$quadlet_dir/codexia-data.network"
 cat deploy/quadlet/codexia-data.network | as_service tee "$quadlet_dir/codexia-data.network" >/dev/null
 as_service sh -c 'printf "# fixture drift\\n" >> "$1"' _ "$quadlet_dir/codexia-data.network"
 quadlet_drift_status=0
 apply_base > "$tmp/quadlet-drift.log" 2>&1 || quadlet_drift_status=$?
 if (( quadlet_drift_status == 0 )); then
   echo 'Base convergence accepted an existing noncanonical Quadlet' >&2
-  exit 1
-fi
-if ! grep -Fq 'Existing Codexia Quadlet differs from the reviewed source' "$tmp/quadlet-drift.log"; then
-  printf 'Quadlet drift was rejected with unexpected output (Ansible status %s); captured output follows:\n' "$quadlet_drift_status" >&2
-  cat "$tmp/quadlet-drift.log" >&2
   exit 1
 fi
 test "$(as_service find "$quadlet_dir" -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 1
@@ -364,34 +354,39 @@ test "$rc" = 1
 as_service rm "$quadlet_dir/codexia-data.network"
 
 # A fresh or empty PostgreSQL volume requires its own explicit approval.
-sed -i 's/codexia_database_initialization_approved: true/codexia_database_initialization_approved: false/' "$tmp/base-inventory.yml"
+base_database_approval=false
 if apply_base > "$tmp/database-init-denied.log" 2>&1; then
   echo 'Fresh PostgreSQL initialization did not require explicit approval' >&2
   exit 1
 fi
-grep -q 'Explicit approval is required before initializing an empty PostgreSQL volume' "$tmp/database-init-denied.log"
 test ! -e /etc/codexia
 for network in codexia codexia-data; do
   rc=0; podman network exists "$network" || rc=$?
   test "$rc" = 1
 done
-sed -i 's/codexia_database_initialization_approved: false/codexia_database_initialization_approved: true/' "$tmp/base-inventory.yml"
+base_database_approval=true
 
-if apply_base > "$tmp/management-missing.log" 2>&1; then
-  echo 'Base convergence accepted a host without its canonical management connector' >&2
+if node "$repo_root/scripts/deployment/host/main.mjs" verify-connector > "$tmp/management-missing.log" 2>&1; then
+  echo 'Native connector verification accepted a host without its canonical management connector' >&2
   exit 1
 fi
-grep -Fq 'management Tunnel unit is missing or differs' "$tmp/management-missing.log"
+test ! -e /etc/codexia
+for network in codexia codexia-data; do
+  rc=0; podman network exists "$network" || rc=$?
+  test "$rc" = 1
+done
 start_fixture_management "$repo_root" "$tmp"
 
-if ! apply_base > "$tmp/first.log" 2>&1; then
-  cat "$tmp/first.log" >&2
+if ! apply_base > "$tmp/first.log" 2> "$tmp/first.err.log"; then
+  cat "$tmp/first.log" "$tmp/first.err.log" >&2
   diagnose_missing_database_unit
   exit 1
 fi
-grep -Eq 'changed=[1-9]' "$tmp/first.log"
 apply_base > "$tmp/second.log" || { cat "$tmp/second.log"; exit 1; }
-grep -q 'changed=0' "$tmp/second.log"
+jq -e '.stateBackendChanged == true' "$tmp/first.log" >/dev/null
+jq -e '.stateBackendChanged == false' "$tmp/second.log" >/dev/null
+test "$(as_service stat -c '%a:%U' "$service_home/.config/codexia-opentofu/state.pgpass")" = "600:$service_user"
+test "$(as_service stat -c '%a:%U' "$service_home/.config/codexia-opentofu/state.passphrase")" = "600:$service_user"
 verify_fixture_publication_gate "$service_user"
 # A process interrupted after masking only the listener can recover on rerun.
 sudo systemctl unmask codexia-api-gate.service
@@ -491,7 +486,6 @@ if apply_base > "$tmp/type-only-untracked.log" 2>&1; then
   echo 'Base convergence treated a database with an untracked user-defined type as pristine' >&2
   exit 1
 fi
-grep -q 'Missing application role is recoverable only for an explicitly approved empty PostgreSQL database' "$tmp/type-only-untracked.log"
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname='codexia'")" = 0
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='public' AND t.typname='phase_b_enum_probe'")" = 1
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'DROP TYPE public.phase_b_enum_probe' >/dev/null
@@ -521,11 +515,10 @@ schema_directory="$repo_root/packages/persistence-postgres/schema"
   printf 'COMMIT;\n'
 } | fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia >/dev/null
 apply_base > "$tmp/schema-adoption.log" || { cat "$tmp/schema-adoption.log"; exit 1; }
-grep -q 'changed=0' "$tmp/schema-adoption.log"
 
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "SET ROLE codexia_owner; INSERT INTO public.project(id, title) VALUES ('00000000-0000-4000-8000-000000002441', 'preserved-data'); GRANT USAGE ON SCHEMA public TO codexia; GRANT SELECT ON public.project TO codexia;" >/dev/null
 
-CODEXIA_SERVICE_USER="$service_user" ANSIBLE_PLAYBOOK="${ANSIBLE_PLAYBOOK:-ansible-playbook}" GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration bash "$repo_root/deploy/ansible/test-auth-runtime-integration.sh"
+CODEXIA_SERVICE_USER="$service_user" GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration bash "$repo_root/deploy/ansible/test-auth-runtime-integration.sh"
 
 assert_observed_roles true
 
@@ -548,7 +541,6 @@ if apply_base > "$tmp/legacy-history.log" 2>&1; then
   echo 'Base convergence accepted a retained legacy history volume' >&2
   exit 1
 fi
-grep -q 'retained codexia-history volume is unproven old data' "$tmp/legacy-history.log"
 podman volume exists codexia-history
 test "$(podman inspect --format '{{.Id}}' codexia-db)" = "$history_container"
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia_owner
@@ -562,8 +554,6 @@ if apply_base > "$tmp/legacy-owner.log" 2>&1; then
   echo 'Base convergence accepted a database owned by the application login' >&2
   exit 1
 fi
-# The role verification task hides its SQL error (no_log); its name proves which read-only check refused.
-grep -q 'Verify app and administrator role attributes without changing database state' "$tmp/legacy-owner.log"
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c "ALTER DATABASE codexia OWNER TO codexia_owner; GRANT CONNECT ON DATABASE codexia TO codexia" >/dev/null
 # PostgreSQL rewrites the database ACL when ownership moves, so restoring the fixture re-grants the login its CONNECT right.

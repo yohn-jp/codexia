@@ -2,8 +2,8 @@
 // Acceptance of the OpenTofu IaC foundation (docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc). It runs a real
 // PostgreSQL 18 cluster and the real, supply-verified OpenTofu binary in a throwaway directory and never touches
 // Cloudflare. It exercises the shipped artifacts themselves, not copies of their design:
-//   - deploy/ansible/provision-state-database.sql and deploy/ansible/state-backend-files.py (Ansible's State DB/role/schema
-//     and credential files),
+//   - deploy/postgres/provision-state-database.sql and deploy/postgres/state-backend-files.py (State DB/role/schema and
+//     credential files),
 //   - the backend and encryption configuration of deploy/opentofu/cloudflare/versions.tf,
 //   - the Cloudflare HCL planned against the real `pg` backend and judged by scripts/infrastructure/opentofu/plan-guard.mjs.
 // Verification only: nothing here is a deployment path.
@@ -21,7 +21,7 @@
 //   directory owned by the container's mapped UID. Needs `podman` (PODMAN_BIN, optional PODMAN_RUNTIME such as runc)
 //   and a user with subuid/subgid. If the runtime cannot mount the secret on a read-only root, the container is
 //   retried with a writable root and the read-only requirement is reported BLOCKED.
-//   Quadlet/systemd, Ansible itself and the Ubuntu 26.04 host are not reproduced.
+//   Quadlet/systemd and the Ubuntu 26.04 host are not reproduced.
 // State and Plan are encrypted from the first write with OpenTofu's standard PBKDF2 key provider and AES-GCM;
 // the passphrase is read from an owner-only file by `file()` inside the encryption block. The database password
 // is read by the pg driver from an owner-only PGPASSFILE. Fault injection is synchronised on observed conditions
@@ -153,6 +153,11 @@ function psql(user, password, db, sql) {
   return run(psqlBin, ['-qAt', '-v', 'ON_ERROR_STOP=1', '-h', sockDir, '-U', user, '-d', db, '-c', sql], { env: { PGPASSWORD: password } });
 }
 const admin = (db, sql) => psql(adminUser, secrets.admin, db, sql);
+// Fixture roles retain maintenance database CONNECT. Prove the credential works and the target ACL denies access
+// before checking the actual failed target login, without relying on localized error messages.
+const denied = (user, password, db) =>
+  psql(user, password, 'postgres', `select has_database_privilege(current_user, '${db}', 'CONNECT')`).out.trim() === 'f' &&
+  psql(user, password, db, 'select 1').code === 2;
 const podmanEnv = { HOME: process.env.HOME ?? root, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid()}` };
 const podmanRuntime = process.env.PODMAN_RUNTIME ? ['--runtime', process.env.PODMAN_RUNTIME] : [];
 const podman = args => run(podmanBin, [...podmanRuntime, ...args], { env: podmanEnv });
@@ -500,38 +505,38 @@ async function main() {
     'before the State backend is provisioned, any role reaches the product database through the default PUBLIC CONNECT privilege',
   );
 
-  // Shipped Ansible artifacts: credential files by the helper, then the idempotent SQL. Run twice.
-  const helper = path.join(repoRoot, 'deploy/ansible/state-backend-files.py');
+  // Shipped State source: credential files by the existing helper, then the idempotent SQL. Run twice.
+  const helper = path.join(repoRoot, 'deploy/postgres/state-backend-files.py');
   const ensured = run('python3', ['-I', helper, 'ensure', credentialDirectory]);
   check(
-    'ansible.helper-creates-owner-only-credentials',
+    'state.helper-creates-owner-only-credentials',
     ensured.code === 0 &&
       /^CREATED state\.passphrase state\.pgpass$/m.test(ensured.out) &&
       run('python3', ['-I', helper, 'ensure', credentialDirectory]).out.trim() === 'UNCHANGED',
-    'the Ansible helper creates the PGPASSFILE and passphrase once and never rotates them',
+    'the existing helper creates the PGPASSFILE and passphrase once and never rotates them',
   );
   // The helper's `password` output is read directly (not through run()) so the harness transcript never holds it.
   secrets.state = spawnSync('python3', ['-I', helper, 'password', credentialDirectory], { encoding: 'utf8' }).stdout;
   check(
-    'ansible.helper-password-equals-pgpass',
+    'state.helper-password-equals-pgpass',
     readFileSync(pgpassFile, 'utf8') === `*:*:tofu_state:${stateRole}:${secrets.state}\n`,
     'the password handed to the SQL step is the one in the PGPASSFILE',
   );
   passphrase = readFileSync(passphraseFile, 'utf8');
-  const sqlFile = path.join(repoRoot, 'deploy/ansible/provision-state-database.sql');
+  const sqlFile = path.join(repoRoot, 'deploy/postgres/provision-state-database.sql');
   const provision = () =>
     run(psqlBin, ['-X', '-qAtw', '-v', 'ON_ERROR_STOP=1', '-h', sockDir, '-U', adminUser, '-d', 'postgres', '-f', sqlFile], {
       env: { PGPASSWORD: secrets.admin, PG_STATE_PASSWORD: secrets.state },
     });
   const firstProvision = provision();
   check(
-    'ansible.sql-converges',
+    'state.sql-converges',
     firstProvision.code === 0 && /(?:^|\n)STATE_BACKEND_CHANGED(?:\n|$)/u.test(firstProvision.out),
     flat(firstProvision.out).slice(-200) || 'the State database, role and schema were created',
   );
   const secondProvision = provision();
   check(
-    'ansible.sql-idempotent',
+    'state.sql-idempotent',
     secondProvision.code === 0 && /(?:^|\n)STATE_BACKEND_UNCHANGED(?:\n|$)/u.test(secondProvision.out),
     flat(secondProvision.out).slice(-200) || 'a second run succeeds and changes nothing that matters',
   );
@@ -545,12 +550,10 @@ async function main() {
   );
   const reconverged = provision();
   check(
-    'ansible.sql-revokes-stray-explicit-grants',
+    'state.sql-revokes-stray-explicit-grants',
     reconverged.code === 0 &&
       /(?:^|\n)STATE_BACKEND_CHANGED(?:\n|$)/u.test(reconverged.out) &&
-      ['intruder', 'codexia_backup_api_login', 'codexia'].every(role =>
-        /permission denied for database/.test(psql(role, secrets.app, 'tofu_state', 'select 1').out),
-      ) &&
+      ['intruder', 'codexia_backup_api_login', 'codexia'].every(role => denied(role, secrets.app, 'tofu_state')) &&
       admin(
         'tofu_state',
         "select count(*) from pg_namespace n cross join lateral aclexplode(n.nspacl) a where n.nspname in ('tofu','public') and a.grantee <> n.nspowner and a.grantee <> 0",
@@ -563,8 +566,8 @@ async function main() {
     { env: { PGPASSWORD: secrets.admin } },
   );
   check(
-    'ansible.sql-requires-password-variable',
-    withoutPassword.code !== 0 && /PG_STATE_PASSWORD is required/.test(withoutPassword.out),
+    'state.sql-requires-password-variable',
+    withoutPassword.code === 3,
     'without PG_STATE_PASSWORD the SQL stops before changing anything',
   );
   const attributes = admin(
@@ -592,7 +595,6 @@ async function main() {
     }).out.trim() === stateRole,
     'the State role authenticates by SCRAM over the Unix socket using only the owner-only PGPASSFILE',
   );
-  const denied = (user, password, db) => /permission denied for database/.test(psql(user, password, db, 'select 1').out);
   check('pg.state-role-cannot-reach-product-db', denied(stateRole, secrets.state, 'codexia'), 'codexia_state -> codexia refused');
   check(
     'pg.state-role-cannot-read-product-data',
@@ -602,17 +604,15 @@ async function main() {
   const roleChecks = [
     ['codexia', 'application'],
     ['codexia_auth_runtime', 'auth runtime'],
-  ].map(([role, label]) => [role, label, psql(role, secrets.app, 'tofu_state', 'select 1')]);
+  ];
   check(
     'pg.product-roles-cannot-reach-state-db',
-    roleChecks.every(([, , r]) => /permission denied for database/.test(r.out)),
+    roleChecks.every(([role]) => denied(role, secrets.app, 'tofu_state')),
     `refused for ${roleChecks.map(([, label]) => label).join(', ')}`,
   );
   check(
     'pg.backup-logins-cannot-reach-state-db',
-    ['codexia_backup_api_login', 'codexia_backup_executor_login'].every(role =>
-      /permission denied for database/.test(psql(role, secrets.app, 'tofu_state', 'select 1').out),
-    ),
+    ['codexia_backup_api_login', 'codexia_backup_executor_login'].every(role => denied(role, secrets.app, 'tofu_state')),
     'backup logins -> tofu_state refused',
   );
   check(
@@ -627,11 +627,7 @@ async function main() {
     denied('intruder', secrets.app, 'codexia') && denied('intruder', secrets.app, 'tofu_state'),
     'a role without an explicit grant reaches neither database after the REVOKE from PUBLIC',
   );
-  check(
-    'pg.wrong-password-rejected',
-    /password authentication failed/.test(psql(stateRole, 'wrong', 'tofu_state', 'select 1').out),
-    'bad SCRAM password refused',
-  );
+  check('pg.wrong-password-rejected', psql(stateRole, 'wrong', 'tofu_state', 'select 1').code === 2, 'bad SCRAM password refused');
 
   // Positive control for the residue scan: a known plaintext marker in an unrelated database must be findable.
   admin('postgres', 'create database control');
@@ -730,7 +726,7 @@ async function main() {
     'a working directory without encryption configuration refuses the encrypted State',
   );
   observations.push(
-    'OpenTofu does not check the passphrase file owner or mode (0600 here, created by the Ansible helper): Bootstrap must verify the helper-created owner-only files before running tofu',
+    'OpenTofu does not check the passphrase file owner or mode (0600 here, created by the existing helper): Bootstrap must verify the helper-created owner-only files before running tofu',
   );
 
   // A-3 lock: host lock (flock -xn, as the deployment flow uses) first, then the State advisory lock.
@@ -1157,7 +1153,7 @@ async function main() {
   check(
     'state.reprovision-recreates-empty-state-db',
     reprovision.code === 0,
-    'the Ansible SQL recreates the dropped State database, role grant and schema; the State is empty',
+    'the canonical SQL recreates the dropped State database, role grant and schema; the State is empty',
   );
   const empty = tf(['plan', '-input=false', '-var', 'n=loss1']);
   check(

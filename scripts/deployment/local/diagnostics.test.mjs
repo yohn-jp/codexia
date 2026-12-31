@@ -79,16 +79,13 @@ test('an Ansible failure keeps the failing task and a redacted message instead o
       inventory: path.join(dir, 'inv.yml'),
       baseEnvironment: { PATH: process.env.PATH },
     });
-    await assert.rejects(
-      runner.run('bootstrap', { target: { repository: 'o/r', repositoryId: 1, ownerId: 2 }, extraVarsFile: path.join(dir, 'v.json') }),
-      error => {
-        assert.ok(error instanceof AnsibleFailure);
-        assert.equal(error.code, 'ANSIBLE_STAGE_FAILED');
-        assert.equal(error.task, 'Create user');
-        assert.match(error.message, /uid 1001 is taken/u);
-        return true;
-      },
-    );
+    await assert.rejects(runner.run('backup-dormant', { target: { repository: 'o/r', repositoryId: 1, ownerId: 2 } }), error => {
+      assert.ok(error instanceof AnsibleFailure);
+      assert.equal(error.code, 'ANSIBLE_STAGE_FAILED');
+      assert.equal(error.task, 'Create user');
+      assert.equal(error.diagnostic.exitCode, 2);
+      return true;
+    });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -1,0 +1,657 @@
+// PostgreSQL, OpenTofu State and the closed API gate are converged from their canonical Quadlet, SQL and systemd
+// assets. This program is deliberately an operation, not a second resource or migration manager.
+import { chmod, mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { account, check, HostFailure, hostDirectory, installNewFile, run, statOf, step, userEnvironment } from './common.mjs';
+import { verifyConnector } from './configure.mjs';
+import { databaseImage } from './db-container.mjs';
+import { convergeStateBackend } from './state-backend.mjs';
+
+const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const postgresRoot = path.join(repositoryRoot, 'deploy/postgres');
+const quadletNames = ['codexia.network', 'codexia-data.network', 'codexia-postgres.volume', 'codexia-data.volume', 'codexia-db.container'];
+const gateNames = ['codexia-api.socket', 'codexia-api-gate.service'];
+const socketHome = '.local/share/codexia-backup-postgres';
+const hba = 'local all all scram-sha-256\nhost all all all scram-sha-256\n';
+const databaseSecretNames = ['codexia-postgres-admin-password', 'codexia-postgres-app-password'];
+
+async function canonicalFile({ source, destination, owner, group, mode, create = true }) {
+  const bytes = await readFile(source);
+  const info = await statOf(destination);
+  if (info) {
+    check(info.isFile() && !info.isSymbolicLink(), 'A canonical base runtime file is not a regular file');
+    check(
+      info.uid === owner && info.gid === group && (info.mode & 0o777) === mode,
+      'A canonical base runtime file has unexpected ownership or permissions',
+    );
+    check(bytes.equals(await readFile(destination)), 'An existing canonical base runtime file has drifted');
+    return false;
+  }
+  check(create, 'A required canonical base runtime file is missing');
+  await installNewFile(destination, bytes, mode, owner, group);
+  return true;
+}
+
+async function inspectDatabaseSecrets(service) {
+  const result = await userRun(service, '/usr/bin/podman', ['secret', 'inspect', '--showsecret', ...databaseSecretNames]);
+  let secrets;
+  try {
+    secrets = JSON.parse(result.stdout);
+  } catch {
+    throw new HostFailure('The PostgreSQL administrator or application secret is unavailable');
+  }
+  check(
+    Array.isArray(secrets) &&
+      secrets.length === databaseSecretNames.length &&
+      // Podman assigns its own secret ID format; require only distinct non-empty native identities.
+      secrets.every(secret => typeof secret.ID === 'string' && secret.ID.trim().length > 0) &&
+      new Set(secrets.map(secret => secret.ID)).size === secrets.length &&
+      databaseSecretNames.every(name => secrets.filter(secret => secret.Spec?.Name === name).length === 1),
+    'The PostgreSQL administrator or application secret is unavailable',
+  );
+  const adminPassword = secrets.find(secret => secret.Spec.Name === databaseSecretNames[0])?.SecretData?.trim();
+  const appPassword = secrets.find(secret => secret.Spec.Name === databaseSecretNames[1])?.SecretData?.trim();
+  check(
+    /^[a-fA-F0-9]{64}$/u.test(adminPassword ?? '') && /^[a-fA-F0-9]{64}$/u.test(appPassword ?? '') && adminPassword !== appPassword,
+    'The PostgreSQL credentials are malformed or duplicated',
+  );
+  return { adminPassword, appPassword };
+}
+
+export function serviceInvocation(service, executable, args, envOverrides = {}) {
+  const env = { ...userEnvironment(service), ...envOverrides };
+  const allowed = new Set([
+    ...Object.keys(userEnvironment(service)),
+    'CODEXIA_DB_IMAGE',
+    'CODEXIA_HOST_LOCK_HOLDER_PID',
+    'CODEXIA_HOST_LOCK_VERIFIER',
+    'CODEXIA_IMAGE_REPOSITORY',
+    'CODEXIA_TARGET_OWNER_ID',
+    'CODEXIA_TARGET_REPOSITORY',
+    'CODEXIA_TARGET_REPOSITORY_ID',
+    'LC_ALL',
+    'PGPASSWORD',
+    'PG_APP_PASSWORD',
+    'PGPASSFILE',
+    'PG_STATE_PASSWORD',
+  ]);
+  check(
+    Object.entries(env).every(([key, value]) => allowed.has(key) && typeof value === 'string'),
+    'A rootless service environment key is not approved',
+  );
+  const preserve = Object.keys(env)
+    .filter(key => key !== 'HOME')
+    .join(',');
+  return {
+    file: '/usr/bin/sudo',
+    args: ['-n', '-H', `--preserve-env=${preserve}`, '-u', service.name, '--', executable, ...args],
+    env,
+  };
+}
+
+async function userRun(service, executable, args, options = {}) {
+  const { env: envOverrides, ...runOptions } = options;
+  const invocation = serviceInvocation(service, executable, args, envOverrides);
+  return run(invocation.file, invocation.args, { ...runOptions, env: invocation.env });
+}
+
+async function verifyDatabaseContainer(service, databaseImage) {
+  try {
+    await userRun(service, process.execPath, ['--input-type=module', '-'], {
+      input: await readFile(path.join(repositoryRoot, 'scripts/deployment/host/db-container.mjs'), 'utf8'),
+      env: { ...userEnvironment(service), CODEXIA_DB_IMAGE: databaseImage },
+    });
+  } catch {
+    throw new HostFailure('Database container has unexpected PGDATA, storage, network, port, or current secret identity configuration');
+  }
+}
+
+async function observeDatabaseUnits(service, request) {
+  const podman = (args, allow = [0]) => userRun(service, '/usr/bin/podman', args, { allow });
+  const history = await podman(['volume', 'exists', 'codexia-history'], [0, 1]);
+  check(history.code === 1, 'A retained codexia-history volume is unproven old data; no volume, database or service will be changed');
+  const networkNames = ['codexia', 'codexia-data'];
+  const volumeNames = ['codexia-postgres', 'codexia-data'];
+  const networks = await Promise.all(networkNames.map(name => podman(['network', 'exists', name], [0, 1])));
+  for (let i = 0; i < networks.length; i += 1) {
+    if (networks[i].code === 0) {
+      const inspected = await podman(['network', 'inspect', '--format', '{{.Name}}|{{.Driver}}|{{.Internal}}', networkNames[i]]);
+      check(inspected.stdout === `${networkNames[i]}|bridge|${i === 0 ? 'false' : 'true'}`, 'An existing Codexia network has drifted');
+    }
+  }
+  const volumes = await Promise.all(volumeNames.map(name => podman(['volume', 'exists', name], [0, 1])));
+  let layout = null;
+  for (let i = 0; i < volumes.length; i += 1) {
+    if (volumes[i].code === 0) {
+      const inspected = await podman(['volume', 'inspect', '--format', '{{.Name}}|{{.Mountpoint}}', volumeNames[i]]);
+      const [name, mountpoint] = inspected.stdout.split('|');
+      check(name === volumeNames[i] && path.isAbsolute(mountpoint), 'An existing Codexia volume identity is invalid');
+      if (i === 0) {
+        const volumeCheck = await run('/usr/bin/python3', ['-I', path.join(postgresRoot, 'check-volume.py'), mountpoint]);
+        layout = JSON.parse(volumeCheck.stdout);
+        check(['empty', 'ready'].includes(layout.state), 'Existing PostgreSQL volume data is not a canonical PostgreSQL 18 cluster');
+      }
+    }
+  }
+  const db = await podman(['container', 'exists', 'codexia-db'], [0, 1]);
+  const serviceState = await userRun(service, '/usr/bin/systemctl', ['--user', 'is-active', 'codexia-db.service'], { allow: [0, 3, 4] });
+  check(
+    (db.code === 0 && serviceState.code === 0) || (db.code === 1 && serviceState.code !== 0),
+    'The PostgreSQL container and generated systemd service disagree',
+  );
+  if (db.code === 0) {
+    check(layout?.state === 'ready', 'An existing PostgreSQL container has no canonical data directory');
+    await verifyDatabaseContainer(service, request.databaseImage);
+  }
+  const quadletDirectory = path.join(service.home, '.config/containers/systemd');
+  for (const name of quadletNames) {
+    const destination = path.join(quadletDirectory, name);
+    const info = await statOf(destination);
+    if (!info) continue;
+    await canonicalFile({
+      source: path.join(repositoryRoot, 'deploy/quadlet', name),
+      destination,
+      owner: service.uid,
+      group: service.gid,
+      mode: 0o600,
+      create: false,
+    });
+  }
+  check(
+    db.code !== 0 || (await statOf(path.join(quadletDirectory, 'codexia-db.container')))?.isFile(),
+    'The running PostgreSQL container has no canonical Quadlet source',
+  );
+  if (db.code === 1 && (volumes[0].code === 1 || layout?.state === 'empty'))
+    check(request.databaseInitializationApproved === true, 'Explicit approval is required before PostgreSQL initializes a volume');
+  return [
+    ...networkNames.flatMap((name, i) => (networks[i].code === 1 ? [`${name}-network.service`] : [])),
+    ...volumeNames.flatMap((name, i) => (volumes[i].code === 1 ? [`${name}-volume.service`] : [])),
+    ...(db.code === 1 ? ['codexia-db.service'] : []),
+  ];
+}
+
+function parseProperties(output) {
+  return Object.fromEntries(
+    output
+      .split('\n')
+      .filter(Boolean)
+      .map(line => {
+        const split = line.indexOf('=');
+        return split < 0 ? [line, ''] : [line.slice(0, split), line.slice(split + 1)];
+      }),
+  );
+}
+
+async function ensureOriginDirectory(service) {
+  const mapping = await userRun(service, '/usr/bin/podman', ['unshare', 'cat', '/proc/self/uid_map']);
+  const ranges = mapping.stdout
+    .split('\n')
+    .filter(Boolean)
+    .map(line => {
+      const values = line.trim().split(/\s+/u).map(Number);
+      return values.length === 3 && values.every(Number.isSafeInteger) ? values : null;
+    })
+    .filter(Boolean);
+  const nodeRanges = ranges.filter(([inside, , count]) => inside <= 1000 && inside + count > 1000);
+  check(nodeRanges.length === 1, 'The API origin socket UID mapping is ambiguous');
+  const [inside, outside] = nodeRanges[0];
+  const nodeUid = outside + 1000 - inside;
+  const subuid = await readFile('/etc/subuid', 'utf8');
+  const allowed = subuid
+    .split('\n')
+    .filter(Boolean)
+    .some(line => {
+      const [owner, startText, countText] = line.split(':');
+      const start = Number(startText);
+      const count = Number(countText);
+      return (
+        (owner === service.name || owner === String(service.uid)) &&
+        Number.isSafeInteger(start) &&
+        Number.isSafeInteger(count) &&
+        nodeUid >= start &&
+        nodeUid < start + count
+      );
+    });
+  check(allowed && nodeUid >= 65_536 && nodeUid !== service.uid, 'The API must use a distinct subordinate UID');
+
+  const origin = '/var/lib/codexia-origin';
+  let info = await statOf(origin);
+  if (!info) {
+    await mkdir(origin, { mode: 0o700 });
+    info = await statOf(origin);
+  }
+  check(
+    info?.isDirectory() && !info.isSymbolicLink() && info.uid === 0 && (info.mode & 0o007) === 0,
+    'The API origin socket directory is unsafe',
+  );
+  const group = await run('/usr/bin/getent', ['group', 'codexia-origin']);
+  const fields = group.stdout.split(':');
+  check(fields.length === 4 && fields[0] === 'codexia-origin' && /^[1-9][0-9]*$/u.test(fields[2]), 'The API origin group is unavailable');
+  const groupId = Number(fields[2]);
+  const expected = new Set([
+    'user::rwx',
+    `user:${nodeUid}:rwx`,
+    `user:${service.uid}:r-x`,
+    'group::---',
+    `group:${groupId}:--x`,
+    'mask::rwx',
+    'other::---',
+    'default:user::rw-',
+    `default:user:${service.uid}:rw-`,
+    'default:group::---',
+    `default:group:${groupId}:rw-`,
+    'default:mask::rw-',
+    'default:other::---',
+  ]);
+  const current = await run('/usr/bin/getfacl', ['-cpn', origin]);
+  const actual = new Set(current.stdout.split('\n').filter(Boolean));
+  if (actual.size === expected.size && [...expected].every(line => actual.has(line))) return false;
+  const acl = `u::rwx,u:${nodeUid}:rwx,u:${service.uid}:r-x,g::---,g:codexia-origin:--x,o::---,d:u::rw-,d:u:${service.uid}:rw-,d:g::---,d:g:codexia-origin:rw-,d:o::---`;
+  await run('/usr/bin/setfacl', ['--set', acl, origin]);
+  const verified = new Set((await run('/usr/bin/getfacl', ['-cpn', origin])).stdout.split('\n').filter(Boolean));
+  check(
+    verified.size === expected.size && [...expected].every(line => verified.has(line)),
+    'The API origin socket permissions are not canonical',
+  );
+  return true;
+}
+
+async function gateSetup(service) {
+  step('validate the management connector and publication gate');
+  const socketProxy = await statOf('/usr/lib/systemd/systemd-socket-proxyd');
+  check(socketProxy?.isFile() && (socketProxy.mode & 0o111) !== 0, 'The system socket proxy is unavailable');
+  const api = await userRun(service, '/usr/bin/podman', ['container', 'exists', 'codexia-api'], { allow: [0, 1] });
+  const apiUnit = await userRun(
+    service,
+    '/usr/bin/systemctl',
+    ['--user', 'show', '--property=LoadState,ActiveState', 'codexia-api.service'],
+    { allow: [0, 4] },
+  );
+  const apiProperties = parseProperties(apiUnit.stdout);
+  const active = apiProperties.ActiveState === 'active';
+  check((api.code === 0) === active, 'The existing API container and systemd unit disagree');
+
+  const unitDirectory = '/usr/local/lib/systemd/system';
+  const helperPath = '/usr/local/sbin/codexia-api-gate';
+  const assets = [
+    ...gateNames.map(name => ({
+      source: path.join(repositoryRoot, 'deploy/systemd', name),
+      destination: path.join(unitDirectory, name),
+      mode: 0o644,
+    })),
+    { source: path.join(repositoryRoot, 'deploy/systemd/codexia-api-gate'), destination: helperPath, mode: 0o755 },
+  ].map(asset => ({ ...asset, owner: 0, group: 0 }));
+  const sudoersPath = '/etc/sudoers.d/codexia-api-gate';
+  const sudoersText = `${service.name} ALL=(root) NOPASSWD: /usr/local/sbin/codexia-api-gate open, /usr/local/sbin/codexia-api-gate close, /usr/local/sbin/codexia-api-gate status\n`;
+  const sudoersInfo = await statOf(sudoersPath);
+  for (const asset of assets) {
+    const existing = await statOf(asset.destination);
+    if (api.code === 0) check(existing, 'An existing API requires its canonical publication gate');
+    if (existing) await canonicalFile({ ...asset, create: false });
+  }
+  if (api.code === 0) check(sudoersInfo, 'An existing API requires its canonical publication gate');
+  if (sudoersInfo)
+    check(
+      sudoersInfo.isFile() &&
+        sudoersInfo.uid === 0 &&
+        sudoersInfo.gid === 0 &&
+        (sudoersInfo.mode & 0o777) === 0o440 &&
+        (await readFile(sudoersPath, 'utf8')) === sudoersText,
+      'The API gate sudoers policy is unsafe or drifted',
+    );
+  if (api.code === 0) {
+    const existingGate = await run(helperPath, ['status'], { allow: [0, 1] });
+    check(
+      existingGate.code === 0 && ['open', 'closed'].includes(existingGate.stdout),
+      'The existing API requires a canonical publication gate',
+    );
+  } else {
+    const stateDirectory = path.join(service.home, '.local/state/codexia-deploy');
+    for (const name of [
+      'deploy-transaction.json',
+      'deploy-transaction.json.tmp',
+      'deployed-release.json',
+      'deployed-release.json.tmp',
+      'rollback-api.container',
+      'rollback-release.json',
+      'cutover-transaction.json',
+      'backup-transaction',
+      'owner-setup.intent',
+    ])
+      check(
+        !(await statOf(path.join(stateDirectory, name))),
+        'Recorded deployment state requires its existing recovery path before API gate convergence',
+      );
+    check(
+      apiProperties.ActiveState === 'inactive' && ['loaded', 'masked', 'not-found'].includes(apiProperties.LoadState),
+      'The absent API unit state is ambiguous',
+    );
+  }
+
+  let changed = false;
+  for (const name of ['codexia-ingress', 'codexia-origin']) {
+    const result = await run('/usr/bin/getent', ['group', name], { allow: [0, 2] });
+    if (result.code === 2) {
+      await run('/usr/sbin/groupadd', ['--system', name]);
+      changed = true;
+    } else {
+      const fields = result.stdout.split(':');
+      check(fields.length === 4 && fields[0] === name && fields[3] === '', 'The publication service group is not reserved');
+      const users = await run('/usr/bin/getent', ['passwd']);
+      check(
+        !users.stdout.split('\n').some(line => line.split(':')[3] === fields[2]),
+        'The publication service group has an unrelated primary member',
+      );
+    }
+  }
+  changed = (await ensureOriginDirectory(service)) || changed;
+
+  await hostDirectory('/usr/local/lib', { uid: 0, gid: 0, mode: 0o755 });
+  await hostDirectory('/usr/local/lib/systemd', { uid: 0, gid: 0, mode: 0o755, create: true });
+  await hostDirectory(unitDirectory, { uid: 0, gid: 0, mode: 0o755, create: true });
+  let unitsChanged = false;
+  for (const asset of assets) unitsChanged = (await canonicalFile(asset)) || unitsChanged;
+  if (!sudoersInfo) {
+    await installNewFile(sudoersPath, sudoersText, 0o440, 0, 0, candidate => run('/usr/sbin/visudo', ['-cf', candidate]));
+    changed = true;
+  }
+  if (unitsChanged) await run('/usr/bin/systemctl', ['daemon-reload']);
+  const gateStatus = await run('/usr/local/sbin/codexia-api-gate', ['status'], { allow: [0, 1] });
+  if (api.code === 0) {
+    check(
+      gateStatus.code === 0 && ['open', 'closed'].includes(gateStatus.stdout),
+      'The existing API requires a canonical publication gate',
+    );
+  } else {
+    const lockPath = path.join(service.home, '.local/state/codexia-deploy/host.lock');
+    const lock = await statOf(lockPath);
+    check(
+      lock?.isFile() && !lock.isSymbolicLink() && lock.uid === service.uid && (lock.mode & 0o777) === 0o600,
+      'A fresh publication gate requires the canonical host lock',
+    );
+    if (gateStatus.code !== 0 || gateStatus.stdout !== 'closed') {
+      const socketState = await run('/usr/bin/systemctl', ['show', '--property=ActiveState,UnitFileState', 'codexia-api.socket']);
+      const proxyState = await run('/usr/bin/systemctl', ['show', '--property=ActiveState,UnitFileState', 'codexia-api-gate.service']);
+      const socket = parseProperties(socketState.stdout);
+      const proxy = parseProperties(proxyState.stdout);
+      check(
+        ['inactive', 'active'].includes(socket.ActiveState) && ['disabled', 'masked'].includes(socket.UnitFileState),
+        'The API socket state is ambiguous',
+      );
+      check(
+        ['inactive', 'active'].includes(proxy.ActiveState) && ['static', 'masked'].includes(proxy.UnitFileState),
+        'The API gate service state is ambiguous',
+      );
+      const result = await run('/usr/local/sbin/codexia-api-gate', ['close']);
+      check(result.code === 0, 'The API publication gate could not be closed');
+      const confirmed = await run(helperPath, ['status']);
+      check(confirmed.stdout === 'closed', 'The API publication gate is not closed');
+      changed = true;
+    }
+  }
+  return changed || unitsChanged;
+}
+
+async function databaseRuntime(service, request, { adminPassword, appPassword }, missingUnits) {
+  step('verify PostgreSQL and the canonical Quadlets');
+  const podman = (args, allow = [0]) => userRun(service, '/usr/bin/podman', args, { allow });
+  const quadletDirectory = path.join(service.home, '.config/containers/systemd');
+  // The account's existing configuration directories are kept as they are; the Quadlet directory is always private.
+  for (const configured of [path.join(service.home, '.config'), path.join(service.home, '.config/containers'), quadletDirectory])
+    await hostDirectory(configured, { uid: service.uid, gid: service.gid, create: true });
+  await chmod(quadletDirectory, 0o700);
+  const initParent = '/etc/codexia';
+  await hostDirectory(initParent, { uid: 0, gid: 0, mode: 0o755, create: true });
+  const initDirectory = '/etc/codexia/postgres';
+  await hostDirectory(initDirectory, { uid: service.uid, gid: 0, mode: 0o750, create: true });
+  await canonicalFile({
+    source: path.join(repositoryRoot, 'deploy/postgres/010-create-app-role.sh'),
+    destination: path.join(initDirectory, '010-create-app-role.sh'),
+    owner: service.uid,
+    group: 0,
+    mode: 0o555,
+  });
+  const socketRoot = path.join(service.home, socketHome);
+  await hostDirectory(socketRoot, { uid: service.uid, gid: service.gid, mode: 0o700, create: true });
+  const socketDirectory = path.join(socketRoot, 'socket');
+  const socketExists = await hostDirectory(socketDirectory, { mode: 0o755 });
+  if (!socketExists) {
+    await hostDirectory(socketDirectory, { uid: service.uid, gid: service.gid, mode: 0o755, create: true });
+    await userRun(service, '/usr/bin/podman', ['unshare', 'chown', '999:999', socketDirectory]);
+  }
+  const mappedSocket = await userRun(service, '/usr/bin/podman', ['unshare', 'stat', '-c', '%u:%g:%a', socketDirectory]);
+  check(mappedSocket.stdout === '999:999:755', 'The PostgreSQL host socket UID mapping is invalid');
+  const hbaPath = path.join(socketRoot, 'pg_hba.conf');
+  const hbaInfo = await statOf(hbaPath);
+  if (!hbaInfo) {
+    await installNewFile(hbaPath, hba, 0o644, service.uid, service.gid);
+  } else {
+    check(
+      hbaInfo.isFile() &&
+        !hbaInfo.isSymbolicLink() &&
+        hbaInfo.uid === service.uid &&
+        (hbaInfo.mode & 0o777) === 0o644 &&
+        (await readFile(hbaPath, 'utf8')) === hba,
+      'The PostgreSQL SCRAM socket policy has drifted',
+    );
+  }
+  for (let i = 0; i < quadletNames.length; i += 1) {
+    const destination = path.join(quadletDirectory, quadletNames[i]);
+    await canonicalFile({
+      source: path.join(repositoryRoot, 'deploy/quadlet', quadletNames[i]),
+      destination,
+      owner: service.uid,
+      group: service.gid,
+      mode: 0o600,
+    });
+  }
+  // Resource creation and ordering remain owned by Quadlet and systemd.
+  step('load PostgreSQL Quadlets and start missing resources');
+  await userRun(service, '/usr/bin/systemctl', ['--user', 'daemon-reload']);
+  if (missingUnits.length) await userRun(service, '/usr/bin/systemctl', ['--user', 'start', ...missingUnits]);
+  step('wait for PostgreSQL readiness');
+  let postgresReady = false;
+  const deadline = Date.now() + 120_000;
+  while (!postgresReady && Date.now() < deadline) {
+    const ready = await userRun(
+      service,
+      '/usr/bin/podman',
+      ['exec', 'codexia-db', 'pg_isready', '-h', '127.0.0.1', '-U', 'codexia_admin', '-d', 'codexia'],
+      { allow: [0, 1, 2] },
+    );
+    postgresReady = ready.code === 0;
+    if (!postgresReady) await delay(500);
+  }
+  check(postgresReady, 'The PostgreSQL service did not become ready before the startup deadline');
+  step('verify the PostgreSQL container and data layout');
+  await verifyDatabaseContainer(service, request.databaseImage);
+  const currentVolume = JSON.parse((await podman(['volume', 'inspect', 'codexia-postgres'])).stdout)[0];
+  const afterStartLayout = JSON.parse(
+    (await run('/usr/bin/python3', ['-I', path.join(postgresRoot, 'check-volume.py'), currentVolume.Mountpoint])).stdout,
+  );
+  check(
+    afterStartLayout.state === 'ready' && afterStartLayout.version === '18',
+    'Existing PostgreSQL volume data is not a canonical PostgreSQL 18 cluster',
+  );
+  const sql = `SELECT current_user || ':' || (SELECT rolsuper FROM pg_roles WHERE rolname=current_user)::text`;
+  step('verify PostgreSQL administrator socket login');
+  const adminLogin = await userRun(
+    service,
+    '/usr/bin/psql',
+    ['-X', '-qAtw', '-h', path.join(socketRoot, 'socket'), '-U', 'codexia_admin', '-d', 'postgres', '-c', sql],
+    {
+      env: { ...userEnvironment(service), PGPASSWORD: adminPassword },
+    },
+  );
+  check(adminLogin.stdout === 'codexia_admin:true', 'The PostgreSQL administrator login is not canonical');
+  step('verify the application role state');
+  const appCatalog = await userRun(
+    service,
+    '/usr/bin/psql',
+    [
+      '-X',
+      '-qAtw',
+      '-h',
+      path.join(socketRoot, 'socket'),
+      '-U',
+      'codexia_admin',
+      '-d',
+      'codexia',
+      '-c',
+      "SELECT (EXISTS (SELECT FROM pg_roles WHERE rolname='codexia'))::text || '|' || COALESCE((SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'), '') || '|' || (SELECT count(*) FROM (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_toast' AND c.relkind IN ('r','p','v','m','S','f') UNION ALL SELECT p.oid FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_toast' UNION ALL SELECT t.oid FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_toast' AND t.typelem=0) AS application_objects)::text",
+    ],
+    {
+      env: { ...userEnvironment(service), PGPASSWORD: adminPassword },
+    },
+  );
+  const [rolePresent, databaseOwner, objectCount] = appCatalog.stdout.split('|');
+  if (rolePresent === 'false') {
+    check(
+      request.databaseInitializationApproved === true && databaseOwner === 'codexia_admin' && objectCount === '0',
+      'Missing application role is recoverable only for an explicitly approved empty PostgreSQL database',
+    );
+    await userRun(
+      service,
+      '/usr/bin/psql',
+      ['-X', '-qAtw', '-v', 'ON_ERROR_STOP=1', '-h', path.join(socketRoot, 'socket'), '-U', 'codexia_admin', '-d', 'postgres'],
+      {
+        input: await readFile(path.join(postgresRoot, 'recover-app-role.sql'), 'utf8'),
+        env: { ...userEnvironment(service), PGPASSWORD: adminPassword, PG_APP_PASSWORD: appPassword },
+      },
+    );
+  } else {
+    check(rolePresent === 'true', 'The application database role state is unknown');
+  }
+  step('verify PostgreSQL application socket login');
+  const appLogin = await userRun(
+    service,
+    '/usr/bin/psql',
+    ['-X', '-qAtw', '-h', path.join(socketRoot, 'socket'), '-U', 'codexia', '-d', 'codexia', '-c', 'SELECT current_user'],
+    {
+      env: { ...userEnvironment(service), PGPASSWORD: appPassword },
+    },
+  );
+  check(appLogin.stdout === 'codexia', 'The application PostgreSQL login could not be verified');
+  try {
+    await userRun(
+      service,
+      '/usr/bin/psql',
+      ['-X', '-qAtw', '-v', 'ON_ERROR_STOP=1', '-h', socketDirectory, '-U', 'codexia_admin', '-d', 'codexia'],
+      {
+        input: await readFile(path.join(postgresRoot, 'verify-roles.sql'), 'utf8'),
+        env: { ...userEnvironment(service), PGPASSWORD: adminPassword },
+      },
+    );
+  } catch {
+    throw new HostFailure('The PostgreSQL administrator and application role contract failed');
+  }
+  return { socket: socketDirectory };
+}
+
+/**
+ * The fixed service identity. Only the disposable runners differ: base-integration substitutes its own rootless account,
+ * and push-app-lifecycle creates `codexia` with a fixture UID instead of the product contract's.
+ */
+async function serviceAccount() {
+  const marker = process.env.CODEXIA_DISPOSABLE_HOST;
+  const disposable = marker === 'base-integration' || marker === 'push-app-lifecycle';
+  const name = marker === 'base-integration' ? 'codexia-phase-b-test' : 'codexia';
+  const service = await account(name);
+  check(service, 'The rootless service account is absent');
+  const contract = JSON.parse(await readFile(path.join(repositoryRoot, 'deploy/product-contract.json'), 'utf8'));
+  check(
+    service.home === `/home/${name}` && (disposable || (service.uid === contract.serviceUid && service.gid === contract.serviceGid)),
+    'The rootless service account differs from the product contract',
+  );
+  return service;
+}
+
+export async function convergeBaseRuntime(request) {
+  check(process.getuid?.() === 0, 'Base runtime convergence requires the existing approved R4 privilege lease');
+  check(
+    request && typeof request === 'object' && request.baseRuntimeApproved === true,
+    'Base runtime convergence requires the existing approved bootstrap operation',
+  );
+  check(typeof request.databaseInitializationApproved === 'boolean', 'The database initialization approval is missing');
+  check(typeof request.connectorDeferred === 'boolean', 'The management Tunnel verification decision is missing');
+  check(
+    Number.isSafeInteger(request.hostLockHolderPid) && request.hostLockHolderPid > 1,
+    'Base runtime convergence requires the existing deployment host lock',
+  );
+  const hasDatabaseRecovery = request.expectedAbsentDatabase !== null && request.expectedAbsentDatabase !== undefined;
+  if (hasDatabaseRecovery) {
+    check(
+      request.databaseInitializationApproved === true && request.authRuntimeApproved === true && request.ownerSetupInstallIntent === true,
+      'Missing application database recovery requires the existing approved R4 installation plan',
+    );
+    check(
+      /^(?:absent|[1-9][0-9]{0,19})$/u.test(String(request.expectedAbsentDatabase)),
+      'The approved PostgreSQL cluster identity is invalid',
+    );
+    check(
+      request.target &&
+        /^[A-Za-z0-9-]+\/codexia$/u.test(request.target.repository ?? '') &&
+        /^[1-9][0-9]*$/u.test(String(request.target.repositoryId)) &&
+        /^[1-9][0-9]*$/u.test(String(request.target.ownerId)),
+      'The approved repository identity is missing',
+    );
+  }
+  const service = await serviceAccount();
+  check(
+    !(await statOf(path.join(service.home, '.local/state/codexia-deploy/cutover-transaction.json'))),
+    'Retired deployment journal requires explicit operator recovery before ordinary convergence',
+  );
+  const image = databaseImage(await readFile(path.join(repositoryRoot, 'deploy/quadlet/codexia-db.container'), 'utf8'));
+  request = { ...request, databaseImage: image };
+  const lockPath = path.join(service.home, '.local/state/codexia-deploy/host.lock');
+  await run('/usr/bin/python3', [
+    '-I',
+    path.join(repositoryRoot, 'deploy/ansible/host-lock-held.py'),
+    lockPath,
+    String(request.hostLockHolderPid),
+  ]);
+  step('inspect existing PostgreSQL resources without changing them');
+  const secrets = await inspectDatabaseSecrets(service);
+  let missingUnits = await observeDatabaseUnits(service, request);
+  if (!request.connectorDeferred) await verifyConnector();
+  const gateChanged = await gateSetup(service);
+  if (hasDatabaseRecovery) {
+    await userRun(
+      service,
+      '/usr/bin/python3',
+      ['-I', path.join(postgresRoot, 'reset-absent-app-database.py'), String(request.expectedAbsentDatabase)],
+      {
+        env: {
+          ...userEnvironment(service),
+          CODEXIA_TARGET_REPOSITORY: request.target.repository,
+          CODEXIA_TARGET_REPOSITORY_ID: String(request.target.repositoryId),
+          CODEXIA_TARGET_OWNER_ID: String(request.target.ownerId),
+          CODEXIA_IMAGE_REPOSITORY: `ghcr.io/${request.target.repository.split('/')[0].toLowerCase()}/codexia-backend`,
+          CODEXIA_HOST_LOCK_HOLDER_PID: String(request.hostLockHolderPid),
+          CODEXIA_HOST_LOCK_VERIFIER: path.join(repositoryRoot, 'deploy/ansible/host-lock-held.py'),
+        },
+      },
+    );
+  }
+  // Only carry the observation across a no-op. A gate change or explicit database recovery invalidates it.
+  if (gateChanged || hasDatabaseRecovery) missingUnits = await observeDatabaseUnits(service, request);
+  const database = await databaseRuntime(service, request, secrets, missingUnits);
+  const stateBackend = await convergeStateBackend(
+    { home: service.home, uid: service.uid, gid: service.gid, socket: database.socket, ...secrets },
+    {
+      userRun: (executable, args, { env, ...options }) => userRun(service, executable, args, { ...options, ...(env && { env }) }),
+    },
+  );
+  const gate = await run('/usr/local/sbin/codexia-api-gate', ['status'], { allow: [0, 1] });
+  check(gate.code === 0 && ['open', 'closed'].includes(gate.stdout), 'The existing API requires a canonical publication gate');
+  if (hasDatabaseRecovery) check(gate.stdout === 'closed', 'The API publication gate is not closed');
+  return {
+    outcome: 'BASE_RUNTIME_VERIFIED',
+    state: 'ready',
+    gate: gate.stdout,
+    postgres: 'ready',
+    stateBackendChanged: stateBackend.changed,
+  };
+}

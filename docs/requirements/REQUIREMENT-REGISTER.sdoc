@@ -418,7 +418,7 @@ UID: REQ-AUTH-004
 TITLE: Passkeyを優先する一度限りの所有者登録
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [API認証・認可](../architecture/API-AUTHN-AUTHZ.sdoc)、[初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: /console/setup、setup-only Fastify、codexia_auth.owner_setup、Ansible の protected owner-setup operation
+IMPLEMENTATION_IDENTIFIERS: /console/setup、setup-only Fastify、codexia_auth.owner_setup、既存 owner-setup.sh helper、scripts/deployment/host/owner-setup.mjs
 VERIFICATION_IDENTIFIERS: tests/e2e/passkey-bootstrap.acceptance.spec.ts, packages/api/test/passkey-bootstrap.acceptance.test.ts
 STATEMENT: Passkey-firstの初回owner登録は一回限りsetup資格、owner不在、認証ceremonyを満たす
 RELATIONS:
@@ -435,15 +435,17 @@ RELATIONS:
 - TYPE: File
   PATH: packages/api/test/passkey-bootstrap.acceptance.test.ts
 - TYPE: File
-  PATH: deploy/ansible/owner-setup.yml
+  PATH: deploy/ansible/owner-setup.sh
+- TYPE: File
+  PATH: scripts/deployment/host/owner-setup.mjs
 
 [OBLIGATION]
 MID: 3b0c65af649c6eb349022e21fbe542a6
 UID: OBL-REQ-AUTH-004-O01
 TITLE: REQ-AUTH-004の成立を検証ケースで確認
 DESIGN_REFERENCE: [API認証・認可](../architecture/API-AUTHN-AUTHZ.sdoc)、[初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: app/src/console/ConsoleSetup.tsx; packages/api/src/owner-setup.ts; deploy/ansible/owner-setup.yml
-SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/prepare-owner-activation.yml; routeId=GET /api/auth/codexia/setup/status; routeId=POST /api/auth/codexia/setup/authorize
+IMPLEMENTATION_IDENTIFIERS: app/src/console/ConsoleSetup.tsx; packages/api/src/owner-setup.ts; deploy/ansible/owner-setup.sh; scripts/deployment/host/owner-setup.mjs
+SURFACE_IDENTIFIERS: routeId=GET /api/auth/codexia/setup/status; routeId=POST /api/auth/codexia/setup/authorize
 TEST_IDS: TEST-AUTH-004-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-AUTH-004, 親要求] の成立を確認する。
@@ -456,9 +458,9 @@ RELATIONS:
 - TYPE: File
   PATH: packages/api/src/owner-setup.ts
 - TYPE: File
-  PATH: deploy/ansible/owner-setup.yml
+  PATH: deploy/ansible/owner-setup.sh
 - TYPE: File
-  PATH: deploy/ansible/prepare-owner-activation.yml
+  PATH: scripts/deployment/host/owner-setup.mjs
 
 [REQUIREMENT]
 MID: 962171018b777bef7028ea6af006f662
@@ -1226,7 +1228,7 @@ UID: REQ-OPS-001
 TITLE: 初回セットアップと所有者登録の段階化
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; auth-runtime.yml
+IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; scripts/deployment/engine/ports.mjs; scripts/deployment/host/auth-runtime.mjs; scripts/deployment/host/secrets.mjs; scripts/deployment/host/state-backend.mjs
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う。R4〜R6は専用VMローカルのみ。
 RELATIONS:
 - TYPE: File
@@ -1239,8 +1241,8 @@ MID: b1a5dc144cb722c750aeea9c4cb2f85f
 UID: OBL-REQ-OPS-001-O01
 TITLE: REQ-OPS-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml
-SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/auth-runtime.yml; ansibleSource=deploy/ansible/base-runtime.yml; ansibleSource=deploy/ansible/base-secrets.yml; ansibleSource=deploy/ansible/deploy-ssh-key.yml; ansibleSource=deploy/ansible/host-validate.yml; ansibleSource=deploy/ansible/host.yml; ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/managed-bootstrap-secrets.yml; ansibleSource=deploy/ansible/owner-setup.yml; ansibleSource=deploy/ansible/recreate-missing-app-database.yml; ansibleSource=deploy/ansible/site.yml; ansibleSource=deploy/ansible/prepare-api-gate.yml
+IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; scripts/deployment/local/bootstrap.mjs; scripts/deployment/engine/host-program.mjs; scripts/deployment/host/main.mjs; scripts/deployment/host/base-runtime.mjs; scripts/deployment/host/db-container.mjs; scripts/deployment/host/secrets.mjs; scripts/deployment/host/auth-runtime.mjs; scripts/deployment/host/state-backend.mjs; deploy/ansible/host-lock-held.py; deploy/ansible/repository-vars.yml; deploy/product-contract.json; deploy/postgres/010-create-app-role.sh; deploy/postgres/provision-state-database.sql; deploy/postgres/state-backend-files.py; deploy/postgres/check-volume.py; deploy/postgres/reset-absent-app-database.py; deploy/postgres/verify-roles.sql; deploy/postgres/recover-app-role.sql; deploy/quadlet/codexia.network; deploy/quadlet/codexia-data.network; deploy/quadlet/codexia-postgres.volume; deploy/quadlet/codexia-data.volume; deploy/quadlet/codexia-db.container; deploy/systemd/codexia-api-gate; deploy/systemd/codexia-api.socket; deploy/systemd/codexia-api-gate.service; deploy/systemd/codexia-cloudflared.service; scripts/deployment/host/configure.mjs; deploy/connector.json; scripts/deployment/host/owner-setup.mjs; scripts/deployment/host/backup-release.mjs
+SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/site.yml
 TEST_IDS: TEST-OPS-001-001
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う
 RELATIONS:
@@ -1249,31 +1251,73 @@ RELATIONS:
 - TYPE: File
   PATH: deploy/ansible/site.yml
 - TYPE: File
-  PATH: deploy/ansible/auth-runtime.yml
+  PATH: scripts/deployment/host/configure.mjs
 - TYPE: File
-  PATH: deploy/ansible/base-runtime.yml
-- TYPE: File
-  PATH: deploy/ansible/base-secrets.yml
-- TYPE: File
-  PATH: deploy/ansible/deploy-ssh-key.yml
-- TYPE: File
-  PATH: deploy/ansible/host-validate.yml
-- TYPE: File
-  PATH: deploy/ansible/host.yml
+  PATH: deploy/connector.json
 - TYPE: File
   PATH: deploy/ansible/inventory.example.yml
 - TYPE: File
-  PATH: deploy/ansible/owner-setup.yml
+  PATH: scripts/deployment/engine/ports.mjs
 - TYPE: File
-  PATH: deploy/ansible/recreate-missing-app-database.yml
+  PATH: scripts/deployment/host/owner-setup.mjs
 - TYPE: File
-  PATH: deploy/ansible/prepare-api-gate.yml
+  PATH: scripts/deployment/host/backup-release.mjs
 - TYPE: File
-  PATH: deploy/ansible/managed-bootstrap-secrets.yml
+  PATH: scripts/deployment/host/auth-runtime.mjs
+- TYPE: File
+  PATH: scripts/deployment/host/secrets.mjs
+- TYPE: File
+  PATH: scripts/deployment/host/state-backend.mjs
 - TYPE: File
   PATH: scripts/deployment/host/observe.mjs
 - TYPE: File
   PATH: scripts/deployment/host/db-container.mjs
+- TYPE: File
+  PATH: deploy/ansible/host-lock-held.py
+- TYPE: File
+  PATH: deploy/ansible/repository-vars.yml
+- TYPE: File
+  PATH: deploy/product-contract.json
+- TYPE: File
+  PATH: scripts/deployment/host/base-runtime.mjs
+- TYPE: File
+  PATH: scripts/deployment/local/bootstrap.mjs
+- TYPE: File
+  PATH: scripts/deployment/engine/host-program.mjs
+- TYPE: File
+  PATH: scripts/deployment/host/main.mjs
+- TYPE: File
+  PATH: deploy/postgres/check-volume.py
+- TYPE: File
+  PATH: deploy/postgres/010-create-app-role.sh
+- TYPE: File
+  PATH: deploy/postgres/provision-state-database.sql
+- TYPE: File
+  PATH: deploy/postgres/recover-app-role.sql
+- TYPE: File
+  PATH: deploy/postgres/reset-absent-app-database.py
+- TYPE: File
+  PATH: deploy/postgres/state-backend-files.py
+- TYPE: File
+  PATH: deploy/postgres/verify-roles.sql
+- TYPE: File
+  PATH: deploy/quadlet/codexia.network
+- TYPE: File
+  PATH: deploy/quadlet/codexia-data.network
+- TYPE: File
+  PATH: deploy/quadlet/codexia-postgres.volume
+- TYPE: File
+  PATH: deploy/quadlet/codexia-data.volume
+- TYPE: File
+  PATH: deploy/quadlet/codexia-db.container
+- TYPE: File
+  PATH: deploy/systemd/codexia-api-gate
+- TYPE: File
+  PATH: deploy/systemd/codexia-api.socket
+- TYPE: File
+  PATH: deploy/systemd/codexia-api-gate.service
+- TYPE: File
+  PATH: deploy/systemd/codexia-cloudflared.service
 
 [OBLIGATION]
 MID: cb27b407c7973bbd49d24c26765176d7

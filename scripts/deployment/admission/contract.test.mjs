@@ -288,10 +288,10 @@ test('actual approval-window predicate accepts both boundaries and rejects inval
   assert.throws(() => approvedWindow({ notBeforeMs: 0, notAfterMs: 2000 }, 1500));
 });
 
-test('auth configuration is staged before launch, with canonical initialization', () => {
-  const authRuntime = parse(readFileSync(new URL('../../../deploy/ansible/auth-runtime.yml', import.meta.url), 'utf8'));
-  const initialize = authRuntime.findIndex(task => task['ansible.builtin.command']?.argv?.includes('initialize-application'));
-  const converge = authRuntime.findIndex(task => task['ansible.builtin.command']?.argv?.includes('converge'));
+test('Auth configuration is staged after canonical application initialization, with the runtime helper owning SQL', () => {
+  const authRuntime = readFileSync(new URL('../host/auth-runtime.mjs', import.meta.url), 'utf8');
+  const initialize = authRuntime.indexOf("runAuth('initialize-application'");
+  const converge = authRuntime.indexOf("runAuth('converge'");
   assert.ok(initialize >= 0 && converge > initialize, 'application schema initialization must precede Better Auth convergence');
   const quadlet = readFileSync(new URL('../../../deploy/quadlet/codexia-api.container', import.meta.url), 'utf8');
   assert.match(quadlet, /^Environment=CODEXIA_AUTH_MODE=better-auth$/mu);
@@ -499,6 +499,8 @@ esac
   assert.deepEqual(readFileSync(invocation, 'utf8').trim().split('\n'), [
     '-i',
     'inventory.yml',
-    'deploy/ansible/follow-backup-release.yml',
+    'deploy/ansible/site.yml',
+    '-e',
+    'codexia_stage=backup-dormant',
   ]);
 });

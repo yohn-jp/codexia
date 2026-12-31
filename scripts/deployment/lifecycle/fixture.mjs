@@ -129,7 +129,6 @@ const report = await createFixtureReport(ctx);
 const management = createManagementFixture(ctx);
 Object.freeze(
   Object.assign(ctx, {
-    runPlaybook: report.runPlaybook,
     setState: report.setState,
     appendObservation: report.appendObservation,
     now: report.now,

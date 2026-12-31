@@ -25,6 +25,8 @@ test('the approved exact plan alone authorises database initialization, with the
   assert.ok(!(result instanceof Error), result.message);
   assert.equal(result.codexia_database_initialization_approved, true);
   assert.equal(result.codexia_auth_bootstrap_image, image);
+  assert.deepEqual(result.codexia_bootstrap_stages, ['secrets', 'base']);
+  assert.equal(result.codexia_native_host_stage, true);
   assert.equal(result.codexia_auth_continuation_approved, undefined);
 });
 

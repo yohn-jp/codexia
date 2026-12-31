@@ -2,18 +2,31 @@
 // Fixed entry of the target programs: `main.mjs <operation>` with the JSON request on stdin, one JSON result line on stdout.
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { prepareAuthRuntime } from './auth-runtime.mjs';
 import { followBackupRelease } from './backup-release.mjs';
+import { convergeBaseRuntime } from './base-runtime.mjs';
 import { account, HostFailure, run } from './common.mjs';
+import { configureHost, installConnector, verifyConnector } from './configure.mjs';
 import { deployBackend } from './deploy.mjs';
 import { inspectHost, observeHost } from './observe.mjs';
+import { runOwnerSetup } from './owner-setup.mjs';
 import { planSchema } from './schema-plan.mjs';
+import { convergeBaseSecrets, convergeManagedSecrets } from './secrets.mjs';
 
 const operations = {
   inspect: () => inspectHost(),
   observe: observeHost,
   'schema-plan': planSchema,
   deploy: deployBackend,
+  'base-runtime': convergeBaseRuntime,
+  'base-secrets': convergeBaseSecrets,
+  'managed-secrets': convergeManagedSecrets,
+  'auth-runtime': prepareAuthRuntime,
+  'configure-host': configureHost,
+  connector: installConnector,
+  'verify-connector': verifyConnector,
   'backup-release': followBackupRelease,
+  owner: runOwnerSetup,
 };
 
 async function readStdin() {
@@ -26,9 +39,17 @@ async function main() {
   const operation = process.argv[2];
   if (!Object.hasOwn(operations, operation)) throw new HostFailure('Unknown host operation');
   const input = await readStdin();
+  if (['base-runtime', 'configure-host', 'connector'].includes(operation) && process.getuid?.() !== 0) {
+    const { stdout } = await run('/usr/bin/sudo', ['-n', '-H', '--', process.execPath, fileURLToPath(import.meta.url), operation], {
+      input,
+    });
+    process.stdout.write(`${stdout}\n`);
+    return;
+  }
   // An administrator observation reads an existing rootless runtime under its owning identity.
-  if (operation === 'observe' || operation === 'inspect') {
+  if (operation === 'observe' || operation === 'inspect' || operation === 'owner' || operation === 'backup-release') {
     const service = await account('codexia');
+    if (!service && operation === 'backup-release') throw new HostFailure('Backup release follow requires the deployment service account');
     if (service && userInfo().username !== service.name) {
       const { stdout } = await run('sudo', ['-n', '-u', service.name, '--', process.execPath, fileURLToPath(import.meta.url), operation], {
         input,
@@ -37,7 +58,8 @@ async function main() {
       return;
     }
   }
-  const result = await operations[operation](input ? JSON.parse(input) : {});
+  const request = input ? JSON.parse(input) : {};
+  const result = await operations[operation](request);
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 

@@ -101,9 +101,11 @@ assert.match(
   /^docker\.io\/library\/postgres:18\.[0-9]+-bookworm@sha256:[0-9a-f]{64}$/u,
   'the live database must use an immutable official PostgreSQL 18 image',
 );
-const dbBaseRuntime = await read('deploy/ansible/base-runtime.yml');
+const dbBaseRuntime = await read('scripts/deployment/host/base-runtime.mjs');
 const dbVerifier = await read('scripts/deployment/host/db-container.mjs');
-assert.match(dbBaseRuntime, /codexia_db_image_valid \| bool/u);
+assert.match(dbBaseRuntime, /codexia-db\.service/u);
+assert.match(dbBaseRuntime, /systemctl.*--user/u);
+assert.match(dbBaseRuntime, /convergeStateBackend\(/u, 'the base operation owns the State backend convergence');
 assert.match(dbVerifier, /databaseImage\(`Image=\$\{image\}`\)/u, 'the shared database verifier must reject a noncanonical image pin');
 assert.doesNotMatch(
   dbBaseRuntime + dbVerifier,

@@ -35,10 +35,6 @@ for _ in $(seq 1 20); do
 done
 systemctl --user show --property=Version
 test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-for name in codexia-postgres-admin-password codexia-postgres-app-password codexia-tunnel-token; do
-  rc=0; podman secret exists "$name" || rc=$?
-  test "$rc" = 1
-done
 for name in codexia-postgres codexia-data; do
   rc=0; podman volume exists "$name" || rc=$?
   test "$rc" = 1
@@ -47,13 +43,14 @@ done
 # file-adoption fixture creates its synthetic baseline.
 managed_names=(codexia-postgres-admin-password codexia-postgres-app-password
                codexia-auth-database-url codexia-auth-secret codexia-oauth-introspection-client-secret)
-for name in "${managed_names[@]}"; do
+for name in "${managed_names[@]}" codexia-tunnel-token; do
   rc=0; podman secret exists "$name" || rc=$?
   test "$rc" = 1
 done
 state_dir="$service_home/.local/state/codexia-deploy"
 helper="$service_home/.local/bin/codexia-bootstrap-secrets"
 as_service mkdir -p -m 0700 "$state_dir" "$service_home/.local/bin"
+as_service chmod 0700 "$service_home/.local" "$service_home/.local/state" "$state_dir" "$service_home/.local/bin"
 sudo install -o "$service_user" -g "$(id -gn "$service_user")" -m 0700 deploy/ansible/managed-bootstrap-secrets.py "$helper"
 host_id=$(tr -d '\n' </etc/machine-id | sha256sum | cut -d' ' -f1)
 admission=$(jq -cn --arg host "$host_id" '{host:$host, hashes:{}}')
@@ -66,24 +63,28 @@ for name in "${managed_names[@]}"; do podman secret rm "$name" >/dev/null; done
 as_service rm "$receipt"
 printf '%064d' 1 > "$tmp/admin"
 printf '%064d\n' 2 > "$tmp/app"
-cat > "$tmp/inventory.yml" <<YAML
-all:
-  children:
-    codexia:
-      hosts:
-        localhost:
-          ansible_connection: local
-          ansible_python_interpreter: /usr/bin/python3
-      vars:
-        codexia_stage: secrets
-        codexia_service_user: $service_user
-        codexia_service_uid: $service_uid
-        codexia_service_home: "$service_home"
-        codexia_secrets_approved: true
-        codexia_postgres_admin_password_file: "$tmp/admin"
-        codexia_postgres_app_password_file: "$tmp/app"
-YAML
-apply() { ANSIBLE_LOCAL_TEMP="$tmp/ansible-local" "${ANSIBLE_PLAYBOOK:-ansible-playbook}" -i "$tmp/inventory.yml" deploy/ansible/site.yml; }
+repo_root=$(git rev-parse --show-toplevel)
+apply() {
+  node --input-type=module - "$tmp/admin" "$tmp/app" <<'NODE' | as_service env CODEXIA_DISPOSABLE_HOST=base-integration node "$repo_root/scripts/deployment/host/main.mjs" base-secrets
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const [adminFile, appFile] = process.argv.slice(2);
+const read = file => {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    const info = fs.fstatSync(fd);
+    assert.ok(info.isFile() && info.uid === process.getuid() && [0o400, 0o600].includes(info.mode & 0o777));
+    return fs.readFileSync(fd, 'utf8');
+  } finally { fs.closeSync(fd); }
+};
+const request = {
+  target: { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 },
+  inputs: { 'codexia-postgres-admin-password': read(adminFile), 'codexia-postgres-app-password': read(appFile) },
+  approved: true,
+};
+process.stdout.write(JSON.stringify(request));
+NODE
+}
 printf 'invalid' > "$tmp/app"
 if apply > "$tmp/invalid-database-secret.log"; then echo 'Malformed database credential accepted' >&2; exit 1; fi
 for name in codexia-postgres-admin-password codexia-postgres-app-password; do
@@ -97,10 +98,10 @@ for pair in 'admin codexia-postgres-admin-password' 'app codexia-postgres-app-pa
   podman secret inspect --showsecret "$name" | jq -j '.[0].SecretData' | cmp - "$tmp/$file"
 done
 apply > "$tmp/repeat.log" || { cat "$tmp/repeat.log"; exit 1; }
-grep -q 'changed=0' "$tmp/repeat.log"
+jq -e '.changed == false' "$tmp/repeat.log" >/dev/null
 podman volume create codexia-postgres >/dev/null
 apply > "$tmp/adopt.log" || { cat "$tmp/adopt.log"; exit 1; }
-grep -q 'changed=0' "$tmp/adopt.log"
+jq -e '.changed == false' "$tmp/adopt.log" >/dev/null
 # A missing secret on a pre-existing volume must not be recreated.
 podman secret rm codexia-postgres-app-password >/dev/null
 if apply > "$tmp/fail.log"; then echo 'Existing volume with missing secret accepted' >&2; exit 1; fi

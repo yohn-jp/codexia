@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
 
-from check_postgres_volume import inspect_volume
+spec = importlib.util.spec_from_file_location(
+    "check_postgres_volume", Path(__file__).resolve().parents[1] / "postgres" / "check-volume.py"
+)
+check_volume = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check_volume)
+inspect_volume = check_volume.inspect_volume
 
 
 class PostgresVolumeLayoutTests(unittest.TestCase):

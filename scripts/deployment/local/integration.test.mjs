@@ -535,11 +535,11 @@ test('R4 runs host configuration (connector deferred), then approved Cloudflare 
         animatedTask = false;
       }
     };
-    const ansible = s.deps.ports.ansible;
-    const runAnsible = ansible.run;
-    ansible.run = (...args) => {
+    const host = s.deps.ports.host;
+    const install = host.connector;
+    host.connector = (...args) => {
       assert.equal(animatedTask, false, 'the supervisor approval owns the terminal during R4 and connector execution');
-      return runAnsible(...args);
+      return install(...args);
     };
     r4Infrastructure(s, { outputs: outputsOf });
     const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
@@ -547,12 +547,14 @@ test('R4 runs host configuration (connector deferred), then approved Cloudflare 
     const calls = s.calls();
     assert.deepEqual(
       calls.map(call => call.stage),
-      ['bootstrap', 'connector'],
+      ['configure-host', 'managed-secrets', 'base-runtime', 'auth-runtime'],
     );
-    assert.equal(calls[0].vars.codexia_connector_deferred, true, 'the host stage defers the connector (it needs the IaC credential)');
-    assert.equal(calls[1].locked, true, 'the connector stage runs under the host lock');
-    assert.equal(calls[1].vars.codexia_connector_approved, true);
-    assert.equal(calls[1].vars.codexia_connector_token, 'tunnel-secret-token', 'the credential comes from the approved State output');
+    assert.equal(
+      calls.find(call => call.stage === 'base-runtime').request.connectorDeferred,
+      true,
+      'the native base operation defers connector readiness until IaC provides its credential',
+    );
+    assert.deepEqual(s.hostCalls(), [{ stage: 'connector', credential: 'approved-state' }]);
     assert.deepEqual(approvals, ['r4', 'connector-install']);
     assert.equal(s.uploads.length, 0, 'no Frontend publication under the R4 approval');
     assert.equal(s.readWorld().host.backend.state, 'absent', 'no activation under the R4 approval');
@@ -584,7 +586,7 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
     assert.deepEqual(
       s.calls().map(call => call.stage),
-      ['bootstrap', 'connector'],
+      ['configure-host', 'managed-secrets', 'base-runtime', 'auth-runtime'],
     );
     assert.ok(diagnostics.records().some(entry => entry.id === 'phase.cloudflare' && entry.status === 'VERIFIED'));
     assert.ok(!diagnostics.records().some(entry => entry.id === 'phase.connector' && entry.status === 'VERIFIED'));
@@ -596,7 +598,7 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
     assert.deepEqual(
       s.calls().map(call => call.stage),
-      ['bootstrap', 'connector'],
+      ['configure-host', 'managed-secrets', 'base-runtime', 'auth-runtime'],
     );
     openGate = false;
 
@@ -611,7 +613,7 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
     assert.deepEqual(approvals, ['connector-install']);
     assert.deepEqual(
       s.calls().map(call => call.stage),
-      ['bootstrap', 'connector', 'connector'],
+      ['configure-host', 'managed-secrets', 'base-runtime', 'auth-runtime'],
     );
     assert.equal(s.uploads.length, 0);
   } finally {
@@ -675,13 +677,13 @@ test('R4 connector completion never advances on unknown or mismatched retained h
         const observe = s.deps.observeWorld;
         s.deps.observeWorld = async () => {
           const result = await observe();
-          if (s.calls().some(call => call.stage === 'connector')) invalidate(result);
+          if (s.hostCalls().some(call => call.stage === 'connector')) invalidate(result);
           return result;
         };
         assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
         assert.deepEqual(
           s.calls().map(call => call.stage),
-          ['bootstrap', 'connector'],
+          ['configure-host', 'managed-secrets', 'base-runtime', 'auth-runtime'],
         );
         assert.ok(!diagnostics.records().some(entry => entry.id === 'phase.connector' && entry.status === 'VERIFIED'));
       } finally {
@@ -800,9 +802,10 @@ for (const emptyAuthSchema of [false, true]) {
       r4Infrastructure(s, { outputs: outputsOf });
       assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
       assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup', 'owner-registered']);
-      assert.equal(s.calls()[0].stage, 'bootstrap');
-      assert.equal(s.calls()[0].vars.codexia_database_initialization_approved, false);
-      assert.equal(s.calls()[0].vars.codexia_auth_continuation_approved, true);
+      // A resume with a verified base does not initialize it a second time.
+      assert.ok(!s.calls().some(call => call.stage === 'base-runtime'));
+      assert.equal(s.calls().find(call => call.stage === 'auth-runtime').vars.codexia_database_initialization_approved, false);
+      assert.equal(s.calls().find(call => call.stage === 'auth-runtime').vars.codexia_auth_continuation_approved, true);
       assert.equal(s.readWorld().host.database.setupImage, candidate.image);
       assert.equal(s.readWorld().host.backend.state, 'setup');
       assert.ok(hostLockFree(s.state));
@@ -837,13 +840,13 @@ test('an interrupted R4 (connector refused) resumes: the rerun converges the rem
     assert.ok(s.notices.some(line => /部分完了: .*ホスト設定, Cloudflare 収束/u.test(line)));
     assert.deepEqual(
       s.calls().map(call => call.stage),
-      ['bootstrap'],
+      ['configure-host', 'managed-secrets', 'base-runtime', 'auth-runtime'],
     );
     assert.equal(s.readWorld().host.H, 'partial');
     assert.ok(hostLockFree(s.state));
     s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.equal(s.calls().at(-1).stage, 'connector');
+    assert.equal(s.hostCalls().at(-1).stage, 'connector');
     assert.equal(s.readWorld().host.H, 'ready');
   } finally {
     s.cleanup();
@@ -876,7 +879,7 @@ test('a missing connector credential in the State stops without re-issuing anyth
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
     assert.deepEqual(
       s.calls().map(call => call.stage),
-      ['bootstrap'],
+      ['configure-host', 'managed-secrets', 'base-runtime', 'auth-runtime'],
     );
     assert.ok(s.notices.some(line => /CONNECTOR_CREDENTIAL/u.test(line)));
   } finally {
@@ -1035,7 +1038,7 @@ test('Cloudflare convergence creates only what was observed absent, only after i
   }
 });
 
-test('R5 end to end: initial Frontend publication, re-observation, separate grant approval, the existing owner-setup playbook, and handoff verification', async () => {
+test('R5 end to end: initial Frontend publication, re-observation, separate grant approval, direct owner helper handoff, and verification', async () => {
   const s = scenario('r5');
   try {
     // Operation 1: the Frontend is absent. Only the Frontend is published; no playbook runs and no owner grant is issued.
@@ -1067,18 +1070,16 @@ test('R5 end to end: initial Frontend publication, re-observation, separate gran
     assert.deepEqual(s.deps.revealed, []);
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     const calls = s.calls();
-    assert.equal(calls.at(-1).stage, 'prepare-owner-activation.yml');
+    assert.equal(calls.at(-1).stage, 'owner-setup');
+    assert.equal(calls.at(-1).operation, 'owner-setup');
     assert.equal(calls.at(-1).locked, true);
     const [key] = s.deps.revealed;
     assert.match(key, /^[A-Za-z0-9_-]{43}$/u);
-    assert.equal(
-      calls.at(-1).vars.codexia_owner_setup_digest,
-      (await import('node:crypto')).createHash('sha256').update(key).digest('hex'),
-    );
+    assert.equal(calls.at(-1).request.grantDigest, (await import('node:crypto')).createHash('sha256').update(key).digest('hex'));
     assert.ok(!JSON.stringify([calls, s.notices]).includes(key));
     await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.deepEqual(s.deps.revealed, [key]);
-    assert.equal(calls.at(-1).vars.codexia_owner_setup_operation, 'owner-setup');
+    assert.equal(calls.at(-1).request.operation, 'owner-setup');
     assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
     assert.ok(hostLockFree(s.state));
   } finally {
@@ -1258,9 +1259,9 @@ test('R5 resumes only the setup-only API publication after an interrupted issuan
     const details = requests[0].details.join('\n');
     assert.match(details, /発行済みの登録キーは再表示しません/u);
     assert.doesNotMatch(details, /grant を発行する|grant の発行|キーを一度だけ表示する/u);
-    const { vars } = s.calls().at(-1);
-    assert.equal(vars.codexia_owner_setup_operation, 'owner-setup-resume');
-    assert.equal(vars.codexia_owner_setup_digest, undefined);
+    const { request } = s.calls().at(-1);
+    assert.equal(request.operation, 'owner-setup-resume');
+    assert.equal(request.grantDigest, undefined);
     assert.deepEqual(s.deps.revealed, []);
     assert.equal(s.readWorld().host.backend.state, 'setup');
     assert.ok(hostLockFree(s.state));
@@ -1437,13 +1438,12 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
     };
     const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.equal(status, EXIT.OK, s.notices.join('\n'));
-    // base then connector, in order; the connector runs under the host lock with the State's credential, delivered by file
+    // Base convergence precedes the native connector operation, which receives the approved State credential directly.
     assert.deepEqual(
       s.calls().map(call => call.stage),
-      ['bootstrap', 'connector'],
+      ['configure-host', 'managed-secrets', 'base-runtime', 'auth-runtime'],
     );
-    assert.equal(s.calls()[1].locked, true);
-    assert.equal(s.calls()[1].vars.codexia_connector_token, 'tunnel-secret-token');
+    assert.deepEqual(s.hostCalls(), [{ stage: 'connector', credential: 'approved-state' }]);
     // the import is its own approval, bound to exactly the observed resources, and every one was imported through `tofu import`
     assert.deepEqual(
       approvals.map(request => request.id),
@@ -1483,7 +1483,7 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
       ['r5'],
       'only the R5 stage approval is requested: no R4, cloudflare-adopt or connector-install',
     );
-    assert.equal(s.calls().length, callsBefore, 'no Ansible stage (base, connector) is placed again');
+    assert.equal(s.calls().length, callsBefore, 'no Ansible stage is placed again');
     assert.equal(
       fs.readFileSync(path.join(work, 'tofu.log'), 'utf8'),
       tofuLogBefore,
@@ -1546,7 +1546,7 @@ test('R5 routes every owner, writer, Frontend and grant observation to an operat
               const ran = s
                 .calls()
                 .slice(calls)
-                .map(call => call.vars.codexia_owner_setup_operation ?? call.stage);
+                .map(call => call.request?.operation ?? call.stage);
               assert.equal(
                 `${status}:${approvals.map(request => request.id)}:${ran}:${s.uploads.length - uploads}`,
                 expected,
@@ -1702,7 +1702,11 @@ test('a registered owner with an empty work database recovers missing protected 
             );
             assert.deepEqual(
               s.calls().map(call => call.stage),
-              authState === 'ready' ? ['connector', 'deploy'] : ['connector', 'prepare-owner-activation.yml', 'deploy'],
+              authState === 'ready' ? ['deploy'] : ['owner-setup', 'deploy'],
+            );
+            assert.deepEqual(
+              s.hostCalls().map(call => call.stage),
+              ['connector'],
             );
             assert.equal(s.uploads.length, 1);
             assert.deepEqual(s.deps.revealed, []);
@@ -1801,7 +1805,7 @@ test('R5 preparation cannot verify an open gate or admit the next activation', a
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
     assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
     assert.deepEqual(
-      s.calls().map(call => call.vars.codexia_owner_setup_operation),
+      s.calls().map(call => call.request?.operation),
       ['owner-setup', 'prepare-activation'],
     );
   } finally {
@@ -1816,7 +1820,7 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n')); // Frontend publication
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n')); // owner-setup (grant handoff)
     assert.deepEqual(
-      s.calls().map(call => call.vars.codexia_owner_setup_operation),
+      s.calls().map(call => call.request?.operation),
       ['owner-setup'],
     );
 
@@ -1859,9 +1863,8 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.ok(!fs.existsSync(path.join(s.state, 'r5-approval-window.json')), 'a consumed R5 window is not kept');
     const calls = s.calls();
     assert.equal(calls.length, 2);
-    assert.equal(calls[1].vars.codexia_owner_setup_operation, 'prepare-activation');
-    assert.equal(calls[1].vars.codexia_owner_setup_edge_approved, false);
-    assert.equal(calls[1].vars.codexia_owner_setup_age_recipient, undefined, 'no grant recipient: nothing is issued');
+    assert.equal(calls[1].request.operation, 'prepare-activation');
+    assert.equal(calls[1].request.grantDigest, undefined, 'no grant recipient: nothing is issued');
     assert.equal(calls[1].locked, true);
     assert.equal(s.readWorld().host.database.authState, 'ready');
     assert.equal(s.readWorld().host.backend.state, 'absent');
@@ -1904,7 +1907,7 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(
       s.calls().map(call => call.stage),
-      ['prepare-owner-activation.yml', 'prepare-owner-activation.yml', 'deploy'],
+      ['owner-setup', 'owner-setup', 'deploy'],
     );
     assert.equal(s.readWorld().host.backend.state, 'running');
     assert.ok(!fs.existsSync(path.join(s.state, 'r6-approval-window.json')), 'a consumed window is not kept');

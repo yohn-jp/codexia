@@ -7,13 +7,19 @@ import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
  * mode-specific Preflight evidence, so an execution cannot diverge from what was approved.
  */
 
-/** `site.yml` `codexia_stage=bootstrap` variables for the admitted R4 stages (same variables as the Actions path). */
+/** Variables carried to the native operations for the admitted R4 stages. */
 export function bootstrapAnsibleVariables({ admission, image, host, plan, candidateFrontend, edge }) {
   assert.ok(Array.isArray(admission.stages), 'The bootstrap admission has no stages');
   assert.match(image ?? '', /^[^@\s]+@sha256:[a-f0-9]{64}$/u, 'The certified immutable Full image is required');
   const databaseApproved = Array.isArray(plan.requiredApprovals) && plan.requiredApprovals.includes('database-initialization');
   const overrides = {
-    codexia_bootstrap_stages: admission.stages,
+    codexia_secrets_approved: true,
+    codexia_base_approved: true,
+    codexia_auth_runtime_approved: true,
+    codexia_managed_bootstrap_secrets: true,
+    // Host identity, packages, rootless mappings, SSH and linger are owned by the Node host program.
+    codexia_bootstrap_stages: admission.stages.filter(stage => stage !== 'host'),
+    codexia_native_host_stage: admission.stages.includes('host'),
     codexia_bootstrap_host_id: host.hostId,
     codexia_bootstrap_secret_hashes: host.topology?.secretHashes ?? {},
     codexia_owner_setup_install_intent: admission.installIntent,

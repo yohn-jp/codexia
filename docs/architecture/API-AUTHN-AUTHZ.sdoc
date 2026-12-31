@@ -259,7 +259,7 @@ TITLE: 初期setupの入場制御と導入状態の契約
 MID: 6a949cf99c9b14da379ddaa9dd5ef2a0
 STATEMENT: >>>
 - **境界:** WorkersはUIと`/console` routeだけを提供する。既存VM上のFastify／Better Auth processがsetup入場制御、Passkey登録、制限された`codexia_auth` schemaへの全書き込みを所有する。setup専用runtimeはrouteを制限した同じ認証済みbackendであり、新しいIAM server、独立author database、第二のtoken authority、または公開management SSHではない。
-- **DB state machine:** `NEW_APPROVED`（新規として明示承認され、実際に空）、`SETUP_PENDING`（key発行済み、owner未登録）、`OWNER_ENROLLED`（ownerとcredentialをcommit済み、通常APIは未有効化）、`ACTIVE`、`RECOVERY_REQUIRED`、`BLOCKED`。これらは論理契約であり、新しいdatabase enum値を必ず作るとは限らない。状態は信頼できるPostgreSQL identityとdeployment recordから判定し、client flagやVM filesystemが空に見えることから導出しない。ownerが一人でも存在する場合は、Ansible再実行やVM交換にかかわらず、初回owner作成operationをfail closedとする。
+- **DB state machine:** `NEW_APPROVED`（新規として明示承認され、実際に空）、`SETUP_PENDING`（key発行済み、owner未登録）、`OWNER_ENROLLED`（ownerとcredentialをcommit済み、通常APIは未有効化）、`ACTIVE`、`RECOVERY_REQUIRED`、`BLOCKED`。これらは論理契約であり、新しいdatabase enum値を必ず作るとは限らない。状態は信頼できるPostgreSQL identityとdeployment recordから判定し、client flagやVM filesystemが空に見えることから導出しない。ownerが一人でも存在する場合は、Bootstrap再実行やVM交換にかかわらず、初回owner作成operationをfail closedとする。
 - **キー発行・引渡し:** 明示承認済みの新規配備で、空の正本DBとOwner未登録を確認した既存の初期登録操作だけが、256 bitの一回限りのキー（最長24時間で失効）を発行する。発行を承認した単一の運用者がOwner本人として、配備に使用する認証・対象照合済みの対話型管理端末に表示されるキーを一度だけ受け取る。受け取れる端末がない場合は発行しない。平文は一時的な引渡し以外に使用せず、ファイル、引数、環境変数、URL、ログ、診断、CI成果物、ブラウザー永続領域には残さず、clipboardへの自動転送をしない。PostgreSQLにはダイジェストと発行・期限・消費・失効の状態だけを記録する。再開でも再表示・再発行しない。紛失・期限切れ・引渡し不成立時はOwner未登録と対象grantを再確認し、別の明示承認で対象grantを無効にしてから再発行する。
 - **ブラウザーでの登録:** Ownerは正規のHTTPS `/console/setup` にキーを入力する。同一Origin、CSRF、利用制限を検証し、キーから得られる権限を短命のsetup transactionに限る。Better Authの正規WebAuthn登録でRP ID、Origin、本人確認を要求し、正しい取引に拘束する。単一Ownerの確定とキーの消費は一体とし、成功後は同じキーや取引で再登録できない。登録操作は成功時に閉じる。準備段階で登録専用の公開ゲートを閉じ、通常APIは別途承認してから有効化する。中断・再送・競合はサーバーの実状態から判定する。
 - **登録専用の公開境界:** 通常APIの有効化前は、状態確認、キー検証、Passkey登録、readinessに必要な入口だけを公開する。静的UIと登録用APIは同じ公開Originの承認済みCloudflare Access経路を通す。Accessの証明は正規経路の入場に限り、キーやPasskeyに代えない。原稿、MCP、Ownerの通常操作、任意のOAuth client登録、インフラ操作を拒否する。
@@ -347,7 +347,7 @@ STATEMENT: >>>
 | AUTH-06 | Access credentialのないremote MCP OAuth clientがDiscoveryと所定の401を受け取り、consent／PKCE／token refreshを完了し、許可されたproject上の割当済み`mcp:read/compute/propose`だけを実行できること。authorのapprove／apply、owner全体の一覧、他projectのobjectは引き続き拒否する。CI統合では使い捨てresourceを使い、実際の結果を記録する。 |
 | AUTH-07 | Cloudflare rule testでUI入口の動作、公開protocol metadata、未認可APIの拒否を証明する。frontend／Backend release互換性、Tunnel、production preflight、文書化されたrollback／復旧に検証済み証拠があること。Cloudflare Access assertionによってowner authorityを変更しない。 |
 | AUTH-08 | Repository／OCI／config／secret scanで有効なstatic-token入場、生成、fallbackがないことを確認する。OIDCを設定しなくても動作し、legacy modeへ暗黙にfallbackしないこと。最終exact source revisionで対象test、typecheck、build、core audit、browser／integration、該当する配備policy gateを実行する。 |
-| AUTH-09 | 承認済みのクリーンVM上で、Ansibleがownerを作成せず256-bit setup keyを発行し、安全に引き渡せること。Workersの`/console/setup`とsetup専用APIが実browserでWebAuthn owner登録を完了し、keyを一度だけ消費すること。匿名、cross-origin、再送、期限切れ、同時登録を拒否し、一時SSH登録listenerなしで保護された有効化に進めること。その後のAnsible実行とowner data復元でsetupが再開せず、検証済み復旧でowner IDを維持すること。 |
+| AUTH-09 | 承認済みのクリーンVM上で、固定Node.js操作から既存helperを呼び、ownerを作成せず256-bit setup keyを発行し、安全に引き渡せること。Workersの`/console/setup`とsetup専用APIが実browserでWebAuthn owner登録を完了し、keyを一度だけ消費すること。匿名、cross-origin、再送、期限切れ、同時登録を拒否し、一時SSH登録listenerなしで保護された有効化に進めること。その後のBootstrap再実行とowner data復元でsetupが再開せず、検証済み復旧でowner IDを維持すること。 |
 
 実装PRでは各受入項目について`PASS / FAIL / BLOCKED / NOT_CHECKED`、実行command、artifactを報告する。source reviewだけからproduction、実機、Cloudflareの受入を主張しない。本書自体の更新はruntime受入の証拠にならない。
 

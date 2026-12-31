@@ -2,13 +2,24 @@
 set -euo pipefail
 umask 077
 
-# The release pin (version in the URL and its SHA-256) is owned by deploy/ansible/repository-vars.yml.
-readonly vars_file=${BASH_SOURCE[0]%/*}/../../../deploy/ansible/repository-vars.yml
-readonly url=$(sed -n 's/^codexia_connector_binary_url: //p' "$vars_file")
-readonly digest=$(sed -n 's/^codexia_connector_binary_sha256: //p' "$vars_file")
-readonly version=$(sed -n 's|.*/download/\([0-9.]*\)/cloudflared-linux-amd64$|\1|p' <<<"$url")
+readonly pin_file=${BASH_SOURCE[0]%/*}/../../../deploy/connector.json
+mapfile -t pin < <(node --input-type=module - "$pin_file" <<'NODE'
+import { readFile } from 'node:fs/promises';
+const pin = JSON.parse(await readFile(process.argv[2], 'utf8'));
+const url = new URL(pin.url);
+const expected = `https://github.com/cloudflare/cloudflared/releases/download/${pin.version}/cloudflared-linux-amd64`;
+if (pin.format !== 'codexia-connector/v1' || !/^\d+\.\d+\.\d+$/.test(pin.version) || pin.url !== expected ||
+    url.protocol !== 'https:' || url.hostname !== 'github.com' || !/^[a-f0-9]{64}$/.test(pin.sha256)) {
+  throw new Error('Invalid pinned connector declaration');
+}
+process.stdout.write(`${pin.url}\n${pin.sha256}\n${pin.version}\n`);
+NODE
+)
+readonly url=${pin[0]:-}
+readonly digest=${pin[1]:-}
+readonly version=${pin[2]:-}
 [[ -n $version && $digest =~ ^[a-f0-9]{64}$ ]] || {
-  echo 'The pinned cloudflared release is not declared in repository-vars.yml.' >&2
+  echo 'The pinned cloudflared release is not declared in deploy/connector.json.' >&2
   exit 1
 }
 readonly runner_temp=${RUNNER_TEMP:?Missing GitHub Actions runner temporary directory}

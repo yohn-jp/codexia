@@ -6,8 +6,10 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { publishInitialFrontend } from '../bootstrap/publish-frontend.mjs';
-import { AnsibleFailure, runAnsibleProcess, summarizeAnsibleOutput } from './ansible-process.mjs';
-import { ansibleCommand, playbookCommand } from './phases.mjs';
+import { AnsibleFailure, runAnsibleProcess, summarizeAnsibleOutput, targetEnvironment } from './ansible-process.mjs';
+import { runHostProgram } from './host-program.mjs';
+import { authSecretInputs, baseSecretInputs } from './host-secret-inputs.mjs';
+import { ansibleCommand } from './phases.mjs';
 
 export { AnsibleFailure, summarizeAnsibleOutput };
 
@@ -15,7 +17,14 @@ export { AnsibleFailure, summarizeAnsibleOutput };
 // publication). They are the ports `runDeployment` needs; observation and credential acquisition stay with the caller.
 
 /** Closed-environment Ansible runner (a port: tests and the local Bootstrap can substitute the binary). */
-export function ansibleRunner({ binary = 'ansible-playbook', repositoryRoot, inventory, baseEnvironment, onProgress = null }) {
+export function ansibleRunner({
+  binary = 'ansible-playbook',
+  repositoryRoot,
+  inventory,
+  baseEnvironment,
+  onProgress = null,
+  hostProgram = runHostProgram,
+}) {
   const spawnPlaybook = (label, { program, args, env }, lock) =>
     runAnsibleProcess({
       label,
@@ -26,12 +35,87 @@ export function ansibleRunner({ binary = 'ansible-playbook', repositoryRoot, inv
       stdio: lock ? lock.stdio : undefined,
       onProgress,
     });
+  const operation = (name, target, request, timeoutMs) =>
+    hostProgram({
+      operation: name,
+      request: { target, ...request },
+      connection: { kind: 'local' },
+      env: baseEnvironment,
+      targetEnvironment: targetEnvironment(target),
+      ...(timeoutMs && { timeoutMs }),
+      onProgress,
+    });
+  const runAuth = (target, variables, lockHolderPid) =>
+    operation('auth-runtime', target, {
+      variables,
+      lockHolderPid,
+      ...(variables.codexia_managed_bootstrap_secrets ? {} : { inputs: authSecretInputs(variables) }),
+    });
+  const runBaseSecrets = (target, variables, lockHolderPid) =>
+    operation('base-secrets', target, {
+      inputs: baseSecretInputs(variables),
+      approved: variables.codexia_secrets_approved === true,
+      lockHolderPid,
+    });
+  const runManagedSecrets = (target, variables, lockHolderPid) =>
+    operation('managed-secrets', target, {
+      hostId: variables.codexia_bootstrap_host_id,
+      secretHashes: variables.codexia_bootstrap_secret_hashes,
+      installing: variables.codexia_owner_setup_install_intent === true && variables.codexia_database_initialization_approved === true,
+      lockHolderPid,
+    });
+  // PostgreSQL base, State backend and the closed publication gate are one root operation under the approved R4 lease.
+  const runBaseRuntime = (target, variables, lockHolderPid) =>
+    operation(
+      'base-runtime',
+      target,
+      {
+        baseRuntimeApproved: variables.codexia_base_approved === true,
+        databaseInitializationApproved: variables.codexia_database_initialization_approved === true,
+        authRuntimeApproved: variables.codexia_auth_runtime_approved === true,
+        ownerSetupInstallIntent: variables.codexia_owner_setup_install_intent === true,
+        connectorDeferred: variables.codexia_connector_deferred === true,
+        expectedAbsentDatabase: variables.codexia_expected_absent_database ?? null,
+        hostLockHolderPid: lockHolderPid,
+      },
+      600_000,
+    );
+  const runStage = (stage, { target, extraVarsFile }, lock) => {
+    const { program, args, env } = ansibleCommand({ inventory, stage, target, extraVarsFile });
+    return spawnPlaybook(`stage ${stage}`, { program, args, env }, lock);
+  };
+  const bootstrap = async (target, source) => {
+    const stages = source.codexia_bootstrap_stages;
+    assert.ok(
+      Array.isArray(stages) && stages.every(stage => ['secrets', 'base', 'auth-runtime'].includes(stage)),
+      'Invalid admitted Bootstrap stages',
+    );
+    const lockHolderPid = source.codexia_host_lock_holder_pid ?? null;
+    if (source.codexia_native_host_stage === true) {
+      await hostProgram({
+        operation: 'configure-host',
+        request: { deployPublicKey: source.codexia_deploy_ssh_public_key },
+        env: baseEnvironment,
+        timeoutMs: 540_000,
+        onProgress,
+      });
+    }
+    // The existing managed helper intentionally validates/generates credentials on every admitted Bootstrap resume.
+    if (source.codexia_managed_bootstrap_secrets === true) await runManagedSecrets(target, source, lockHolderPid);
+    else if (stages.includes('secrets')) await runBaseSecrets(target, source, lockHolderPid);
+    if (stages.includes('base')) await runBaseRuntime(target, source, lockHolderPid);
+    if (stages.includes('auth-runtime') && source.codexia_auth_runtime_approved === true) await runAuth(target, source, lockHolderPid);
+  };
   return {
-    playbook: (playbook, { target, extraVarsFile }, lock) =>
-      spawnPlaybook(playbook, playbookCommand({ inventory, playbook, target, extraVarsFile }), lock),
-    run(stage, { target, extraVarsFile }, lock) {
-      const { program, args, env } = ansibleCommand({ inventory, stage, target, extraVarsFile });
-      return spawnPlaybook(`stage ${stage}`, { program, args, env }, lock);
+    run(stage, { target, extraVarsFile, variables: defaults = {} }, lock) {
+      const variables = { ...defaults, ...(extraVarsFile && JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'))) };
+      if (stage === 'bootstrap') return bootstrap(target, variables);
+      const lockHolderPid = variables.codexia_host_lock_holder_pid ?? null;
+      if (stage === 'secrets') return runBaseSecrets(target, variables, lockHolderPid);
+      if (stage === 'auth-runtime') return runAuth(target, variables, lockHolderPid);
+      // The approved backup-runtime provisioning of an ACTIVE installation is the remaining Ansible `base` stage.
+      if (stage === 'base' && variables.codexia_backup_runtime_approved !== true) return runBaseRuntime(target, variables, lockHolderPid);
+      return runStage(stage, { target, extraVarsFile }, lock);
     },
   };
 }

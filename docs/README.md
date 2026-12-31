@@ -148,7 +148,7 @@ CodexiaはPostgreSQLを基盤とする執筆環境です。最小構成のCore�
 | ガバナンス | [エージェント規約](../AGENTS.md) · [セキュリティ報告](../SECURITY.md) | 貢献・開示方針。別のアーキテクチャ正本ではない |
 | 製品概要 | [製品の目的](../app/PRODUCT.md) | 製品の意図と採用済みUXの文脈 |
 | 認証の払い出し | [Better Auth運用手順](deployment/ANSIBLE-AUTH-RUNTIME.sdoc) | 運用手順 |
-| 基本配備 | [Ansible配備](deployment/ANSIBLE-PUSH-DEPLOYMENT.sdoc) · [基本ランタイム](deployment/ANSIBLE-BASE-RUNTIME.sdoc) · [基本シークレット](deployment/ANSIBLE-BASE-SECRETS.sdoc) | 配備設計に従う運用手順 |
+| 基本配備 | [Ansible配備](deployment/ANSIBLE-PUSH-DEPLOYMENT.sdoc) · [基本ランタイム](deployment/POSTGRESQL-BASE-RUNTIME.sdoc) · [基本シークレット](deployment/ANSIBLE-BASE-SECRETS.sdoc) | 配備設計に従う運用手順 |
 | エッジ設定 | [Cloudflare Access方針移行](deployment/ACCESS-POLICY-MIGRATION.sdoc) | 運用手順 |
 | リリースと引き渡し | [Push配備手順](deployment/PUSH-DEPLOYMENT.sdoc) · [引き渡し再検証](deployment/BACKEND-HANDOFF-REVALIDATION.sdoc) | 更新設計に従う運用手順 |
 | 復旧 | [暗号化バックアップ、S3互換ストレージ、隔離復元](deployment/BACKUP.sdoc) · [使い捨てホスト受入](deployment/PUSH-HOST-CI.sdoc) | 運用手順と復旧受入要件 |

@@ -3,7 +3,7 @@
 
 `ensure` creates the State encryption passphrase and the PGPASSFILE only when absent (never rotates),
 `verify` checks owner, mode, type and format without printing contents, and `password` writes the
-State role password to stdout for the Ansible SQL step. Secrets never appear in argv or environment.
+State role password to stdout for the PostgreSQL base operation State SQL step. Secret values are not passed in argv or the helper environment.
 """
 import base64
 import os

@@ -228,7 +228,7 @@ export async function createFixtureReport(ctx) {
     if (!exitCode && !cleanupExitCode && !passed) console.error('Lifecycle report has unverified required transitions');
     return exitCode || cleanupExitCode || (passed ? 0 : 1);
   }
-  async function runPlaybook(varsPath, stage, { defaultsFile, overridesFile, sourceDirectory = repoRoot } = {}) {
+  async function runPlaybook(varsPath, stage, { overridesFile, sourceDirectory }) {
     if (!/^[a-z0-9-]+$/u.test(stage)) throw new Error('Invalid lifecycle playbook stage');
     const command = {
       program: env.ANSIBLE_PLAYBOOK ?? 'ansible-playbook',
@@ -238,7 +238,6 @@ export async function createFixtureReport(ctx) {
         join(sourceDirectory, 'deploy/ansible/site.yml'),
         '--extra-vars',
         'codexia_lifecycle_profile_backup=true',
-        ...(defaultsFile ? ['--extra-vars', `@${defaultsFile}`] : []),
         '--extra-vars',
         `@${varsPath}`,
         ...(overridesFile ? ['--extra-vars', `@${overridesFile}`] : []),
@@ -254,7 +253,9 @@ export async function createFixtureReport(ctx) {
     );
     if (!present) return runPlaybook(varsPath, stage, { overridesFile, sourceDirectory });
     if (!/^[a-z0-9-]+$/u.test(stage)) throw new Error('Invalid lifecycle deployment stage');
+    // A historical source runs its own playbooks by repository-relative path, so it must run from its own root.
     return runStage(stage, {
+      cwd: sourceDirectory,
       program: process.execPath,
       args: [
         join(sourceDirectory, 'scripts/deployment/lifecycle/fixture-deploy.mjs'),
@@ -264,10 +265,11 @@ export async function createFixtureReport(ctx) {
       ],
     });
   }
-  async function runStage(stage, { program, args }) {
+  async function runStage(stage, { program, args, cwd }) {
     const log = join(tmp, `${stage}.log`);
     const started = now();
     const result = await ctx.run(program, args, {
+      cwd,
       env: { ...env, ANSIBLE_LOCAL_TEMP: join(tmp, 'ansible-local') },
       allowFailure: true,
       stdoutFile: log,
@@ -311,7 +313,6 @@ export async function createFixtureReport(ctx) {
     redactLog,
     recordFailure,
     finalize,
-    runPlaybook,
     runDeployment,
   };
 }

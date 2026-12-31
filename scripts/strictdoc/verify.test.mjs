@@ -309,7 +309,7 @@ test('Ansible projection follows parsed literal include graphs and rejects orpha
     ['- name: Import nested tasks', '  ansible.builtin.import_tasks: nested/runtime.yml'].join('\n'),
   );
   await write('deploy/ansible/tasks/nested/runtime.yml', '- name: Runtime task\n  ansible.builtin.debug:\n    msg: ready\n');
-  await write('deploy/ansible/prepare-owner-activation.yml', '- name: Owner handoff\n  hosts: codexia\n  tasks: []\n');
+  await write('deploy/ansible/prepare-dormant-backup.yml', '- name: Dormant Backup setup\n  hosts: codexia\n  tasks: []\n');
   await write('deploy/ansible/inventory.example.yml', 'all:\n  hosts: {}\n');
   await write(
     'deploy/ansible/roles/new-role/tasks/main.yml',
@@ -326,8 +326,8 @@ test('Ansible projection follows parsed literal include graphs and rejects orpha
         classification: 'Candidate REQ-OPS-001 / REQ-OPS-002',
       },
       {
-        id: 'owner-handoff',
-        entrypoint: 'deploy/ansible/prepare-owner-activation.yml',
+        id: 'dormant-backup',
+        entrypoint: 'deploy/ansible/prepare-dormant-backup.yml',
         mappingBasis: 'derivable',
         classification: 'Candidate REQ-OPS-001 / REQ-OPS-002',
       },

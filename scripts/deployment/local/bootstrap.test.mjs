@@ -552,6 +552,8 @@ async function checkAdoption(t, deployed) {
       assert.ok(lock.held());
       assert.equal(vars.codexia_host_lock_holder_pid, process.pid);
       assert.ok(vars.codexia_connector_deferred);
+      assert.equal(vars.codexia_native_host_stage, true);
+      assert.deepEqual(vars.codexia_bootstrap_stages, ['secrets', 'base', 'auth-runtime']);
       assert.equal(stage, 'bootstrap');
       calls.push(stage);
       if (!socketPresent) {

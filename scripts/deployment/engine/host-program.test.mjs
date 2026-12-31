@@ -4,7 +4,36 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { serviceInvocation } from '../host/base-runtime.mjs';
+import { HostFailure } from '../host/common.mjs';
 import { HOST_PROGRAM_FILES, HostProgramFailure, remoteCommand, runHostProgram } from './host-program.mjs';
+
+test('rootless host commands preserve only their fixed service environment and keep credentials out of argv', () => {
+  const password = 'a'.repeat(64);
+  const invocation = serviceInvocation(
+    { name: 'codexia', home: '/home/codexia', uid: 901, gid: 901 },
+    '/usr/bin/psql',
+    ['-U', 'codexia_admin'],
+    {
+      PGPASSWORD: password,
+      PG_STATE_PASSWORD: 'b'.repeat(64),
+    },
+  );
+  assert.equal(invocation.file, '/usr/bin/sudo');
+  assert.deepEqual(invocation.args.slice(0, 4), [
+    '-n',
+    '-H',
+    '--preserve-env=XDG_CONFIG_HOME,XDG_DATA_HOME,XDG_STATE_HOME,XDG_RUNTIME_DIR,DBUS_SESSION_BUS_ADDRESS,PGPASSWORD,PG_STATE_PASSWORD',
+    '-u',
+  ]);
+  assert.ok(!invocation.args.some(value => value.includes(password)));
+  assert.equal(invocation.env.PGPASSWORD, password);
+  assert.equal(invocation.env.HOME, '/home/codexia');
+  assert.throws(
+    () => serviceInvocation({ name: 'codexia', home: '/home/codexia', uid: 901 }, 'psql', [], { CLOUDFLARE_API_TOKEN: 'secret' }),
+    HostFailure,
+  );
+});
 
 test('the staged files alone run the target program and report only its authored failure', t => {
   const directory = mkdtempSync(path.join(tmpdir(), 'codexia-program-files-'));
@@ -34,6 +63,8 @@ test('a refused local deployment surfaces the fixed message of the target progra
 test('remote connections run only the fixed entry, with no request data on the command line', async () => {
   const ssh = await remoteCommand({ connection: { kind: 'ssh', config: '/pinned', host: 'codexia-target' }, operation: 'observe' });
   assert.deepEqual(ssh.args.slice(0, 3), ['-F', '/pinned', 'codexia-target']);
-  assert.match(ssh.args[3], /host\/main\.mjs" observe < "\$d\/request\.json"$/u);
+  assert.match(ssh.args[3], /host\/main\.mjs" observe < "\$d\/request\.json"/u);
+  assert.match(ssh.args[3], /umask 077/u);
+  assert.doesNotMatch(ssh.args[3], /chmod 0755/u);
   await assert.rejects(remoteCommand({ connection: { kind: 'telnet' }, operation: 'observe' }), /Unknown host connection/u);
 });

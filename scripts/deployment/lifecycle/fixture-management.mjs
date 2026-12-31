@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, lstat, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createFixtureProcess, must } from './fixture-process.mjs';
@@ -16,6 +17,7 @@ const appGate = 'codexia-api-gate.service';
 const paths = [
   '/usr/bin/cloudflared',
   `/etc/systemd/system/${connector}`,
+  `/etc/systemd/system/multi-user.target.wants/${connector}`,
   overrideDir,
   management,
   `/usr/local/lib/systemd/system/${appSocket}`,
@@ -73,18 +75,20 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
             );
       assert.ok(!exists, `Refusing to replace pre-existing publication fixture input: ${path}`);
     }
-    const download = join(tmp, 'cloudflared-download');
-    await mkdir(download, { mode: 0o700 });
-    await run('bash', [join(repoRoot, 'scripts/deployment/ssh/install-cloudflared.sh')], { env: { RUNNER_TEMP: download } });
     await writeFile(ownership, '{}\n', { flag: 'wx', mode: 0o600 });
     await sudo(['groupadd', '--system', '--force', 'codexia-ingress']);
-    await sudo(['install', '-m', '0755', join(download, 'cloudflared'), '/usr/bin/cloudflared']);
-    await sudo(['install', '-m', '0644', join(repoRoot, 'deploy/systemd', connector), '/etc/systemd/system/']);
     await sudo(['install', '-m', '0644', join(sources, 'management-ready.py'), management]);
     await sudo(['install', '-d', '-m', '0755', overrideDir]);
     await sudo(['tee', override], { input: `[Service]\nLoadCredential=\nExecStart=\nExecStart=/usr/bin/python3 ${management}\n` });
-    await sudo(['systemctl', 'daemon-reload']);
-    await sudo(['systemctl', 'start', connector]);
+    const installed = await sudo([process.execPath, join(repoRoot, 'scripts/deployment/host/main.mjs'), 'connector'], {
+      input: JSON.stringify({ token: randomUUID() }),
+      allowFailure: true,
+    });
+    if (installed.code !== 0 || installed.signal || installed.error) {
+      const detail = installed.stderr.trim().split(/\r?\n/u).slice(-12).join('\n');
+      process.stderr.write(`${detail || installed.signal || installed.error?.code || installed.code}\n`);
+    }
+    must(installed, 'native connector installation');
     const ready = await socketCheck(['--retry', '10', '--retry-connrefused', '--retry-delay', '1', '--retry-max-time', '15'], {
       allowFailure: true,
     });

@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { matchesGlob, posix } from 'node:path';
 import { test } from 'node:test';
 import { componentReleaseAffected } from '../../release/components/impact.mjs';
-import { isTaskInputDocument } from '../evidence/task-inputs.mjs';
+import { isRequirementsTraceInput, isTaskInputDocument } from '../evidence/task-inputs.mjs';
 import { VERIFICATION_TASKS } from './contract.mjs';
 import { synchronizeReleasePaths } from './sync-release-paths.mjs';
 
@@ -345,7 +345,7 @@ test('changes to trace inputs select the existing trace task without dropping do
     ['docs/design/SCREEN-CONTROL-CATALOG.sdoc', null],
     ['docs/design/INTERACTION-CONTRACT.sdoc', null],
     ['app/src/entries/desktop.tsx', 'unit-app'],
-    ['deploy/ansible/base-runtime.yml', 'unit-root'],
+    ['scripts/deployment/host/base-runtime.mjs', 'unit-root'],
     ['deploy/ansible/site.yml', 'unit-root'],
     ['deploy/cloudflare/ui-routes.json', 'unit-root'],
     ['deploy/cloudflare/public-protocol-paths.json', 'unit-root'],
@@ -360,16 +360,11 @@ test('changes to trace inputs select the existing trace task without dropping do
   assert.ok(!unrelated.tasks.includes('requirements-trace'));
 });
 
-test('a Mitogen strategy-only change starts both dedicated host workflows', () => {
-  const filters = ['push-host', 'ansible-host'].flatMap(name => {
-    const { on } = parse(readFileSync(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
-    return [on.pull_request, ...(on.push ? [on.push] : [])].map(event => event.paths);
-  });
-  assert.equal(filters.length, 3);
-  for (const paths of filters) {
-    assert.equal(matchesWorkflowPaths(paths, ['scripts/ci/ansible/strategy_env.py']), true);
-    assert.equal(matchesWorkflowPaths(paths, ['docs/design/unrelated-note.md']), false);
-  }
+test('a Mitogen strategy-only change does not select the native host workflow', () => {
+  const { on } = parse(readFileSync(new URL('../../../.github/workflows/push-host.yml', import.meta.url), 'utf8'));
+  assert.equal(on.push, undefined);
+  assert.equal(matchesWorkflowPaths(on.pull_request.paths, ['scripts/ci/ansible/strategy_env.py']), false);
+  assert.equal(matchesWorkflowPaths(on.pull_request.paths, ['docs/design/unrelated-note.md']), false);
 });
 
 test('Full-model OCI selection follows the standalone workflow and the Verify caller', async () => {
@@ -569,7 +564,7 @@ test('DB contract source authorities select DB proof while retaining trace and a
     'docs/architecture/DATA-MODEL.sdoc',
     'docs/requirements/REQUIREMENT-REGISTER.sdoc',
     'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc',
-    'deploy/ansible/verify-postgres-roles.sql',
+    'deploy/postgres/verify-roles.sql',
     'packages/api/src/auth-schema.ts',
     'packages/api/queries/auth-schema/auth-schema-fingerprint-with-pg-class.sql',
     'packages/api/src/migrate-auth.ts',
@@ -735,11 +730,14 @@ test('known operational inputs retain root proof and trace evidence for register
     'deploy/systemd/codexia-api.socket',
     'deploy/systemd/codexia-api-gate.service',
     'deploy/systemd/codexia-cloudflared.service',
+    'deploy/ansible/repository-vars.yml',
+    'deploy/product-contract.json',
+    'deploy/postgres/recover-app-role.sql',
     'scripts/deployment/ssh/cloudflared-proxy.sh',
     'scripts/deployment/ssh/install-cloudflared.sh',
   ])
     assert.ok(OPERATIONAL_ROOT_PATHS.includes(file), file);
-  assert.ok(OPERATIONAL_ROOT_PATHS.includes('deploy/ansible/prepare-api-gate.yml'));
+  assert.ok(OPERATIONAL_ROOT_PATHS.includes('scripts/deployment/host/base-runtime.mjs'));
   for (const file of OPERATIONAL_ROOT_PATHS) {
     const selected = await plan([file]);
     const expected =
@@ -769,15 +767,15 @@ test('known operational inputs retain root proof and trace evidence for register
     if (file === 'scripts/pages-ui/navigation.mjs') expected.push('requirements-trace');
     if (file === 'deploy/ansible/lifecycle.mjs' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (file === 'scripts/ci/ansible/strategy_env.py' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
-    if (file.startsWith('deploy/cloudflare/') && file.endsWith('.json') && !expected.includes('requirements-trace'))
-      expected.push('requirements-trace');
+    if (isRequirementsTraceInput(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (isRegisteredTestFile(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
+    if (file === 'deploy/postgres/verify-roles.sql') expected.splice(1, 0, 'db-contract');
     if (file === 'deploy/quadlet/codexia-db.container') {
       // A pin-only change must exercise its new consumers, including browser lanes and real DB conformance.
       const required = VERIFICATION_TASKS.filter(
         task =>
           /^(unit-|browser-)/u.test(task) ||
-          ['db-contract', 'http-conformance', 'mcp-conformance', 'build-full', 'oci-full', 'coverage'].includes(task),
+          ['db-contract', 'http-conformance', 'mcp-conformance', 'build-full', 'oci-full', 'coverage', 'requirements-trace'].includes(task),
       );
       assert.deepEqual(selected.tasks, required, file);
       assert.equal(selected.full_model_oci, true, file);
@@ -795,10 +793,10 @@ test('known operational inputs retain root proof and trace evidence for register
   ]) {
     assert.deepEqual((await plan([file])).tasks, NON_SWIFT_TASKS, file);
   }
-  const mixed = await plan(['deploy/ansible/host.yml', 'app/src/api.ts']);
+  const mixed = await plan(['scripts/deployment/host/configure.mjs', 'app/src/api.ts']);
   assert.ok(mixed.tasks.includes('unit-root') && mixed.tasks.includes('unit-app') && mixed.tasks.includes('browser-full-core'));
-  assert.deepEqual((await plan(['deploy/ansible/host.yml', 'pnpm-lock.yaml'])).tasks, VERIFICATION_TASKS);
-  assert.deepEqual((await plan(['deploy/ansible/host.yml'], 'push')).tasks, NON_SWIFT_TASKS);
+  assert.deepEqual((await plan(['scripts/deployment/host/configure.mjs', 'pnpm-lock.yaml'])).tasks, VERIFICATION_TASKS);
+  assert.deepEqual((await plan(['scripts/deployment/host/configure.mjs'], 'push')).tasks, NON_SWIFT_TASKS);
   assert.deepEqual((await plan(null)).tasks, VERIFICATION_TASKS);
 });
 
@@ -826,16 +824,6 @@ test('privileged repository audit and deployment config workflows keep their tri
   assert.deepEqual(audit.on.push.branches, ['main']);
   for (const event of ['workflow_run', 'delete', 'schedule', 'workflow_dispatch', 'pull_request'])
     assert.equal(Object.hasOwn(audit.on, event), false, event);
-});
-
-test('Mitogen launcher changes select the rootless contract on PR and main', async () => {
-  const launcher = 'deploy/ansible/ci-mitogen-playbook.sh';
-  assert.deepEqual((await plan([launcher])).tasks, ['unit-root', 'coverage']);
-  const shared = 'app/src/api-transport.ts';
-  assert.deepEqual((await plan([launcher, shared])).tasks, (await plan([shared])).tasks);
-  for (const event of ['push', 'workflow_dispatch']) {
-    assert.equal((await plan([launcher], event)).mode, 'full');
-  }
 });
 
 test('Orval manifest and transport changes verify the deployment API route assertion', async () => {
@@ -880,9 +868,14 @@ test('CI contract-test changes select root, coverage, and trace for test sources
   }
 });
 
-test('root, native document, and coverage-only plans have a single owner for contract test execution', async () => {
+test('root, native document, and native host source keep one owner for contract and source checks', async () => {
   assert.deepEqual((await plan(['docs/authoring.sdoc'])).tasks, ['coverage', 'requirements-trace']);
-  assert.deepEqual((await plan(['deploy/ansible/host.yml'])).tasks, ['unit-root', 'coverage', 'requirements-trace']);
+  assert.deepEqual((await plan(['scripts/deployment/host/configure.mjs'])).tasks, [
+    'unit-root',
+    'coverage',
+    'biome-ci',
+    'requirements-trace',
+  ]);
 });
 
 test('push backup changes and registered tests retain trace selection with independent exact-head verification', async () => {

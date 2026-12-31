@@ -1,0 +1,42 @@
+[DOCUMENT]
+MID: 2e59cde1db102243639a806c77b6059c
+TITLE: 基本保存領域、PostgreSQL、公開ゲートの収束
+UID: DOC-DEPLOYMENT-POSTGRESQL-BASE-RUNTIME
+OPTIONS:
+  ENABLE_MID: True
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @codexia
+
+[TEXT]
+MID: 8bd6eaef94959f7fada84b2c9309e995
+STATEMENT: >>>
+**採用済み追加要件:** PostgreSQL base operationが、管理loginとapplication loginの確認後にOpenTofuと独立に同一PostgreSQL 18クラスタ内の専用State DB・Role・Schemaを準備し、既存Unix SocketのSCRAM認証で接続する。アプリroleとState roleの相互アクセスを拒否し、製品DB初期化・復元でStateを消去しない。既存Stateを無断初期化せず、公開gateを閉じる。 [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約]
+
+[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
+
+hostを観測した後、アプリケーションを初期化する前に、既存のR4 root leaseの下で `scripts/deployment/host/base-runtime.mjs` がこのstageを実行する。既存host lockを保持して固定Node.js programを実行し、rootless Podmanとuser-systemdの操作はservice identityで行う。保護されたPostgreSQL初期化処理とhost gateの配置は既存のR4 root authorityで行う。[LINK: DOC-DEPLOYMENT-ANSIBLE-BASE-SECRETS, Node.js `secrets` operation]でsecretを先に準備し、private runtime inputと認定済みcheckoutを使う。
+
+```sh
+sudo codexia-bootstrap run
+```
+
+このstageは既存Podman network、volume、PostgreSQL、host connectorのidentityが正確に一致する場合に限り、それらを引き継ぐ。不足している固定の `.network`、`.volume`、`.container`、PostgreSQL initializer、host Unix socket resourceだけを導入する。正本と異なる既存file、network isolation設定、volume配置、DB container mount、database role、またはhost connector設定を検出した場合、いかなるresourceも変更する前にfail-closedで停止する。resourceの削除、Quadletの上書き、database passwordの変更、application schema収束は行わない。続く `prepare` では、権限を制限したservice accountを使ってレビュー済みsourceを配置する。
+
+PostgreSQLを引き継ぐには、固定されたPostgreSQL 18 Bookworm image（採用版とdigestは `deploy/quadlet/codexia-db.container` が正本）、`/var/lib/postgresql` にmountし `PGDATA=/var/lib/postgresql/18/docker` を指定する正規の `codexia-postgres` volume、所定の初期化script bind、内部専用database network、非公開portを満たさなければならない。rootless service accountは、host側の `~/.local/share/codexia-backup-postgres` をsocketの非公開親directoryとして所有する（0700）。database container内で対応付けられたPostgreSQL UID 999がmount先の `socket` directoryを所有する（0755）。`pg_hba.conf` はSCRAMだけを許可する厳密なpolicyとする。両方のbindと `postgres -c` の設定は、初回作成時に `codexia-db.container` で宣言する。このsocketは、hostからの `psql` 管理（配布元の `postgresql-client` packageを使用）、保護されたAuth/backupの構成、backup executorが共有し、networkへ公開しない。管理者passwordは、既存のrootless Podman SecretからNode host programの保護されたmemoryへ読み込む。`PGPASSWORD` process environmentだけを通じて渡し、CLI argumentへ含めたり、host上の別fileに保存したりしない。host管理にProxyも外部TCP portも必要としない。初回配備は専用VMの空volumeを前提とする。旧majorのデータまたは異なるlayoutは起動前に拒否し、保存物を変更しない。空でないclusterにはPostgreSQLの主要なcontrol fileが存在しなければならない。application schemaはこのstageで判定・変更せず、deployの管理経路で実DBから最新宣言へのpgschema差分を計画する。
+
+管理者loginとapplication loginを確認した後、このstageは既存の`deploy/postgres/provision-state-database.sql`と`deploy/postgres/state-backend-files.py`を実行して、OpenTofu State backendを収束させる。対象は専用の `tofu_state` database、これを所有しmembershipを持たない非特権login `codexia_state`、およびその `tofu` schemaである。さらに、所有者だけが読めるcredential file `~/.config/codexia-opentofu/state.pgpass`（PGPASSFILE）と `state.passphrase`（State/Plan暗号化用。databaseには保存しない）を用意する。両fileはCSPRNGで一度だけ生成し、rotationしない。service accountが所有する通常fileであること、symlinkではないこと、0700 directory内でmode 0600であることを検証する。passwordをSQLへ渡す経路は、管理者 `psql` の `PG_STATE_PASSWORD` environmentだけとする。`provision-state-database.sql` は製品databaseとState databaseについて、PUBLICの `CONNECT` を取り消し、利用するrole（`codexia`、`codexia_auth_runtime`、backup group role）だけに許可し直す。そのためState roleは製品databaseへ接続できず、製品roleはState databaseへ接続できない。stageはhost Unix socket経由で双方の接続拒否を確認する。このstageではOpenTofuを実行しない。
+
+正規のPostgreSQL volumeが存在しないか空の場合、stageは新しいclusterを起動する前に、個別の明示承認を要求する。
+
+R4 Planで `database-initialization` を明示承認すると、databaseにapplication objectがなく、所有者が既定の `codexia_admin` のままの場合に限り、欠けている `codexia` loginの復旧も許可する。復旧時は既存管理済みapp secretでroleを作成し、同じtransaction内でdatabaseの所有権を移す。既存roleがそのsecretで認証できない場合は、rotationせずに停止する。既存DB containerはその場で検証し、再起動しない。base stageは起動済みhost connectorを確認し、製品公開ゲートを閉じた状態で初期化する。管理SSH接続は全工程を通じて維持する。
+
+設定が一致して収束した後は、このstageを再実行できる。新規初期化が中断した場合は、既存volumeとすべてのsecretを保持し、最新の状態を再観測して必要な初期化承認または認証継続承認を含むR4 Planを確認してから再実行する。明示された空databaseの復旧条件に該当しないschema、role、source、credentialの不一致は、運用者の診断を要する。収束させるためにresourceを削除・再作成してはならない。
+
+ACTIVE後は、保護されたbase操作を使って[LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, VM backup runtime]を構成することもできる。別途backup opt-inが必要となる。すでに設定された認証付きUnix socketを確認し、backup journalを導入してから、Consoleを接続し、権限を限定したworkerを起動する。backupを有効にするためだけに、socketを追加してPostgreSQLを再起動してはならない。
+
+認証付きUnix socketは、PostgreSQLの正規Quadletに初回起動時から含める。旧socket drop-in、移行transaction、互換helper、既存DBの自動書換えはサポートしない。以後の通常運用でも既存状態のidentity検査はfail-closedを維持し、削除済みsocket構成からの移行処理は行わない。
+
+CIは、使い捨てのUbuntu 26.04 rootless Podman/systemd VM上で、新規・再実行時の収束、既存volumeの引継ぎ、live catalogからのschema差分、role復旧、major versionの拒否、fail-closedの公開ゲートを検証する。これらの合成testは、本番環境での引継ぎ、backup、restoreの受入証拠にはならない。
+<<<

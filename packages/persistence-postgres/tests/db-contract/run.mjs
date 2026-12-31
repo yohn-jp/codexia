@@ -77,7 +77,7 @@ async function sourceIdentity() {
     'docs/architecture/DATA-MODEL.sdoc',
     'docs/requirements/REQUIREMENT-REGISTER.sdoc',
     'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc',
-    'deploy/ansible/verify-postgres-roles.sql',
+    'deploy/postgres/verify-roles.sql',
     'deploy/backup/backup.sh',
     'packages/api/package.json',
     'packages/api/src/auth-schema.ts',
@@ -728,7 +728,7 @@ async function main() {
     await databaseAdminPool.end();
     databaseAdminPool = undefined;
     invoke('podman', ['exec', '-i', containerName, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'codexia'], {
-      input: await readFile(path.join(root, 'deploy/ansible/verify-postgres-roles.sql')),
+      input: await readFile(path.join(root, 'deploy/postgres/verify-roles.sql')),
     });
     const postgresVersion = output('podman', [
       'exec',
@@ -812,7 +812,7 @@ async function main() {
         podman: restore.podman,
       },
       schema: { migrationFingerprint, authFingerprint, catalogFingerprint },
-      tests: { pgTap, drift, tblsReadOnly: true, roleContractSql: 'deploy/ansible/verify-postgres-roles.sql' },
+      tests: { pgTap, drift, tblsReadOnly: true, roleContractSql: 'deploy/postgres/verify-roles.sql' },
       restore: {
         format: 'codexia-backup/v3',
         encrypted: true,

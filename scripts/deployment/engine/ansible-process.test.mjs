@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { AnsibleFailure, runAnsibleProcess, summarizeAnsibleOutput, targetEnvironment } from './ansible-process.mjs';
+import { runAnsibleProcess, summarizeAnsibleOutput, targetEnvironment } from './ansible-process.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const hasAnsible = spawnSync('ansible-playbook', ['--version'], { stdio: 'ignore' }).status === 0;
@@ -104,23 +104,12 @@ test('the parser redacts credential-shaped text in the reason', () => {
   assert.doesNotMatch(summary.message, /Zq7Hn3vLx9Pw|AGE-SECRET-KEY-1ABC/u);
 });
 
-test('a missing binary, a timeout and a signal are distinct, typed failures', async () => {
+test('a missing binary and a signal are distinct, typed failures', async () => {
   const dir = scratch();
   try {
     await assert.rejects(
-      runAnsibleProcess({ label: 'observation', program: path.join(dir, 'absent'), args: [], cwd: dir, env: closed, readOnly: true }),
-      error => error.code === 'ANSIBLE_START_FAILED' && error.diagnostic.kind === 'start' && error.diagnostic.readOnly === true,
-    );
-    const slow = path.join(dir, 'slow');
-    fs.writeFileSync(slow, '#!/bin/sh\nprintf "TASK [Wait]\\n"\nsleep 30\n', { mode: 0o700 });
-    await assert.rejects(
-      runAnsibleProcess({ label: 'stage host', program: slow, args: [], cwd: dir, env: closed, timeoutMs: 300 }),
-      error =>
-        error instanceof AnsibleFailure &&
-        error.code === 'ANSIBLE_TIMEOUT' &&
-        error.diagnostic.kind === 'timeout' &&
-        error.task === 'Wait' &&
-        error.diagnostic.timeoutMs === 300,
+      runAnsibleProcess({ label: 'stage base', program: path.join(dir, 'absent'), args: [], cwd: dir, env: closed }),
+      error => error.code === 'ANSIBLE_START_FAILED' && error.diagnostic.kind === 'start',
     );
     const killed = path.join(dir, 'killed');
     fs.writeFileSync(killed, '#!/bin/sh\nkill -TERM $$\n', { mode: 0o700 });
@@ -179,59 +168,6 @@ test('a signalled parent whose descendant keeps the pipes open is not finished u
     const parentPid = await Promise.race([childReady, released, ended]);
     await Promise.race([waitForParentExit(parentPid, context.signal), released, ended]);
     process.kill(descendantPid, 'SIGUSR2');
-    await Promise.race([rejected, ended]);
-  } finally {
-    if (descendantPid) stopTestProcess(descendantPid);
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('a timed-out run stops its whole process group, descendants included', { timeout: 10_000 }, async context => {
-  const dir = scratch();
-  let descendantPid;
-  const { promise: childReady, resolve: ready } = Promise.withResolvers();
-  const timeoutMs = 200;
-  context.mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const tree = path.join(dir, 'tree.mjs');
-    fs.writeFileSync(
-      tree,
-      `
-      import { spawn } from 'node:child_process';
-      spawn(process.execPath, ['-e', ${JSON.stringify(`
-        const watchdog = setTimeout(() => process.exit(41), 10_000);
-        process.on('SIGTERM', () => {
-          console.log('TASK [Descendant stopped]');
-          clearTimeout(watchdog);
-        });
-        console.log('TASK [Descendant ready ' + process.pid + ']');
-      `)}], { stdio: ['ignore', 'inherit', 'inherit'] });
-    `,
-    );
-    const run = runAnsibleProcess({
-      label: 'observation',
-      program: process.execPath,
-      args: [tree],
-      cwd: dir,
-      env: closed,
-      timeoutMs,
-      readOnly: true,
-      onProgress: ({ task }) => {
-        const match = /^Descendant ready (\d+)$/u.exec(task);
-        if (match) {
-          descendantPid = Number(match[1]);
-          ready();
-        }
-      },
-    });
-    const rejected = assert.rejects(run, error => error.code === 'ANSIBLE_TIMEOUT' && error.task === 'Descendant stopped');
-    const ended = aborted(context.signal);
-    const prematureExit = rejected.then(() => {
-      throw new Error('Run settled before the timeout');
-    });
-    await Promise.race([childReady, prematureExit, ended]);
-    context.mock.timers.tick(timeoutMs);
-    // Both inherited pipes must close. The child's task also proves it received the group signal.
     await Promise.race([rejected, ended]);
   } finally {
     if (descendantPid) stopTestProcess(descendantPid);
