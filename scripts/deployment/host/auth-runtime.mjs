@@ -264,10 +264,12 @@ export async function prepareAuthRuntime(
 
   let existingSecretNames = [];
   if (supplied) {
-    const current = await Promise.all(secretNamesList.map(async name => {
+    const current = [];
+    // Podman commands share the rootless libpod database lock; do not probe secrets concurrently.
+    for (const name of secretNamesList) {
       const exists = (await execute('podman', ['secret', 'exists', name], { env, allow: [0, 1] })).code === 0;
-      return { name, exists };
-    }));
+      current.push({ name, exists });
+    }
     existingSecretNames = current.filter(item => item.exists).map(item => item.name);
     check(!dbState.schemaExists || existingSecretNames.length === secretNamesList.length, 'Missing Auth secrets for an existing schema require independent recovery');
     for (const name of existingSecretNames)

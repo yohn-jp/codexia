@@ -61,18 +61,22 @@ function validateBaseValues(values) {
 }
 
 async function runtimeExists(execute, env) {
-  const values = await Promise.all([
-    ...['codexia-postgres', 'codexia-data'].map(name => podmanExists(execute, 'volume', name, env)),
-    ...['codexia-db', 'codexia-api'].map(name => podmanExists(execute, 'container', name, env)),
-  ]);
-  return values.some(Boolean);
+  // Podman commands share the rootless libpod database lock. Keep each CLI process sequential.
+  for (const [kind, names] of [
+    ['volume', ['codexia-postgres', 'codexia-data']],
+    ['container', ['codexia-db', 'codexia-api']],
+  ]) {
+    for (const name of names) if (await podmanExists(execute, kind, name, env)) return true;
+  }
+  return false;
 }
 
 async function convergePodmanSecrets({ values, env, execute, allowFresh }) {
   const names = baseNames;
   validateBaseValues(values);
-  const present = await Promise.all(names.map(async name => [name, await podmanExists(execute, 'secret', name, env)]));
-  const existing = new Set(present.filter(([, yes]) => yes).map(([name]) => name));
+  // Secret existence checks must not race each other against Podman's rootless storage lock.
+  const existing = new Set();
+  for (const name of names) if (await podmanExists(execute, 'secret', name, env)) existing.add(name);
   const missing = names.filter(name => !existing.has(name));
   if (missing.length && (await runtimeExists(execute, env)))
     throw new HostFailure('Existing application data or runtime with a missing secret requires independent recovery');

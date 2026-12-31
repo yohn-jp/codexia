@@ -62,6 +62,37 @@ test('base secret adoption rejects a missing identity beside existing data and r
   assert.equal(values.has('codexia-postgres-app-password'), false, 'all existing identities are checked before any create');
 });
 
+test('rootless Podman probes and creates are serialized against the shared storage lock', async () => {
+  const values = new Map();
+  let active = 0;
+  let maximum = 0;
+  const execute = async (_file, args, options = {}) => {
+    active += 1;
+    maximum = Math.max(maximum, active);
+    await new Promise(resolve => setTimeout(resolve, 1));
+    try {
+      if (args[0] === 'volume' || args[0] === 'container') return { code: 1, stdout: '' };
+      if (args[0] === 'secret' && args[1] === 'exists')
+        return { code: values.has(args[2]) ? 0 : 1, stdout: '' };
+      if (args[0] === 'secret' && args[1] === 'inspect')
+        return { code: 0, stdout: JSON.stringify([{ Spec: { Name: args.at(-1) }, SecretData: values.get(args.at(-1)) }]) };
+      if (args[0] === 'secret' && args[1] === 'create') {
+        values.set(args[2], options.input);
+        return { code: 0, stdout: '' };
+      }
+      assert.fail(`Unexpected command ${args.join(' ')}`);
+    } finally {
+      active -= 1;
+    }
+  };
+  await convergeBaseSecrets({
+    target,
+    inputs: { 'codexia-postgres-admin-password': admin, 'codexia-postgres-app-password': app },
+    approved: true,
+  }, { execute, user: pwd });
+  assert.equal(maximum, 1);
+});
+
 test('managed bootstrap reuses the existing helper and keeps the admitted host lock binding', async t => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'codexia-managed-secrets-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
