@@ -192,7 +192,8 @@ async function bootstrap(ctx) {
   await ctx.rootless('install', ['-d', '-m', '0700', deployState]);
   const lockInfo = await sudo(ctx, ['/usr/bin/stat', '--format=%F:%u:%g:%a', '--', hostLock], { allowFailure: true });
   if (lockInfo.code === 0) {
-    if (lockInfo.stdout.trim() !== `regular file:${uid}:${ctx.fixtureGid}:600`) fail('pre-existing fixture host lock is unsafe');
+    if (!new RegExp(`^regular(?: empty)? file:${uid}:${ctx.fixtureGid}:600$`, 'u').test(lockInfo.stdout.trim()))
+      fail('pre-existing fixture host lock is unsafe');
   } else if (lockInfo.stderr.includes('No such file or directory')) {
     await ctx.rootless('install', ['-m', '0600', '/dev/null', hostLock]);
   } else {
