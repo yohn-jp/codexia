@@ -80,10 +80,14 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
     await sudo(['install', '-m', '0644', join(sources, 'management-ready.py'), management]);
     await sudo(['install', '-d', '-m', '0755', overrideDir]);
     await sudo(['tee', override], { input: `[Service]\nLoadCredential=\nExecStart=\nExecStart=/usr/bin/python3 ${management}\n` });
-    const installed = await sudo(['/usr/bin/node', join(repoRoot, 'scripts/deployment/host/main.mjs'), 'connector'], {
+    const installed = await sudo([process.execPath, join(repoRoot, 'scripts/deployment/host/main.mjs'), 'connector'], {
       input: JSON.stringify({ token: randomUUID() }),
       allowFailure: true,
     });
+    if (installed.code !== 0 || installed.signal || installed.error) {
+      const detail = installed.stderr.trim().split(/\r?\n/u).slice(-12).join('\n');
+      process.stderr.write(`${detail || installed.signal || installed.error?.code || installed.code}\n`);
+    }
     must(installed, 'native connector installation');
     const ready = await socketCheck(['--retry', '10', '--retry-connrefused', '--retry-delay', '1', '--retry-max-time', '15'], {
       allowFailure: true,
