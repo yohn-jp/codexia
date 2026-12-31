@@ -33,6 +33,10 @@ all:
         codexia_public_origin: https://codexia.example.invalid
         # Optional: exact HTTPS origins of providers the owner may register from /console/identity.
         codexia_oidc_allowed_origins: ['https://idp.example.invalid']
+        # Optional: a shared Google TV and limited-input OAuth client for Drive sync, set together. Keep it in
+        # ansible-vault or a private extra-vars file, never in Git. Without it the owner enters their own client.
+        # codexia_drive_sync_google_client_id: ''
+        # codexia_drive_sync_google_client_secret: ''
         codexia_oauth_introspection_client_id: codexia-resource-server
         # For setup-only browser enrollment, omit the owner
         # subject. Issue the grant only through interactive Bootstrap.

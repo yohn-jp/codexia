@@ -45,6 +45,8 @@
 /desktop/projects/:project/ /desktop/index.html 200
 /desktop/projects/:project/scenes/:scene /desktop/index.html 200
 /desktop/projects/:project/scenes/:scene/ /desktop/index.html 200
+/desktop/projects/:project/drive-sync /desktop/index.html 200
+/desktop/projects/:project/drive-sync/ /desktop/index.html 200
 /r/story/:project/:slug /index.html 200
 /r/diagnostics/:project/:slug /index.html 200
 /r/nlp/:project/:slug /index.html 200

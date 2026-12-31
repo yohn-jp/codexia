@@ -170,6 +170,7 @@ assert.deepEqual(publicEndpointPaths, {
   passkey_authentication_verify: '/api/auth/passkey/verify-authentication',
   sso_sign_in: '/api/auth/sign-in/sso',
   sso_callback: '/api/auth/sso/callback/codexia-owner-oidc',
+  drive_sync_notifications: '/api/drive-sync/google/notifications',
   oauth_login_page: '/oauth/login',
   oauth_consent_page: '/oauth/consent',
   oauth_static_assets: '/oauth/assets/*',

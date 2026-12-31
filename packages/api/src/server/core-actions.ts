@@ -754,6 +754,7 @@ export function createCoreActionBuilder(deps: {
             raw as Parameters<typeof reviewReferencePage>[2],
             canReviewPrivateChangeSets,
             receiptReader?.authorization?.oauthTokenId ?? actorId,
+            canReviewPrivateChangeSets && allowedProjectIds === undefined,
           ),
         ),
       },

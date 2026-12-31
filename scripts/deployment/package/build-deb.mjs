@@ -138,6 +138,7 @@ const runtimeAssets = [
   'packages/persistence-postgres/schema/codexia_activity.sql',
   'packages/persistence-postgres/schema/codexia_job_history.sql',
   'packages/persistence-postgres/schema/codexia_speaker_state.sql',
+  'packages/persistence-postgres/schema/codexia_drive_sync.sql',
   'packages/persistence-postgres/schema/public.sql',
   'packages/persistence-postgres/schema/auth-catalog.json',
   // The release identity is derived from the declarations and migration steps.

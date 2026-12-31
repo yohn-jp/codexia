@@ -247,3 +247,36 @@ test('private Auth-before-connector mode requires managed secrets, owner setup a
     ['1', '1'],
   );
 });
+
+test('the shared Drive sync client is stored as a Podman secret and staged without its value', async t => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-drive-test-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const calls = [];
+  const execute = async (file, args, options = {}) => {
+    calls.push({ file, args, env: options.env });
+    if (args[0] === 'inspect')
+      return { code: 0, stdout: JSON.stringify({ applicationConverged: true, roleExists: false, schemaExists: false, schemaOwner: '' }) };
+    if (args[0] === 'converge') return { code: 0, stdout: '' };
+    if (args[1] === 'exists') return { code: 1, stdout: '' };
+    if (args[1] === 'create') return { code: 0, stdout: '' };
+    assert.fail(`Unexpected operation: ${args.join(' ')}`);
+  };
+  const drive = { codexia_drive_sync_google_client_id: 'fixture-client-id', codexia_drive_sync_google_client_secret: 'fixture-secret' };
+  await prepareAuthRuntime(
+    { target, variables: { ...variables, ...drive }, lockHolderPid: 9123 },
+    { execute, user: userFor(home), verifyDatabase: () => {} },
+  );
+  const create = calls.find(call => call.args[1] === 'create');
+  assert.equal(create.env.CODEXIA_SECRET_VALUE, 'fixture-secret');
+  assert.ok(!create.args.includes('fixture-secret'));
+  const dropIn = await readFile(path.join(home, '.config/containers/systemd/codexia-api.container.d/20-drive-sync-client.conf'), 'utf8');
+  assert.match(dropIn, /CODEXIA_DRIVE_SYNC_GOOGLE_CLIENT_ID=fixture-client-id\n/u);
+  assert.doesNotMatch(dropIn, /fixture-secret/u);
+  await assert.rejects(
+    prepareAuthRuntime(
+      { target, variables: { ...variables, codexia_drive_sync_google_client_id: 'fixture-client-id' }, lockHolderPid: 9123 },
+      { execute, user: userFor(home), verifyDatabase: () => {} },
+    ),
+    /ID and secret together/u,
+  );
+});

@@ -102,6 +102,7 @@ async function sourceIdentity() {
     'codexia_activity.sql',
     'codexia_job_history.sql',
     'codexia_speaker_state.sql',
+    'codexia_drive_sync.sql',
     'pgschema.toml',
     'auth-catalog.json',
     'migrations/steps.json',
@@ -449,7 +450,7 @@ async function verifyEncryptedRestore({
     'podman',
     ['exec', '-i', sourceContainer, 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'codexia'],
     {
-      input: `SET TIME ZONE 'UTC';\nSET DateStyle TO ISO, YMD;\nSELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)\nFROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace\nWHERE n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state') AND c.relkind IN ('r','p')\nORDER BY n.nspname, c.relname\n\\gexec\n`,
+      input: `SET TIME ZONE 'UTC';\nSET DateStyle TO ISO, YMD;\nSELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)\nFROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace\nWHERE n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state','codexia_drive_sync') AND c.relkind IN ('r','p')\nORDER BY n.nspname, c.relname\n\\gexec\n`,
     },
   );
   const databaseFingerprint = digest(dbOutput);

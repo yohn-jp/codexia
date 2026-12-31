@@ -27,6 +27,7 @@ import type {
 } from '@codexia/persistence-contracts';
 import {
   ASSERTION_STATUSES,
+  DRIVE_SYNC_CHANGESET_SOURCE,
   EVIDENCE_ROLES,
   EVIDENCE_STATUSES,
   FACT_REVIEW_MODULE,
@@ -708,10 +709,12 @@ export async function getNativeChangeSet(
   projectId: ProjectId,
   changeSetId: ChangeSetId,
   canReviewPrivateChangeSets = false,
+  owner = false,
 ): Promise<{ changeSet: ChangeSet; receipt: ChangeSetApplicationResult | undefined } | undefined> {
   return persistence.read(async reader => {
     const changeSet = await reader.getChangeSet(projectId, changeSetId);
     if (!changeSet || (!canReviewPrivateChangeSets && changeSet.provenance.source === PUBLISHING_CHANGESET_SOURCE)) return undefined;
+    if (!owner && changeSet.provenance.source === DRIVE_SYNC_CHANGESET_SOURCE) return undefined;
     return { changeSet, receipt: await reader.getChangeSetReceipt(projectId, changeSetId) };
   });
 }
@@ -722,8 +725,13 @@ export async function listNativeChangeSets(
   limit = 50,
   canReviewPrivateChangeSets = false,
   offset = 0,
+  owner = false,
 ): Promise<readonly ChangeSet[]> {
-  const options = { offset, ...(canReviewPrivateChangeSets ? {} : { excludeSources: [PUBLISHING_CHANGESET_SOURCE] }) };
+  const excludeSources = [
+    ...(canReviewPrivateChangeSets ? [] : [PUBLISHING_CHANGESET_SOURCE]),
+    ...(owner ? [] : [DRIVE_SYNC_CHANGESET_SOURCE]),
+  ];
+  const options = { offset, excludeSources };
   return persistence.read(reader => reader.listChangeSets(projectId, limit, options));
 }
 

@@ -30,6 +30,38 @@ async function privateDirectory(path, uid, mode = 0o700) {
   );
 }
 
+// The shared Google OAuth client for Drive sync is optional. Without it the Owner enters their own client.
+const driveSecretName = 'codexia-drive-sync-google-client-secret';
+
+function driveSyncClient(variables) {
+  const id = variables.codexia_drive_sync_google_client_id;
+  const secret = variables.codexia_drive_sync_google_client_secret;
+  if (id === undefined && secret === undefined) return null;
+  check(
+    string(id, /^[!-~]{8,512}$/u) && string(secret, /^[!-~]{8,512}$/u),
+    'Configure a registered Google TV and limited-input OAuth client ID and secret together',
+  );
+  return { id, secret };
+}
+
+async function installDriveSyncClient({ id, secret }, { execute, env, home, uid }) {
+  const exists = (await execute('podman', ['secret', 'exists', driveSecretName], { env, allow: [0, 1] })).code === 0;
+  if (exists) {
+    const current = await execute('podman', ['secret', 'inspect', '--showsecret', '--format', '{{.SecretData}}', driveSecretName], { env });
+    check(current.stdout === secret, 'The installed Drive sync client secret differs; rotate it under protected maintenance');
+  } else {
+    // `podman secret create NAME -` rejects Node's socket stdin, so the value travels in this child's environment only.
+    await execute('podman', ['secret', 'create', '--env', driveSecretName, 'CODEXIA_SECRET_VALUE'], {
+      env: { ...env, CODEXIA_SECRET_VALUE: secret },
+    });
+  }
+  // Staged for the next API start; this operation never starts or restarts the API.
+  const dropIn = join(home, '.config/containers/systemd/codexia-api.container.d');
+  await privateDirectory(dropIn, uid);
+  const content = `[Container]\nEnvironment=CODEXIA_DRIVE_SYNC_GOOGLE_CLIENT_ID=${id}\nSecret=${driveSecretName},type=env,target=CODEXIA_DRIVE_SYNC_GOOGLE_CLIENT_SECRET\n`;
+  await installOwned(join(dropIn, '20-drive-sync-client.conf'), content, uid, 0o600);
+}
+
 async function readOwned(file, uid, mode) {
   let handle;
   try {
@@ -204,6 +236,7 @@ export async function prepareAuthRuntime(
     typeof image === 'string' && (imagePattern.test(image) || (fixture && /^sha256:[a-f0-9]{64}$/u.test(image))),
     'Auth initialization requires the admitted immutable Full image',
   );
+  const driveClient = driveSyncClient(v);
   const ownerSetup = v.codexia_owner_setup_install_intent === true || v.codexia_owner_setup_approved === true;
   check(
     typeof (v.codexia_owner_setup_install_intent ?? false) === 'boolean' && typeof (v.codexia_owner_setup_approved ?? false) === 'boolean',
@@ -367,6 +400,7 @@ export async function prepareAuthRuntime(
   } else {
     await installOwned(runtimeFile, settings, user.uid, 0o600);
   }
+  if (driveClient) await installDriveSyncClient(driveClient, { execute, env, home, uid: user.uid });
   for (const name of ['codexia-register-auth', 'codexia-grant-passkey-owner', 'codexia-grant-passkey-recovery'])
     await removeRetired(join(bin, name), user.uid);
   for (const name of ['bootstrap.env', 'tls.crt', 'tls.key']) await removeRetired(join(config, name), user.uid);
