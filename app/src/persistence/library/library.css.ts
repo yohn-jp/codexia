@@ -1,5 +1,5 @@
 import { style } from '@vanilla-extract/css';
-import { themeVars } from '../theme.css';
+import { themeVars } from '../../theme.css';
 
 export const section = style({ display: 'grid', gap: '12px', minWidth: 0 });
 export const heading = style({ margin: 0, fontSize: '1.05rem', fontWeight: '650' });

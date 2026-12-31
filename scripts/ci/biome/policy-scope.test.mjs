@@ -56,6 +56,8 @@ test('policy-only changes run full configured rules while ordinary source checks
   writeConfig(false);
   cpSync(pluginPath, path.join(fixtureRoot, 'no-render-ref-write.grit'));
   cpSync(checkPath, path.join(fixtureRoot, 'scripts/ci/biome/check.mjs'));
+  mkdirSync(path.join(fixtureRoot, 'scripts/ci/impact'), { recursive: true });
+  cpSync(path.join(scriptDirectory, '../impact/contract.mjs'), path.join(fixtureRoot, 'scripts/ci/impact/contract.mjs'));
   writeFileSync(
     path.join(fixtureRoot, 'src/Component.tsx'),
     `export function Bad() {
@@ -163,4 +165,40 @@ test('the committed policy rejects assignments in return statements and accepts 
   for (const fixture of fixtures) writeFileSync(fixture, positive);
   const accepted = lint();
   assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+});
+
+test('the committed policy covers tracked product sources and declares each Desktop layer', { skip: !available }, () => {
+  const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean);
+  const sources = tracked.filter(
+    file =>
+      /^(?:app\/src|packages|modules)\//u.test(file) &&
+      /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/u.test(file) &&
+      file !== 'app/src/generated/browser-modules.ts',
+  );
+  assert.ok(sources.length > 0);
+  assert.deepEqual(
+    tracked.filter(file => /(?:^|\/)biome\.jsonc?$/u.test(file)),
+    ['biome.json'],
+  );
+  const roots = new Set(
+    sources
+      .filter(file => file.startsWith('app/src/') && file.split('/').length > 3 && !/\.(?:test|spec)\.[^.]+$/u.test(file))
+      .map(file => file.split('/')[2]),
+  );
+  // Require a literal layer declaration, not an evaluation of Biome's glob/override semantics.
+  const declared = JSON.parse(readFileSync('biome.json', 'utf8')).overrides.filter(
+    override => override.linter?.rules?.style?.noRestrictedImports?.level === 'error',
+  );
+  assert.deepEqual(
+    [...roots].filter(root => !declared.some(override => override.includes.some(pattern => pattern.startsWith(`app/src/${root}/**/*.`)))),
+    [],
+  );
+  const result = spawnSync(
+    'biome',
+    ['lint', ...sources, '--only=style/noRestrictedImports', '--no-errors-on-unmatched', '--colors=off', '--reporter=json'],
+    { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { changed, unchanged } = JSON.parse(result.stdout).summary;
+  assert.equal(changed + unchanged, sources.length, 'Every tracked product source must be processed by Biome');
 });

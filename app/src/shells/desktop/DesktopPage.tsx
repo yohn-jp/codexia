@@ -3,8 +3,8 @@ import { helpPath, LIBRARY_PATH } from '../../application/navigation';
 import { JobInbox } from '../../components/JobInbox';
 import { ThemeControl, useThemeSetting } from '../../components/ThemeControl';
 import { Button } from '../../ui/Button';
+import { DesktopLink } from '../../ui/DesktopLink';
 import { AccountActions } from './AccountActions';
-import { DesktopLink } from './DesktopLink';
 import * as styles from './DesktopPage.css';
 import * as shell from './DesktopShell.css';
 

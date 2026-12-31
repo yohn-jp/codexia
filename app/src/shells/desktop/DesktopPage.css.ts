@@ -12,7 +12,6 @@ export const page = style({
 });
 export const body = style({ overflow: 'auto', padding: '32px clamp(16px, 4vw, 48px) 64px' });
 export const column = style({ inlineSize: 'min(100%, 60rem)', marginInline: 'auto', display: 'grid', gap: '32px' });
-export const title = style({ margin: 0, fontFamily: themeVars.manuscriptSerif, fontSize: '1.75rem', lineHeight: '1.5' });
 export const navLink = style({
   color: themeVars.ink,
   fontSize: '0.875rem',

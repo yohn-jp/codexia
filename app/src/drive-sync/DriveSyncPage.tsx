@@ -2,11 +2,11 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
 import { applicationPath } from '../application/navigation';
 import { useSessionPrincipal } from '../session-access';
-import { DesktopLink } from '../shells/desktop/DesktopLink';
-import * as page from '../shells/desktop/DesktopPage.css';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { DesktopLink } from '../ui/DesktopLink';
 import { formatDateTime } from '../ui/date-time';
+import * as page from '../ui/desktop-page.css';
 import { CheckInput, Select } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import { CandidateReview } from './CandidateReview';
@@ -30,12 +30,14 @@ export function DriveSyncPage({
   focusDocumentId,
   sessionBlocked,
   navigate,
+  reauthenticate,
 }: {
   projectId: string;
   /** The document the author came from. */
   focusDocumentId: string | null;
   sessionBlocked: boolean;
   navigate: (path: string) => void;
+  reauthenticate: () => Promise<void>;
 }) {
   const principal = useSessionPrincipal();
   const title = <h1 className={page.title}>Google Drive同期</h1>;
@@ -55,6 +57,7 @@ export function DriveSyncPage({
         focusDocumentId={focusDocumentId}
         sessionBlocked={sessionBlocked}
         navigate={navigate}
+        reauthenticate={reauthenticate}
       />
     </>
   );
@@ -65,11 +68,13 @@ function OwnerDriveSync({
   focusDocumentId,
   sessionBlocked,
   navigate,
+  reauthenticate,
 }: {
   projectId: string;
   focusDocumentId: string | null;
   sessionBlocked: boolean;
   navigate: (path: string) => void;
+  reauthenticate: () => Promise<void>;
 }) {
   const [work, setWork] = useState<DriveWork>();
   const [workTitle, setWorkTitle] = useState('');
@@ -169,7 +174,12 @@ function OwnerDriveSync({
       )}
       {work ? (
         <>
-          <DriveConnectionSection connection={work.connection} disabled={disabled} onChanged={() => void reload()} />
+          <DriveConnectionSection
+            connection={work.connection}
+            disabled={disabled}
+            onChanged={() => void reload()}
+            reauthenticate={reauthenticate}
+          />
           {work.link ? (
             <LinkedWork
               work={work}

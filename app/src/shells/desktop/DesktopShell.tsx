@@ -1,8 +1,8 @@
 import { helpPath, LIBRARY_PATH } from '../../application/navigation';
+import { DesktopLink } from '../../ui/DesktopLink';
 import type { ApplicationShellProps } from '../../workspace/contracts';
 import { Workspace } from '../../workspace/Workspace';
 import { AccountActions } from './AccountActions';
-import { DesktopLink } from './DesktopLink';
 import * as styles from './DesktopShell.css';
 
 /** Desktop manuscript surface; panels and commands remain owned by the shared workspace. */
