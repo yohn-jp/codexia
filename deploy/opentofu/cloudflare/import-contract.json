@@ -33,11 +33,6 @@
       "identity": { "match": "name", "value": "local.access_tag_name" },
       "preserve": ["name"]
     },
-    "cloudflare_zero_trust_access_policy.probe": {
-      "importId": "<account_id>/<policy_id>",
-      "identity": { "match": "name", "value": "local.policy_names.probe", "require": { "notEqual": "var.author_policy_id" } },
-      "preserve": ["id"]
-    },
     "cloudflare_zero_trust_access_policy.ssh": {
       "importId": "<account_id>/<policy_id>",
       "identity": { "match": "name", "value": "local.policy_names.ssh", "require": { "notEqual": "var.author_policy_id" } },
@@ -56,21 +51,8 @@
     },
     "cloudflare_zero_trust_access_application.product": {
       "importId": "accounts/<account_id>/<app_id>",
-      "identity": { "match": "domain", "value": "var.product_hostname", "require": { "type": "self_hosted" } },
+      "identity": { "match": "domain", "value": "var.product_hostname + /console/setup", "require": { "type": "self_hosted" } },
       "preserve": ["id", "aud"]
-    },
-    "cloudflare_zero_trust_access_application.native": {
-      "importId": "accounts/<account_id>/<app_id>",
-      "identity": { "match": "name", "value": "Codexia <repository_id> native-api", "require": { "type": "self_hosted", "tag": "codexia-<repository_id>", "destinations": "public-protocol-paths[standalone]", "onlyPolicy": "app-scoped Everyone Bypass" } },
-      "preserve": ["id", "aud"],
-      "optional": "var.public_protocol_enabled",
-      "transitionDelete": "State再構築で承認した公開経路の閉鎖"
-    },
-    "cloudflare_zero_trust_access_application.probe": {
-      "importId": "accounts/<account_id>/<app_id>",
-      "identity": { "match": "domain", "value": "var.product_hostname + identity-probes[*].path", "require": { "type": "self_hosted" } },
-      "preserve": ["id", "aud"],
-      "instances": "for_each over deploy/cloudflare/identity-probes.json"
     },
     "cloudflare_zero_trust_access_application.management": {
       "importId": "accounts/<account_id>/<app_id>",
@@ -98,7 +80,6 @@
       "identity": { "match": "name", "value": "codexia-<repository_id>-<purpose>" },
       "preserve": ["id", "client_id"],
       "secretNotRestored": ["client_secret"],
-      "reissuable": ["cloudflare_zero_trust_access_service_token.purpose[\"probe\"]"],
       "optional": "var.service_token_purposes"
     },
     "cloudflare_worker.frontend": {

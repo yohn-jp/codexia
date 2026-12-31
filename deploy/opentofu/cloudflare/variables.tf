@@ -78,16 +78,9 @@ variable "author_policy_id" {
 }
 
 variable "allowed_idps" {
-  description = "製品Access applicationに許可するIdP ID。空なら全IdP。"
+  description = "初回Owner登録のAccess applicationに許可するIdP ID。空なら全IdP。"
   type        = list(string)
   default     = []
-  nullable    = false
-}
-
-variable "public_protocol_enabled" {
-  description = "公開OAuth/MCP経路のBypass applicationとingressを宣言するか。承認された遷移でのみtrueにする。"
-  type        = bool
-  default     = false
   nullable    = false
 }
 
@@ -120,13 +113,13 @@ variable "worker_name" {
 }
 
 variable "service_token_purposes" {
-  description = "発行するAccess Service Tokenの用途。ローカル初回は公開経路の実観測用に probe だけを指定する。ssh_* は後続のActions復旧時にだけ指定する。"
+  description = "発行するAccess Service Tokenの用途。通常は空。ssh_* は後続のActions復旧時にだけ指定する。"
   type        = set(string)
   default     = []
   nullable    = false
   validation {
-    condition     = length(setsubtract(var.service_token_purposes, ["probe", "ssh_bootstrap", "ssh_production"])) == 0
-    error_message = "service_token_purposes accepts only probe, ssh_bootstrap and ssh_production."
+    condition     = length(setsubtract(var.service_token_purposes, ["ssh_bootstrap", "ssh_production"])) == 0
+    error_message = "service_token_purposes accepts only ssh_bootstrap and ssh_production."
   }
 }
 

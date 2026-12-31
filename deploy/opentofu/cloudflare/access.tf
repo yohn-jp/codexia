@@ -6,17 +6,6 @@ resource "cloudflare_zero_trust_access_tag" "codexia" {
 }
 
 # service_token_tag は再利用可能policy resourceのinclude/exclude/requireにのみ存在する。
-resource "cloudflare_zero_trust_access_policy" "probe" {
-  account_id = var.account_id
-  name       = local.policy_names.probe
-  decision   = "non_identity"
-  include = [{
-    service_token_tag = { key = local.service_token_scope_key, value = local.service_token_tags.probe }
-  }]
-  require = []
-  exclude = []
-}
-
 resource "cloudflare_zero_trust_access_policy" "ssh" {
   account_id = var.account_id
   name       = local.policy_names.ssh
@@ -29,74 +18,21 @@ resource "cloudflare_zero_trust_access_policy" "ssh" {
   exclude = []
 }
 
-# 製品hostname全体。共有Allow policyは関連付けのみ（本体は変更しない）。
+# 初回Owner登録の専用Pathだけを保護する。通常の製品APIはアプリの認証・認可、MCPはOAuthが所有する。
+# resource名とidentity（ID・AUD）は維持し、登録専用APIが照合するAUDを変えない。
+# Pathのdestinationはsubpathを含む。
 resource "cloudflare_zero_trust_access_application" "product" {
   account_id                = var.account_id
   name                      = "Codexia"
   type                      = "self_hosted"
-  domain                    = var.product_hostname
-  session_duration          = "8h"
-  app_launcher_visible      = true
-  allowed_idps              = length(var.allowed_idps) > 0 ? var.allowed_idps : null
-  auto_redirect_to_identity = length(var.allowed_idps) == 1 ? true : null
-  tags                      = [cloudflare_zero_trust_access_tag.codexia.name]
-  policies                  = [{ id = var.author_policy_id, precedence = 1 }]
-
-  # 公開OAuth/MCP経路は、承認された遷移でだけ製品Applicationの公開パス上書きとして宣言する。
-  # 上書きはsubpathを暗黙に含まない。boolの false はProviderがimport後にnullで観測するため、このfileでは宣言しない。
-  destinations = [{
-    type = "public"
-    uri  = var.product_hostname
-    overrides = length(local.parent_protocol_paths) > 0 ? [
-      for key in sort(keys(local.parent_protocol_paths)) : { behavior = "public", path_pattern = local.parent_protocol_paths[key].path }
-    ] : null
-  }]
-
-  lifecycle {
-    precondition {
-      condition     = length(local.parent_protocol_paths) <= 25
-      error_message = "A destination accepts at most 25 public path overrides."
-    }
-  }
-}
-
-# Native業務経路はアプリ認可を要求する公開入口。親の公開パス上書きに収まらない経路だけをまとめる。
-# 親の公開許可を先に確定し、途中中断でも次回の観測で既存の公開遷移を再開する。
-resource "cloudflare_zero_trust_access_application" "native" {
-  count                = var.public_protocol_enabled ? 1 : 0
-  account_id           = var.account_id
-  name                 = "Codexia ${var.repository_id} native-api"
-  type                 = "self_hosted"
-  domain               = "${var.product_hostname}${local.native_protocol_paths[sort(keys(local.native_protocol_paths))[0]].path}"
-  app_launcher_visible = false
-  tags                 = [cloudflare_zero_trust_access_tag.codexia.name]
-  destinations         = [for key in sort(keys(local.native_protocol_paths)) : { type = "public", uri = "${var.product_hostname}${local.native_protocol_paths[key].path}" }]
-  policies = [{
-    name       = "Native API"
-    decision   = "bypass"
-    include    = [{ everyone = {} }]
-    precedence = 1
-  }]
-  depends_on = [cloudflare_zero_trust_access_application.product]
-}
-
-# 識別プローブ経路。専用probe policy → 共有author policyの順。
-resource "cloudflare_zero_trust_access_application" "probe" {
-  for_each = local.identity_probes
-
-  account_id                = var.account_id
-  name                      = each.value.name
-  type                      = "self_hosted"
-  domain                    = "${var.product_hostname}${each.value.path}"
+  domain                    = "${var.product_hostname}${local.owner_setup_paths[0]}"
   session_duration          = "8h"
   app_launcher_visible      = false
   allowed_idps              = length(var.allowed_idps) > 0 ? var.allowed_idps : null
   auto_redirect_to_identity = length(var.allowed_idps) == 1 ? true : null
   tags                      = [cloudflare_zero_trust_access_tag.codexia.name]
-  policies = [
-    { id = cloudflare_zero_trust_access_policy.probe.id, precedence = 1 },
-    { id = var.author_policy_id, precedence = 2 },
-  ]
+  policies                  = [{ id = var.author_policy_id, precedence = 1 }]
+  destinations              = [for path in local.owner_setup_paths : { type = "public", uri = "${var.product_hostname}${path}" }]
 }
 
 # 管理SSH。人のIdPを許可せずService Token tagの専用policyだけを通す。
