@@ -147,9 +147,11 @@ export function BackupOverview({
                       ? '最新の実行に問題があります'
                       : data.latestRun === undefined || data.latestRun?.status === 'UNKNOWN'
                         ? '最新の実行結果は未確認'
-                        : verifiedBackup === 'unknown'
-                          ? '遠隔保全を未確認'
-                          : '遠隔保全の実績あり',
+                        : data.latestRun === null
+                          ? '実行記録なし'
+                          : verifiedBackup === 'unknown'
+                            ? '遠隔保全を未確認'
+                            : '遠隔保全の実績あり',
               ],
               [
                 '最後に確認した遠隔保全',
@@ -171,7 +173,10 @@ export function BackupOverview({
                   {backupRecoveryStateLabel(data.recovery?.status)}
                 </a>,
               ],
-              ['Restic 復旧パスワードの VM 外保管', active?.resticPasswordStoredExternally === true ? '利用者が保管を確認' : '未確認'],
+              [
+                'Restic 復旧パスワードの VM 外保管',
+                shown?.resticPasswordStoredExternally === true ? (active ? '利用者が保管を確認' : '設定案（未適用）の申告') : '未確認',
+              ],
               ['定期実行予定', active ? scheduleLabel(active) : '未設定'],
               [
                 '最新の実行',
