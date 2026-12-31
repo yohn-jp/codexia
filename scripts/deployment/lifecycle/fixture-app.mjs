@@ -393,8 +393,8 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   // Force a verification failure after the migration transaction has committed.
   await db(ctx, 'CREATE SEQUENCE codexia_lifecycle.post_migration_fault');
   const interruptedFile = await schemaVars(ctx, 'interrupted', interruptedPlan, { omitBackup: true });
-  assert.equal(await db(ctx, "SELECT to_regnamespace('codexia_backup') IS NULL"), 't');
-  await fileMissing(ctx, join(ctx.fixtureHome, '.config/containers/systemd/codexia-api.container.d/10-backup-console.conf'));
+  // The initial install provisions the backup Console dormant; omission applies while no destination is active.
+  assert.equal(await db(ctx, 'SELECT active_revision IS NULL FROM codexia_backup.state WHERE singleton'), 't');
   await expectDeployFailure(ctx, 'schema-interrupted', {
     stage: 'deploy-schema-post-migration-fault',
     varsFile: interruptedFile,
