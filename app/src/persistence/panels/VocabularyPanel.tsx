@@ -1,4 +1,5 @@
-import { codePointLength, codePointLimitMessage, LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/contracts';
+import { codePointLength, codePointLimitMessage, type DocumentReferenceOptions, LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/contracts';
+import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
 import { VOCABULARY_EXPRESSION_MAX_LENGTH, VOCABULARY_MEMO_MAX_LENGTH, type VocabularyEntry } from '@codexia/contracts/vocabulary';
 import { useEffect } from 'react';
 import { useWorkAccess } from '../../session-access';
@@ -45,7 +46,7 @@ export function VocabularyPanel({
   /** A saved manuscript changes which entries are current, so the list is read again. */
   manuscriptRevision: string;
   vocabulary: Vocabulary;
-  onOpen: (path: string) => void;
+  onOpen: (path: string, options?: DocumentReferenceOptions) => void;
 }) {
   const { draft, setDraft, list, read, examples, search, busy } = vocabulary;
   // A change here is proposed, approved and applied in one step.
@@ -147,11 +148,22 @@ export function VocabularyPanel({
                 <p className={style.meta}>
                   <span>{example.title}</span>
                   <span>検索時点の版</span>
-                  <span>{example.offset}字目付近</span>
+                  <span>{example.manuscriptRange ? `${example.manuscriptRange.start}–${example.manuscriptRange.end}` : '位置未確認'}</span>
                 </p>
                 <p className={style.quote}>{example.snippet}</p>
-                <Button type="button" tone="outline" size="control" onClick={() => onOpen(example.filePath)}>
-                  原稿を開く
+                <Button
+                  type="button"
+                  tone="outline"
+                  size="control"
+                  onClick={() =>
+                    onOpen(example.filePath, {
+                      keepReference: true,
+                      range: example.manuscriptRange,
+                      documentId: NATIVE_DOCUMENT_PATH.exec(example.filePath)?.[1],
+                    })
+                  }
+                >
+                  {example.manuscriptRange ? '該当箇所を開く' : '原稿を開く（位置未確認）'}
                 </Button>
               </li>
             ))}
@@ -184,7 +196,29 @@ export function VocabularyPanel({
                 用例を探す
               </Button>
               {entry.source?.title !== undefined && (
-                <Button type="button" tone="outline" size="control" onClick={() => onOpen(`documents/${entry.source?.documentId}.md`)}>
+                <Button
+                  type="button"
+                  tone="outline"
+                  size="control"
+                  onClick={() => {
+                    const source = entry.source;
+                    if (!source) return;
+                    onOpen(`documents/${source.documentId}.md`, {
+                      documentId: source.documentId,
+                      keepReference: true,
+                      ...(source.state === 'current' && source.quote !== undefined
+                        ? {
+                            range: {
+                              revision: { kind: 'id', value: source.revisionId },
+                              start: source.fromUtf16,
+                              end: source.toUtf16,
+                              quote: source.quote,
+                            },
+                          }
+                        : {}),
+                    });
+                  }}
+                >
                   原稿を開く
                 </Button>
               )}

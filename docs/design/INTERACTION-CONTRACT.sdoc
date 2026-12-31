@@ -96,6 +96,7 @@ STATEMENT: >>>
 | 復元 | 対象revision、clean、競合なし、guard | 新しいRevisionの確定を確認 | staleなら最新版再取得と比較 |
 | 知識候補作成 | 名前・型・project、author API | candidate保存結果 | 失敗時フォーム保持、confirmedにしない |
 | 根拠作成・引用移動 | 確定Revisionと正規anchor、scope、guard | 正規結果、現位置は一致検証後のみ選択 | 古い根拠・要確認・孤立を明示 |
+| 検索結果の本文参照 | 正規document、保存済みRevision IDまたは内容hash・UTF-16範囲・引用の一致、既存guard | 一時参照面を保持して本文を選択。結果へ戻り次候補へ移動、移動前の原稿位置は既存再開位置で復帰 | 旧版・位置不明・未保存の位置を推定せず文書のみ表示。保存配置は変更しない |
 | 知識統合 | 同型・対象、previewDigestとprojectVersion、明示確認 | 既存apply結果からnode/relation/根拠を更新 | 競合時の適用禁止、旧previewの利用禁止 |
 | 提案承認・却下 | proposal authority、ID、version、権限 | 正規の状態再取得 | 不明時に同じ提案の照合、正本未適用 |
 | 提案適用 | 承認済み、適用対象・version、既存guard | receiptと正本更新、保護中本文を維持 | stale/replay/unknownの既存処理。自動承認・新規適用なし |

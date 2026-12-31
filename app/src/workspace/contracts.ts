@@ -26,6 +26,8 @@ export interface WorkspacePanelRequest {
   id: string;
   /** Choose the focus target after the requested panel is revealed. */
   getFocusTarget?: PanelFocusTarget;
+  /** Hide but keep the one temporary reference mounted when navigating to a result. */
+  keepReference?: boolean;
 }
 
 /** What the Workspace layout lets its host do. A request is a call, not state that the layout has to notice. */

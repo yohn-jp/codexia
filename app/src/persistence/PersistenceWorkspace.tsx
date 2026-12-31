@@ -1,4 +1,4 @@
-import type { BrowserEditorDocument, BrowserModuleContext, SubjectReference } from '@codexia/contracts';
+import type { BrowserEditorDocument, BrowserModuleContext, DocumentReferenceOptions, SubjectReference } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
 import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
 import type { ChangeSet, DocumentRevisionSummary, Document as ProjectDocument } from '@codexia/persistence-contracts';
@@ -28,6 +28,7 @@ import { workspaceContributions } from '../contributions/catalog';
 import { DriveSyncDocumentStatus } from '../drive-sync/DriveSyncDocumentStatus';
 import type { EvidenceRangeRequest, ManuscriptInputHandle } from '../editor/ManuscriptInput';
 import { loadTypographySettings } from '../editor/typography';
+import { loadWritingResume, type WritingResumePosition } from '../resume/continueCandidates';
 import { useSessionPrincipal, useWorkAccess } from '../session-access';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
 import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../styles.css';
@@ -151,6 +152,7 @@ export function PersistenceWorkspace({
   }, [projectId]);
   const [documentId, setDocumentId] = useState('');
   const [evidenceJump, setEvidenceJump] = useState<EvidenceJump>();
+  const [searchOrigin, setSearchOrigin] = useState<{ projectId: string; documentId: string; position: WritingResumePosition | null }>();
   // Counts documents opened in place of another, so a scroll offset of an earlier visit is not reused.
   const [manuscriptVisit, setManuscriptVisit] = useState(0);
   // The open document as the coordinator projects it. The coordinator's session is the only writer; text typed
@@ -746,6 +748,9 @@ export function PersistenceWorkspace({
   }
 
   // Only the loaded project's documents can name or open a default snapshot reference.
+  useLayoutEffect(() => {
+    setSearchOrigin(undefined);
+  }, [projectId, sessionBlocked]);
   const documentsById = useMemo(
     () => new Map<string, ProjectDocument>(documents.filter(item => item.projectId === projectId).map(item => [item.id, item])),
     [documents, projectId],
@@ -758,22 +763,103 @@ export function PersistenceWorkspace({
     [documentsById],
   );
   const navigateReference = useCallback(
-    async (path: string): Promise<void> => {
+    async (path: string, options?: DocumentReferenceOptions): Promise<void> => {
       // Snapshot file revisions are content hashes; PostgreSQL headRevisionId is a
       // revision UUID. Never equate them when resolving a module's document link.
-      let target = localDocumentReference(path);
-      if (!target) {
-        const id = await api.resolveDocumentReference(projectId, path, moduleSnapshot ?? undefined);
+      if (options?.snapshot && options.snapshot.projectId !== projectId) return;
+      const referenceIntent = beginSelection();
+      const isReferenceCurrent = () =>
+        projectIdRef.current === projectId && !coordinator.isSessionBlocked() && coordinator.isSelectionCurrent(referenceIntent);
+      // A projected file can have a native-looking filename belonging to another document.
+      let target = options?.documentId
+        ? documentsById.get(options.documentId)
+        : options?.keepReference
+          ? undefined
+          : localDocumentReference(path);
+      if (!target && !options?.documentId) {
+        const id = await api.resolveDocumentReference(projectId, path, options?.snapshot ?? moduleSnapshot ?? undefined);
         target = id ? documentsById.get(id) : undefined;
       }
-      if (projectIdRef.current !== projectId || coordinator.isSessionBlocked()) return;
+      if (!isReferenceCurrent()) return;
       if (!target) throw new Error('この作品の文書が見つかりません。');
+      const origin = coordinator.readSession();
+      if (options?.keepReference && !editorRef.current?.isComposing()) resume.flush();
+      const savedPosition = loadWritingResume(authorScope, projectId);
+      // The selection guard's same-document shortcut cannot skip IME or draft protection for a range jump.
+      if (
+        (options?.range || options?.keepReference) &&
+        coordinator.readSession()?.document.id === target.id &&
+        !(await protectTransition(isReferenceCurrent, referenceIntent))
+      )
+        return;
+      if (!isReferenceCurrent()) return;
       if (!(await selectDocument(target.id))) throw new Error('回復JournalまたはIMEを確認できないため、参照先を開けませんでした。');
+      const current = coordinator.readSession();
+      if (
+        current?.document.id !== target.id ||
+        current.document.projectId !== projectId ||
+        projectIdRef.current !== projectId ||
+        coordinator.isSessionBlocked()
+      )
+        return;
       // Search and terminology may be shown in another workspace tab. Reveal the
       // selected manuscript through the existing guarded panel request path.
-      requestPanel({ id: 'editor' });
+      if (options?.keepReference && origin?.document.projectId === projectId && origin.document.id !== target.id) {
+        setSearchOrigin(previous =>
+          previous?.projectId === projectId
+            ? previous
+            : { projectId, documentId: origin.document.id, position: savedPosition?.sceneId === origin.document.id ? savedPosition : null },
+        );
+      }
+      requestPanel({ id: 'editor', keepReference: options?.keepReference });
+      if (options?.range || options?.keepReference) {
+        const range = options.range;
+        const projection = selectPersistenceSaveProjection(coordinator.getSnapshot());
+        const revision = range?.revision;
+        if (
+          !range ||
+          !revision ||
+          (revision.kind === 'id'
+            ? current.revision.id !== revision.value
+            : revision.kind !== 'hash' || current.revision.sha256 !== revision.value) ||
+          projection.dirty ||
+          projection.conflictRevisionId !== undefined ||
+          !Number.isSafeInteger(range.start) ||
+          !Number.isSafeInteger(range.end) ||
+          range.start < 0 ||
+          range.end <= range.start ||
+          range.end > current.revision.markdown.length ||
+          current.revision.markdown.slice(range.start, range.end) !== range.quote
+        ) {
+          setNotice('検索時点の位置を確認できません。本文は開きましたが、位置は選択していません。必要なら再検索してください。');
+          return;
+        }
+        setReading(false);
+        setEvidenceJump({
+          projectId,
+          documentId: target.id,
+          revisionId: current.revision.id,
+          from: range.start,
+          to: range.end,
+          quote: range.quote,
+          positionConfirmed: true,
+        });
+      }
     },
-    [coordinator, documentsById, localDocumentReference, moduleSnapshot, projectId, requestPanel, selectDocument],
+    [
+      authorScope,
+      beginSelection,
+      coordinator,
+      documentsById,
+      localDocumentReference,
+      moduleSnapshot,
+      projectId,
+      protectTransition,
+      requestPanel,
+      resume.flush,
+      selectDocument,
+      setReading,
+    ],
   );
   const handleEvidenceRangeResult = useCallback((request: EvidenceRangeRequest, revealed: boolean) => {
     setEvidenceJump(current => (current === request ? undefined : current));
@@ -816,8 +902,10 @@ export function PersistenceWorkspace({
   }
 
   const handleTermNavigate = useCallback(
-    (path: string) => {
-      void navigateReference(path).catch(error => setPageError(error instanceof Error ? error.message : '参照を開けませんでした。'));
+    (path: string, options?: DocumentReferenceOptions) => {
+      void navigateReference(path, options).catch(error =>
+        setPageError(error instanceof Error ? error.message : '参照を開けませんでした。'),
+      );
     },
     [navigateReference],
   );
@@ -1255,6 +1343,12 @@ export function PersistenceWorkspace({
       return target ? target.title : target;
     },
     navigateDocument: navigateReference,
+    openKnowledgeSearch: query => {
+      knowledge.setQuery(query);
+      knowledge.setTypeFilter('');
+      knowledge.setStatusFilter('');
+      requestPanel({ id: 'inspector', getFocusTarget: panel => panel.querySelector<HTMLInputElement>('input[type="search"]') ?? panel });
+    },
     openSubject,
     entityRequest: entityRequest?.projectId === projectId ? entityRequest : undefined,
     listDocuments: () => documentScopeOptions([...documentsById.values()]),
@@ -1416,6 +1510,31 @@ export function PersistenceWorkspace({
           status={
             <>
               {loading ? <p role="status">作品の状態を読み込んでいます。</p> : null}
+              {searchOrigin?.projectId === projectId && !sessionBlocked && (
+                <Button
+                  type="button"
+                  tone="quiet"
+                  size="compact"
+                  onClick={() => {
+                    const origin = searchOrigin;
+                    void selectDocument(
+                      origin.documentId,
+                      origin.position
+                        ? { kind: 'writing', ...origin.position, remoteRevisionId: origin.position.baseRevisionId }
+                        : undefined,
+                      false,
+                      true,
+                    ).then(opened => {
+                      if (opened) {
+                        setSearchOrigin(current => (current === origin ? undefined : current));
+                        requestPanel({ id: 'editor', keepReference: true });
+                      }
+                    });
+                  }}
+                >
+                  検索前の原稿へ戻る
+                </Button>
+              )}
               {active && (
                 <DriveSyncDocumentStatus
                   projectId={active.document.projectId}

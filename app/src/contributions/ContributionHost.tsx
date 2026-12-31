@@ -30,6 +30,7 @@ export function MountedContribution({
   revealManuscript,
   readDocumentTitle,
   navigateDocument,
+  openKnowledgeSearch,
   listDocuments,
   resolveDocumentPath,
   mountProposalMarker,
@@ -49,7 +50,8 @@ export function MountedContribution({
   readManuscript?: BrowserModuleContext['readManuscript'];
   revealManuscript?: BrowserModuleContext['revealManuscript'];
   readDocumentTitle?: BrowserModuleContext['readDocumentTitle'];
-  navigateDocument?: (path: string) => Promise<void>;
+  navigateDocument?: BrowserModuleContext['navigateDocument'];
+  openKnowledgeSearch?: BrowserModuleContext['openKnowledgeSearch'];
   listDocuments?: BrowserModuleContext['listDocuments'];
   resolveDocumentPath?: BrowserModuleContext['resolveDocumentPath'];
   mountProposalMarker?: BrowserModuleContext['mountProposalMarker'];
@@ -144,6 +146,7 @@ export function MountedContribution({
     revealManuscript,
     readDocumentTitle,
     navigateDocument,
+    openKnowledgeSearch,
     listDocuments,
     resolveDocumentPath,
     mountProposalMarker,
@@ -158,6 +161,7 @@ export function MountedContribution({
       revealManuscript,
       readDocumentTitle,
       navigateDocument,
+      openKnowledgeSearch,
       listDocuments,
       resolveDocumentPath,
       mountProposalMarker,
@@ -171,6 +175,7 @@ export function MountedContribution({
     revealManuscript,
     readDocumentTitle,
     navigateDocument,
+    openKnowledgeSearch,
     listDocuments,
     resolveDocumentPath,
     mountProposalMarker,
@@ -247,6 +252,11 @@ export function MountedContribution({
                 if (!controller.signal.aborted) hostCallbacksRef.current.openSubject?.(subject);
               }
             : undefined,
+          openKnowledgeSearch: openKnowledgeSearch
+            ? query => {
+                if (!controller.signal.aborted) hostCallbacksRef.current.openKnowledgeSearch?.(query);
+              }
+            : undefined,
           subscribeEntityRequest: listener => {
             const listeners = entityListeners.current;
             listeners.add(listener);
@@ -254,11 +264,11 @@ export function MountedContribution({
             return () => listeners.delete(listener);
           },
           navigateDocument: navigateDocument
-            ? async path => {
+            ? async (path, options) => {
                 if (controller.signal.aborted) throw new DOMException('Panel closed', 'AbortError');
                 const navigate = hostCallbacksRef.current.navigateDocument;
                 if (!navigate) throw new Error('この操作では文書を移動できません。');
-                await navigate(path);
+                await navigate(path, options);
               }
             : undefined,
           invoke: async (actionId, input) => {

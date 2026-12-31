@@ -109,7 +109,7 @@ function firstActivePanel(node: WorkspaceNode): string {
 /** Only displayed reference, docked and floating frames can receive focus without a layout change. */
 function displayedFrame(root: HTMLElement | null, id: string): HTMLElement | undefined {
   const reference = root?.querySelector<HTMLElement>('[data-reference-panel]');
-  if (reference?.dataset.referencePanel === id) return reference;
+  if (reference?.dataset.referencePanel === id && !reference.hidden) return reference;
   return Array.from(root?.querySelectorAll<HTMLElement>('[data-workspace-panel], [data-floating-panel]') ?? []).find(
     frame => (frame.dataset.workspacePanel ?? frame.dataset.floatingPanel) === id,
   );
@@ -679,6 +679,7 @@ export function Workspace({
   const [floating, setFloating] = useState<FloatingPanelLayout[]>(initial.floating);
   const [maximizedPanelId, setMaximizedPanelId] = useState<string | null>(null);
   const [referenceId, setReferenceId] = useState<string | null>(null);
+  const [referenceSuspended, setReferenceSuspended] = useState(false);
   const referenceOrigin = useRef<HTMLElement | null>(null);
   const [persistenceState, setPersistenceState] = useState<WorkspacePersistenceState>(initial.state);
 
@@ -758,6 +759,7 @@ export function Workspace({
     setFloating(loaded.floating);
     setMaximizedPanelId(null);
     setReferenceId(null);
+    setReferenceSuspended(false);
     setPersistenceState(loaded.state);
 
     setLayoutEditing(false);
@@ -810,16 +812,21 @@ export function Workspace({
     revealTokenRef.current += 1;
     referenceOrigin.current = null;
     setReferenceId(null);
+    setReferenceSuspended(false);
   }, [scope, mode, referenceScope]);
   useLayoutEffect(() => {
     if (referenceId && !referencePanel) {
       revealTokenRef.current += 1;
       referenceOrigin.current = null;
       setReferenceId(null);
+      setReferenceSuspended(false);
     }
   }, [referenceId, referencePanel]);
   const revealPanel = useCallback(
-    ({ id: panelId, getFocusTarget }: WorkspacePanelRequest, source: 'host' | 'menu' | 'destination' | 'reference' = 'host'): void => {
+    (
+      { id: panelId, getFocusTarget, keepReference }: WorkspacePanelRequest,
+      source: 'host' | 'menu' | 'destination' | 'reference' = 'host',
+    ): void => {
       const inPlace = source === 'destination';
       const fromMenu = source === 'menu';
       const temporary = !fromMenu && panelId !== 'editor' && panelId !== 'outline';
@@ -838,7 +845,7 @@ export function Workspace({
         if (temporary) {
           // A visible panel is already a suitable reference. Hidden, inactive and
           // maximization-covered panels use the nonpersistent side surface instead.
-          const usable = frame && !frame.inert && !frame.dataset.referencePanel;
+          const usable = frame && !frame.inert && !frame.dataset.referencePanel && panelId !== referenceId;
           if ((!usable || !inPlace) && !(await changeLayout(current => current, isCurrent))) return;
           if (!isCurrent()) return;
           if (!usable && !frame?.dataset.referencePanel && !referenceOrigin.current) {
@@ -847,6 +854,7 @@ export function Workspace({
           }
           if (usable) referenceOrigin.current = null;
           setReferenceId(usable ? null : panelId);
+          setReferenceSuspended(false);
           if (panelMenuRef.current) panelMenuRef.current.open = false;
           setPanelQuery('');
           if (source === 'reference') {
@@ -867,8 +875,13 @@ export function Workspace({
           const allowed = await changeLayout(change, isCurrent);
           if (!allowed || !isCurrent()) return;
         }
-        referenceOrigin.current = null;
-        setReferenceId(null);
+        if (panelId === 'editor' && (keepReference || referenceSuspended)) {
+          setReferenceSuspended(true);
+        } else {
+          referenceOrigin.current = null;
+          setReferenceId(null);
+          setReferenceSuspended(false);
+        }
         if (fromMenu) setFloating(current => (isCurrent() ? current.filter(item => item.panelId !== panelId) : current));
         setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
         if (fromMenu) {
@@ -884,7 +897,7 @@ export function Workspace({
       };
       void reveal();
     },
-    [catalog, changeLayout, mode, onActivePanelChange, scope],
+    [catalog, changeLayout, mode, onActivePanelChange, referenceId, referenceSuspended, scope],
   );
   const focusDestination = useCallback(
     (id: string) => {
@@ -899,6 +912,7 @@ export function Workspace({
     const identity = workspaceIdentityRef.current;
     const token = ++revealTokenRef.current;
     setReferenceId(null);
+    setReferenceSuspended(false);
     const origin = referenceOrigin.current;
     referenceOrigin.current = null;
     const editor = displayedFrame(workspaceRef.current, 'editor');
@@ -971,6 +985,7 @@ export function Workspace({
         setFloating([]);
         setMaximizedPanelId(null);
         setReferenceId(null);
+        setReferenceSuspended(false);
         setPresetRevision(revision => revision + 1);
         onActivePanelChange?.('editor');
       }
@@ -1092,6 +1107,7 @@ export function Workspace({
     ).then(allowed => {
       if (allowed) {
         setReferenceId(null);
+        setReferenceSuspended(false);
         referenceOrigin.current = null;
         onActivePanelChange?.(panelId);
       }
@@ -1142,8 +1158,10 @@ export function Workspace({
     // This is a view-only maximize, not a layout transaction. Restore the model caret after the geometry changes.
     const identity = workspaceIdentityRef.current;
     const token = ++revealTokenRef.current;
-    referenceOrigin.current = null;
-    setReferenceId(null);
+    if (!referenceSuspended) {
+      referenceOrigin.current = null;
+      setReferenceId(null);
+    }
     toggleMaximize('editor');
     setPanelFocus({
       panelId: 'editor',
@@ -1192,6 +1210,11 @@ export function Workspace({
           )}
         </nav>
       )}
+      {referenceSuspended && referencePanel ? (
+        <Button type="button" tone="toolbar" size="toolbar" onClick={() => revealPanel({ id: referencePanel.id })}>
+          検索結果へ戻る
+        </Button>
+      ) : null}
       <details
         className={`${styles.panelMenu} st-workspace-panel-menu`}
         ref={panelMenuRef}
@@ -1605,7 +1628,13 @@ export function Workspace({
         />
       </div>
       {referencePanel ? (
-        <section className={styles.referenceFrame} data-reference-panel={referencePanel.id} tabIndex={-1} aria-label={referencePanel.title}>
+        <section
+          className={`${styles.referenceFrame} ${referenceSuspended ? styles.referenceSuspended : ''}`}
+          hidden={referenceSuspended}
+          data-reference-panel={referencePanel.id}
+          tabIndex={-1}
+          aria-label={referencePanel.title}
+        >
           <header className={styles.referenceHeader}>
             <h2 className={styles.panelTitle}>{referencePanel.title}</h2>
             <Button

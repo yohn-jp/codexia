@@ -23,6 +23,7 @@ export interface SearchHit {
   snippet: string;
   /** 本文の一致箇所。`revision` の原稿内容に対するUTF-16位置。 */
   range?: { start: number; end: number };
+  quote?: string;
   termId?: string;
   aliases?: string[];
 }
@@ -97,7 +98,7 @@ function sourceMatch(content: string, at: number, length: number): { offset: num
   };
 }
 
-function excerpt(document: SearchDocument, query: string, tokens: readonly string[]): Pick<SearchHit, 'snippet' | 'range'> {
+function excerpt(document: SearchDocument, query: string, tokens: readonly string[]): Pick<SearchHit, 'snippet' | 'range' | 'quote'> {
   const { display, normalizedContent } = document;
   const content = display.text;
   const matched = [query, ...tokens].find(value => value && normalizedContent.includes(value));
@@ -106,9 +107,11 @@ function excerpt(document: SearchDocument, query: string, tokens: readonly strin
   // NFKC may join or expand characters; the range covers every source unit of the matched graphemes.
   const { offset, last } = sourceMatch(content, at, matched.length);
   const [start, end] = codePointRange(content, offset - 70, offset + 180);
+  const range = display.sourceRange(offset, last);
   return {
     snippet: `${start ? '…' : ''}${content.slice(start, end).trim()}${end < content.length ? '…' : ''}`,
-    range: display.sourceRange(offset, last),
+    range,
+    quote: document.content.slice(range.start, range.end),
   };
 }
 

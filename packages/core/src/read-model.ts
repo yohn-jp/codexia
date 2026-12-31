@@ -142,6 +142,7 @@ export interface LiteralSearchResult {
   /** Match offsets are UTF-16 code units within the reported field. */
   offset?: number;
   length?: number;
+  manuscriptRange?: import('@codexia/contracts').ManuscriptReferenceRange;
 }
 
 export interface SceneWritingStats {
@@ -421,7 +422,7 @@ export class CoreReadModel {
     const normalizedQuery = query.toLocaleLowerCase();
     const bodyPathOf = (document: Document) => index.pathsByDocumentId.get(document.id)?.bodyPath;
     const manuscriptOnly = target === 'manuscript';
-    const matchesIn = (document: Document, field: 'name' | 'body', text: string): LiteralSearchResult[] => {
+    const matchesIn = (document: Document, field: 'name' | 'body', text: string, prefixLength = 0): LiteralSearchResult[] => {
       const folded = text.toLocaleLowerCase(),
         match = folded.indexOf(normalizedQuery);
       if (match < 0) return [];
@@ -453,6 +454,16 @@ export class CoreReadModel {
           field,
           offset,
           length: end - offset,
+          ...(manuscriptOnly && field === 'body' && document.headRevisionId
+            ? {
+                manuscriptRange: {
+                  revision: { kind: 'id' as const, value: document.headRevisionId },
+                  start: prefixLength + offset,
+                  end: prefixLength + end,
+                  quote: text.slice(offset, end),
+                },
+              }
+            : {}),
         },
       ];
     };
@@ -506,7 +517,9 @@ export class CoreReadModel {
       results.push(
         ...batch.flatMap((document, position) => {
           const entry = bodies[position];
-          return matchesIn(document, 'body', manuscriptBody(entry?.content ?? native.get(document.id)?.markdown ?? ''));
+          const raw = entry?.content ?? native.get(document.id)?.markdown ?? '';
+          const body = manuscriptBody(raw);
+          return matchesIn(document, 'body', body, raw.length - body.length);
         }),
       );
     }

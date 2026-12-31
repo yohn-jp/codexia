@@ -24,6 +24,7 @@ export function availableModulePanels({
   revealManuscript,
   readDocumentTitle,
   navigateDocument,
+  openKnowledgeSearch,
   listDocuments,
   resolveDocumentPath,
   mountProposalMarker,
@@ -43,7 +44,8 @@ export function availableModulePanels({
   readManuscript: BrowserModuleContext['readManuscript'];
   revealManuscript: BrowserModuleContext['revealManuscript'];
   readDocumentTitle?: BrowserModuleContext['readDocumentTitle'];
-  navigateDocument: (path: string) => Promise<void>;
+  navigateDocument: NonNullable<BrowserModuleContext['navigateDocument']>;
+  openKnowledgeSearch?: BrowserModuleContext['openKnowledgeSearch'];
   listDocuments?: BrowserModuleContext['listDocuments'];
   resolveDocumentPath?: BrowserModuleContext['resolveDocumentPath'];
   mountProposalMarker?: BrowserModuleContext['mountProposalMarker'];
@@ -53,7 +55,7 @@ export function availableModulePanels({
   return items.map(item => {
     // Local inference belongs to the placed project panel, not to the active manuscript revision.
     // Search conditions and results also survive a navigation or a save; the host says when they may be old.
-    const flagStaleResults = item.id === 'search.panel';
+    const flagStaleResults = item.id === 'search.panel' || ['semantic.search', 'semantic.expressions'].includes(item.id);
     const keepAcrossSnapshots = item.id === 'assistant.context' || flagStaleResults;
     // These fill forms and lists from the work and write them back, so they act only on the version they read.
     const writesFromRead = item.module === 'story' || ['publishing.episode-map', 'speaker.attribution', 'speaker.review'].includes(item.id);
@@ -63,6 +65,14 @@ export function availableModulePanels({
       title: item.title,
       group: panelGroupLabels[item.category],
       summary: item.summary,
+      ...(item.id === 'search.panel'
+        ? {
+            destination: {
+              label: '原稿検索',
+              focusTarget: (panel: HTMLElement) => panel.querySelector<HTMLInputElement>('input[type="search"]') ?? panel,
+            },
+          }
+        : {}),
       // A panel that was opened keeps its inputs and results while another tab is in front.
       get keepMountedWhilePlaced() {
         return keepAcrossSnapshots || memory.has(openedKey);
@@ -88,6 +98,7 @@ export function availableModulePanels({
             revealManuscript={revealManuscript}
             readDocumentTitle={readDocumentTitle}
             navigateDocument={navigateDocument}
+            openKnowledgeSearch={openKnowledgeSearch}
             listDocuments={listDocuments}
             resolveDocumentPath={resolveDocumentPath}
             mountProposalMarker={mountProposalMarker}

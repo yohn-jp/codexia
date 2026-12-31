@@ -25,7 +25,7 @@ export interface VocabularyExample {
   filePath: string;
   title: string;
   snippet: string;
-  offset: number;
+  manuscriptRange?: import('@codexia/contracts').ManuscriptReferenceRange;
 }
 
 const emptyDraft: VocabularyDraft = { expression: '', rating: '', memo: '' };
@@ -179,7 +179,14 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
         if (!result.ok) throw new Error(result.error.message);
         if (request !== latestSearch.current) return;
         const { results } = result.data as {
-          results: { filePath: string; name?: string; snippet?: string; offset?: number; field?: string }[];
+          results: {
+            filePath: string;
+            name?: string;
+            snippet?: string;
+            offset?: number;
+            field?: string;
+            manuscriptRange?: import('@codexia/contracts').ManuscriptReferenceRange;
+          }[];
         };
         setExamples({
           query,
@@ -187,7 +194,7 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
             filePath: item.filePath,
             title: item.name ?? '',
             snippet: item.snippet ?? '',
-            offset: item.offset ?? 0,
+            manuscriptRange: item.manuscriptRange,
           })),
         });
       } catch (cause) {
