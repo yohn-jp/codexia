@@ -17,6 +17,7 @@ import {
   expectServerSaved,
   expectServerSaveFailure,
   manuscriptEditor,
+  openAccountMenu,
   placeEditor,
   readManuscriptMarkdown,
   replaceManuscript,
@@ -1538,6 +1539,8 @@ test('failed IndexedDB open blocks editing and preserves the PostgreSQL manuscri
   await expectServerSaveFailure(page);
   const beforeFailure = await readJournal(page);
   expect(beforeFailure.some(entry => entry.documentId === fixture.scene.document.id && entry.markdown === draft)).toBe(true);
+
+  await openAccountMenu(page);
 
   await page.getByRole('button', { name: 'ログアウト' }).click();
   await expect(page.getByRole('heading', { name: 'Codexiaへサインイン' })).toBeVisible();

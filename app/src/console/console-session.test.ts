@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { isConsoleDestination } from './console-navigation.js';
 import { consumeConsoleReturnLocation, createConsoleReturnLocation, resolveConsoleReturnLocation } from './console-return.js';
 import { checkOwnerSession } from './console-session.js';
 
@@ -55,4 +56,17 @@ test('console return handoff preserves only a local Desktop path and consumes it
   assert.equal(resolveConsoleReturnLocation('?return=11111111-1111-4111-8111-111111111111', storage).target, '/desktop/');
   assert.equal(resolveConsoleReturnLocation('?return=%2F%2Fattacker.example', storage).target, '/desktop/');
   assert.throws(() => createConsoleReturnLocation('https://attacker.example/desktop', storage), /safe Desktop/u);
+  const helpLocation = createConsoleReturnLocation(
+    '/desktop/help/writing?project=p&scene=s',
+    storage,
+    () => '11111111-1111-4111-8111-111111111111',
+    '/console/mcp',
+  );
+  assert.equal(helpLocation, '/console/mcp?return=11111111-1111-4111-8111-111111111111');
+  assert.equal(
+    consumeConsoleReturnLocation(new URL(helpLocation, 'https://codexia.invalid').search, storage),
+    '/desktop/help/writing?project=p&scene=s',
+  );
+  assert.equal(isConsoleDestination('https://attacker.example/console/mcp'), false);
+  assert.equal(isConsoleDestination('/console/mcp?return=external'), false);
 });

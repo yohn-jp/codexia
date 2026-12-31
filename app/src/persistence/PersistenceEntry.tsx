@@ -3,7 +3,7 @@ import { api, type PersistenceStatus } from '../api';
 import { ApiError } from '../api-error';
 import { markApiSessionConfirmed } from '../api-transport';
 import { authClient } from '../auth-client';
-import { CONSOLE_NAVIGATION_REQUEST } from '../console/console-navigation';
+import { CONSOLE_NAVIGATION_REQUEST, consoleDestination } from '../console/console-navigation';
 import { createConsoleReturnLocation } from '../console/console-return';
 import { type AuthMethodAvailability, fetchAuthMethodAvailability, startOidcSignIn } from '../oauth-login';
 import { type SessionPrincipal, SessionPrincipalContext } from '../session-access';
@@ -222,7 +222,8 @@ export function PersistenceEntry() {
   }, []);
 
   useEffect(() => {
-    const requestNavigation = () => {
+    const requestNavigation = (event: Event) => {
+      const destination = consoleDestination(event);
       setConsoleNavigationError('');
       void (async () => {
         if (!(await protectBeforeAuthTransition('管理コンソールへの移動'))) {
@@ -231,7 +232,7 @@ export function PersistenceEntry() {
         }
         try {
           const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-          window.location.assign(createConsoleReturnLocation(currentPath, window.sessionStorage));
+          window.location.assign(createConsoleReturnLocation(currentPath, window.sessionStorage, undefined, destination));
         } catch {
           setConsoleNavigationError('下書きは保護しましたが、戻り先を保存できないためコンソールへの移動を停止しました。');
         }

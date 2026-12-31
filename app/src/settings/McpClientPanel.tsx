@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
 import { Button } from '../ui/Button';
 import { Modal, useShownModal } from '../ui/Modal';
@@ -25,7 +25,7 @@ async function allWorks(): Promise<Work[]> {
   return works;
 }
 
-export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
+export function McpClientPanel({ headingLevel = 2, helpLink }: { headingLevel?: 2 | 3; helpLink?: ReactNode }) {
   const id = useId();
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const [loaded, setLoaded] = useState<McpClientSnapshot | null>(null);
@@ -100,6 +100,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
       <p className={styles.intro}>
         ChatGPTやClaudeなどの外部AIに、作品ごとに閲覧・分析・提案・直接反映の範囲を許可します。許可の追加だけでは外部公開は有効になりません。
       </p>
+      {Boolean(helpLink) && <p className={styles.hint}>{helpLink}</p>}
       <McpPublicationStatus published={published} />
       {loaded === null && !message && (
         <p className={styles.hint} role="status">
@@ -164,7 +165,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
       )}
       {view?.type === 'remove' && <McpClientRemoveDialog view={view} onCommand={run} onClose={closed} />}
       {view !== null && view.type !== 'remove' && (
-        <McpClientDialog snapshot={view.snapshot} start={view} published={published} onCommand={run} onClose={closed} />
+        <McpClientDialog helpLink={helpLink} snapshot={view.snapshot} start={view} published={published} onCommand={run} onClose={closed} />
       )}
     </section>
   );

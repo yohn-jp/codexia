@@ -10,6 +10,7 @@ import {
   createOAuthWritingFixture,
   fillDraft,
   manuscriptEditor,
+  openAccountMenu,
   readPersistenceDrafts,
   replaceManuscript,
   seedWritingProject,
@@ -122,6 +123,7 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
     };
   });
   await replaceManuscript(page, '保護が失敗した場合も画面に残る原稿。');
+  await openAccountMenu(page);
   await page.getByRole('button', { name: consoleLabels.title, exact: true }).click();
   await expect.poll(() => page.url()).toBe(authoringUrl);
   await expect(manuscriptEditor(page)).toHaveText('保護が失敗した場合も画面に残る原稿。');
@@ -142,6 +144,7 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   );
 
   const ownerCheck = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/codexia/owner-session');
+  await openAccountMenu(page);
   await page.getByRole('button', { name: consoleLabels.title, exact: true }).click();
   const confirmed = await ownerCheck;
   expect(confirmed.status()).toBe(200);
@@ -357,6 +360,8 @@ test('a failed Cookie Session logout keeps the editor protected and lets the aut
     }
     await route.continue();
   });
+
+  await openAccountMenu(page);
 
   await page.getByRole('button', { name: 'ログアウト', exact: true }).click();
   await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeVisible();

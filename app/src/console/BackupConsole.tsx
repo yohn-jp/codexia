@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from 'react';
+import { type ReactNode, useCallback, useId, useState } from 'react';
 import { BackupOverview } from './BackupOverview';
 import { BackupSetupDialog, type BackupSetupStart } from './BackupSetupDialog';
 import { useBackupRead } from './backup-actions';
@@ -29,7 +29,15 @@ const setupPaths: Readonly<Record<string, BackupSetupStart>> = {
   [`${root}/verification`]: 'verification',
 };
 
-export function BackupConsole({ href, onReauthenticate }: { href: BackupHref; onReauthenticate: () => void }) {
+export function BackupConsole({
+  href,
+  onReauthenticate,
+  helpLink,
+}: {
+  href: BackupHref;
+  onReauthenticate: () => void;
+  helpLink?: ReactNode;
+}) {
   const pathname = window.location.pathname.replace(/\/$/u, '');
   const requested = setupPaths[pathname] ?? null;
   const [setup, setSetup] = useState<BackupSetupStart | null>(requested);
@@ -52,6 +60,7 @@ export function BackupConsole({ href, onReauthenticate }: { href: BackupHref; on
           </a>
         ))}
       </nav>
+      {Boolean(helpLink) && <p>{helpLink}</p>}
       {page === `${root}/history` ? (
         <BackupHistory href={href} onReauthenticate={onReauthenticate} />
       ) : page === `${root}/recovery` ? (

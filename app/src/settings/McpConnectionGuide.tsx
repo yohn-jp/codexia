@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Button } from '../ui/Button';
 import { TextArea, TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -57,10 +57,12 @@ export function McpConnectionGuide({
   client,
   published,
   publicationHelp,
+  helpLink,
 }: {
   client: McpClientPreset;
   published: boolean | null;
   publicationHelp: string;
+  helpLink?: ReactNode;
 }) {
   const endpoint = mcpEndpointUrl(window.location.origin);
   return (
@@ -75,6 +77,7 @@ export function McpConnectionGuide({
         ))}
       </ol>
       {client.snippet ? <CopyValue label={client.snippet.label} value={client.snippet.value(endpoint)} /> : null}
+      {Boolean(helpLink) && <p className={styles.hint}>{helpLink}</p>}
       {client.help ? (
         <p className={styles.hint}>
           <a href={client.help.url} target="_blank" rel="noreferrer">

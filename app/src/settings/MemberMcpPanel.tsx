@@ -1,5 +1,5 @@
 import type { ProjectDelegations } from '@codexia/contracts';
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
 import { useSessionPrincipal } from '../session-access';
 import { Button } from '../ui/Button';
@@ -24,7 +24,7 @@ interface Draft {
 const EMPTY: Draft = { clientId: '', delegations: {}, confirming: false };
 
 /** An additional user's own delegation to the clients the owner has registered, within its current permissions. */
-export function MemberMcpButton() {
+export function MemberMcpButton({ helpLink }: { helpLink?: ReactNode } = {}) {
   const id = useId();
   const principal = useSessionPrincipal();
   const member = principal?.role === 'member' ? principal : undefined;
@@ -178,6 +178,7 @@ export function MemberMcpButton() {
               client={mcpClientGuide(guide.clientId)}
               published={published}
               publicationHelp="外部公開は管理者が行います。接続できない場合は管理者に確認してください。"
+              helpLink={helpLink}
             />
           </>
         ) : (
@@ -185,6 +186,7 @@ export function MemberMcpButton() {
             <h3 ref={heading} tabIndex={-1} className={stepStyles.stepHeading}>
               {draft.confirming ? '許可の内容を確認してください' : '許可の一覧と設定'}
             </h3>
+            {!draft.clientId && !busy && helpLink}
             {list?.clients.map(client => (
               <div className={styles.listItem} key={client.clientId}>
                 <div className={styles.itemMain}>

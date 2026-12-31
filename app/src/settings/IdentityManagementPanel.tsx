@@ -8,7 +8,6 @@ import { TextInput } from '../ui/Field';
 import { Modal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
-import { OwnerIdentityPanel } from './OwnerIdentityPanel';
 import * as ownerAuth from './owner-auth-client';
 import { type BetterAuthSession, classifyAuthFailure, type PasskeyRecord } from './owner-auth-client';
 import { createOwnerPasskeyReauthMachine } from './owner-passkey-reauth-machine';
@@ -68,7 +67,6 @@ async function isPasskeyAuthRuntimeAvailable(): Promise<boolean> {
 export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 'console' }) {
   const [access, setAccess] = useState<OwnerAccess>({ status: 'checking' });
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [identityBusy, setIdentityBusy] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [passkeys, setPasskeys] = useState<PasskeyRecord[]>([]);
   const [sessions, setSessions] = useState<BetterAuthSession[]>([]);
@@ -354,8 +352,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
   }
 
   // Closing is refused while anything inside the modal is writing or re-authenticating.
-  const busy =
-    reauthenticating || addingPasskey || busyPasskeyId !== null || busySessionId !== null || revokingOtherSessions || identityBusy;
+  const busy = reauthenticating || addingPasskey || busyPasskeyId !== null || busySessionId !== null || revokingOtherSessions;
   const headingLevel = placement === 'console' ? 'h2' : 'h3';
   const SectionHeading = headingLevel;
   const currentSessionListed = sessions.some(session => session.token === access.currentSessionToken);
@@ -538,8 +535,6 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
           </>
         )}
       </section>
-
-      {placement !== 'console' && panelVisible && <OwnerIdentityPanel onBusyChange={setIdentityBusy} />}
     </div>
   );
 

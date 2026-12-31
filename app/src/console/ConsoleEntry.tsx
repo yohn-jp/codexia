@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import edgeRedirects from '../../../edge/frontend/static/_redirects?raw';
 import { authClient } from '../auth-client';
 import { type AuthMethodAvailability, fetchAuthMethodAvailability, startOidcSignIn } from '../oauth-login';
@@ -10,6 +10,7 @@ import { OwnerOidcPanel } from '../settings/OwnerOidcPanel';
 import { signInLabels } from '../sign-in-labels';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
+import { DesktopLink } from '../ui/DesktopLink';
 import { StatusMessage } from '../ui/StatusMessage';
 import { BackupConsole } from './BackupConsole';
 import { ConsoleHome } from './ConsoleHome';
@@ -66,7 +67,7 @@ function consoleHref(path: string): string {
   }
 }
 
-export function ConsoleEntry() {
+export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnTarget: string) => string }) {
   const uniqueElementId = useId();
   const route = routeFor(window.location.pathname);
   const [access, setAccess] = useState<ConsoleAccess>(route === 'setup' || route === 'not-found' ? 'unavailable' : 'checking');
@@ -332,7 +333,13 @@ export function ConsoleEntry() {
               </div>
             ) : route === 'mcp' ? (
               <div className={`identity-management ${styles.pageBody}`}>
-                <McpClientPanel />
+                <McpClientPanel
+                  helpLink={
+                    <ConsoleHelpLink href={helpHref('external-and-local-ai', consoleReturnTarget('preview'))}>
+                      外部AIの利用ガイド
+                    </ConsoleHelpLink>
+                  }
+                />
               </div>
             ) : route === 'consents' ? (
               <div className={`identity-management ${styles.pageBody}`}>
@@ -341,7 +348,15 @@ export function ConsoleEntry() {
             ) : route === 'drive-sync' ? (
               <DriveConnectionPanel />
             ) : (
-              <BackupConsole href={consoleHref} onReauthenticate={() => void inspect()} />
+              <BackupConsole
+                href={consoleHref}
+                onReauthenticate={() => void inspect()}
+                helpLink={
+                  <ConsoleHelpLink href={helpHref('save-and-recovery', consoleReturnTarget('preview'))}>
+                    保存・復旧の利用ガイド
+                  </ConsoleHelpLink>
+                }
+              />
             )}
             <div className={styles.authActions}>
               <Button tone="outline" type="button" disabled={busy} onClick={() => void inspect()}>
@@ -363,6 +378,21 @@ function consoleReturnTarget(action: 'preview' | 'consume'): string {
   } catch {
     return CONSOLE_RETURN_FALLBACK;
   }
+}
+
+function ConsoleHelpLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <DesktopLink
+      className={styles.link}
+      href={href}
+      onNavigate={path => {
+        consoleReturnTarget('consume');
+        window.location.assign(path);
+      }}
+    >
+      {children}
+    </DesktopLink>
+  );
 }
 
 function ConsoleMasthead({ ownerConfirmed = false }: { ownerConfirmed?: boolean }) {
