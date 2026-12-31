@@ -140,6 +140,12 @@ export function BackupOverview({
                 ? ([
                     ['SFTP 接続先', `${shown.username}@${shown.host}:${shown.port}`],
                     ['SSH ホスト鍵 fingerprint', shown.hostKeyFingerprint ?? '未確認'],
+                    ...(shown.publicKey
+                      ? ([
+                          ['専用 SSH 公開鍵', backupValue(shown.publicKey)],
+                          ['専用鍵の fingerprint', shown.publicKeyFingerprint ?? '未確認'],
+                        ] as const)
+                      : []),
                   ] as const)
                 : []),
               ['Restic 復旧パスワードの VM 外保管', shown?.resticPasswordStoredExternally === true ? '利用者が保管を確認' : '未確認'],

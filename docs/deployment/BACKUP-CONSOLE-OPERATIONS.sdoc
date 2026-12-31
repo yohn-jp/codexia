@@ -24,8 +24,8 @@ TITLE: 構成
 MID: a5afe269fb0ce42db122925f399d1451
 STATEMENT: >>>
 1. Bootstrapは固定版Restic/rcloneと制限付き実行主体・保護設定を宣言配備する。外部保存先が未設定なら休止する。公開のhost管理入口を追加しない。
-2. 保存先のbucket/prefixまたはSFTP/Driveの独立資源・資格と削除耐性を準備する。R2/S3は専用bucket/prefixの明示資格を使う。現行 SFTP 設定では、Owner が独立経路で確認した既知 host key と既存 private key を Console に入力する。Console の fingerprint 表示は入力 key から計算した値であり、server から鍵を取得・検証しない。
-3. 保存先ごとの準備手順（R2/S3資格、SFTPの既知 host key と既存 private key）はConsoleの「保存先を設定」に表示する。Consoleで候補設定を作り、接続検証・Restic repository IDの固定と有効化を行う。失敗時は既存activeを維持する。定期実行はsystemd timer、手動・更新前は同じ固定操作とhost lockに従う。自動鍵発行・登録・鍵更新のConsole操作はまだ提供しない。
+2. 保存先のbucket/prefixまたはSFTP/Driveの独立資源・資格と削除耐性を準備する。R2/S3は専用bucket/prefixの明示資格を使う。SFTPは専用userを用意し、server管理画面などでhost keyのfingerprintを確認できるようにする。専用のSSH鍵はConsoleで発行できる。
+3. 保存先ごとの準備手順はConsoleの「保存先を設定」に表示する。SFTPはhost keyを取得して独立経路で照合し、SSH passwordまたは既存の秘密鍵で専用鍵を登録する。自動登録できないserverでは表示した公開鍵を登録する。Consoleで候補設定を作り、接続検証・Restic repository IDの固定と有効化を行う。失敗時は既存activeを維持する。定期実行はsystemd timer、手動・更新前は同じ固定操作とhost lockに従う。鍵更新は同じ手順で新しい候補を作り、有効化の完了後に旧公開鍵をserverの`authorized_keys`から削除する。
 4. Restic password、provider独立資格、repository ID、VM秘密等はVM外で保護して独立復元する。Restic password の保管申告は復元試験結果として扱わない。最新restore drillと独立復元手順をConsoleから確認する。旧age保全物は元releaseの独立復旧資料として保持し、通常運用に並存させない。
 <<<
 

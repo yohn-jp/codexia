@@ -15,6 +15,7 @@ const backupConsoleOperationIds = [
   'backup_console_run_get',
   'backup_console_runs_get',
   'backup_console_runs_post',
+  'backup_console_sftp_host_key_post',
   'backup_console_status_get',
 ];
 

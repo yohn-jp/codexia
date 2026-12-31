@@ -11,6 +11,7 @@ import {
   backupConsoleRunGet,
   backupConsoleRunsGet,
   backupConsoleRunsPost,
+  backupConsoleSftpHostKeyPost,
   backupConsoleStatusGet,
 } from '../generated/http/client';
 import { BackupConsoleRunsPostHeaders } from '../generated/http/schemas/backupConsoleRunsPostHeaders.zod';
@@ -131,6 +132,8 @@ function displayData<T>(schema: z.ZodType<T>, value: unknown): T {
   return result.data;
 }
 
+const sshTimeoutMs = 60_000;
+
 export function createBackupConsoleClient(fetcher: typeof fetch = fetch) {
   const readOptions = {
     cache: 'no-store',
@@ -152,7 +155,14 @@ export function createBackupConsoleClient(fetcher: typeof fetch = fetch) {
       return displayData(status, await backupConsoleStatusGet(requestId === undefined ? undefined : { requestId }, options(signal)));
     },
     config: (signal?: AbortSignal) => backupConsoleConfigGet(options(signal)),
-    saveDraft: (body: BackupDraftInput, revision: number) => backupConsoleConfigDraftPut(body, write({ 'If-Match': `"${revision}"` })),
+    saveDraft: (body: BackupDraftInput, revision: number) =>
+      backupConsoleConfigDraftPut(body, {
+        ...write({ 'If-Match': `"${revision}"` }),
+        // Registering a generated SSH key opens two connections to the Owner's server.
+        ...(body.provider === 'sftp' && body.sftpKeySetup ? { signal: AbortSignal.timeout(sshTimeoutMs) } : {}),
+      }),
+    sftpHostKey: (body: { host: string; port: number }) =>
+      backupConsoleSftpHostKeyPost(body, { ...write({}), signal: AbortSignal.timeout(sshTimeoutMs) }),
     probeRequest: (revision: number, requestId: string) => backupConsoleConfigProbesPost({ revision }, idempotent(requestId)),
     async probe(probeId: string, signal?: AbortSignal) {
       return displayData(operation, await backupConsoleConfigProbeGet(probeId, options(signal)));

@@ -1,17 +1,17 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
-import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
+import { CheckInput, Select, TextInput } from '../ui/Field';
 import { Modal, useShownModal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as stepStyles from '../ui/steps.css';
 import { BackupGuide } from './BackupGuide';
+import { HostKeyEntry, PublicKeyLine, SshKeyFields } from './BackupSftpFields';
 import { BackupVerification } from './BackupVerification';
 import { requireFreshBackupOwner, useBackupRead, useBackupWorkflow } from './backup-actions';
 import { type BackupConfiguration, backupConsoleClient } from './backup-client';
 import * as styles from './backup-console.css';
 import {
   clearSecretInputs,
-  fingerprintSshHostKey,
   providerLabels,
   readDraft,
   readText,
@@ -52,78 +52,8 @@ const headings = ['保存先を選んでください', '保存先に接続しま
 
 const summaries: Readonly<Record<SelectableProvider, readonly [string, string]>> = {
   's3-compatible': ['専用バケット、エンドポイント、アクセスキーを用意します。', '削除への耐性はバケット側の設定に依存します。'],
-  sftp: ['自分で管理する SSH サーバー、ホスト公開鍵、専用の秘密鍵を用意します。', 'サーバーの保守と容量は自分で管理します。'],
+  sftp: ['自分で管理する SSH サーバーを用意します。専用の SSH 鍵は Codexia で作成できます。', 'サーバーの保守と容量は自分で管理します。'],
 };
-
-function HostKeyEntry({ currentFingerprint }: { currentFingerprint?: string }) {
-  const input = useRef<HTMLTextAreaElement>(null);
-  const [value, setValue] = useState('');
-  const [fingerprint, setFingerprint] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
-
-  useEffect(() => {
-    let current = true;
-    setFingerprint(null);
-    if (value.trim()) {
-      void fingerprintSshHostKey(value).then(result => {
-        if (current) {
-          setFingerprint(result);
-          input.current?.setCustomValidity(result ? '' : 'OpenSSH 公開鍵の形式を確認してください。');
-        }
-      });
-    } else {
-      input.current?.setCustomValidity('');
-    }
-    return () => {
-      current = false;
-    };
-  }, [value]);
-
-  return (
-    <>
-      <label className={styles.field}>
-        SSH サーバーのホスト公開鍵（独立した信頼経路で照合）
-        <TextArea
-          name="hostKey"
-          required
-          maxLength={16384}
-          rows={3}
-          spellCheck={false}
-          ref={input}
-          value={value}
-          onChange={event => {
-            setValue(event.target.value);
-            setConfirmed(false);
-            event.target.setCustomValidity(event.target.value.trim() ? 'ホスト鍵 fingerprint を計算しています。' : '');
-          }}
-        />
-      </label>
-      {value.trim() &&
-        (fingerprint ? (
-          <p className={styles.hint}>
-            入力したホスト鍵 fingerprint: <code>{fingerprint}</code>
-          </p>
-        ) : (
-          <p className={styles.hint}>ホスト鍵形式を確認できません。OpenSSH 公開鍵のアルゴリズムと鍵データを入力してください。</p>
-        ))}
-      {currentFingerprint ? (
-        <p className={styles.hint}>
-          現在固定しているホスト鍵 fingerprint: <code>{currentFingerprint}</code>
-        </p>
-      ) : null}
-      <label className={styles.check}>
-        <CheckInput
-          name="hostKeyConfirmed"
-          type="checkbox"
-          required
-          checked={confirmed}
-          onChange={event => setConfirmed(event.target.checked)}
-        />
-        サーバー管理画面など独立した信頼経路でホスト鍵 fingerprint を照合しました
-      </label>
-    </>
-  );
-}
 
 type Section = HTMLDivElement | null;
 
@@ -401,17 +331,6 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
                       defaultValue={current?.provider === 'sftp' ? current.host : ''}
                     />
                   </label>
-                  {config.ownerManagedDestinations === true ? (
-                    <>
-                      <HostKeyEntry currentFingerprint={current?.provider === 'sftp' ? current.hostKeyFingerprint : undefined} />
-                      <p className={styles.hint}>
-                        取得・入力したホスト鍵だけでは信頼しません。独立した信頼経路で照合できない場合や fingerprint
-                        が一致しない場合は設定を中止してください。
-                      </p>
-                    </>
-                  ) : (
-                    <p className={styles.hint}>この接続先は運用担当者が事前承認したホスト鍵へ固定されます。</p>
-                  )}
                   <label className={styles.field}>
                     ポート
                     <TextInput
@@ -434,25 +353,24 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
                       defaultValue={current?.provider === 'sftp' ? current.username : ''}
                     />
                   </label>
-                  <p className={styles.hint}>
-                    秘密鍵は送信時に消去し、保存後は読み戻せません。VM 全損からの独立復元にも必要なため、VM 外へ保管してください。
-                  </p>
-                  <label className={styles.field}>
-                    SSH 秘密鍵
-                    <TextArea
-                      name="sftpPrivateKey"
-                      required
-                      maxLength={16_384}
-                      rows={6}
-                      autoComplete="new-password"
-                      spellCheck={false}
-                      autoCapitalize="none"
+                  {config.ownerManagedDestinations === true ? (
+                    <HostKeyEntry
+                      currentFingerprint={current?.provider === 'sftp' ? current.hostKeyFingerprint : undefined}
+                      onReauthenticate={onReauthenticate}
                     />
-                  </label>
-                  <label className={styles.field}>
-                    SSH 秘密鍵のパスフレーズ（任意）
-                    <TextInput name="sftpKeyPassphrase" type="password" autoComplete="new-password" maxLength={1024} />
-                  </label>
+                  ) : (
+                    <p className={styles.hint}>この接続先は運用担当者が事前承認したホスト鍵へ固定されます。</p>
+                  )}
+                  <SshKeyFields generation={config.ownerManagedDestinations === true} />
+                  {current?.provider === 'sftp' && current.publicKey ? (
+                    <>
+                      <p className={styles.hint}>
+                        鍵を更新するときは現在の Restic 復旧パスワードを入力します。新しい設定を有効化した後、次の現在の公開鍵をサーバーの{' '}
+                        <code>authorized_keys</code> から削除してください。有効化の前には削除しないでください。
+                      </p>
+                      <PublicKeyLine publicKey={current.publicKey} fingerprint={current.publicKeyFingerprint} />
+                    </>
+                  ) : null}
                 </>
               ) : (
                 <>
@@ -677,6 +595,11 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
 
 function ResticPassword() {
   const input = useRef<HTMLInputElement>(null);
+  const stored = useRef<HTMLInputElement>(null);
+  /** The confirmation belongs to one value: any other value has not been stored yet. */
+  const forgetStored = () => {
+    if (stored.current) stored.current.checked = false;
+  };
   const [visible, setVisible] = useState(false);
   return (
     <>
@@ -685,6 +608,7 @@ function ResticPassword() {
         <TextInput
           ref={input}
           name="resticPassword"
+          onChange={forgetStored}
           type={visible ? 'text' : 'password'}
           autoComplete="new-password"
           minLength={32}
@@ -705,6 +629,7 @@ function ResticPassword() {
           type="button"
           onClick={() => {
             if (!input.current) return;
+            forgetStored();
             const random = new Uint8Array(32);
             window.crypto.getRandomValues(random);
             input.current.value = btoa(String.fromCharCode(...random))
@@ -721,7 +646,7 @@ function ResticPassword() {
         </Button>
       </div>
       <label className={styles.check}>
-        <CheckInput name="resticPasswordStoredExternally" type="checkbox" required />
+        <CheckInput ref={stored} name="resticPasswordStoredExternally" type="checkbox" required />
         復旧パスワードを VM 外の安全な場所へ保存しました
       </label>
       <p className={styles.hint}>この確認は利用者の申告を記録します。独立した復元試験の成功を示すものではありません。</p>

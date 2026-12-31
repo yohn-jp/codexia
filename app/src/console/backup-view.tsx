@@ -34,6 +34,17 @@ const errorMessages: Readonly<Record<string, string>> = {
   BACKUP_RESTIC_PASSWORD_REQUIRED: 'Restic 復旧パスワードは空白を含まない半角 32 文字以上で入力してください。',
   BACKUP_RECOVERY_PASSWORD_CONFIRMATION_REQUIRED: '復旧パスワードをVM外へ安全に保管したことを確認してください。',
   BACKUP_SFTP_HOST_KEY_CONFIRMATION_REQUIRED: 'SSHホスト鍵fingerprintを独立した信頼経路で照合してください。',
+  BACKUP_SFTP_ADDRESS_NOT_ALLOWED:
+    'この接続先は内部ネットワークのアドレスのため、Console から接続できません。ホスト鍵を手入力し、用意済みの専用秘密鍵を使ってください。',
+  BACKUP_SFTP_UNREACHABLE: 'SSH サーバーに接続できません。ホスト名、ポート、サーバーの稼働状態を確認してください。',
+  BACKUP_SFTP_HOST_KEY_MISMATCH:
+    'サーバーのホスト鍵が承認した鍵と一致しません。認証情報は送信していません。独立した信頼経路で確認してください。',
+  BACKUP_SFTP_AUTH_FAILED: 'SSH の認証に失敗しました。ユーザー名とパスワード、または秘密鍵を確認してください。',
+  BACKUP_SFTP_REGISTRATION_UNSUPPORTED:
+    'このサーバーでは公開鍵を自動登録できません。「公開鍵を自分で登録する」を選んでください。既存の鍵は変更していません。',
+  BACKUP_SFTP_KEY_VERIFICATION_FAILED:
+    '公開鍵は追記しましたが、新しい鍵で接続できません。サーバーの鍵認証の設定を確認し、追記した codexia-backup の行は不要なら削除してください。',
+  BACKUP_SFTP_STORAGE_UNAVAILABLE: '保存先ディレクトリに書き込めません。権限と空き容量を確認してください。',
   BACKUP_EXECUTOR_KEY_UNAVAILABLE: 'バックアップ実行サービスの暗号鍵を確認できません。',
 };
 

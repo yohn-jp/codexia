@@ -21,7 +21,7 @@
   "scripts": {
     "build": "pnpm --filter @codexia/http-contract generate && tsc -p tsconfig.json && node scripts/compile-http-contract.mjs",
     "typecheck": "pnpm --filter @codexia/http-contract generate && tsc -p tsconfig.json --noEmit",
-    "test": "pnpm run build && node --test --test-concurrency=1 dist/*.test.js && pnpm --filter @codexia/app generate:http && node scripts/run-integration-tests.mjs --test test/better-auth.integration.test.ts test/passkey-bootstrap.acceptance.test.ts test/persistence-author-api.integration.test.ts test/persistence-route-admission.integration.test.ts test/backup-console.integration.test.ts test/owner-oidc.integration.test.ts test/mcp-clients.integration.test.ts test/members.integration.test.ts",
+    "test": "pnpm run build && node --test --test-concurrency=1 dist/*.test.js && pnpm --filter @codexia/app generate:http && node scripts/run-integration-tests.mjs --test test/better-auth.integration.test.ts test/passkey-bootstrap.acceptance.test.ts test/persistence-author-api.integration.test.ts test/persistence-route-admission.integration.test.ts test/backup-console.integration.test.ts test/backup-sftp-setup.integration.test.ts test/owner-oidc.integration.test.ts test/mcp-clients.integration.test.ts test/members.integration.test.ts",
     "test:passkey-acceptance": "pnpm run build && node scripts/run-passkey-acceptance.mjs",
     "start": "node dist/server.js",
     "migrate:auth": "node dist/migrate-auth.js",
@@ -53,6 +53,7 @@
     "jose": "6.3.1",
     "oauth4webapi": "3.8.9",
     "pg": "catalog:production",
+    "ssh2": "1.17.0",
     "ws": "8.23.4",
     "zod": "catalog:production"
   },
@@ -66,6 +67,7 @@
     "@codexia/module-story": "workspace:*",
     "@fastify/fast-json-stringify-compiler": "5.2.0",
     "@types/pg": "catalog:development",
+    "@types/ssh2": "1.15.6",
     "@types/ws": "8.18.2"
   }
 }

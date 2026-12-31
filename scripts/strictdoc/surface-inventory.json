@@ -579,6 +579,11 @@
     },
     {
       "kind": "route",
+      "id": "POST /api/console/backups/config/sftp/host-key",
+      "classification": "Registered by the Backup Console Fastify plugin; deployment conformance remains unverified"
+    },
+    {
+      "kind": "route",
       "id": "GET /api/console/backups/config/probes/{probeId}",
       "classification": "Registered by the Backup Console Fastify plugin; deployment conformance remains unverified"
     },

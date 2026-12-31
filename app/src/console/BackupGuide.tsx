@@ -46,21 +46,14 @@ export function BackupGuide({ provider }: { provider: SelectableProvider }) {
         <ol>
           <li>バックアップ専用のユーザーとディレクトリをサーバーに用意します。</li>
           <li>
-            手元の端末で専用の鍵を作成します。
-            <code className={styles.copyValue}>ssh-keygen -t ed25519 -f codexia-backup</code>
+            ホスト鍵を取得し、サーバー管理画面など別の経路で <code>/etc/ssh/ssh_host_ed25519_key.pub</code> の fingerprint と照合します。
+            <code className={styles.copyValue}>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>
           </li>
           <li>
-            <code>codexia-backup.pub</code> の内容をそのユーザーの <code>~/.ssh/authorized_keys</code> に追加します。
-            <code>~/.ssh</code> は 700、<code>authorized_keys</code> は 600 にします。
+            専用の SSH 鍵は Codexia が作成します。パスワードか既存の秘密鍵を一度だけ入力すると、公開鍵を
+            <code>~/.ssh/authorized_keys</code> に追記します。自動登録できないサーバーでは、表示する公開鍵を自分で登録します。
           </li>
-          <li>
-            サーバーのホスト公開鍵を取得し、サーバー上の <code>/etc/ssh/ssh_host_ed25519_key.pub</code> と一致することを確認します。
-            <code className={styles.copyValue}>ssh-keyscan -t ed25519 ホスト名</code>
-            欄には <code>ssh-ed25519 AAAA…</code> の 2 語だけを貼り付けます（ホスト名とコメントは除きます）。
-          </li>
-          <li>
-            秘密鍵 <code>codexia-backup</code> は VM 全損からの復元にも必要です。VM の外に安全に保管してください。
-          </li>
+          <li>VM 全損後の復元では、サーバーの管理権限で新しい SSH 鍵を登録できます。Restic 復旧パスワードは再発行できません。</li>
         </ol>
       )}
     </details>

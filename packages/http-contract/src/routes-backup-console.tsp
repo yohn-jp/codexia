@@ -35,6 +35,14 @@ op putBackupConsoleConfigDraft(
   | JsonBodyRejected
   | BackupConsoleInvalidInput;
 
+@tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-admission", #{ kind: "backup", reauth: "session" })
+@route("/api/console/backups/config/sftp/host-key") @post @operationId("backup_console_sftp_host_key_post")
+op observeBackupSftpHostKey(@body body: BackupSftpHostKeyRequest, @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue):
+  | BackupSftpHostKeyView
+  | BackupConsoleAdmissionFailure
+  | JsonBodyRejected
+  | BackupConsoleInvalidInput;
+
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-admission", #{ kind: "backup", reauth: "fresh" })
 @route("/api/console/backups/google/device") @post @operationId("backup_console_google_device_post")
 op startBackupGoogleDeviceAuthorization(@body body: BackupGoogleDeviceStartRequest, @header(BACKUP_CSRF_HEADER) csrf: BackupCsrfValue):

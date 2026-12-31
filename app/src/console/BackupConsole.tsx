@@ -186,14 +186,15 @@ const missingConditions: Readonly<Record<string, string>> = {
 };
 
 function BackupRecovery({ onReauthenticate }: { onReauthenticate: () => void }) {
-  const { read, refresh } = useBackupRead(async signal => {
+  const load = useCallback(async (signal: AbortSignal) => {
     const [recovery, status, config] = await Promise.all([
       backupConsoleClient.recovery(signal),
       backupConsoleClient.status(undefined, signal),
       backupConsoleClient.config(signal),
     ]);
     return { recovery, status, config };
-  });
+  }, []);
+  const { read, refresh } = useBackupRead(load);
   return (
     <>
       <h2>復旧の証拠</h2>

@@ -1467,7 +1467,7 @@ UID: OBL-REQ-OPS-004-O01
 TITLE: REQ-OPS-004の成立を検証ケースで確認
 DESIGN_REFERENCE: [バックアップコンソール](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)、[管理フロー](../design/ADMIN-SCREEN-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: registerBackupConsole; BackupConsoleStore; BackupConsoleExecutor (BKC-001〜007)
-SURFACE_IDENTIFIERS: routeId=GET /api/console/backups/status; routeId=GET /api/console/backups/config; routeId=PUT /api/console/backups/config/draft; routeId=POST /api/console/backups/config/probes; routeId=GET /api/console/backups/config/probes/{probeId}; routeId=POST /api/console/backups/config/activate; routeId=POST /api/console/backups/config/disable; objectId=codexia_backup.state; objectId=codexia_backup.revisions; objectId=codexia_backup.credentials; objectId=codexia_backup.operations
+SURFACE_IDENTIFIERS: routeId=GET /api/console/backups/status; routeId=GET /api/console/backups/config; routeId=PUT /api/console/backups/config/draft; routeId=POST /api/console/backups/config/probes; routeId=GET /api/console/backups/config/probes/{probeId}; routeId=POST /api/console/backups/config/activate; routeId=POST /api/console/backups/config/disable; routeId=POST /api/console/backups/config/sftp/host-key; objectId=codexia_backup.state; objectId=codexia_backup.revisions; objectId=codexia_backup.credentials; objectId=codexia_backup.operations
 TEST_IDS: TEST-OPS-004-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-OPS-004, 親要求] の成立を確認する。

@@ -58,6 +58,8 @@ export interface SftpBackupDestination extends BackupDestinationBase {
   port: number;
   username: string;
   hostKey: string;
+  /** Present when Codexia generated the dedicated key; the private half is only in the sealed credential. */
+  publicKey?: string;
   credentialMode: 'sealed-sftp-key';
 }
 
@@ -212,6 +214,7 @@ function viewRevision(row: BackupRevision | null, state: State) {
     return {
       ...destination,
       ...(hostKeyFingerprint ? { hostKeyFingerprint } : {}),
+      ...(destination.publicKey ? { publicKeyFingerprint: publicKeyFingerprint(destination.publicKey) } : {}),
       resticPasswordStoredExternally: row.destination.resticPasswordStoredExternally === true,
       endpoint: null,
       region: null,
@@ -272,6 +275,8 @@ export function sshHostKeyFingerprint(hostKey: string) {
   }
   return `SHA256:${createHash('sha256').update(blob).digest('base64').replace(/=+$/u, '')}`;
 }
+
+const publicKeyFingerprint = (publicKey: string) => sshHostKeyFingerprint(publicKey.split(' ', 2).join(' '));
 
 function storedSftpHostKeyFingerprint(hostKey: string) {
   try {
