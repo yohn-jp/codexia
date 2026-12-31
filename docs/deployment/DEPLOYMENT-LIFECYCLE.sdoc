@@ -16,7 +16,7 @@ STATEMENT: >>>
 
 [LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]を上位とする。[LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, APT配布]はBootstrapパッケージ公開・署名・導入の信頼境界、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入]はVM収束・owner登録、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新]は通常更新、[LINK: DOC-DEPLOYMENT-IAC, IaC]はAnsibleの所望状態、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]は保全・復元、[LINK: DOC-VERIFICATION-CI-CD, CI/CD]はexact-source証明を所有する。本書はこれらを合成する横断契約であり、個別機能の第二正本を設けない。[LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, Production Bootstrap]と[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment]は運用手順である。状態遷移に対する検証義務の全量と証拠配置は [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 配備ライフサイクルの状態遷移検証契約] が所有し、状態・経路・許可条件そのものは本書および各領域正本を優先する。
 
-**非目標:** VM提供基盤そのものの構築、既存Ansible・backup・release検証の再実装、別writer・pull updater・常駐Deployment controllerの追加、互換性チェックの緩和、Web/MCPへのインフラ操作権限付与、暗黙のデータ削除、非互換releaseの協調Cutover・自動移行・汎用Migration executor。Codexia 固有 Cloudflare 資源は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] の OpenTofu で承認済みの初回構築・必要変更に限定し、共有 Access policy、IdP、zone/WAF は account owner の管理権限に残す。移行後の唯一のVM管理経路は GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansible → rootless Podman Quadlet とする。次節の採用済み目標に従い、Tailscale は廃止する。
+**非目標:** VM提供基盤そのものの構築、既存Ansible・backup・release検証の再実装、別writer・pull updater・常駐Deployment controllerの追加、互換性チェックの緩和、Web/MCPへのインフラ操作権限付与、暗黙のデータ削除、非互換releaseの協調Cutover・自動移行・汎用Migration executor。Codexia 固有 Cloudflare 資源は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] の OpenTofu で承認済みの初回構築・必要変更に限定し、共有 Access policy、IdP、zone/WAF は account owner の管理権限に残す。移行後の唯一のVM管理経路は GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → Ansibleまたは固定Node.js host operation → rootless Podman/systemd とする。次節の採用済み目標に従い、Tailscale は廃止する。
 <<<
 
 [[SECTION]]
@@ -34,7 +34,7 @@ STATEMENT: >>>
 | 初回本人認証・限定資格 | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] の公式cf Device Flow。GitHub Appは将来のActions設定時のみ |
 | Codexia固有DNS/Tunnel/Access/専用policy/Service Token/空Worker/routes | OpenTofu/HCL。共有資源とWorker version/deploymentは対象外。Workerへ向けるrouteは、最初のversionをuploadした後（deploymentの前）に宣言する |
 | 管理接続 | 独立認証済みSSHによるVMローカル操作。将来のR8 Runnerのみ用途別Service Tokenとpinned OpenSSH |
-| 製品公開遮断 | 既存 Ansible lifecycle が所有する VM-local gate。標準 systemd .socket/.service と systemd-socket-proxyd を第一候補に適格性を実証 |
+| 製品公開遮断 | 既存 Node.js lifecycle が所有する VM-local gate。標準 systemd .socket/.service と systemd-socket-proxyd を第一候補に適格性を実証 |
 | API / DB / backup | 既存 rootless Podman Quadlet、PostgreSQL、host lock、既存 backup producer と transaction/recovery intent |
 
 公開ゲート候補の具体構成: host の基盤 cloudflared は API/DB/Quadlet への Requires/After 依存を持たない。公式 host service を必要最小限の権限で起動し、connector token を protected file/credential で供給する。管理 ingress は host sshd のみに到達し、製品 ingress は全対象 hostname/path で専用 Unix socket のみに到達する。標準 systemd-socket-proxyd はその socket から API の非公開 Unix socket に転送する。API は外部 interface に bind/publish せず、管理 connector から API へ直接到達できる ingress、別の公開 port、直接 Worker origin、bastion 任意転送を許容しない。VM 上の信頼済み管理者の host-local 操作とは区別する。DB の private network と製品側の Access/JWT/公開 protocol 契約を維持する。port、service user、unit 依存、package version の実装候補は実サービス適格性で確認する。

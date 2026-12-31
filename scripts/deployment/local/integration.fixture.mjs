@@ -61,17 +61,6 @@ const apiRuntime = running => {
   else delete topology.containerHashes['codexia-api'];
   topology.systemUnits = { ...topology.systemUnits, gateState: running ? 'open' : 'closed' };
 };
-if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation.startsWith('owner-setup') && !process.env.NO_HANDOFF) {
-  world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64) } };
-  world.host.backend = { state: 'setup', containerSha256: 'c'.repeat(64) };
-  apiRuntime(true);
-}
-if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'prepare-activation') {
-  // The canonical operation closes the setup-only writer and fixes the owner subject; it never issues a grant.
-  if (world.host.database.authState !== 'unprepared') process.exit(7);
-  world.host.database = { ...world.host.database, authState: 'ready', settingsSha256: 'd'.repeat(64) }; world.host.backend = { state: 'absent' };
-  apiRuntime(false);
-}
 if (stage === 'connector') {
   world.host = { ...world.host, H: 'ready', topology: { ...world.host.topology, systemUnits: { gateState: 'closed' } } };
   if (process.env.SETUP_IMAGE) world.host.topology.secretHashes = { 'codexia-auth-secret': 'a'.repeat(64) };
@@ -235,6 +224,28 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
           .split('\n')
           .map(line => JSON.parse(line))
       : [];
+  const hostProgram = async ({ operation, request }) => {
+    const worldValue = readWorld();
+    const stage = operation === 'owner' ? 'owner-setup' : operation;
+    fs.appendFileSync(`${world}.calls`, `${JSON.stringify({ stage, operation: request.operation, request, locked: true })}\n`);
+    if (operation === 'owner' && request.operation.startsWith('owner-setup') && !baseEnvironment.NO_HANDOFF) {
+      worldValue.host.database = {
+        ...worldValue.host.database,
+        ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64) },
+      };
+      worldValue.host.backend = { state: 'setup', containerSha256: 'c'.repeat(64) };
+      worldValue.host.topology = { ...worldValue.host.topology, systemUnits: { gateState: 'open' } };
+    }
+    if (operation === 'owner' && request.operation === 'prepare-activation') {
+      if (worldValue.host.database.authState !== 'unprepared') throw new Error('Unexpected fixture Owner state');
+      worldValue.host.database = { ...worldValue.host.database, authState: 'ready', settingsSha256: 'd'.repeat(64) };
+      worldValue.host.backend = { state: 'absent' };
+      worldValue.host.topology = { ...worldValue.host.topology, systemUnits: { gateState: 'closed' } };
+    }
+    if (operation === 'backup-release') return { selected: false, changed: false };
+    fs.writeFileSync(world, JSON.stringify(worldValue));
+    return { completed: true };
+  };
   const uploads = [];
   const edge = {
     stage: async input => {
@@ -341,6 +352,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     ports: {
       observe: observeWorld,
       ansible,
+      ownerSetup: request => hostProgram({ operation: 'owner', request }),
       deployBackend,
       lifecycle: lifecyclePort({
         stateDirectory: state,

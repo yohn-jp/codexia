@@ -399,6 +399,62 @@ test('a stopped enabled backup executor resumes before and after the release sym
     assert.equal(await readlink(current), extractionCode ? previous : release);
     if (extractionCode) assert.ok(!(await readdir(path.dirname(release))).includes(digest));
   }
+
+  await rm(current, { force: true });
+  await rm(release, { recursive: true, force: true });
+  await writeFile(workerState, 'inactive\n');
+  const provisioned = spawnSync('bash', [installer], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      HOME: fixture.home,
+      PATH: `${fixture.bin}:${process.env.PATH}`,
+      BACKUP_IMAGE: JSON.parse(record).image,
+      BACKUP_RECORD_SHA: createHash('sha256').update(record).digest('hex'),
+      BACKUP_PROFILE: 'false',
+      BACKUP_RESUME_ENABLED: 'false',
+      BACKUP_PROVISION: 'true',
+      BACKUP_EXTRACTOR: extractor,
+      FIXTURE_DIGEST: digest,
+      FIXTURE_WORKER_ENABLED: 'disabled',
+      FIXTURE_WORKER_STATE: workerState,
+      FIXTURE_JOURNAL_READY: 't',
+      FIXTURE_CURRENT: current,
+      FIXTURE_PACKAGE: packaged,
+      FIXTURE_EXTRACT_RC: '0',
+    },
+  });
+  assert.equal(provisioned.status, 0, provisioned.stderr);
+  assert.equal((await readFile(workerState, 'utf8')).trim(), 'inactive');
+  assert.equal(await readlink(current), release);
+
+  await rm(current, { force: true });
+  await rm(runtime, { recursive: true, force: true });
+  const maskedProvision = spawnSync('bash', [installer], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      HOME: fixture.home,
+      PATH: `${fixture.bin}:${process.env.PATH}`,
+      BACKUP_IMAGE: JSON.parse(record).image,
+      BACKUP_RECORD_SHA: createHash('sha256').update(record).digest('hex'),
+      BACKUP_PROFILE: 'false',
+      BACKUP_RESUME_ENABLED: 'false',
+      BACKUP_PROVISION: 'true',
+      BACKUP_EXTRACTOR: extractor,
+      FIXTURE_DIGEST: digest,
+      FIXTURE_WORKER_ENABLED: 'masked',
+      FIXTURE_WORKER_STATE: workerState,
+      FIXTURE_JOURNAL_READY: 't',
+      FIXTURE_CURRENT: current,
+      FIXTURE_PACKAGE: packaged,
+      FIXTURE_EXTRACT_RC: '0',
+    },
+  });
+  assert.equal(maskedProvision.status, 0, maskedProvision.stderr);
+  assert.match(maskedProvision.stdout, /BACKUP_EXECUTOR_FENCED/u);
+  await assert.rejects(readlink(current), { code: 'ENOENT' });
+  await assert.rejects(readdir(runtime), { code: 'ENOENT' });
 });
 
 test('restored target fingerprints are read-only and require quiescence under the inherited lock', async t => {

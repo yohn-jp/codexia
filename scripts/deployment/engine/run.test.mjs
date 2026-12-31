@@ -300,6 +300,10 @@ function ports(s, calls, hooks = {}) {
     async deployBackend(variables) {
       await this.ansible.run('deploy', { variables }, null);
     },
+    async ownerSetup(ownerRequest, { lock }) {
+      calls.push(`owner:${ownerRequest.operation}:${lock ? 'locked' : 'unlocked'}`);
+      await hooks.ownerSetup?.(ownerRequest);
+    },
     ansible: {
       run: async (stage, { extraVarsFile, variables }, lock) => {
         const vars = variables ?? JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
@@ -1454,16 +1458,12 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
     const base = ports(s, []);
     const port = {
       ...base,
-      ansible: {
-        ...base.ansible,
-        playbook: async (name, { extraVarsFile }, lock) => {
-          const vars = JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
-          seen.push({ name, vars, locked: Boolean(lock) });
-          s.world.host.database.ownerSetupCheckpoint = {
-            setupMarkerPresent: true,
-            grantBindingSha256: 'a'.repeat(64),
-          };
-        },
+      ownerSetup: async (ownerRequest, { lock }) => {
+        seen.push({ request: ownerRequest, locked: Boolean(lock) });
+        s.world.host.database.ownerSetupCheckpoint = {
+          setupMarkerPresent: true,
+          grantBindingSha256: 'a'.repeat(64),
+        };
       },
     };
     const result = await runDeployment({
@@ -1479,14 +1479,12 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
     });
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
     assert.equal(seen.length, 1);
-    assert.equal(seen[0].name, 'prepare-owner-activation.yml');
     assert.equal(seen[0].locked, true);
-    for (const key of ['codexia_owner_setup_approved', 'codexia_owner_setup_edge_approved']) assert.equal(seen[0].vars[key], true, key);
-    assert.equal(seen[0].vars.codexia_owner_setup_operation, 'owner-setup');
-    assert.equal(seen[0].vars.codexia_auth_bootstrap_image, s.certificate.image);
-    assert.equal(seen[0].vars.codexia_owner_setup_access_aud, 'b'.repeat(64));
-    assert.match(seen[0].vars.codexia_expected_owner_secret_set_sha256, /^[a-f0-9]{64}$/u);
-    assert.ok(Number.isInteger(seen[0].vars.codexia_host_lock_holder_pid));
+    assert.equal(seen[0].request.operation, 'owner-setup');
+    assert.equal(seen[0].request.image, s.certificate.image);
+    assert.equal(seen[0].request.accessAudience, 'b'.repeat(64));
+    assert.match(seen[0].request.expectedSecretSetSha256, /^[a-f0-9]{64}$/u);
+    assert.ok(Number.isInteger(seen[0].request.lockHolderPid));
   } finally {
     cleanup();
   }
@@ -1533,13 +1531,9 @@ test('R5 starts a setup-only API that is no longer running even though its publi
     const base = ports(s, []);
     const port = {
       ...base,
-      ansible: {
-        ...base.ansible,
-        playbook: async (name, { extraVarsFile }, lock) => {
-          const vars = JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
-          seen.push({ name, vars, locked: Boolean(lock) });
-          s.world.host.backend = { state: 'setup', containerSha256: h('3') };
-        },
+      ownerSetup: async (ownerRequest, { lock }) => {
+        seen.push({ request: ownerRequest, locked: Boolean(lock) });
+        s.world.host.backend = { state: 'setup', containerSha256: h('3') };
       },
     };
     const result = await runDeployment({
@@ -1555,7 +1549,7 @@ test('R5 starts a setup-only API that is no longer running even though its publi
     });
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
     assert.equal(seen.length, 1);
-    assert.equal(seen[0].vars.codexia_owner_setup_operation, 'owner-setup-resume');
+    assert.equal(seen[0].request.operation, 'owner-setup-resume');
   } finally {
     cleanup();
   }

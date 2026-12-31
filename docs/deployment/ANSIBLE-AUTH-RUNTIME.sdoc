@@ -49,7 +49,7 @@ R4はVM内で承認・観測した配備先identityとexact-source製品契約�
 
 [LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, 初回本番導入]に従って新規構築を準備し、Owner登録を個別承認する。Bootstrapはrepository名と不変repository/owner ID、PostgreSQL cluster、論理DB、認定Full imageを照合して初期化意図を記録し、初期アプリschema、制限付きAuth schema、setup設定を準備する。登録専用APIのreadiness、Access経路、業務APIの拒否を確認し、公開ゲートを限定して開く。管理SSH経路は製品公開から独立させる。
 
-発行・引渡し・再発行は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。Ansibleは秘密を含まない操作結果だけを受け取り、setup状態とgrant IDを観測する。
+登録、setup-only APIの有効化準備、中断後の再開は固定Node.js host operationから既存 `owner-setup.sh` helperへ直接委譲する。Ansibleはauth-runtimeとhelperの配置、認証runtimeおよびsetup用template/observerを準備する。初回登録の操作は承認済みR5に限り、同じ操作が正規templateへ承認済みAccess team/audienceを設定してからhelperを呼ぶ。再開は既存grantを観測するhelper operationを使い、grantを再発行しない。発行・引渡し・再発行の条件は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。登録キーはBootstrapの一時handoffに保持し、本人の端末へ一度だけ表示する。setup状態とgrant bindingはread-only observationで確認し、操作結果やlogに登録キーを含めない。
 
 再発行の実行入力は、認定Full image、配備先、対象grantを承認内容に拘束する。登録キーの期限切れは、Bootstrapが他の不明状態と区別して停止し、識別情報を含む確認・再発行コマンドを案内する。通常の再実行では再発行しない。
 

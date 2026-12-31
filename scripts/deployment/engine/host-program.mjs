@@ -11,9 +11,10 @@ const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** Everything the target programs read; `host-program.test.mjs` runs them from exactly this set. */
 export const HOST_PROGRAM_FILES = Object.freeze([
-  ...['candidate-identity', 'common', 'db-container', 'deploy', 'main', 'observe', 'schema-plan'].map(
+  ...['candidate-identity', 'common', 'db-container', 'deploy', 'main', 'observe', 'owner-setup', 'schema-plan'].map(
     name => `scripts/deployment/host/${name}.mjs`,
   ),
+  'deploy/ansible/owner-setup.container.j2',
   'scripts/deployment/host/backup-release.mjs',
   'scripts/deployment/admission/validate.mjs',
   'scripts/deployment/engine/target.mjs',
@@ -58,6 +59,7 @@ const labels = {
   'schema-plan': 'schema plan',
   deploy: 'stage deploy',
   'backup-release': 'backup release follow',
+  owner: 'Owner setup',
 };
 const readOnlyOperations = ['observe', 'inspect'];
 // The staged run needs Node on the target; a host that has none yet is retried once with the controller's own binary.

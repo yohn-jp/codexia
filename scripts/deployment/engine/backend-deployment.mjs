@@ -35,7 +35,7 @@ export async function deployBackendRelease({
       onProgress,
     });
     // A fresh install has no selected executor yet; that is an initial provisioning responsibility, not release-follow.
-    if (!followed.selected && variables.codexia_initial_install_approved === true) await provisionAbsentBackupRuntime?.();
+    if (!followed.selected && !followed.fenced && variables.codexia_initial_install_approved === true) await provisionAbsentBackupRuntime?.();
   }
   return result;
 }

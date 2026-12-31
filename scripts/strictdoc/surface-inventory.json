@@ -621,22 +621,16 @@
   ],
   "ansibleGroups": [
     {
-      "id": "entry-follow-backup-release",
-      "entrypoint": "deploy/ansible/follow-backup-release.yml",
-      "mappingBasis": "derivable",
-      "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; source membership follows literal playbook includes; host execution remains unverified."
-    },
-    {
-      "id": "entry-prepare-owner-activation",
-      "entrypoint": "deploy/ansible/prepare-owner-activation.yml",
-      "mappingBasis": "derivable",
-      "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; source membership follows literal playbook includes; host execution remains unverified."
-    },
-    {
       "id": "entry-site",
       "entrypoint": "deploy/ansible/site.yml",
       "mappingBasis": "derivable",
       "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; source membership follows literal playbook includes; host execution remains unverified."
+    },
+    {
+      "id": "entry-prepare-dormant-backup",
+      "entrypoint": "deploy/ansible/prepare-dormant-backup.yml",
+      "mappingBasis": "derivable",
+      "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; Node.js invokes this explicit initial dormant Backup setup path; host execution remains unverified."
     }
   ],
   "ansibleOverrides": [
@@ -805,7 +799,7 @@
       "ids": [
         "deploy/ansible/backup-database.yml",
         "deploy/ansible/backup-helpers.yml",
-        "deploy/ansible/backup-release.yml",
+        "deploy/ansible/prepare-dormant-backup.yml",
         "deploy/ansible/backup-runtime.yml",
         "deploy/ansible/connector.yml",
         "deploy/ansible/repository-vars.yml",

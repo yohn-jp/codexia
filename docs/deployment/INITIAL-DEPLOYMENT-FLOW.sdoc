@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: f979398981934da72a59e3ac11bf2ba8
 STATEMENT: >>>
-新規 VM を Ansible で構成し、Cloudflare Workers の `/console/setup` から登録キーと Passkey で初回所有者を登録する。
+新規 VM の構成管理と固定 Node.js host operation で安全な Owner setup helper を起動し、Cloudflare Workers の `/console/setup` から登録キーと Passkey で初回所有者を登録する。
 本書は、新規 VM の構築から PostgreSQL、本人認証、API の公開までの状態、遷移、停止条件を定める規範的設計である。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番Deploymentライフサイクル] が全状態の経路選択、初回Backend activation、保守・復旧・排他の横断契約を所有する。
 本番の初回登録は通常の HTTPS オリジンを使う。[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] [LINK: DOC-DEPLOYMENT-IAC, IaC] [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] [LINK: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT, Ansible 運用] [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, 認証初期化]
 
@@ -78,7 +78,7 @@ STATEMENT: >>>
 | --- | --- | --- | --- |
 | 1 | インフラ管理者 | VMの独立SSH到達・sudo・ホスト鍵pinを確認し、公開鍵指紋を独立確認してAPT配布元を初回登録、`codexia-bootstrap`を導入。公開FQDN・TLS/Access経路と秘密の供給元を確認 | VMローカルBootstrapへ承認済み対象identity・製品配備Manifestを引き渡す。初回にGitHub保護環境を要求しない |
 | 2 | VMローカルBootstrap・既存Ansible | 認定候補の準備と独立観測を並行し、実DBと意図を判定。承認済み差分と依存に従って基盤を収束 | 「初回登録待ち」「既存owner復旧待ち」「停止」の機械可読な結果 |
-| 3A | 新規DBの場合: Ansible | ownerを**作成せず**、256-bit CSPRNG初期キーを一回だけ生成しハッシュを認証DBに記録。平文は保護された一回限りの配送経路で所有者本人に渡す | 本人に`/console/setup`、初期キー、有効期限。CIログやURLには載せない |
+| 3A | 新規DBの場合: 固定Node.js host operationと既存 `owner-setup.sh` helper | ownerを**作成せず**、256-bit CSPRNG初期キーを一回だけ生成しハッシュを認証DBに記録。平文は保護された一回限りの配送経路で所有者本人に渡す | 本人に`/console/setup`、初期キー、有効期限。CIログやURLには載せない |
 | 3B | 既存DBの復旧の場合: R2の復旧担当（保護R3へ引渡し。初回登録へ進まない） | DB/原稿履歴、owner ID、Passkey/OAuth client、PostgreSQL role、Podman secretを独立バックアップ・秘密管理から復旧・検証 | ownerへ既存資格情報によるログイン確認。**新しい登録キーは発行しない** |
 | 4 | 初回owner本人 | Workersで配信される`/console/setup`からキー検証・Passkey登録 | Better Auth上の唯一のownerと登録消費の確定結果 |
 | 5 | 構築担当/保護されたAPI | iOS/内省クライアントの登録とresource/redirectをAPI側で照合。OIDCは任意で、認証後に`/console/identity`から設定 | 保護された初回deployの入力条件と確認状態 |
@@ -110,7 +110,7 @@ STATEMENT: >>>
 公開できる経路・受理できる操作は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。
 公開前に静的Worker、Access/TLS、origin、WebAuthn RP IDを照合する。R4後の確認済み新規install・owner未登録・通常API未稼働を根拠に、認定済みFull Frontendをローカルから通常Workerへ配備してversion/route/identityを確認する。setup-only APIだけを限定公開し、本人登録を行う。
 
-Ansibleは制限付きの初期登録操作を起動し、Ownerを作成しない。登録専用の公開と通常APIの有効化には別々の配備承認を要求する。
+Ansibleは認証runtimeと既存helperの宣言資産を準備する。登録・有効化・中断再開は固定Node.js host operationから既存 `owner-setup.sh` helperへ直接委譲し、Ownerを作成しない。登録専用の公開と通常APIの有効化には別々の配備承認を要求する。
 
 **初回セットアップ画面:** UIの入口/画面/異常系の正本は [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面遷移] とする。キー入力、Passkey登録、完了確認、クライアント準備、初回公開待ちが連続したフローである。作業途中でSSHによる一時サーバー起動、SQL更新、owner IDの手転記を求めない。失敗・中断時はDB状態を再照合して続行または明示停止する。**UIがAnsibleやVM管理権限を取得して本番公開することはない。**
 <<<
@@ -127,7 +127,7 @@ TITLE: 宣言的な初期化と公開の責務分離
 [TEXT]
 MID: 662dcb86ea0f88c75e168c2620c2fdf6
 STATEMENT: >>>
-**採用済み設計:** VMローカルBootstrapで `host → secrets → base`、State DB、OpenTofu、Tunnel、認定済み通常Frontend配備、`auth-runtime`/`owner-setup` を収束する。初回キーは安全に生成・配送するがAnsibleはownerを作らない。本人が `/console/setup` でPasskeyを登録し、prepare-activation後に公開gateを閉鎖する。別承認のR6を同じFull Backendと共通配備処理でローカル実行する。
+**採用済み設計:** VMローカルBootstrapで `host → secrets → base`、State DB、OpenTofu、Tunnel、認定済み通常Frontend配備、`auth-runtime` とOwnerの直接host operationを収束する。Owner operationは既存 `owner-setup.sh` helperへ委譲し、Ansibleはownerを作らない。本人が `/console/setup` でPasskeyを登録し、prepare-activation後に公開gateを閉鎖する。別承認のR6を同じFull Backendと共通配備処理でローカル実行する。
 
 **運用受入:** `bootstrap` は `host`、`secrets`、`base`、承認済みの `auth-runtime` を順に実行する。新規導入で承認を明示すると、同一オリジンの setup-only API と暗号化した一回限りのキー配送を構成できる。[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, 認証運用手順]に従い、Cloudflare 経路、使い捨て VM と実ブラウザーで受入を確認する。独立Restic復元は `scripts/deployment/recovery/restore-drill.mjs` で実行する。`inspect` 相当の読取り専用観測は対象VMのプログラム（`host/main.mjs inspect`）が行う。
 

@@ -19,7 +19,7 @@ const result = await deployBackendRelease({
   provisionAbsentBackupRuntime: async () => {
     const { spawn } = await import('node:child_process');
     await new Promise((resolve, reject) => {
-      const child = spawn('ansible-playbook', ['-i', inventory, 'deploy/ansible/follow-backup-release.yml'], { stdio: 'inherit' });
+      const child = spawn('ansible-playbook', ['-i', inventory, 'deploy/ansible/prepare-dormant-backup.yml'], { stdio: 'inherit' });
       child.on('error', reject);
       child.on('close', code => (code === 0 ? resolve() : reject(new Error(`Initial backup runtime provisioning failed (${code})`))));
     });

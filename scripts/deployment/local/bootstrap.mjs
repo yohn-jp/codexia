@@ -1013,6 +1013,8 @@ export async function buildDeps(
 
   const ports = {
     observe: observeWorld,
+    ownerSetup: (request, { target: ownerTarget }) =>
+      runHostProgram({ operation: 'owner', request, targetEnvironment: ownerTarget, env: baseEnvironment, onProgress }),
     // The approvals and public identity exist only in the inventory written for the stage run the operator approved.
     ansible: {
       run: (stage, ...rest) => {
@@ -1053,7 +1055,7 @@ export async function buildDeps(
         variables,
         env: baseEnvironment,
         onProgress,
-        provisionAbsentBackupRuntime: () => ports.ansible.playbook('follow-backup-release.yml', { target: deploymentTarget }),
+        provisionAbsentBackupRuntime: () => ports.ansible.playbook('prepare-dormant-backup.yml', { target: deploymentTarget }),
       }),
     lifecycle: lifecyclePort({
       stateDirectory,
@@ -1099,7 +1101,7 @@ export async function buildDeps(
     async followBackupRelease({ onStart }) {
       onStart();
       const followed = await runHostProgram({ operation: 'backup-release', request: { target }, env: baseEnvironment });
-      if (!followed.selected) await ports.ansible.playbook('follow-backup-release.yml', { target });
+      if (!followed.selected && !followed.fenced) await ports.ansible.playbook('prepare-dormant-backup.yml', { target });
       return true;
     },
     enableBackup: () =>

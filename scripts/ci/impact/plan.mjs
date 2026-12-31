@@ -146,7 +146,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/systemd/codexia-cloudflared.service',
   'deploy/ansible/base-runtime.yml',
   'deploy/ansible/base-secrets.yml',
-  'deploy/ansible/backup-release.yml',
+  'deploy/ansible/prepare-dormant-backup.yml',
   'deploy/ansible/backup-runtime.yml',
   'deploy/backup/follow-release.sh',
   'deploy/ansible/check_postgres_volume.py',

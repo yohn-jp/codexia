@@ -40,7 +40,7 @@ export const PHASE_CHANGES = Object.freeze({
   'host-config': { state: ['M', 'H', 'D', 'A'], binding: ['databaseSha256', 'authSha256', 'infrastructureSha256'] },
   // The Worker route declaration after the first upload moves the observed ingress digest; it belongs to this phase.
   frontend: { state: ['F'], binding: ['frontendSha256', 'ingressSha256'] },
-  // The existing owner-setup operation issues the first-owner grant and opens the setup-only Backend; nothing else may move.
+  // The existing owner helper issues the first-owner grant and opens the setup-only Backend; nothing else may move.
   'owner-setup': { state: ['A', 'B'], binding: ['authSha256', 'backendSha256', 'databaseSha256', 'transactionSha256'] },
   // Owner activation preparation closes the setup-only writer and fixes the owner subject: A unprepared → ready, B setup → absent.
   'prepare-activation': { state: ['A', 'B'], binding: ['authSha256', 'backendSha256', 'databaseSha256', 'transactionSha256'] },
@@ -574,78 +574,63 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
       },
       'owner-setup': {
         observe: observedPhase('owner-setup'),
-        apply: transaction('owner-setup', ({ lock, fresh }) =>
-          withPrivateDirectory('codexia-owner-setup-', async directory => {
-            const extraVarsFile = path.join(directory, 'vars.json');
-            const { accessTeam, accessAudience, digest, resume = false } = request.ownerSetup ?? {};
-            const issued = /^[a-f0-9]{64}$/u.test(fresh.host.database.ownerSetupCheckpoint?.grantBindingSha256 ?? '');
-            // An issued grant is only republished: no key, digest or Access binding is accepted, and a new grant is never issued.
-            if (
-              resume
-                ? !issued || accessTeam || accessAudience || digest
-                : fresh.host.database.ownerSetupCheckpoint?.grantBindingSha256 !== null ||
-                  !/^[a-z0-9][a-z0-9-]{0,61}$/u.test(accessTeam ?? '') ||
-                  !/^[a-f0-9]{64}$/u.test(accessAudience ?? '') ||
-                  !/^[a-f0-9]{64}$/u.test(digest ?? '')
-            )
-              throw new Error('Invalid Owner enrollment binding');
-            fs.writeFileSync(
-              extraVarsFile,
-              JSON.stringify({
-                codexia_owner_setup_operation: resume ? 'owner-setup-resume' : 'owner-setup',
-                codexia_owner_setup_approved: true,
-                codexia_owner_setup_edge_approved: true,
-                // The setup API proves each request passed this Access application (signed assertion, no IP trust).
-                ...(resume
-                  ? {}
-                  : {
-                      codexia_owner_setup_access_team: accessTeam,
-                      codexia_owner_setup_access_aud: accessAudience,
-                      codexia_owner_setup_digest: digest,
-                    }),
-                codexia_auth_bootstrap_image: admitted.certificate.image,
-                codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
-                codexia_expected_owner_setup_checkpoint: {
-                  ...fresh.host.database.ownerSetupCheckpoint,
-                  settingsSha256: fresh.host.database.settingsSha256 ?? null,
-                },
-                ...ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin),
-                codexia_host_lock_holder_pid: process.pid,
-              }),
-              { mode: 0o600, flag: 'wx' },
-            );
-            await ports.ansible.playbook('prepare-owner-activation.yml', { target, extraVarsFile }, lock);
-          }),
-        ),
+        apply: transaction('owner-setup', async ({ lock, fresh }) => {
+          const { accessTeam, accessAudience, digest, resume = false } = request.ownerSetup ?? {};
+          const issued = /^[a-f0-9]{64}$/u.test(fresh.host.database.ownerSetupCheckpoint?.grantBindingSha256 ?? '');
+          // An issued grant is only republished: no key, digest or Access binding is accepted, and a new grant is never issued.
+          if (
+            resume
+              ? !issued || accessTeam || accessAudience || digest
+              : fresh.host.database.ownerSetupCheckpoint?.grantBindingSha256 !== null ||
+                !/^[a-z0-9][a-z0-9-]{0,61}$/u.test(accessTeam ?? '') ||
+                !/^[a-f0-9]{64}$/u.test(accessAudience ?? '') ||
+                !/^[a-f0-9]{64}$/u.test(digest ?? '')
+          )
+            throw new Error('Invalid Owner enrollment binding');
+          const frontendBindings = ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin);
+          await ports.ownerSetup(
+            {
+              operation: resume ? 'owner-setup-resume' : 'owner-setup',
+              target,
+              image: admitted.certificate.image,
+              ...(resume ? {} : { accessTeam, accessAudience, grantDigest: digest }),
+              expectedSecretSetSha256: digestEvidence(fresh.host.topology.secretHashes),
+              expectedCheckpoint: {
+                ...fresh.host.database.ownerSetupCheckpoint,
+                settingsSha256: fresh.host.database.settingsSha256 ?? null,
+              },
+              expectedOrigin: frontendBindings.codexia_owner_setup_expected_origin,
+              expectedIosClientId: frontendBindings.codexia_owner_setup_expected_ios_client_id,
+              lockHolderPid: process.pid,
+            },
+            { target, lock },
+          );
+        }),
       },
       'prepare-activation': {
         observe: observedPhase('prepare-activation'),
-        // The existing canonical `--prepare-activation` operation (the same playbook the protected Actions mode runs). It never
+        // The existing canonical `--prepare-activation` helper operation. It never
         // issues a grant: the enrolled owner and the approved OAuth clients are verified, the setup-only writer is closed and the
         // owner subject is fixed. The exact-plan checkpoint and secret identities bind it to the state the operator reviewed.
-        apply: transaction('prepare-activation', ({ lock, fresh }) =>
-          withPrivateDirectory('codexia-prepare-activation-', async directory => {
-            const extraVarsFile = path.join(directory, 'vars.json');
-            fs.writeFileSync(
-              extraVarsFile,
-              JSON.stringify({
-                codexia_owner_setup_operation: 'prepare-activation',
-                codexia_owner_setup_approved: true,
-                codexia_owner_setup_edge_approved: false,
-                codexia_auth_bootstrap_image: admitted.certificate.image,
-                codexia_expected_owner_secret_set_sha256: digestEvidence(fresh.host.topology.secretHashes),
-                codexia_expected_owner_setup_checkpoint: {
-                  ...fresh.host.database.ownerSetupCheckpoint,
-                  settingsSha256: fresh.host.database.settingsSha256 ?? null,
-                },
-                ...ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin),
-                codexia_host_lock_holder_pid: process.pid,
-              }),
-              { mode: 0o600, flag: 'wx' },
-            );
-            await ports.ansible.playbook('prepare-owner-activation.yml', { target, extraVarsFile }, lock);
-          }),
-        ),
+        apply: transaction('prepare-activation', ({ lock, fresh }) => {
+          const frontendBindings = ownerSetupFrontendBindings(candidateFrontend.identity, fresh.edge.origin);
+          return ports.ownerSetup(
+            {
+              operation: 'prepare-activation',
+              target,
+              image: admitted.certificate.image,
+              expectedSecretSetSha256: digestEvidence(fresh.host.topology.secretHashes),
+              expectedCheckpoint: {
+                ...fresh.host.database.ownerSetupCheckpoint,
+                settingsSha256: fresh.host.database.settingsSha256 ?? null,
+              },
+              expectedOrigin: frontendBindings.codexia_owner_setup_expected_origin,
+              expectedIosClientId: frontendBindings.codexia_owner_setup_expected_ios_client_id,
+              lockHolderPid: process.pid,
+            },
+            { target, lock },
+          );
+        }),
       },
       'backend-hold': {
         observe: observedPhase('backend-hold'),

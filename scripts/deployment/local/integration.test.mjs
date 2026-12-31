@@ -1035,7 +1035,7 @@ test('Cloudflare convergence creates only what was observed absent, only after i
   }
 });
 
-test('R5 end to end: initial Frontend publication, re-observation, separate grant approval, the existing owner-setup playbook, and handoff verification', async () => {
+test('R5 end to end: initial Frontend publication, re-observation, separate grant approval, direct owner helper handoff, and verification', async () => {
   const s = scenario('r5');
   try {
     // Operation 1: the Frontend is absent. Only the Frontend is published; no playbook runs and no owner grant is issued.
@@ -1067,18 +1067,16 @@ test('R5 end to end: initial Frontend publication, re-observation, separate gran
     assert.deepEqual(s.deps.revealed, []);
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     const calls = s.calls();
-    assert.equal(calls.at(-1).stage, 'prepare-owner-activation.yml');
+    assert.equal(calls.at(-1).stage, 'owner-setup');
+    assert.equal(calls.at(-1).operation, 'owner-setup');
     assert.equal(calls.at(-1).locked, true);
     const [key] = s.deps.revealed;
     assert.match(key, /^[A-Za-z0-9_-]{43}$/u);
-    assert.equal(
-      calls.at(-1).vars.codexia_owner_setup_digest,
-      (await import('node:crypto')).createHash('sha256').update(key).digest('hex'),
-    );
+    assert.equal(calls.at(-1).request.grantDigest, (await import('node:crypto')).createHash('sha256').update(key).digest('hex'));
     assert.ok(!JSON.stringify([calls, s.notices]).includes(key));
     await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.deepEqual(s.deps.revealed, [key]);
-    assert.equal(calls.at(-1).vars.codexia_owner_setup_operation, 'owner-setup');
+    assert.equal(calls.at(-1).request.operation, 'owner-setup');
     assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
     assert.ok(hostLockFree(s.state));
   } finally {
@@ -1258,9 +1256,9 @@ test('R5 resumes only the setup-only API publication after an interrupted issuan
     const details = requests[0].details.join('\n');
     assert.match(details, /発行済みの登録キーは再表示しません/u);
     assert.doesNotMatch(details, /grant を発行する|grant の発行|キーを一度だけ表示する/u);
-    const { vars } = s.calls().at(-1);
-    assert.equal(vars.codexia_owner_setup_operation, 'owner-setup-resume');
-    assert.equal(vars.codexia_owner_setup_digest, undefined);
+    const { request } = s.calls().at(-1);
+    assert.equal(request.operation, 'owner-setup-resume');
+    assert.equal(request.grantDigest, undefined);
     assert.deepEqual(s.deps.revealed, []);
     assert.equal(s.readWorld().host.backend.state, 'setup');
     assert.ok(hostLockFree(s.state));
@@ -1546,7 +1544,7 @@ test('R5 routes every owner, writer, Frontend and grant observation to an operat
               const ran = s
                 .calls()
                 .slice(calls)
-                .map(call => call.vars.codexia_owner_setup_operation ?? call.stage);
+                .map(call => call.request?.operation ?? call.stage);
               assert.equal(
                 `${status}:${approvals.map(request => request.id)}:${ran}:${s.uploads.length - uploads}`,
                 expected,
@@ -1702,7 +1700,7 @@ test('a registered owner with an empty work database recovers missing protected 
             );
             assert.deepEqual(
               s.calls().map(call => call.stage),
-              authState === 'ready' ? ['connector', 'deploy'] : ['connector', 'prepare-owner-activation.yml', 'deploy'],
+              authState === 'ready' ? ['connector', 'deploy'] : ['connector', 'owner-setup', 'deploy'],
             );
             assert.equal(s.uploads.length, 1);
             assert.deepEqual(s.deps.revealed, []);
@@ -1801,7 +1799,7 @@ test('R5 preparation cannot verify an open gate or admit the next activation', a
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
     assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
     assert.deepEqual(
-      s.calls().map(call => call.vars.codexia_owner_setup_operation),
+      s.calls().map(call => call.request?.operation),
       ['owner-setup', 'prepare-activation'],
     );
   } finally {
@@ -1816,7 +1814,7 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n')); // Frontend publication
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n')); // owner-setup (grant handoff)
     assert.deepEqual(
-      s.calls().map(call => call.vars.codexia_owner_setup_operation),
+      s.calls().map(call => call.request?.operation),
       ['owner-setup'],
     );
 
@@ -1859,9 +1857,8 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.ok(!fs.existsSync(path.join(s.state, 'r5-approval-window.json')), 'a consumed R5 window is not kept');
     const calls = s.calls();
     assert.equal(calls.length, 2);
-    assert.equal(calls[1].vars.codexia_owner_setup_operation, 'prepare-activation');
-    assert.equal(calls[1].vars.codexia_owner_setup_edge_approved, false);
-    assert.equal(calls[1].vars.codexia_owner_setup_age_recipient, undefined, 'no grant recipient: nothing is issued');
+    assert.equal(calls[1].request.operation, 'prepare-activation');
+    assert.equal(calls[1].request.grantDigest, undefined, 'no grant recipient: nothing is issued');
     assert.equal(calls[1].locked, true);
     assert.equal(s.readWorld().host.database.authState, 'ready');
     assert.equal(s.readWorld().host.backend.state, 'absent');
@@ -1904,7 +1901,7 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(
       s.calls().map(call => call.stage),
-      ['prepare-owner-activation.yml', 'prepare-owner-activation.yml', 'deploy'],
+      ['owner-setup', 'owner-setup', 'deploy'],
     );
     assert.equal(s.readWorld().host.backend.state, 'running');
     assert.ok(!fs.existsSync(path.join(s.state, 'r6-approval-window.json')), 'a consumed window is not kept');

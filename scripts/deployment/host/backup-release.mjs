@@ -10,14 +10,22 @@ const stateDirectory = home => `${home}/.local/state/codexia-deploy`;
 const backupRoot = home => `${home}/.local/share/codexia-backup`;
 const digest = value => createHash('sha256').update(value).digest('hex');
 
-export async function followBackupRelease({ target, profile = false, resumeEnabled = true, home = process.env.HOME } = {}) {
+export async function followBackupRelease({
+  target,
+  profile = false,
+  resumeEnabled = true,
+  provision = false,
+  home = process.env.HOME,
+  execute = run,
+} = {}) {
   const identity = targetEnvironment(target);
   check(process.getuid() === process.geteuid(), 'Backup release follow requires the rootless deployment identity');
   check(typeof home === 'string' && home.startsWith('/'), 'The rootless deployment home is unavailable');
+  check(typeof provision === 'boolean', 'Backup runtime provisioning must be an explicit boolean');
   const state = stateDirectory(home);
   const current = await statOf(`${backupRoot(home)}/current`);
-  if (!current) return { selected: false, changed: false };
-  check(current.isSymbolicLink(), 'The selected backup runtime is not a canonical release symlink');
+  if (!current && !provision) return { selected: false, changed: false };
+  if (current) check(current.isSymbolicLink(), 'The selected backup runtime is not a canonical release symlink');
 
   const recordPath = `${state}/deployed-release.json`;
   const recordStat = await statOf(recordPath);
@@ -46,7 +54,7 @@ export async function followBackupRelease({ target, profile = false, resumeEnabl
     'The committed release is not an admitted Full release for this deployment target',
   );
   step('Verify the committed Backend release and selected backup executor');
-  const result = await run('bash', [asset('follow-release.sh')], {
+  const result = await execute('bash', [asset('follow-release.sh')], {
     env: {
       ...baseEnvironment(),
       ...userEnvironment({ home, uid: process.getuid() }),
@@ -54,12 +62,20 @@ export async function followBackupRelease({ target, profile = false, resumeEnabl
       BACKUP_IMAGE: record.image,
       BACKUP_RECORD_SHA: digest(recordBytes),
       BACKUP_RESUME_ENABLED: resumeEnabled ? 'true' : 'false',
+      BACKUP_PROVISION: provision ? 'true' : 'false',
       BACKUP_PROFILE: profile ? 'true' : 'false',
       BACKUP_EXTRACTOR: asset('backup-extract-runtime.sh'),
     },
   });
+  const selectedRelease = await statOf(`${backupRoot(home)}/current`);
+  check(!selectedRelease || selectedRelease.isSymbolicLink(), 'The selected backup runtime is not a canonical release symlink');
+  const lines = result.stdout.split('\n');
+  const fenced = lines.includes('BACKUP_EXECUTOR_FENCED');
+  const changed = lines.some(line => line === 'BACKUP_RELEASE_SELECTED' || line === 'BACKUP_EXECUTOR_RESUMED');
+  check(!changed || selectedRelease, 'The Backup helper reported a release selection without an installed runtime');
   return {
-    selected: true,
-    changed: result.stdout.split('\n').some(line => line === 'BACKUP_RELEASE_SELECTED' || line === 'BACKUP_EXECUTOR_RESUMED'),
+    selected: Boolean(selectedRelease),
+    changed: Boolean(selectedRelease && changed),
+    fenced,
   };
 }

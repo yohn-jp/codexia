@@ -264,16 +264,20 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   const matchesLog = async (name, condition) => assert.ok(condition.test(await log(name)), `Unexpected Ansible output at ${name}`);
   const zeroChanges = name => matchesLog(name, /localhost\s*:.*changed=0(?:\s|$)/u);
   if (scenario === 'auth') {
-    const ownerSetup = runtimeStage.replace(/^codexia_oauth_owner_subject:.*\n/gmu, '');
-    await privateFile('auth-existing-owner-setup.yml', `${ownerSetup}codexia_owner_setup_install_intent: true\n`);
     const existingDatabase = await observeDatabase();
     const runtimeEnv = path.join(authDir, 'runtime.env');
     const existingRuntime = await checksums(runtimeEnv);
-    await rejection(
-      await runPlaybook(at('auth-existing-owner-setup.yml'), 'auth-existing-owner-rejected'),
-      'auth-existing-owner-rejected',
-      'Reject owner setup on an initialized database without installation evidence',
+    const setupUnit = await read(path.join(authDir, 'owner-setup.container'));
+    const image = /^Image=(.+)$/mu.exec(setupUnit)?.[1];
+    assert.ok(image, 'The staged Owner helper image is required');
+    const rejected = await rootless(path.join(fixtureHome, '.local/bin/codexia-owner-setup'), ['--initialize', image], {
+      allowFailure: true,
+    });
+    assert.ok(
+      rejected.code > 0 && !rejected.signal,
+      'The existing Owner helper must reject an initialized database without installation evidence',
     );
+    assert.match(rejected.stderr, /approved fresh installation|empty-auth checkpoint/u);
     assert.equal(await checksums(runtimeEnv), existingRuntime);
     assert.equal(await observeDatabase(), existingDatabase);
     await missing(path.join(deployState, 'owner-setup.intent'));

@@ -6,6 +6,7 @@ import { followBackupRelease } from './backup-release.mjs';
 import { account, HostFailure, run } from './common.mjs';
 import { deployBackend } from './deploy.mjs';
 import { inspectHost, observeHost } from './observe.mjs';
+import { runOwnerSetup } from './owner-setup.mjs';
 import { planSchema } from './schema-plan.mjs';
 
 const operations = {
@@ -14,6 +15,7 @@ const operations = {
   'schema-plan': planSchema,
   deploy: deployBackend,
   'backup-release': followBackupRelease,
+  owner: runOwnerSetup,
 };
 
 async function readStdin() {
@@ -27,7 +29,7 @@ async function main() {
   if (!Object.hasOwn(operations, operation)) throw new HostFailure('Unknown host operation');
   const input = await readStdin();
   // An administrator observation reads an existing rootless runtime under its owning identity.
-  if (operation === 'observe' || operation === 'inspect') {
+  if (operation === 'observe' || operation === 'inspect' || operation === 'owner' || operation === 'backup-release') {
     const service = await account('codexia');
     if (service && userInfo().username !== service.name) {
       const { stdout } = await run('sudo', ['-n', '-u', service.name, '--', process.execPath, fileURLToPath(import.meta.url), operation], {

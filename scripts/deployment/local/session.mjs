@@ -50,9 +50,8 @@ const STAGE_TEXT = Object.freeze({
   'auth-runtime': '認証基盤の準備',
   connector: 'connector の配置',
   deploy: 'Backend の配備',
-  'owner-setup.yml': 'Owner 登録の準備',
-  'prepare-owner-activation.yml': 'Owner 有効化の準備',
-  'follow-backup-release.yml': 'backup 実行主体の追従',
+  'Owner setup': 'Owner 登録と有効化',
+  'Backup release follow': 'backup 実行主体の追従',
 });
 const stageText = label => STAGE_TEXT[label] ?? '配備処理';
 async function withProgress(deps, update, fn) {

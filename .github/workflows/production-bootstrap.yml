@@ -19,7 +19,6 @@ on:
       - deploy/ansible/test_preflight_observe.py
       - deploy/ansible/prepare-production-bootstrap.py
       - deploy/ansible/test_production_bootstrap.py
-      - deploy/ansible/prepare-owner-activation.yml
       - deploy/ansible/owner-setup*
       - deploy/ansible/test_owner_setup.py
       - deploy/ansible/auth-runtime*
@@ -69,7 +68,7 @@ jobs:
           for fixture in test_production_bootstrap.py test_managed_bootstrap_secrets.py test_owner_setup.py test_preflight_observe.py; do
             PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/codexia-ansible/bin/python" -m unittest discover -s deploy/ansible -p "$fixture" -v
           done
-          for playbook in site prepare-owner-activation follow-backup-release; do
+          for playbook in site; do
             "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i deploy/ansible/inventory.example.yml "deploy/ansible/$playbook.yml" --syntax-check
           done
 
@@ -108,7 +107,7 @@ jobs:
           grep -Fq 'included: ' "$fixture/result"
           grep -Fq '/backup-runtime.yml for localhost' "$fixture/result"
           grep -Eq 'changed=0 .*failed=1' "$fixture/result"
-          if grep -Eq 'included: .*/(host|base-secrets|base-runtime|auth-runtime|deploy|owner-setup)\.yml ' "$fixture/result"; then
+          if grep -Eq 'included: .*/(host|base-secrets|base-runtime|auth-runtime|deploy)\.yml ' "$fixture/result"; then
             echo 'Backup maintenance entered an unrelated convergence stage.' >&2; exit 1
           fi
 
