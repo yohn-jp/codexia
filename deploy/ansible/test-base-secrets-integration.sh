@@ -35,10 +35,6 @@ for _ in $(seq 1 20); do
 done
 systemctl --user show --property=Version
 test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-for name in codexia-postgres-admin-password codexia-postgres-app-password codexia-tunnel-token; do
-  rc=0; podman secret exists "$name" || rc=$?
-  test "$rc" = 1
-done
 for name in codexia-postgres codexia-data; do
   rc=0; podman volume exists "$name" || rc=$?
   test "$rc" = 1
@@ -47,7 +43,7 @@ done
 # file-adoption fixture creates its synthetic baseline.
 managed_names=(codexia-postgres-admin-password codexia-postgres-app-password
                codexia-auth-database-url codexia-auth-secret codexia-oauth-introspection-client-secret)
-for name in "${managed_names[@]}"; do
+for name in "${managed_names[@]}" codexia-tunnel-token; do
   rc=0; podman secret exists "$name" || rc=$?
   test "$rc" = 1
 done
@@ -69,12 +65,10 @@ printf '%064d' 1 > "$tmp/admin"
 printf '%064d\n' 2 > "$tmp/app"
 repo_root=$(git rev-parse --show-toplevel)
 apply() {
-  node --input-type=module - "$service_user" "$service_home" "$service_uid" "$repo_root" "$tmp/admin" "$tmp/app" <<'NODE'
+  node --input-type=module - "$tmp/admin" "$tmp/app" <<'NODE' | as_service env CODEXIA_DISPOSABLE_HOST=base-integration node "$repo_root/scripts/deployment/host/main.mjs" base-secrets
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
-const [user, home, uid, root, adminFile, appFile] = process.argv.slice(2);
+const [adminFile, appFile] = process.argv.slice(2);
 const read = file => {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
@@ -88,15 +82,7 @@ const request = {
   inputs: { 'codexia-postgres-admin-password': read(adminFile), 'codexia-postgres-app-password': read(appFile) },
   approved: true,
 };
-const result = spawnSync('sudo', ['-u', user, 'env', `HOME=${home}`, `XDG_CONFIG_HOME=${home}/.config`,
-  `XDG_DATA_HOME=${home}/.local/share`, `XDG_STATE_HOME=${home}/.local/state`, `XDG_RUNTIME_DIR=/run/user/${uid}`,
-  `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus`, 'CODEXIA_DISPOSABLE_HOST=base-integration',
-  'node', path.join(root, 'scripts/deployment/host/main.mjs'), 'base-secrets'], {
-    input: JSON.stringify(request), encoding: 'utf8',
-  });
-if (result.stdout) process.stdout.write(result.stdout);
-if (result.stderr) process.stderr.write(result.stderr);
-process.exit(result.status ?? 1);
+process.stdout.write(JSON.stringify(request));
 NODE
 }
 printf 'invalid' > "$tmp/app"

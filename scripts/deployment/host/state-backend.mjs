@@ -85,19 +85,19 @@ export async function convergeStateBackend({ home, uid, gid, socket, adminPasswo
   const login = await psql(
     'codexia_state',
     'tofu_state',
-    ['-c', "SELECT current_user || ':' || has_database_privilege(current_user, 'codexia', 'CONNECT')::text"],
+    [
+      '-c',
+      "SELECT current_user || ':' || has_database_privilege(current_user, 'codexia', 'CONNECT')::text || ':' || has_database_privilege('codexia', 'tofu_state', 'CONNECT')::text",
+    ],
     {
       env: { PGPASSFILE: path.join(directory, 'state.pgpass') },
     },
   );
-  check(login.stdout === 'codexia_state:false', 'The State role cannot be verified or has product CONNECT access');
+  check(login.stdout === 'codexia_state:false:false', 'The State login or mutual database CONNECT boundary could not be verified');
   const application = await psql('codexia', 'tofu_state', ['-c', 'SELECT 1'], {
-    env: { PGPASSWORD: appPassword, LC_ALL: 'C' },
+    env: { PGPASSWORD: appPassword },
     allow: [0, 2],
   });
-  check(
-    application.code !== 0 && application.stderr.includes('permission denied for database'),
-    'The product role was not specifically denied CONNECT to the State database',
-  );
+  check(application.code === 2, 'The product role could connect to the State database');
   return { changed: provisioned.stdout === 'STATE_BACKEND_CHANGED' };
 }

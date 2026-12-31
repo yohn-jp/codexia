@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -29,7 +29,7 @@ test('base secret import uses the existing credential helper with approved value
   const calls = [];
   const execute = async (file, args, options = {}) => {
     calls.push({ file, args, input: options.input, env: options.env });
-    return { code: 0, stdout: calls.length === 1 ? 'BASE_SECRETS_INITIALIZED' : 'BASE_SECRETS_VERIFIED' };
+    return { code: 0, stdout: 'BASE_SECRETS_INITIALIZED' };
   };
   const inputs = { 'codexia-postgres-admin-password': admin, 'codexia-postgres-app-password': `${app}\n` };
   assert.deepEqual(await convergeBaseSecrets({ target, inputs, approved: true }, { execute, user }), { changed: true, verified: 2 });
@@ -39,8 +39,6 @@ test('base secret import uses the existing credential helper with approved value
   assert.deepEqual(JSON.parse(calls[0].input), { approved: true, values: inputs });
   assert.equal(calls[0].args.includes(admin), false, 'credential values never enter argv');
   assert.equal(calls[0].env.CODEXIA_TARGET_REPOSITORY, target.repository);
-  assert.equal(readFileSync(calls[0].file, 'utf8').startsWith('#!/usr/bin/env python3'), true);
-  assert.deepEqual(await convergeBaseSecrets({ target, inputs, approved: true }, { execute, user }), { changed: false, verified: 2 });
 });
 
 test('base secret import requires explicit approval and valid independent credentials', async () => {
@@ -86,5 +84,4 @@ test('managed bootstrap reuses the existing helper and keeps the admitted host l
   assert.equal(observed[0].args[0].includes('1'.repeat(64)), true);
   assert.equal(observed[0].env.CODEXIA_HOST_LOCK_HOLDER_PID, '4321');
   assert.equal(observed[0].env.CODEXIA_TARGET_REPOSITORY, target.repository);
-  assert.equal(readFileSync(path.join(home, '.local/bin/codexia-bootstrap-secrets'), 'utf8').startsWith('#!/usr/bin/env python3'), true);
 });

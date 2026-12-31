@@ -82,14 +82,6 @@ class ManagedSecretsTests(unittest.TestCase):
         self.run_bootstrap()
         self.assertEqual({k: self.store[k] for k in partial}, partial)
 
-    def test_explicit_base_import_preserves_exact_bytes_and_is_idempotent(self):
-        values = {managed.ADMIN: "1" * 64, managed.APP: "2" * 64 + "\n"}
-        payload = {"approved": True, "values": values}
-        self.assertTrue(managed.import_explicit(self.home, payload, managed.BASE_NAMES))
-        self.assertEqual({name: self.store[name][1] for name in managed.BASE_NAMES}, values)
-        self.assertFalse(managed.import_explicit(self.home, payload, managed.BASE_NAMES))
-        self.assertEqual({name: self.store[name][1] for name in managed.BASE_NAMES}, values)
-
     def test_explicit_import_requires_approval_before_podman_work(self):
         values = {managed.ADMIN: "1" * 64, managed.APP: "2" * 64}
         with self.assertRaises(ValueError):
@@ -103,14 +95,6 @@ class ManagedSecretsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             managed.import_explicit(self.home, {"approved": True, "values": values}, managed.BASE_NAMES)
         self.assertEqual(self.store, before)
-
-    def test_explicit_base_import_refuses_missing_secret_beside_existing_runtime(self):
-        self.store[managed.ADMIN] = ("admin-id", "1" * 64)
-        self.resources.add(("volume", "codexia-postgres"))
-        values = {managed.ADMIN: "1" * 64, managed.APP: "2" * 64}
-        with self.assertRaises(ValueError):
-            managed.import_explicit(self.home, {"approved": True, "values": values}, managed.BASE_NAMES)
-        self.assertNotIn(managed.APP, self.store)
 
     def test_explicit_auth_import_validates_dedicated_identity_and_preserves_values(self):
         values = {

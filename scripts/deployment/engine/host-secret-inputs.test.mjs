@@ -16,7 +16,7 @@ test('controller secret files require owner-only regular files and are read with
   assert.equal(baseSecretInputs({ codexia_auth_secret_file: file }), null, 'Auth input names are never reused as base inputs');
   const link = path.join(directory, 'link');
   symlinkSync(file, link);
-  assert.throws(() => baseSecretInputs({ codexia_postgres_admin_password_file: link }), /Protected secret input/u);
+  assert.throws(() => baseSecretInputs({ codexia_postgres_admin_password_file: link }), { code: 'ERR_ASSERTION' });
   chmodSync(file, 0o644);
-  assert.throws(() => baseSecretInputs({ codexia_postgres_admin_password_file: file }), /Protected secret input/u);
+  assert.throws(() => baseSecretInputs({ codexia_postgres_admin_password_file: file }), { code: 'ERR_ASSERTION' });
 });

@@ -7,6 +7,7 @@ import {
   baseEnvironment,
   check,
   HostFailure,
+  imagePattern,
   inspectProtectedFile,
   installProtectedFile,
   lockEnvironment,
@@ -177,17 +178,14 @@ export async function prepareAuthRuntime(
     check(v[name] === undefined, 'Retired Auth enrollment inputs are not accepted');
   const targetVars = targetEnvironment(target);
   const image = v.codexia_auth_bootstrap_image;
-  const imagePattern = new RegExp(
-    `^${targetVars.CODEXIA_IMAGE_REPOSITORY.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}@sha256:[a-f0-9]{64}$`,
-    'u',
-  );
   const fixture = ['base-integration', 'push-app-lifecycle'].includes(process.env.CODEXIA_DISPOSABLE_HOST);
   check(
-    typeof image === 'string' && (imagePattern.test(image) || (fixture && /^sha256:[a-f0-9]{64}$/u.test(image))),
+    typeof image === 'string' &&
+      (imagePattern(targetVars.CODEXIA_IMAGE_REPOSITORY).test(image) || (fixture && /^sha256:[a-f0-9]{64}$/u.test(image))),
     'Auth initialization requires the admitted immutable Full image',
   );
   const driveClient = driveSyncClient(v);
-  const ownerSetup = v.codexia_owner_setup_install_intent === true || v.codexia_owner_setup_approved === true;
+  const ownerSetup = v.codexia_owner_setup_install_intent === true;
   check(
     typeof (v.codexia_owner_setup_install_intent ?? false) === 'boolean' && typeof (v.codexia_owner_setup_approved ?? false) === 'boolean',
     'Owner setup intent is invalid',
@@ -200,7 +198,6 @@ export async function prepareAuthRuntime(
     v.codexia_connector_deferred === true &&
     v.codexia_managed_bootstrap_secrets === true &&
     ownerSetup &&
-    v.codexia_owner_setup_approved !== true &&
     /^[1-9][0-9]*$/u.test(lockHolder);
   check(
     !initializationApproved || string(image, /^.+@sha256:[a-f0-9]{64}$/u),
@@ -218,14 +215,8 @@ export async function prepareAuthRuntime(
       'The Owner setup binding differs from the certified frontend',
     );
     check(
-      !v.codexia_owner_setup_approved && (initializationApproved || (continuationApproved && resume)),
+      initializationApproved || (continuationApproved && resume),
       'Owner setup requires approved fresh initialization or verified continuation',
-    );
-    check(
-      v.codexia_auth_passkey_bootstrap_owner_id === undefined &&
-        v.codexia_auth_passkey_bootstrap_owner_email === undefined &&
-        v.codexia_auth_passkey_bootstrap_owner_name === undefined,
-      'Owner identity must come from the protected owner registration flow',
     );
   }
 
@@ -234,11 +225,7 @@ export async function prepareAuthRuntime(
     ...userEnvironment({ username: user.username, shell: user.shell, home: user.homedir, uid: user.uid }),
     ...targetVars,
     ...lockEnvironment(lockHolderPid, lockVerifier.pathname),
-    CODEXIA_IMAGE_REPOSITORY: targetVars.CODEXIA_IMAGE_REPOSITORY,
     CODEXIA_DB_IMAGE: databaseImage(await readFile(asset('deploy/quadlet/codexia-db.container'), 'utf8')),
-    CODEXIA_TARGET_REPOSITORY: target.repository,
-    CODEXIA_TARGET_REPOSITORY_ID: String(target.repositoryId),
-    CODEXIA_TARGET_OWNER_ID: String(target.ownerId),
   };
   const home = user.homedir;
   const state = join(home, '.local/state/codexia-deploy');
@@ -297,27 +284,24 @@ export async function prepareAuthRuntime(
     'Existing Auth schema ownership requires independent recovery',
   );
 
-  let existingSecretNames = [];
   if (supplied) {
-    const current = [];
+    const existingSecretNames = [];
     // Podman commands share the rootless libpod database lock; do not probe secrets concurrently.
     for (const name of secretNamesList) {
       const exists = (await execute('podman', ['secret', 'exists', name], { env, allow: [0, 1] })).code === 0;
-      current.push({ name, exists });
+      if (exists) existingSecretNames.push(name);
     }
-    existingSecretNames = current.filter(item => item.exists).map(item => item.name);
     check(
       !dbState.schemaExists || existingSecretNames.length === secretNamesList.length,
       'Missing Auth secrets for an existing schema require independent recovery',
     );
-    for (const name of existingSecretNames)
+    for (const name of existingSecretNames) {
+      const result = await execute('podman', ['secret', 'inspect', '--showsecret', name], { env });
       check(
-        (await (async () => {
-          const result = await execute('podman', ['secret', 'inspect', '--showsecret', name], { env });
-          return JSON.parse(result.stdout)[0]?.SecretData;
-        })()) === supplied.values[name],
+        JSON.parse(result.stdout)[0]?.SecretData === supplied.values[name],
         'An existing Auth Podman secret differs from its protected input; implicit rotation is forbidden',
       );
+    }
   }
   const authPasswordB64 = supplied ? Buffer.from(supplied.password).toString('base64') : undefined;
   const passwordEnv = v.codexia_managed_bootstrap_secrets ? 'podman' : 'stdin';

@@ -1,11 +1,10 @@
 // PostgreSQL, OpenTofu State and the closed API gate are converged from their canonical Quadlet, SQL and systemd
 // assets. This program is deliberately an operation, not a second resource or migration manager.
-import { randomUUID } from 'node:crypto';
-import { chmod, chown, link, mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { chmod, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { account, check, HostFailure, run, statOf, step, userEnvironment } from './common.mjs';
+import { account, check, HostFailure, hostDirectory, installNewFile, run, statOf, step, userEnvironment } from './common.mjs';
 import { verifyConnector } from './configure.mjs';
 import { databaseImage } from './db-container.mjs';
 import { convergeStateBackend } from './state-backend.mjs';
@@ -17,72 +16,6 @@ const gateNames = ['codexia-api.socket', 'codexia-api-gate.service'];
 const socketHome = '.local/share/codexia-backup-postgres';
 const hba = 'local all all scram-sha-256\nhost all all all scram-sha-256\n';
 const databaseSecretNames = ['codexia-postgres-admin-password', 'codexia-postgres-app-password'];
-
-async function createAtomic(destination, bytes, owner, group, mode) {
-  const temporary = `${destination}.${process.pid}.${randomUUID()}.new`;
-  const fd = await open(temporary, 'wx', mode);
-  try {
-    await fd.writeFile(bytes);
-    await fd.chmod(mode);
-    await fd.chown(owner, group);
-    await fd.sync();
-  } finally {
-    await fd.close();
-  }
-  try {
-    await link(temporary, destination);
-    await unlink(temporary);
-    const parent = await open(path.dirname(destination), 'r');
-    try {
-      await parent.sync();
-    } finally {
-      await parent.close();
-    }
-  } catch (error) {
-    await unlink(temporary).catch(() => {});
-    if (error.code === 'EEXIST') throw new HostFailure('A base runtime file appeared during safe installation');
-    throw error;
-  }
-}
-
-async function installValidatedSudoers(destination, contents) {
-  const candidate = `${destination}.${process.pid}.${randomUUID()}.new`;
-  await createAtomic(candidate, contents, 0, 0, 0o440);
-  try {
-    await run('/usr/sbin/visudo', ['-cf', candidate]);
-    await link(candidate, destination);
-    await unlink(candidate);
-    const parent = await open(path.dirname(destination), 'r');
-    try {
-      await parent.sync();
-    } finally {
-      await parent.close();
-    }
-  } catch (error) {
-    await unlink(candidate).catch(() => {});
-    if (error.code === 'EEXIST') throw new HostFailure('The API gate sudoers policy appeared during safe installation');
-    throw error;
-  }
-}
-
-async function directory(file, { uid, gid, mode, create = false } = {}) {
-  let info = await statOf(file);
-  if (!info && create) {
-    await mkdir(file, { mode: mode ?? 0o700, recursive: false });
-    // The mode is part of the contract and must not depend on the caller's umask.
-    await chmod(file, mode ?? 0o700);
-    if (uid !== undefined) await chown(file, uid, gid);
-    info = await statOf(file);
-  }
-  if (!info) return false;
-  check(info.isDirectory() && !info.isSymbolicLink(), `A base runtime directory has an unexpected type: ${file}`);
-  if (uid !== undefined) check(info.uid === uid && info.gid === gid, `A base runtime directory has an unexpected owner: ${file}`);
-  if (mode !== undefined) check((info.mode & 0o777) === mode, `A base runtime directory has unexpected permissions: ${file}`);
-  // Without a fixed mode, only others' write is refused: the owner check already limits group write to the service's own
-  // primary group, and distribution umask 002 leaves such directories 0775.
-  else check((info.mode & 0o002) === 0, `A base runtime directory has unexpected permissions: ${file}`);
-  return true;
-}
 
 async function canonicalFile({ source, destination, owner, group, mode, create = true }) {
   const bytes = await readFile(source);
@@ -97,7 +30,7 @@ async function canonicalFile({ source, destination, owner, group, mode, create =
     return false;
   }
   check(create, 'A required canonical base runtime file is missing');
-  await createAtomic(destination, bytes, owner, group, mode);
+  await installNewFile(destination, bytes, mode, owner, group);
   return true;
 }
 
@@ -415,13 +348,13 @@ async function gateSetup(service) {
   }
   changed = (await ensureOriginDirectory(service)) || changed;
 
-  await directory('/usr/local/lib', { uid: 0, gid: 0, mode: 0o755 });
-  await directory('/usr/local/lib/systemd', { uid: 0, gid: 0, mode: 0o755, create: true });
-  await directory(unitDirectory, { uid: 0, gid: 0, mode: 0o755, create: true });
+  await hostDirectory('/usr/local/lib', { uid: 0, gid: 0, mode: 0o755 });
+  await hostDirectory('/usr/local/lib/systemd', { uid: 0, gid: 0, mode: 0o755, create: true });
+  await hostDirectory(unitDirectory, { uid: 0, gid: 0, mode: 0o755, create: true });
   let unitsChanged = false;
   for (const asset of assets) unitsChanged = (await canonicalFile(asset)) || unitsChanged;
   if (!sudoersInfo) {
-    await installValidatedSudoers(sudoersPath, sudoersText);
+    await installNewFile(sudoersPath, sudoersText, 0o440, 0, 0, candidate => run('/usr/sbin/visudo', ['-cf', candidate]));
     changed = true;
   }
   if (unitsChanged) await run('/usr/bin/systemctl', ['daemon-reload']);
@@ -467,12 +400,12 @@ async function databaseRuntime(service, request, { adminPassword, appPassword },
   const quadletDirectory = path.join(service.home, '.config/containers/systemd');
   // The account's existing configuration directories are kept as they are; the Quadlet directory is always private.
   for (const configured of [path.join(service.home, '.config'), path.join(service.home, '.config/containers'), quadletDirectory])
-    await directory(configured, { uid: service.uid, gid: service.gid, create: true });
+    await hostDirectory(configured, { uid: service.uid, gid: service.gid, create: true });
   await chmod(quadletDirectory, 0o700);
   const initParent = '/etc/codexia';
-  await directory(initParent, { uid: 0, gid: 0, mode: 0o755, create: true });
+  await hostDirectory(initParent, { uid: 0, gid: 0, mode: 0o755, create: true });
   const initDirectory = '/etc/codexia/postgres';
-  await directory(initDirectory, { uid: service.uid, gid: 0, mode: 0o750, create: true });
+  await hostDirectory(initDirectory, { uid: service.uid, gid: 0, mode: 0o750, create: true });
   await canonicalFile({
     source: path.join(repositoryRoot, 'deploy/postgres/010-create-app-role.sh'),
     destination: path.join(initDirectory, '010-create-app-role.sh'),
@@ -481,11 +414,11 @@ async function databaseRuntime(service, request, { adminPassword, appPassword },
     mode: 0o555,
   });
   const socketRoot = path.join(service.home, socketHome);
-  await directory(socketRoot, { uid: service.uid, gid: service.gid, mode: 0o700, create: true });
+  await hostDirectory(socketRoot, { uid: service.uid, gid: service.gid, mode: 0o700, create: true });
   const socketDirectory = path.join(socketRoot, 'socket');
-  const socketExists = await directory(socketDirectory, { mode: 0o755 });
+  const socketExists = await hostDirectory(socketDirectory, { mode: 0o755 });
   if (!socketExists) {
-    await directory(socketDirectory, { uid: service.uid, gid: service.gid, mode: 0o755, create: true });
+    await hostDirectory(socketDirectory, { uid: service.uid, gid: service.gid, mode: 0o755, create: true });
     await userRun(service, '/usr/bin/podman', ['unshare', 'chown', '999:999', socketDirectory]);
   }
   const mappedSocket = await userRun(service, '/usr/bin/podman', ['unshare', 'stat', '-c', '%u:%g:%a', socketDirectory]);
@@ -493,7 +426,7 @@ async function databaseRuntime(service, request, { adminPassword, appPassword },
   const hbaPath = path.join(socketRoot, 'pg_hba.conf');
   const hbaInfo = await statOf(hbaPath);
   if (!hbaInfo) {
-    await createAtomic(hbaPath, hba, service.uid, service.gid, 0o644);
+    await installNewFile(hbaPath, hba, 0o644, service.uid, service.gid);
   } else {
     check(
       hbaInfo.isFile() &&

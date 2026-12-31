@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstat, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -23,263 +23,109 @@ const variables = {
 };
 const userFor = home => ({ username: 'codexia', uid: process.getuid(), gid: process.getgid(), homedir: home });
 
-test('Auth initialization uses the existing DB helper, stages only nonsecret settings and preserves role-separated helper input', async t => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-runtime-test-'));
+// The real runtime fixture covers initialization, role/schema privileges, config contents and mode.
+// Here record the host adapter's command boundary: admission, secret transport and the retained lock.
+async function fixture(t, { initialized = false } = {}) {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-runtime-'));
   t.after(() => rm(home, { recursive: true, force: true }));
   const calls = [];
-  const execute = async (file, args, options = {}) => {
-    calls.push({ file, args, input: options.input, env: options.env });
-    if (args[0] === 'inspect')
-      return { code: 0, stdout: JSON.stringify({ applicationConverged: false, roleExists: false, schemaExists: false, schemaOwner: '' }) };
-    if (args[0] === 'initialize-application') return { code: 0, stdout: 'INITIALIZED_FRESH_SCHEMA' };
-    if (args[0] === 'converge') return { code: 0, stdout: 'AUTH_RUNTIME_ROLE_AND_SCHEMA_VERIFIED' };
-    assert.fail(`Unexpected Auth helper operation: ${args[0]}`);
+  const execute = async (file, args, { env, input } = {}) => {
+    calls.push({ file, args, env, input });
+    switch (args[0]) {
+      case 'inspect':
+        return {
+          code: 0,
+          stdout: JSON.stringify({ applicationConverged: initialized, roleExists: initialized, schemaExists: false, schemaOwner: '' }),
+        };
+      case 'secret':
+        if (args[1] === 'exists') return { code: 1, stdout: '' };
+        if (args[1] === 'create') return { code: 0, stdout: '' };
+        break;
+      case 'import-auth':
+        return { code: 0, stdout: 'AUTH_SECRETS_INITIALIZED' };
+      case 'initialize-application':
+      case 'verify':
+      case 'verify-permissions':
+      case 'converge':
+      case '--initialize':
+        return { code: 0, stdout: '' };
+    }
+    assert.fail(`Unexpected operation: ${args[0]}`);
   };
-  const result = await prepareAuthRuntime(
-    { target, variables, lockHolderPid: 9123 },
-    {
-      execute,
-      user: userFor(home),
-      verifyDatabase: () => {},
-    },
-  );
-  assert.deepEqual(result, { verified: true, initializedApplication: true, ownerSetup: false, runtimeSettings: 'staged' });
-  assert.deepEqual(
-    calls.map(call => call.args[0]),
-    ['inspect', 'initialize-application', 'converge'],
-  );
-  assert.equal(calls[1].args.at(-1), image);
-  assert.equal(calls[2].env.CODEXIA_AUTH_PASSWORD_SOURCE, 'podman');
-  assert.equal(calls[2].env.CODEXIA_HOST_LOCK_HOLDER_PID, '9123');
-  const settingsPath = path.join(home, '.config/codexia-auth/runtime.env');
-  assert.equal(
-    await readFile(settingsPath, 'utf8'),
-    [
-      'CODEXIA_PUBLIC_ORIGIN=https://codexia.example.invalid',
-      'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=codexia-resource-server',
-      'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-provider|stable-owner-subject',
-      'CODEXIA_OAUTH_OWNER_CLIENT_IDS=codexia-ios',
-      'CODEXIA_API_AUDIENCE=https://codexia.example.invalid/api',
-      '',
-    ].join('\n'),
-  );
-  const settingsInfo = await lstat(settingsPath);
-  assert.equal(settingsInfo.uid, process.getuid());
-  assert.equal(settingsInfo.mode & 0o777, 0o600);
-});
+  const apply = (overrides = {}, request = {}) =>
+    prepareAuthRuntime(
+      { target, variables: { ...variables, ...overrides }, ...request },
+      { execute, user: userFor(home), verifyDatabase: () => {} },
+    );
+  return { home, calls, apply };
+}
 
-test('operator supplied Auth secrets use the existing credential helper over stdin', async t => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-explicit-secrets-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
+test('operator supplied Auth secrets reach the credential helper through stdin only', async t => {
+  const { apply, calls } = await fixture(t);
   const inputs = {
     'codexia-auth-database-url': 'postgresql://codexia_auth_runtime:Auth%40fixture%3Asecret-3981@codexia-db:5432/codexia',
     'codexia-auth-secret': 'auth-secret-value-'.repeat(2),
     'codexia-oauth-introspection-client-secret': 'oauth-client-secret-'.repeat(2),
   };
-  const calls = [];
-  const execute = async (file, args, options = {}) => {
-    calls.push({ file, args, input: options.input, env: options.env });
-    if (args[0] === 'inspect')
-      return { code: 0, stdout: JSON.stringify({ applicationConverged: false, roleExists: false, schemaExists: false, schemaOwner: '' }) };
-    if (args[0] === 'initialize-application') return { code: 0, stdout: 'INITIALIZED_FRESH_SCHEMA' };
-    if (args[0] === 'converge') return { code: 0, stdout: 'AUTH_RUNTIME_ROLE_AND_SCHEMA_VERIFIED' };
-    if (args[0] === 'secret' && args[1] === 'exists') return { code: 1, stdout: '' };
-    if (args[0] === 'import-auth') return { code: 0, stdout: 'AUTH_SECRETS_INITIALIZED' };
-    assert.fail(`Unexpected Auth helper operation: ${args.join(' ')}`);
-  };
-  await prepareAuthRuntime(
-    { target, variables: { ...variables, codexia_managed_bootstrap_secrets: false }, inputs },
-    {
-      execute,
-      user: userFor(home),
-      verifyDatabase: () => {},
-    },
-  );
-  const importCall = calls.find(call => call.args[0] === 'import-auth');
-  assert.ok(importCall);
-  assert.equal(path.basename(importCall.file), 'codexia-bootstrap-secrets');
-  assert.deepEqual(JSON.parse(importCall.input), { approved: true, values: inputs });
-  assert.equal(importCall.args.includes(inputs['codexia-auth-secret']), false);
-  assert.equal(
-    calls.some(call => call.file === 'podman' && call.args[1] === 'create'),
-    false,
-  );
+  await apply({ codexia_managed_bootstrap_secrets: false }, { inputs });
+  const imported = calls.find(call => call.args[0] === 'import-auth');
+  assert.deepEqual(JSON.parse(imported.input), { approved: true, values: inputs });
+  assert.equal(path.basename(imported.file), 'codexia-bootstrap-secrets');
+  assert.ok(calls.every(call => !Object.values(inputs).some(secret => call.args.some(arg => arg.includes(secret)))));
+  assert.ok(!calls.some(call => call.args[0] === 'secret' && call.args[1] === 'create'));
 });
 
-test('Auth preparation refuses a symlinked protected directory before invoking database helpers', async t => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-runtime-link-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const elsewhere = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-runtime-target-'));
-  t.after(() => rm(elsewhere, { recursive: true, force: true }));
-  await symlink(elsewhere, path.join(home, '.config'));
-  let invoked = false;
-  await assert.rejects(
-    prepareAuthRuntime(
-      { target, variables },
-      {
-        user: userFor(home),
-        execute: async () => {
-          invoked = true;
-          return { code: 0, stdout: '' };
-        },
-        verifyDatabase: () => {},
-      },
-    ),
-    HostFailure,
-  );
-  assert.equal(invoked, false);
+test('a symlinked config path cannot reach database helpers', async t => {
+  const { home, calls, apply } = await fixture(t);
+  await symlink(home, path.join(home, '.config'));
+  await assert.rejects(apply(), HostFailure);
+  assert.deepEqual(calls, []);
 });
 
-test('Auth initialization rejects retired enrollment inputs before invoking database helpers', async t => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-retired-input-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  let invoked = false;
-  await assert.rejects(
-    prepareAuthRuntime(
-      { target, variables: { ...variables, codexia_auth_registration_pending: true } },
-      {
-        user: userFor(home),
-        execute: async () => {
-          invoked = true;
-          return { code: 0, stdout: '' };
-        },
-        verifyDatabase: () => {},
-      },
-    ),
-    HostFailure,
-  );
-  assert.equal(invoked, false);
+test('retired enrollment and continuation without a resume binding stop before helper work', async t => {
+  const { apply, calls } = await fixture(t);
+  for (const settings of [
+    { codexia_auth_registration_pending: true },
+    { codexia_database_initialization_approved: false, codexia_auth_continuation_approved: true, codexia_owner_setup_install_intent: true },
+  ]) {
+    await assert.rejects(apply(settings), HostFailure);
+    assert.deepEqual(calls, []);
+  }
 });
 
-test('owner setup on an initialized database requires its existing installation binding', async t => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-owner-binding-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  await assert.rejects(
-    prepareAuthRuntime(
-      {
-        target,
-        variables: { ...variables, codexia_owner_setup_install_intent: true },
-      },
-      {
-        user: userFor(home),
-        execute: async (_file, args) =>
-          args[0] === 'inspect'
-            ? {
-                code: 0,
-                stdout: JSON.stringify({
-                  applicationConverged: true,
-                  roleExists: true,
-                  schemaExists: false,
-                  schemaOwner: 'codexia_auth_runtime',
-                }),
-              }
-            : { code: 0, stdout: '' },
-        verifyDatabase: () => {},
-      },
-    ),
-    HostFailure,
-  );
-});
-
-test('Auth continuation cannot proceed without the admitted resume binding', async t => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-resume-binding-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  let invoked = false;
-  await assert.rejects(
-    prepareAuthRuntime(
-      {
-        target,
-        variables: {
-          ...variables,
-          codexia_database_initialization_approved: false,
-          codexia_auth_continuation_approved: true,
-          codexia_owner_setup_install_intent: true,
-        },
-      },
-      {
-        user: userFor(home),
-        execute: async () => {
-          invoked = true;
-          return { code: 0, stdout: '' };
-        },
-        verifyDatabase: () => {},
-      },
-    ),
-    HostFailure,
-  );
-  assert.equal(invoked, false);
-});
-
-test('private Auth-before-connector mode requires managed secrets, owner setup and the held host lock', async t => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-private-stage-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const calls = [];
-  await prepareAuthRuntime(
-    {
-      target,
-      lockHolderPid: 9123,
-      variables: {
-        ...variables,
-        codexia_owner_setup_install_intent: true,
-        codexia_connector_deferred: true,
-      },
-    },
-    {
-      execute: async (_file, args, options = {}) => {
-        calls.push({ operation: args[0], privateStage: options.env?.CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR });
-        if (args[0] === 'inspect')
-          return {
-            code: 0,
-            stdout: JSON.stringify({ applicationConverged: false, roleExists: false, schemaExists: false, schemaOwner: '' }),
-          };
-        return {
-          code: 0,
-          stdout: args[0] === 'initialize-application' ? 'INITIALIZED_FRESH_SCHEMA' : 'AUTH_RUNTIME_ROLE_AND_SCHEMA_VERIFIED',
-        };
-      },
-      user: userFor(home),
-      verifyDatabase: () => {},
-    },
-  );
+test('owner setup on an initialized database cannot mint an installation binding', async t => {
+  const { apply, calls } = await fixture(t, { initialized: true });
+  await assert.rejects(apply({ codexia_owner_setup_install_intent: true }), HostFailure);
   assert.deepEqual(
-    calls.map(call => call.operation),
+    calls.map(call => call.args[0]),
+    ['inspect'],
+  );
+});
+
+test('private Auth setup forwards the admitted image, managed secrets and lock to the helpers', async t => {
+  const { apply, calls } = await fixture(t);
+  await apply({ codexia_owner_setup_install_intent: true, codexia_connector_deferred: true }, { lockHolderPid: 9123 });
+  assert.deepEqual(
+    calls.map(call => call.args[0]),
     ['inspect', 'initialize-application', 'converge', '--initialize'],
   );
-  assert.deepEqual(
-    calls.slice(1).map(call => call.privateStage),
-    ['1', '1', '1'],
-  );
+  assert.ok(calls[1].args.includes(image));
+  assert.equal(calls[2].env.CODEXIA_AUTH_PASSWORD_SOURCE, 'podman');
+  for (const { env } of calls.slice(1)) {
+    assert.equal(env.CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR, '1');
+    assert.equal(env.CODEXIA_HOST_LOCK_HOLDER_PID, '9123');
+  }
 });
 
 test('the shared Drive sync client is stored as a Podman secret and staged without its value', async t => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-drive-test-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const calls = [];
-  const execute = async (file, args, options = {}) => {
-    calls.push({ file, args, env: options.env });
-    if (args[0] === 'inspect')
-      return { code: 0, stdout: JSON.stringify({ applicationConverged: true, roleExists: false, schemaExists: false, schemaOwner: '' }) };
-    if (args[0] === 'converge') return { code: 0, stdout: '' };
-    if (args[1] === 'exists') return { code: 1, stdout: '' };
-    if (args[1] === 'create') return { code: 0, stdout: '' };
-    assert.fail(`Unexpected operation: ${args.join(' ')}`);
-  };
+  const { home, calls, apply } = await fixture(t, { initialized: true });
   const drive = { codexia_drive_sync_google_client_id: 'fixture-client-id', codexia_drive_sync_google_client_secret: 'fixture-secret' };
-  await prepareAuthRuntime(
-    { target, variables: { ...variables, ...drive }, lockHolderPid: 9123 },
-    { execute, user: userFor(home), verifyDatabase: () => {} },
-  );
+  await apply(drive);
   const create = calls.find(call => call.args[1] === 'create');
   assert.equal(create.env.CODEXIA_SECRET_VALUE, 'fixture-secret');
   assert.ok(!create.args.includes('fixture-secret'));
   const dropIn = await readFile(path.join(home, '.config/containers/systemd/codexia-api.container.d/20-drive-sync-client.conf'), 'utf8');
   assert.match(dropIn, /CODEXIA_DRIVE_SYNC_GOOGLE_CLIENT_ID=fixture-client-id\n/u);
   assert.doesNotMatch(dropIn, /fixture-secret/u);
-  await assert.rejects(
-    prepareAuthRuntime(
-      { target, variables: { ...variables, codexia_drive_sync_google_client_id: 'fixture-client-id' }, lockHolderPid: 9123 },
-      { execute, user: userFor(home), verifyDatabase: () => {} },
-    ),
-    HostFailure,
-  );
+  await assert.rejects(apply({ codexia_drive_sync_google_client_id: 'fixture-client-id' }), HostFailure);
 });

@@ -35,60 +35,41 @@ export function ansibleRunner({
       stdio: lock ? lock.stdio : undefined,
       onProgress,
     });
-  const operation = async (name, target, variables, lockHolderPid, inputs = null) => {
-    const request = { target, variables, lockHolderPid, ...(inputs && { inputs }) };
-    return hostProgram({
+  const operation = (name, target, request, timeoutMs) =>
+    hostProgram({
       operation: name,
-      request,
+      request: { target, ...request },
       connection: { kind: 'local' },
       env: baseEnvironment,
       targetEnvironment: targetEnvironment(target),
+      ...(timeoutMs && { timeoutMs }),
       onProgress,
     });
-  };
   const runAuth = (target, variables, lockHolderPid) =>
-    operation(
-      'auth-runtime',
-      target,
+    operation('auth-runtime', target, {
       variables,
       lockHolderPid,
-      variables.codexia_managed_bootstrap_secrets ? null : authSecretInputs(variables),
-    );
+      ...(variables.codexia_managed_bootstrap_secrets ? {} : { inputs: authSecretInputs(variables) }),
+    });
   const runBaseSecrets = (target, variables, lockHolderPid) =>
-    hostProgram({
-      operation: 'base-secrets',
-      request: {
-        target,
-        inputs: baseSecretInputs(variables),
-        approved: variables.codexia_secrets_approved === true,
-        lockHolderPid,
-      },
-      connection: { kind: 'local' },
-      env: baseEnvironment,
-      targetEnvironment: targetEnvironment(target),
-      onProgress,
+    operation('base-secrets', target, {
+      inputs: baseSecretInputs(variables),
+      approved: variables.codexia_secrets_approved === true,
+      lockHolderPid,
     });
   const runManagedSecrets = (target, variables, lockHolderPid) =>
-    hostProgram({
-      operation: 'managed-secrets',
-      request: {
-        target,
-        hostId: variables.codexia_bootstrap_host_id,
-        secretHashes: variables.codexia_bootstrap_secret_hashes,
-        installing: variables.codexia_owner_setup_install_intent === true && variables.codexia_database_initialization_approved === true,
-        lockHolderPid,
-      },
-      connection: { kind: 'local' },
-      env: baseEnvironment,
-      targetEnvironment: targetEnvironment(target),
-      onProgress,
+    operation('managed-secrets', target, {
+      hostId: variables.codexia_bootstrap_host_id,
+      secretHashes: variables.codexia_bootstrap_secret_hashes,
+      installing: variables.codexia_owner_setup_install_intent === true && variables.codexia_database_initialization_approved === true,
+      lockHolderPid,
     });
   // PostgreSQL base, State backend and the closed publication gate are one root operation under the approved R4 lease.
   const runBaseRuntime = (target, variables, lockHolderPid) =>
-    hostProgram({
-      operation: 'base-runtime',
-      request: {
-        target,
+    operation(
+      'base-runtime',
+      target,
+      {
         baseRuntimeApproved: variables.codexia_base_approved === true,
         databaseInitializationApproved: variables.codexia_database_initialization_approved === true,
         authRuntimeApproved: variables.codexia_auth_runtime_approved === true,
@@ -97,12 +78,8 @@ export function ansibleRunner({
         expectedAbsentDatabase: variables.codexia_expected_absent_database ?? null,
         hostLockHolderPid: lockHolderPid,
       },
-      connection: { kind: 'local' },
-      env: baseEnvironment,
-      targetEnvironment: targetEnvironment(target),
-      timeoutMs: 600_000,
-      onProgress,
-    });
+      600_000,
+    );
   const runStage = (stage, { target, extraVarsFile }, lock) => {
     const { program, args, env } = ansibleCommand({ inventory, stage, target, extraVarsFile });
     return spawnPlaybook(`stage ${stage}`, { program, args, env }, lock);

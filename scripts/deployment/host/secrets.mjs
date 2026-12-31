@@ -40,10 +40,6 @@ function validateBaseValues(values) {
       baseNames.every(name => typeof values[name] === 'string'),
     'Approved protected secret inputs are incomplete',
   );
-  for (const name of baseNames) {
-    const value = values[name];
-    check(value.length <= 8192 && /^[!-~]+\n?$/u.test(value), 'A protected secret input is invalid');
-  }
   for (const name of baseNames) check(/^[A-Fa-f0-9]{64}\n?$/u.test(values[name]), 'A database credential is invalid');
   check(
     values[baseNames[0]].trim() !== values[baseNames[1]].trim(),
@@ -51,8 +47,7 @@ function validateBaseValues(values) {
   );
 }
 
-async function importExplicitSecrets({ target, values, kind, approved, lockHolderPid, execute, user }) {
-  check(approved === true, 'Explicit secret import requires approval');
+async function prepareSecretHelper(user, target, lockHolderPid) {
   const env = { ...service(user), ...targetEnvironment(target), ...lockEnvironment(lockHolderPid, lockVerifier.pathname) };
   const localDirectory = join(user.homedir, '.local');
   const helperDirectory = join(localDirectory, 'bin');
@@ -61,8 +56,13 @@ async function importExplicitSecrets({ target, values, kind, approved, lockHolde
   for (const shared of [localDirectory, helperDirectory, join(localDirectory, 'state')]) await sharedDirectory(shared, user);
   await privateDirectory(stateDirectory, user.uid);
   await installProtectedFile(helper, await readFile(helperSource), 0o700, user.uid);
+  return { helper, env, stateDirectory };
+}
+
+async function importExplicitSecrets({ target, values, kind, lockHolderPid, execute, user }) {
+  const { helper, env } = await prepareSecretHelper(user, target, lockHolderPid);
   step(`Verify approved ${kind} Podman secret identities`);
-  const result = await execute(helper, [`import-${kind}`], { env, input: JSON.stringify({ approved, values }) });
+  const result = await execute(helper, [`import-${kind}`], { env, input: JSON.stringify({ approved: true, values }) });
   const prefix = kind.toUpperCase();
   check(
     [`${prefix}_SECRETS_INITIALIZED`, `${prefix}_SECRETS_VERIFIED`].includes(result.stdout),
@@ -88,20 +88,8 @@ export async function convergeManagedSecrets(
     'The admitted Podman secret identities are invalid',
   );
   check(typeof installing === 'boolean', 'Fresh-install authorization is missing');
-  const env = {
-    ...service(user),
-    ...targetEnvironment(target),
-    ...lockEnvironment(lockHolderPid, lockVerifier.pathname),
-  };
-  const localDirectory = join(user.homedir, '.local');
-  const helperDirectory = join(localDirectory, 'bin');
-  const helper = join(helperDirectory, 'codexia-bootstrap-secrets');
-  const stateDirectory = join(user.homedir, '.local/state/codexia-deploy');
   step('Validate admitted Podman secret identities');
-  // The reviewed helper is copied atomically by the same service account; no bootstrap secret is placed in a file.
-  for (const shared of [localDirectory, helperDirectory, join(localDirectory, 'state')]) await sharedDirectory(shared, user);
-  await privateDirectory(stateDirectory, user.uid);
-  await installProtectedFile(helper, await readFile(helperSource), 0o700, user.uid);
+  const { helper, env, stateDirectory } = await prepareSecretHelper(user, target, lockHolderPid);
   const payload = JSON.stringify({ host: hostId, hashes: secretHashes });
   const result = await execute(helper, [payload, installing ? 'install' : 'adopt'], { env });
   check(['INITIALIZED', 'VERIFIED'].includes(result.stdout), 'Managed bootstrap secret convergence did not return a verified result');
@@ -112,7 +100,7 @@ export async function convergeManagedSecrets(
 export async function convergeBaseSecrets({ target, inputs, approved, lockHolderPid = null }, { execute = run, user = userInfo() } = {}) {
   check(approved === true, 'Base secret convergence requires explicit approval');
   validateBaseValues(inputs);
-  const changed = await importExplicitSecrets({ target, values: inputs, kind: 'base', approved, lockHolderPid, execute, user });
+  const changed = await importExplicitSecrets({ target, values: inputs, kind: 'base', lockHolderPid, execute, user });
   return { changed, verified: baseNames.length };
 }
 
@@ -125,7 +113,7 @@ export async function convergeAuthSecrets({ target, inputs, lockHolderPid = null
       authNames.every(name => typeof inputs[name] === 'string'),
     'Approved Auth secret inputs are incomplete',
   );
-  const changed = await importExplicitSecrets({ target, values: inputs, kind: 'auth', approved: true, lockHolderPid, execute, user });
+  const changed = await importExplicitSecrets({ target, values: inputs, kind: 'auth', lockHolderPid, execute, user });
   return { changed, verified: authNames.length };
 }
 

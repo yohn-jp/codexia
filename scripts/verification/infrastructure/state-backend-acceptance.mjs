@@ -153,6 +153,11 @@ function psql(user, password, db, sql) {
   return run(psqlBin, ['-qAt', '-v', 'ON_ERROR_STOP=1', '-h', sockDir, '-U', user, '-d', db, '-c', sql], { env: { PGPASSWORD: password } });
 }
 const admin = (db, sql) => psql(adminUser, secrets.admin, db, sql);
+// Fixture roles retain maintenance database CONNECT. Prove the credential works and the target ACL denies access
+// before checking the actual failed target login, without relying on localized error messages.
+const denied = (user, password, db) =>
+  psql(user, password, 'postgres', `select has_database_privilege(current_user, '${db}', 'CONNECT')`).out.trim() === 'f' &&
+  psql(user, password, db, 'select 1').code === 2;
 const podmanEnv = { HOME: process.env.HOME ?? root, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid()}` };
 const podmanRuntime = process.env.PODMAN_RUNTIME ? ['--runtime', process.env.PODMAN_RUNTIME] : [];
 const podman = args => run(podmanBin, [...podmanRuntime, ...args], { env: podmanEnv });
@@ -548,9 +553,7 @@ async function main() {
     'state.sql-revokes-stray-explicit-grants',
     reconverged.code === 0 &&
       /(?:^|\n)STATE_BACKEND_CHANGED(?:\n|$)/u.test(reconverged.out) &&
-      ['intruder', 'codexia_backup_api_login', 'codexia'].every(role =>
-        /permission denied for database/.test(psql(role, secrets.app, 'tofu_state', 'select 1').out),
-      ) &&
+      ['intruder', 'codexia_backup_api_login', 'codexia'].every(role => denied(role, secrets.app, 'tofu_state')) &&
       admin(
         'tofu_state',
         "select count(*) from pg_namespace n cross join lateral aclexplode(n.nspacl) a where n.nspname in ('tofu','public') and a.grantee <> n.nspowner and a.grantee <> 0",
@@ -564,7 +567,7 @@ async function main() {
   );
   check(
     'state.sql-requires-password-variable',
-    withoutPassword.code !== 0 && /PG_STATE_PASSWORD is required/.test(withoutPassword.out),
+    withoutPassword.code === 3,
     'without PG_STATE_PASSWORD the SQL stops before changing anything',
   );
   const attributes = admin(
@@ -592,7 +595,6 @@ async function main() {
     }).out.trim() === stateRole,
     'the State role authenticates by SCRAM over the Unix socket using only the owner-only PGPASSFILE',
   );
-  const denied = (user, password, db) => /permission denied for database/.test(psql(user, password, db, 'select 1').out);
   check('pg.state-role-cannot-reach-product-db', denied(stateRole, secrets.state, 'codexia'), 'codexia_state -> codexia refused');
   check(
     'pg.state-role-cannot-read-product-data',
@@ -602,17 +604,15 @@ async function main() {
   const roleChecks = [
     ['codexia', 'application'],
     ['codexia_auth_runtime', 'auth runtime'],
-  ].map(([role, label]) => [role, label, psql(role, secrets.app, 'tofu_state', 'select 1')]);
+  ];
   check(
     'pg.product-roles-cannot-reach-state-db',
-    roleChecks.every(([, , r]) => /permission denied for database/.test(r.out)),
+    roleChecks.every(([role]) => denied(role, secrets.app, 'tofu_state')),
     `refused for ${roleChecks.map(([, label]) => label).join(', ')}`,
   );
   check(
     'pg.backup-logins-cannot-reach-state-db',
-    ['codexia_backup_api_login', 'codexia_backup_executor_login'].every(role =>
-      /permission denied for database/.test(psql(role, secrets.app, 'tofu_state', 'select 1').out),
-    ),
+    ['codexia_backup_api_login', 'codexia_backup_executor_login'].every(role => denied(role, secrets.app, 'tofu_state')),
     'backup logins -> tofu_state refused',
   );
   check(
@@ -627,11 +627,7 @@ async function main() {
     denied('intruder', secrets.app, 'codexia') && denied('intruder', secrets.app, 'tofu_state'),
     'a role without an explicit grant reaches neither database after the REVOKE from PUBLIC',
   );
-  check(
-    'pg.wrong-password-rejected',
-    /password authentication failed/.test(psql(stateRole, 'wrong', 'tofu_state', 'select 1').out),
-    'bad SCRAM password refused',
-  );
+  check('pg.wrong-password-rejected', psql(stateRole, 'wrong', 'tofu_state', 'select 1').code === 2, 'bad SCRAM password refused');
 
   // Positive control for the residue scan: a known plaintext marker in an unrelated database must be findable.
   admin('postgres', 'create database control');

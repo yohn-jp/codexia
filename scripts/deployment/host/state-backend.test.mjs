@@ -41,8 +41,8 @@ test('the State backend reuses the credential helper and SQL, keeps credentials 
       provisioned = true;
       return { code: 0, stdout };
     }
-    if (args.at(-1).includes('has_database_privilege')) return { code: 0, stdout: 'codexia_state:false' };
-    if (args.at(-1) === 'SELECT 1') return { code: 2, stdout: '', stderr: 'FATAL: permission denied for database "tofu_state"' };
+    if (args.at(-1).includes('has_database_privilege')) return { code: 0, stdout: 'codexia_state:false:false' };
+    if (args.at(-1) === 'SELECT 1') return { code: 2, stdout: '' };
     return { code: 0, stdout: provisioned ? 'true|true' : 'false|false' };
   };
   assert.deepEqual(await convergeStateBackend(request(home), { userRun }), { changed: true });

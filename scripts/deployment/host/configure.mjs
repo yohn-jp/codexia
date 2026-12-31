@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { check, HostFailure, run, step } from './common.mjs';
+import { check, HostFailure, hostDirectory, installNewFile, run, step, userEnvironment } from './common.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const contract = JSON.parse(await fs.readFile(path.join(root, 'deploy/product-contract.json'), 'utf8'));
@@ -39,7 +39,6 @@ const hostPackages = Object.freeze([
   'postgresql-client',
 ]);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-const sameBytes = (a, b) => Buffer.from(a).equals(Buffer.from(b));
 const serviceStartPolicy = Buffer.from('#!/bin/sh\nexit 101\n');
 
 async function openRegularFileNoFollow(file, description) {
@@ -209,7 +208,7 @@ export async function withServiceStartsBlocked(file, operation) {
         current.info.dev === created.dev && current.info.ino === created.ino,
         'Temporary package service-start policy changed; refusing to remove an unrecognized file',
       );
-      if (policyReady) check(sameBytes(current.bytes, serviceStartPolicy), 'Temporary package service-start policy content changed');
+      if (policyReady) check(current.bytes.equals(serviceStartPolicy), 'Temporary package service-start policy content changed');
       const latest = await fs.lstat(file).catch(error => (error.code === 'ENOENT' ? null : Promise.reject(error)));
       check(latest?.dev === created.dev && latest?.ino === created.ino, 'Temporary package service-start policy changed before cleanup');
       await fs.unlink(file);
@@ -292,14 +291,7 @@ async function convergeLinger(service) {
   check(verified.stdout.trim() === 'yes', 'Systemd linger is not enabled');
   const env = {
     PATH: '/usr/sbin:/usr/bin:/sbin:/bin',
-    HOME: service.home,
-    USER: service.name,
-    LOGNAME: service.name,
-    XDG_CONFIG_HOME: `${service.home}/.config`,
-    XDG_DATA_HOME: `${service.home}/.local/share`,
-    XDG_STATE_HOME: `${service.home}/.local/state`,
-    XDG_RUNTIME_DIR: `/run/user/${service.uid}`,
-    DBUS_SESSION_BUS_ADDRESS: `unix:path=/run/user/${service.uid}/bus`,
+    ...userEnvironment({ ...service, username: service.name }),
     LANG: 'C.UTF-8',
   };
   await run(
@@ -322,16 +314,7 @@ async function authorizedKey(service, input) {
   const key = parsePublicKey(input);
   await run('/usr/bin/ssh-keygen', ['-l', '-f', '-'], { input: `${key}\n` });
   const directory = path.join(service.home, '.ssh');
-  let info = await fs.lstat(directory).catch(error => (error.code === 'ENOENT' ? null : Promise.reject(error)));
-  if (!info) {
-    await fs.mkdir(directory, { mode: 0o700 });
-    await fs.chown(directory, service.uid, service.gid);
-    info = await fs.lstat(directory);
-  }
-  check(
-    info.isDirectory() && !info.isSymbolicLink() && info.uid === service.uid && info.gid === service.gid && (info.mode & 0o777) === 0o700,
-    'Existing SSH directory is not the private service directory',
-  );
+  await hostDirectory(directory, { uid: service.uid, gid: service.gid, mode: 0o700, create: true });
   const file = path.join(directory, 'authorized_keys');
   const current = await openRegularFileNoFollow(file, 'Existing authorized_keys');
   check(
@@ -409,35 +392,6 @@ async function protectedPath(file, kind) {
   return info;
 }
 
-async function mkdirRoot(directory, mode) {
-  const current = await protectedPath(directory, 'directory');
-  if (current) {
-    check((current.mode & 0o777) === mode, `Existing connector directory has an unexpected mode: ${path.basename(directory)}`);
-    return;
-  }
-  await fs.mkdir(directory, { mode });
-  await fs.chown(directory, 0, 0);
-  await fs.chmod(directory, mode);
-}
-
-async function installNewFile(file, bytes, mode) {
-  const temporary = `${path.dirname(file)}/.${path.basename(file)}.${process.pid}.${randomUUID()}.new`;
-  const handle = await fs.open(temporary, 'wx', mode);
-  try {
-    await handle.writeFile(bytes);
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await fs.chmod(temporary, mode);
-  await fs.chown(temporary, 0, 0);
-  try {
-    await fs.link(temporary, file);
-  } finally {
-    await fs.rm(temporary, { force: true });
-  }
-}
-
 async function downloadConnector() {
   const url = new URL(connector.url);
   const expectedUrl = `https://github.com/cloudflare/cloudflared/releases/download/${connector.version}/cloudflared-linux-amd64`;
@@ -474,29 +428,39 @@ async function readyConnector() {
   throw new HostFailure('The management connector readiness endpoint did not become ready');
 }
 
-/** Read-only connector contract used before Ansible's retained base-maintenance stage. */
-export async function verifyConnector() {
-  step('Verify the installed connector pin and readiness');
-  const unitFile = path.join(root, 'deploy/systemd/codexia-cloudflared.service');
-  const unit = await fs.readFile(unitFile);
-  const unitTarget = '/etc/systemd/system/codexia-cloudflared.service';
-  const binaryTarget = '/usr/bin/cloudflared';
+const unitFile = path.join(root, 'deploy/systemd/codexia-cloudflared.service');
+const unit = await fs.readFile(unitFile);
+const unitTarget = '/etc/systemd/system/codexia-cloudflared.service';
+const binaryTarget = '/usr/bin/cloudflared';
+
+async function inspectConnectorFiles() {
   const unitInfo = await protectedPath(unitTarget, 'file');
+  if (unitInfo)
+    check(
+      (unitInfo.mode & 0o777) === 0o644 && unit.equals(await fs.readFile(unitTarget)),
+      'Existing connector unit differs from the canonical source',
+    );
   const binaryInfo = await protectedPath(binaryTarget, 'file');
-  check(
-    unitInfo && (unitInfo.mode & 0o777) === 0o644 && sameBytes(await fs.readFile(unitTarget), unit),
-    'The installed connector unit differs from the canonical source',
-  );
-  check(
-    binaryInfo && sha256(await fs.readFile(binaryTarget)) === connector.sha256,
-    'The installed connector binary differs from the pinned release',
-  );
+  if (binaryInfo)
+    check(sha256(await fs.readFile(binaryTarget)) === connector.sha256, 'Existing cloudflared binary differs from the pinned release');
+  return { unitInfo, binaryInfo };
+}
+
+async function checkConnectorVersion() {
   const version = await run(binaryTarget, ['version']);
   check(
     version.stdout.startsWith(`cloudflared version ${connector.version}( `) ||
       version.stdout.startsWith(`cloudflared version ${connector.version} `),
     'Installed connector version differs from the pin',
   );
+}
+
+/** Read-only connector contract used before Ansible's retained base-maintenance stage. */
+export async function verifyConnector() {
+  step('Verify the installed connector pin and readiness');
+  const { unitInfo, binaryInfo } = await inspectConnectorFiles();
+  check(unitInfo && binaryInfo, 'Required connector files are missing');
+  await checkConnectorVersion();
   await readyConnector();
   return { connector: 'ready', version: connector.version, unitSha256: sha256(unit) };
 }
@@ -508,25 +472,13 @@ export async function installConnector({ token } = {}) {
   );
   step('Validate connector parents and existing files');
   for (const directory of ['/usr/bin', '/etc/systemd/system']) await protectedPath(directory, 'directory');
-  await mkdirRoot('/etc/codexia', 0o755);
-  const unitFile = path.join(root, 'deploy/systemd/codexia-cloudflared.service');
-  const unit = await fs.readFile(unitFile);
-  const unitTarget = '/etc/systemd/system/codexia-cloudflared.service';
-  const binaryTarget = '/usr/bin/cloudflared';
+  await hostDirectory('/etc/codexia', { uid: 0, gid: 0, mode: 0o755, create: true });
   const credentialDirectory = '/etc/codexia/cloudflared';
   const tokenTarget = path.join(credentialDirectory, 'tunnel.token');
   const credentialDirectoryInfo = await protectedPath(credentialDirectory, 'directory');
   if (credentialDirectoryInfo)
     check((credentialDirectoryInfo.mode & 0o777) === 0o700, 'Existing connector credential directory is not private');
-  const unitInfo = await protectedPath(unitTarget, 'file');
-  if (unitInfo)
-    check(
-      (unitInfo.mode & 0o777) === 0o644 && sameBytes(await fs.readFile(unitTarget), unit),
-      'Existing connector unit differs from the canonical source',
-    );
-  const binaryInfo = await protectedPath(binaryTarget, 'file');
-  if (binaryInfo)
-    check(sha256(await fs.readFile(binaryTarget)) === connector.sha256, 'Existing cloudflared binary differs from the pinned release');
+  const { unitInfo, binaryInfo } = await inspectConnectorFiles();
   const tokenDigest = sha256(Buffer.from(token));
   const tokenInfo = await protectedPath(tokenTarget, 'file');
   if (tokenInfo)
@@ -536,16 +488,11 @@ export async function installConnector({ token } = {}) {
     );
 
   step('Install only missing certified connector files');
-  if (!binaryInfo) await installNewFile(binaryTarget, await downloadConnector(), 0o755);
-  if (!unitInfo) await installNewFile(unitTarget, unit, 0o644);
-  await mkdirRoot(credentialDirectory, 0o700);
-  if (!tokenInfo) await installNewFile(tokenTarget, Buffer.from(token), 0o600);
-  const version = await run(binaryTarget, ['version']);
-  check(
-    version.stdout.startsWith(`cloudflared version ${connector.version}( `) ||
-      version.stdout.startsWith(`cloudflared version ${connector.version} `),
-    'Installed connector version differs from the pin',
-  );
+  if (!binaryInfo) await installNewFile(binaryTarget, await downloadConnector(), 0o755, 0, 0);
+  if (!unitInfo) await installNewFile(unitTarget, unit, 0o644, 0, 0);
+  await hostDirectory(credentialDirectory, { uid: 0, gid: 0, mode: 0o700, create: true });
+  if (!tokenInfo) await installNewFile(tokenTarget, Buffer.from(token), 0o600, 0, 0);
+  await checkConnectorVersion();
   step('Reload systemd and verify connector readiness');
   await run('/usr/bin/systemctl', ['daemon-reload']);
   await run('/usr/bin/systemctl', ['enable', '--now', 'codexia-cloudflared.service'], { timeout: 90_000 });
@@ -555,5 +502,5 @@ export async function installConnector({ token } = {}) {
 export const connectorPin = Object.freeze({
   version: connector.version,
   sha256: connector.sha256,
-  unitSha256: sha256(await fs.readFile(path.join(root, 'deploy/systemd/codexia-cloudflared.service'))),
+  unitSha256: sha256(unit),
 });

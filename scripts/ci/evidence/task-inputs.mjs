@@ -40,18 +40,10 @@ export function isDesignProjectionModel(file) {
   return /^docs\/(?:architecture\/diagrams\/[^/]+\.(?:mmd|json)|design\/screen-(?:catalog|journeys)\.json)$/u.test(file);
 }
 const rootVerificationDocuments = new Set(ROOT_VERIFICATION_DOCUMENTS);
-export const REQUIREMENTS_TRACE_SURFACE_FILES = Object.freeze([
-  '.github/workflows/backend-deployment-handoff.yml',
-  '.github/workflows/backend-release.yml',
-  '.github/workflows/push-backup.yml',
-  'deploy/ansible/lifecycle.mjs',
-  'scripts/ci/ansible/strategy_env.py',
-  'scripts/deployment/recovery/restore-drill.mjs',
-  'deploy/backup/backup.sh',
+// These native bootstrap sources select both root verification and the requirements trace.
+export const BOOTSTRAP_TRACE_INPUTS = Object.freeze([
   'deploy/ansible/repository-vars.yml',
   'deploy/ansible/host-lock-held.py',
-  'deploy/backup/backup-extract-runtime.sh',
-  'deploy/backup/follow-release.sh',
   'deploy/postgres/010-create-app-role.sh',
   'deploy/postgres/check-volume.py',
   'deploy/postgres/provision-state-database.sql',
@@ -70,16 +62,6 @@ export const REQUIREMENTS_TRACE_SURFACE_FILES = Object.freeze([
   'deploy/systemd/codexia-api-gate.service',
   'deploy/systemd/codexia-api.socket',
   'deploy/systemd/codexia-cloudflared.service',
-  'deploy/cloudflare/public-protocol-paths.json',
-  'deploy/cloudflare/ui-routes.json',
-  'packages/http-contract/openapi/codexia.openapi.yaml',
-  'packages/http-contract/scripts/generate-fastify.mjs',
-  'packages/api/src/generated/http-contract.json',
-  'packages/api/src/http-contributions.ts',
-  'packages/api/package.json',
-  'modules/mcp/package.json',
-  'modules/publishing/package.json',
-  'packages/http-contract/test/fixtures/admitted-routes.json',
   'scripts/deployment/engine/host-program.mjs',
   'scripts/deployment/engine/ports.mjs',
   'scripts/deployment/host/base-runtime.mjs',
@@ -94,6 +76,28 @@ export const REQUIREMENTS_TRACE_SURFACE_FILES = Object.freeze([
   'scripts/deployment/local/environment.mjs',
   'scripts/deployment/local/privilege.mjs',
   'scripts/deployment/package/build-deb.mjs',
+]);
+export const REQUIREMENTS_TRACE_SURFACE_FILES = Object.freeze([
+  ...BOOTSTRAP_TRACE_INPUTS,
+  '.github/workflows/backend-deployment-handoff.yml',
+  '.github/workflows/backend-release.yml',
+  '.github/workflows/push-backup.yml',
+  'deploy/ansible/lifecycle.mjs',
+  'scripts/ci/ansible/strategy_env.py',
+  'scripts/deployment/recovery/restore-drill.mjs',
+  'deploy/backup/backup.sh',
+  'deploy/backup/backup-extract-runtime.sh',
+  'deploy/backup/follow-release.sh',
+  'deploy/cloudflare/public-protocol-paths.json',
+  'deploy/cloudflare/ui-routes.json',
+  'packages/http-contract/openapi/codexia.openapi.yaml',
+  'packages/http-contract/scripts/generate-fastify.mjs',
+  'packages/api/src/generated/http-contract.json',
+  'packages/api/src/http-contributions.ts',
+  'packages/api/package.json',
+  'modules/mcp/package.json',
+  'modules/publishing/package.json',
+  'packages/http-contract/test/fixtures/admitted-routes.json',
 ]);
 const requirementsTraceSurfaces = new Set(REQUIREMENTS_TRACE_SURFACE_FILES);
 

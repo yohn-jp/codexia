@@ -30,10 +30,6 @@ PostgreSQLを引き継ぐには、固定されたPostgreSQL 18 Bookworm image（
 
 正規のPostgreSQL volumeが存在しないか空の場合、stageは新しいclusterを起動する前に、個別の明示承認を要求する。
 
-```sh
-sudo codexia-bootstrap run
-```
-
 R4 Planで `database-initialization` を明示承認すると、databaseにapplication objectがなく、所有者が既定の `codexia_admin` のままの場合に限り、欠けている `codexia` loginの復旧も許可する。復旧時は既存管理済みapp secretでroleを作成し、同じtransaction内でdatabaseの所有権を移す。既存roleがそのsecretで認証できない場合は、rotationせずに停止する。既存DB containerはその場で検証し、再起動しない。base stageは起動済みhost connectorを確認し、製品公開ゲートを閉じた状態で初期化する。管理SSH接続は全工程を通じて維持する。
 
 設定が一致して収束した後は、このstageを再実行できる。新規初期化が中断した場合は、既存volumeとすべてのsecretを保持し、最新の状態を再観測して必要な初期化承認または認証継続承認を含むR4 Planを確認してから再実行する。明示された空databaseの復旧条件に該当しないschema、role、source、credentialの不一致は、運用者の診断を要する。収束させるためにresourceを削除・再作成してはならない。

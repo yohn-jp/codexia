@@ -27,7 +27,6 @@ test('Bootstrap invokes native host operations in the admitted order without Ans
     fs.writeFileSync(
       vars,
       JSON.stringify({
-        codexia_stage: 'bootstrap',
         codexia_native_host_stage: true,
         codexia_bootstrap_stages: ['secrets', 'base', 'auth-runtime'],
         codexia_managed_bootstrap_secrets: true,
@@ -68,19 +67,9 @@ test('Bootstrap invokes native host operations in the admitted order without Ans
     assert.equal(hostCalls[2].request.baseRuntimeApproved, true);
     const backupVars = path.join(dir, 'backup-vars.json');
     fs.writeFileSync(backupVars, JSON.stringify({ codexia_backup_runtime_approved: true }), { mode: 0o600 });
-    const backupHostCalls = [];
-    const backupRunner = ansibleRunner({
-      binary: fake,
-      repositoryRoot: dir,
-      inventory: '/inv.yml',
-      baseEnvironment: { PATH: process.env.PATH, HOME: dir },
-      hostProgram: async request => {
-        backupHostCalls.push(request.operation);
-        return { verified: true };
-      },
-    });
-    await backupRunner.run('base', { target, extraVarsFile: backupVars }, null);
-    assert.deepEqual(backupHostCalls, [], 'backup-runtime stage does not re-run the initial base convergence');
+    await runner.run('base', { target, extraVarsFile: backupVars }, null);
+    assert.equal(hostCalls.length, 4, 'backup-runtime stage does not re-run the initial base convergence');
+    assert.equal(JSON.parse(fs.readFileSync(record, 'utf8')).vars.codexia_backup_runtime_approved, true);
     fs.writeFileSync(fake, '#!/bin/sh\nexit 2\n', { mode: 0o755 });
     await assert.rejects(runner.run('base', { target, extraVarsFile: backupVars }, null), { code: 'ANSIBLE_STAGE_FAILED' });
   } finally {

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [main]
-    paths:
+    paths: &deployment-config-inputs
       - scripts/shared/python-env.sh
       - scripts/shared/postgres-image.mjs
       - deploy/ansible/**
@@ -23,24 +23,7 @@ on:
       - .github/workflows/deployment-config.yml
   push:
     branches: [main]
-    paths:
-      - scripts/shared/python-env.sh
-      - scripts/shared/postgres-image.mjs
-      - deploy/ansible/**
-      - deploy/backup/**
-      - deploy/quadlet/**
-      - deploy/systemd/**
-      - deploy/connector.json
-      - scripts/deployment/ssh/install-cloudflared.sh
-      - deploy/postgres/**
-      - deploy/opentofu/**
-      - scripts/infrastructure/opentofu/**
-      - scripts/verification/infrastructure/state-backend-acceptance.mjs
-      - scripts/deployment/engine/**
-      - scripts/deployment/host/**
-      - scripts/deployment/local/**
-      - scripts/verification/infrastructure/cf-runtime-acceptance.mjs
-      - .github/workflows/deployment-config.yml
+    paths: *deployment-config-inputs
 permissions:
   contents: read
 concurrency:

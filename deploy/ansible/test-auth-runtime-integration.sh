@@ -40,22 +40,7 @@ runtime_psql() {
   { cat "$password_file"; printf '\n'; cat; } | podman exec -i codexia-db sh -ec 'IFS= read -r PGPASSWORD || exit 72; export PGPASSWORD; exec psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U codexia_auth_runtime -d codexia'
 }
 apply_stage() {
-  node --input-type=module - "$service_user" "$service_home" "$service_uid" "$repo_root" "$tmp/auth-request.json" <<'NODE'
-import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
-const [user, home, uid, root, requestFile] = process.argv.slice(2);
-const request = fs.readFileSync(requestFile);
-const result = spawnSync('sudo', ['-u', user, 'env', `HOME=${home}`, `XDG_CONFIG_HOME=${home}/.config`,
-  `XDG_DATA_HOME=${home}/.local/share`, `XDG_STATE_HOME=${home}/.local/state`, `XDG_RUNTIME_DIR=/run/user/${uid}`,
-  `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus`, 'GITHUB_ACTIONS=true',
-  'CODEXIA_DISPOSABLE_HOST=base-integration', 'node', path.join(root, 'scripts/deployment/host/main.mjs'), 'auth-runtime'], {
-    input: request, encoding: 'utf8',
-  });
-if (result.stdout) process.stdout.write(result.stdout);
-if (result.stderr) process.stderr.write(result.stderr);
-process.exit(result.status ?? 1);
-NODE
+  as_service env GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration node "$repo_root/scripts/deployment/host/main.mjs" auth-runtime < "$tmp/auth-request.json"
 }
 
 for name in "${secret_names[@]}"; do
@@ -65,12 +50,14 @@ for name in "${secret_names[@]}"; do
   fi
 done
 created_secrets=("${secret_names[@]}")
-auth_state=$(admin_psql <<'SQL'
+assert_no_auth_schema_or_role() {
+  test "$(admin_psql <<'SQL'
 SELECT (EXISTS (SELECT 1 FROM pg_roles WHERE rolname='codexia_auth_runtime'))::text || '|' ||
        (EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='codexia_auth'))::text;
 SQL
-)
-test "$auth_state" = 'false|false'
+)" = 'false|false'
+}
+assert_no_auth_schema_or_role
 
 # Auth runtime inspection uses the current Full candidate to inspect the application catalog. Build that candidate
 # from this exact checkout and pass its immutable local image ID into the Node host operation.
@@ -129,37 +116,18 @@ fs.writeFileSync(destination, JSON.stringify(request), { mode: 0o600 });
 NODE
 }
 
-# False approval must fail before creating Podman secrets or PostgreSQL state.
-write_request false false
-if apply_stage > "$tmp/approval-denied.log" 2>&1; then
-  echo 'Auth runtime stage ignored its explicit approval gate' >&2
-  exit 1
-fi
-for name in "${secret_names[@]}"; do
-  rc=0; podman secret exists "$name" || rc=$?
-  test "$rc" = 1
+# Neither a missing approval nor a removed upstream provider may leave credentials or DB state.
+for scenario in approval-denied retired-oidc; do
+  if [[ "$scenario" == approval-denied ]]; then write_request false false; else write_request true true; fi
+  if apply_stage > "$tmp/$scenario.log" 2>&1; then
+    printf 'Auth runtime accepted %s\n' "$scenario" >&2; exit 1
+  fi
+  for name in "${secret_names[@]}"; do
+    rc=0; podman secret exists "$name" || rc=$?
+    test "$rc" = 1
+  done
+  assert_no_auth_schema_or_role
 done
-test "$(admin_psql <<'SQL'
-SELECT (EXISTS (SELECT 1 FROM pg_roles WHERE rolname='codexia_auth_runtime'))::text || '|' ||
-       (EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='codexia_auth'))::text;
-SQL
-)" = 'false|false'
-
-# The removed operator-configured provider must stop before secret creation or database mutation.
-write_request true true
-if apply_stage > "$tmp/legacy-oidc-denied.log" 2>&1; then
-  echo 'Auth runtime stage accepted the removed upstream OIDC settings' >&2
-  exit 1
-fi
-for name in "${secret_names[@]}"; do
-  rc=0; podman secret exists "$name" || rc=$?
-  test "$rc" = 1
-done
-test "$(admin_psql <<'SQL'
-SELECT (EXISTS (SELECT 1 FROM pg_roles WHERE rolname='codexia_auth_runtime'))::text || '|' ||
-       (EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='codexia_auth'))::text;
-SQL
-)" = 'false|false'
 write_request true false
 
 # Seed a partial exact secret set to exercise retry-safe first convergence.

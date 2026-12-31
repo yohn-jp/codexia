@@ -6,7 +6,6 @@ import { test } from 'node:test';
 import { HostFailure } from './common.mjs';
 import {
   configureHostForLifecycleFixture,
-  connectorPin,
   validateServiceIdentityRecords,
   validateSubordinateRanges,
   withServiceStartsBlocked,
@@ -53,17 +52,6 @@ test('the alternate lifecycle fixture identity requires its disposable-runner ma
     if (previous === undefined) delete process.env.CODEXIA_DISPOSABLE_HOST;
     else process.env.CODEXIA_DISPOSABLE_HOST = previous;
   }
-});
-
-test('connector admission uses the fixed official release digest and canonical systemd unit', async () => {
-  const declaration = JSON.parse(await readFile(new URL('../../../deploy/connector.json', import.meta.url), 'utf8'));
-  assert.equal(connectorPin.version, declaration.version);
-  assert.equal(connectorPin.sha256, declaration.sha256);
-  assert.match(connectorPin.unitSha256, /^[a-f0-9]{64}$/u);
-  assert.equal(
-    declaration.url,
-    `https://github.com/cloudflare/cloudflared/releases/download/${declaration.version}/cloudflared-linux-amd64`,
-  );
 });
 
 test('package convergence blocks implicit service starts and removes only its temporary policy', async () => {

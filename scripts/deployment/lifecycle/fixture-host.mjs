@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, lstat, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { must } from './fixture-process.mjs';
 
@@ -101,53 +101,36 @@ async function grantTraversal(ctx) {
 }
 
 // The fixed operations that follow native host setup, with the identities the Bootstrap uses for them.
-async function convergeSecretsAndBase(ctx, { admin, app }, { databaseInitializationApproved = true } = {}) {
+async function convergeSecretsAndBase(ctx, databaseInitializationApproved = true) {
   const lock = join(ctx.fixtureHome, '.local/state/codexia-deploy/host.lock');
   await ctx.rootless('install', ['-d', '-m', '0700', dirname(lock)]);
   await ctx.rootless('sh', ['-c', 'test -e "$1" || install -m 0600 /dev/null "$1"', 'sh', lock]);
-  // A refused host operation states its reason only on stderr.
-  const operation = async (description, started) => {
-    const result = await started;
-    if (result.code !== 0) process.stderr.write(result.stderr);
-    must(result, description);
-  };
-  await operation(
-    'base secrets operation',
-    ctx.rootless(process.execPath, [join(ctx.repoRoot, 'scripts/deployment/host/main.mjs'), 'base-secrets'], {
-      allowFailure: true,
-      input: JSON.stringify({
-        target: {
-          repository: ctx.env.GITHUB_REPOSITORY,
-          repositoryId: Number(ctx.env.GITHUB_REPOSITORY_ID),
-          ownerId: Number(ctx.env.GITHUB_REPOSITORY_OWNER_ID),
-        },
-        approved: true,
-        inputs: { 'codexia-postgres-admin-password': await read(admin), 'codexia-postgres-app-password': await read(app) },
-      }),
+  await ctx.rootless(process.execPath, [join(ctx.repoRoot, 'scripts/deployment/host/main.mjs'), 'base-secrets'], {
+    input: JSON.stringify({
+      target: {
+        repository: ctx.env.GITHUB_REPOSITORY,
+        repositoryId: Number(ctx.env.GITHUB_REPOSITORY_ID),
+        ownerId: Number(ctx.env.GITHUB_REPOSITORY_OWNER_ID),
+      },
+      approved: true,
+      inputs: { 'codexia-postgres-admin-password': '1'.padStart(64, '0'), 'codexia-postgres-app-password': `${'2'.padStart(64, '0')}\n` },
     }),
-  );
-  await operation(
-    'base runtime operation',
-    sudo(
-      ctx,
-      [
-        'env',
-        'GITHUB_ACTIONS=true',
-        'CODEXIA_DISPOSABLE_HOST=push-app-lifecycle',
-        `GITHUB_REPOSITORY=${ctx.env.GITHUB_REPOSITORY}`,
-        `GITHUB_REPOSITORY_ID=${ctx.env.GITHUB_REPOSITORY_ID}`,
-        `GITHUB_REPOSITORY_OWNER_ID=${ctx.env.GITHUB_REPOSITORY_OWNER_ID}`,
-        '/usr/bin/flock',
-        '--exclusive',
-        '--nonblock',
-        lock,
-        process.execPath,
-        join(ctx.repoRoot, 'scripts/deployment/lifecycle/fixture-base-runtime.mjs'),
-        String(databaseInitializationApproved),
-      ],
-      { allowFailure: true },
-    ),
-  );
+  });
+  await sudo(ctx, [
+    'env',
+    'GITHUB_ACTIONS=true',
+    'CODEXIA_DISPOSABLE_HOST=push-app-lifecycle',
+    `GITHUB_REPOSITORY=${ctx.env.GITHUB_REPOSITORY}`,
+    `GITHUB_REPOSITORY_ID=${ctx.env.GITHUB_REPOSITORY_ID}`,
+    `GITHUB_REPOSITORY_OWNER_ID=${ctx.env.GITHUB_REPOSITORY_OWNER_ID}`,
+    '/usr/bin/flock',
+    '--exclusive',
+    '--nonblock',
+    lock,
+    process.execPath,
+    join(ctx.repoRoot, 'scripts/deployment/lifecycle/fixture-base-runtime.mjs'),
+    String(databaseInitializationApproved),
+  ]);
 }
 
 async function bootstrap(ctx) {
@@ -203,12 +186,6 @@ async function bootstrap(ctx) {
       "'\nfi\n",
   });
   await sudo(ctx, ['/usr/bin/systemctl', 'daemon-reload']);
-  const secrets = join(tmp, 'secrets');
-  await mkdir(secrets, { mode: 0o700 });
-  const admin = join(secrets, 'admin'),
-    app = join(secrets, 'app');
-  await put(admin, '1'.padStart(64, '0'));
-  await put(app, `${'2'.padStart(64, '0')}\n`);
   const key = join(tmp, 'deploy_key');
   await keygen(ctx, key);
   s.deployPublicKey = (await read(`${key}.pub`)).trim().split(/\s+/).slice(0, 2).join(' ');
@@ -260,8 +237,8 @@ async function bootstrap(ctx) {
     { input: '{}', allowFailure: true },
   );
   must(connectorVerification, 'native connector verification');
-  await convergeSecretsAndBase(ctx, { admin, app });
-  s.reapplyBase = () => convergeSecretsAndBase(ctx, { admin, app }, { databaseInitializationApproved: false });
+  await convergeSecretsAndBase(ctx);
+  s.reapplyBase = () => convergeSecretsAndBase(ctx, false);
   if ((await output(ctx.rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status']))) !== 'closed')
     fail('bootstrap opened the publication gate');
   await ctx.assertManagement();

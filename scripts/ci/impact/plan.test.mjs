@@ -361,15 +361,10 @@ test('changes to trace inputs select the existing trace task without dropping do
 });
 
 test('a Mitogen strategy-only change does not select the native host workflow', () => {
-  const filters = ['push-host'].flatMap(name => {
-    const { on } = parse(readFileSync(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
-    return [on.pull_request, ...(on.push ? [on.push] : [])].map(event => event.paths);
-  });
-  assert.equal(filters.length, 1);
-  for (const paths of filters) {
-    assert.equal(matchesWorkflowPaths(paths, ['scripts/ci/ansible/strategy_env.py']), false);
-    assert.equal(matchesWorkflowPaths(paths, ['docs/design/unrelated-note.md']), false);
-  }
+  const { on } = parse(readFileSync(new URL('../../../.github/workflows/push-host.yml', import.meta.url), 'utf8'));
+  assert.equal(on.push, undefined);
+  assert.equal(matchesWorkflowPaths(on.pull_request.paths, ['scripts/ci/ansible/strategy_env.py']), false);
+  assert.equal(matchesWorkflowPaths(on.pull_request.paths, ['docs/design/unrelated-note.md']), false);
 });
 
 test('Full-model OCI selection follows the standalone workflow and the Verify caller', async () => {

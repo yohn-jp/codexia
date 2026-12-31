@@ -43,16 +43,6 @@ export const identity = (sourceSha, extra = {}) => ({
   ...extra,
 });
 
-const fakeAnsible = `#!${process.execPath}
-const fs = require('node:fs');
-const args = process.argv.slice(2);
-const stage = args[args.indexOf('-e') + 1].slice('codexia_stage='.length);
-const vars = JSON.parse(fs.readFileSync(args[args.indexOf('--extra-vars') + 1].slice(1), 'utf8'));
-process.stdout.write('TASK [fixture: ' + stage + ']\\n');
-fs.appendFileSync(process.env.WORLD + '.calls', JSON.stringify({ stage, locked: fs.existsSync('/proc/self/fd/9'), vars }) + '\\n');
-
-`;
-
 export function scenario(kind, { frontendConfiguration = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'local-int-'));
   const gitEnv = {
@@ -79,8 +69,6 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
   const state = path.join(dir, 'state');
   fs.mkdirSync(state, { mode: 0o700 });
   const world = path.join(dir, 'world.json');
-  const binary = path.join(dir, 'ansible-playbook');
-  fs.writeFileSync(binary, fakeAnsible, { mode: 0o700 });
   const archiveFiles = { 'index.html': '<html>certified</html>', _headers: '/*\n  X-Test: 1\n', _redirects: '/ /index.html 200\n' };
   const frontendIdentity = {
     format: 'codexia-frontend-identity/v1',
@@ -174,14 +162,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
   fs.writeFileSync(world, JSON.stringify(worlds[kind]));
   if (kind === 'r8') fs.writeFileSync(path.join(state, 'deployed-release.json'), JSON.stringify({ image: installedImage }));
   const readWorld = () => JSON.parse(fs.readFileSync(world, 'utf8'));
-  const calls = () =>
-    fs.existsSync(`${world}.calls`)
-      ? fs
-          .readFileSync(`${world}.calls`, 'utf8')
-          .trim()
-          .split('\n')
-          .map(line => JSON.parse(line))
-      : [];
+  const calls = [];
   const uploads = [];
   const hostCalls = [];
   const edge = {
@@ -257,10 +238,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
   const hostProgram = async ({ operation, request }) => {
     const current = readWorld();
     const stage = operation === 'owner' ? 'owner-setup' : operation;
-    fs.appendFileSync(
-      `${world}.calls`,
-      `${JSON.stringify({ stage, operation: request.operation, request, vars: request.variables, locked: true })}\n`,
-    );
+    calls.push({ stage, operation: request.operation, request, vars: request.variables, locked: hostLockHeldHere() });
     if (operation === 'configure-host') {
       current.host.H = 'partial';
       current.host.topology.hostReadyExceptConnector = true;
@@ -305,7 +283,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     return { verified: true, completed: true };
   };
   const ansible = ansibleRunner({
-    binary,
+    binary: '/usr/bin/false', // These scenarios must not fall back to a playbook.
     repositoryRoot: dir,
     inventory: path.join(dir, 'inventory.yml'),
     baseEnvironment,
@@ -326,7 +304,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     topology.containerHashes = { ...topology.containerHashes, 'codexia-api': h('e') };
     topology.systemUnits = { ...topology.systemUnits, gateState: 'open' };
     current.edge.backend = { name: 'codexia', version: identity.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true };
-    fs.appendFileSync(`${world}.calls`, `${JSON.stringify({ stage: 'deploy', locked: hostLockHeldHere(), vars })}\n`);
+    calls.push({ stage: 'deploy', locked: hostLockHeldHere(), vars });
     fs.writeFileSync(path.join(state, 'deployed-release.json'), JSON.stringify({ image }));
     fs.writeFileSync(world, JSON.stringify(current));
   };
@@ -401,7 +379,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     deps,
     env: baseEnvironment,
     notices,
-    calls,
+    calls: () => calls.slice(),
     hostCalls: () => hostCalls,
     uploads,
     readWorld,
