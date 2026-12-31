@@ -1,5 +1,5 @@
 /** Drive v3 and Docs v1 implementation of the publication engine's DriveClient. */
-import { type DriveClient, type DriveDocument, type DriveFile, documentMimeType } from '../drive-client.js';
+import { type DriveClient, type DriveDocument, type DriveFile, type DriveWriteAdmission, documentMimeType } from '../drive-client.js';
 import { GoogleDriveError } from './errors.js';
 import type { GoogleHttp, GoogleRequest } from './http.js';
 
@@ -114,9 +114,9 @@ export class GoogleDriveClient implements DriveClient {
     return this.http.send({ url, init: {}, accessToken: this.accessToken, effect: 'read' });
   }
 
-  private writeJson(url: string, body: unknown, method = 'POST') {
+  private writeJson(url: string, body: unknown, admitWrite: DriveWriteAdmission, method = 'POST') {
     const init = { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
-    return this.http.send({ url, init, accessToken: this.accessToken, effect: 'write' });
+    return this.http.send({ url, init, accessToken: this.accessToken, effect: 'write', admitWrite });
   }
 
   private async readJson<T>(url: string): Promise<T> {
@@ -125,25 +125,40 @@ export class GoogleDriveClient implements DriveClient {
     return body;
   }
 
-  private async create(metadata: object): Promise<DriveFile> {
-    return readFileResponse(await this.writeJson(`${apiBase}/files?fields=${fileFields}`, metadata));
+  private async create(metadata: object, admitWrite: DriveWriteAdmission): Promise<DriveFile> {
+    return readFileResponse(await this.writeJson(`${apiBase}/files?fields=${fileFields}`, metadata, admitWrite));
   }
 
-  createFolder(name: string, appProperties: Record<string, string>): Promise<DriveFile> {
-    return this.create({ name, mimeType: folderMimeType, appProperties });
+  createFolder(name: string, appProperties: Record<string, string>, admitWrite: DriveWriteAdmission): Promise<DriveFile> {
+    return this.create({ name, mimeType: folderMimeType, appProperties }, admitWrite);
   }
 
-  createDocument(input: { name: string; parentId: string; appProperties: Record<string, string> }): Promise<DriveFile> {
+  createDocument(
+    input: { name: string; parentId: string; appProperties: Record<string, string> },
+    admitWrite: DriveWriteAdmission,
+  ): Promise<DriveFile> {
     const { name, parentId, appProperties } = input;
-    return this.create({ name, mimeType: documentMimeType, parents: [parentId], appProperties });
+    return this.create({ name, mimeType: documentMimeType, parents: [parentId], appProperties }, admitWrite);
   }
 
-  async listFolder(folderId: string): Promise<DriveFile[]> {
+  listFolder(folderId: string): Promise<DriveFile[]> {
+    return this.list(`${quoted(folderId)} in parents`);
+  }
+
+  findFiles(appProperties: Readonly<Record<string, string>>): Promise<DriveFile[]> {
+    return this.list(
+      Object.entries(appProperties)
+        .map(([key, value]) => `appProperties has { key=${quoted(key)} and value=${quoted(value)} }`)
+        .join(' and '),
+    );
+  }
+
+  private async list(filter: string): Promise<DriveFile[]> {
     const files: DriveFile[] = [];
     let pageToken: string | undefined;
     do {
       const query = new URLSearchParams({
-        q: `${quoted(folderId)} in parents and trashed = false`,
+        q: `${filter} and trashed = false`,
         pageSize: '100',
         fields: `nextPageToken,files(${fileFields})`,
         ...(pageToken ? { pageToken } : {}),
@@ -164,8 +179,8 @@ export class GoogleDriveClient implements DriveClient {
     }
   }
 
-  async renameFile(fileId: string, name: string): Promise<void> {
-    await this.writeJson(fileUrl(fileId, { fields: 'id' }), { name }, 'PATCH');
+  async renameFile(fileId: string, name: string, admitWrite: DriveWriteAdmission): Promise<void> {
+    await this.writeJson(fileUrl(fileId, { fields: 'id' }), { name }, admitWrite, 'PATCH');
   }
 
   async getDocument(documentId: string): Promise<DriveDocument> {
@@ -178,7 +193,11 @@ export class GoogleDriveClient implements DriveClient {
     return { revisionId, text: documentText(tabs), endIndex };
   }
 
-  async replaceDocumentText(documentId: string, input: { text: string; endIndex: number; requiredRevisionId: string }): Promise<void> {
+  async replaceDocumentText(
+    documentId: string,
+    input: { text: string; endIndex: number; requiredRevisionId: string },
+    admitWrite: DriveWriteAdmission,
+  ): Promise<void> {
     const { text, endIndex, requiredRevisionId } = input;
     // Index 1 is the start of the body. Its final paragraph break, at endIndex - 1, cannot be deleted.
     const requests = [
@@ -186,6 +205,7 @@ export class GoogleDriveClient implements DriveClient {
       ...(text ? [{ insertText: { location: { index: 1 }, text } }] : []),
     ];
     if (requests.length === 0) return;
-    await this.writeJson(`${documentsBase}/${checkedId(documentId)}:batchUpdate`, { requests, writeControl: { requiredRevisionId } });
+    const url = `${documentsBase}/${checkedId(documentId)}:batchUpdate`;
+    await this.writeJson(url, { requests, writeControl: { requiredRevisionId } }, admitWrite);
   }
 }

@@ -3,7 +3,7 @@ import type { createBetterAuthRuntime } from '../better-auth.js';
 import type { Handler } from '../server/handler-context.js';
 import { DriveError, type DriveProvider } from './drive-client.js';
 import { type DriveSyncEngine, DriveSyncError, isPublished } from './engine.js';
-import type { DriveSyncStore, FileRow } from './store.js';
+import { type DriveSyncStore, DriveSyncSupersededError, type FileRow } from './store.js';
 
 /** HTTP operations of the Drive publication. Admission (Owner only) already ran. */
 
@@ -86,6 +86,7 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
         await operation(service, context);
       } catch (error) {
         if (error instanceof DriveSyncError) return context.reject(error.status, error.code, error.message);
+        if (error instanceof DriveSyncSupersededError) return context.reject(409, 'DRIVE_SYNC_STALE', error.message);
         if (error instanceof DriveError) return context.reject(503, 'DRIVE_UNAVAILABLE', 'Google Drive could not complete the request');
         throw error;
       }

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Persistence } from '@codexia/persistence-contracts';
-import type { DriveClient, DriveFile, DriveProvider } from './drive-sync/drive-client.js';
+import { type DriveClient, type DriveFile, type DriveProvider, documentMimeType } from './drive-sync/drive-client.js';
 import { createDriveSyncEngine } from './drive-sync/engine.js';
 import type { DriveSyncStore, FileRow, PublishedFile, WorkRow } from './drive-sync/store.js';
 
 /** One linked work with one manuscript, against an in-memory Drive. */
-function harness(markdown: string) {
+function harness(markdown: string, options: { keepsOtherTabs?: boolean } = {}) {
   const work: WorkRow = {
     projectId: 'project',
     folderId: 'folder',
@@ -17,6 +17,7 @@ function harness(markdown: string) {
     succeededAt: null,
   };
   let saved: PublishedFile | undefined;
+  let succeeded: boolean | undefined;
   const files = new Map<string, DriveFile & { body: string }>();
   const writes: string[] = [];
   const file = (id: string, name: string, appProperties: Record<string, string> = {}) => ({
@@ -31,10 +32,11 @@ function harness(markdown: string) {
   });
   const client: DriveClient = {
     createFolder: async name => file('folder', name),
+    findFiles: async () => [],
     getFile: async () => file('folder', 'Codexia'),
     listFolder: async () => [...files.values()],
     createDocument: async input => {
-      const created = file(`doc-${files.size + 1}`, input.name, input.appProperties);
+      const created = { ...file(`doc-${files.size + 1}`, input.name, input.appProperties), mimeType: documentMimeType };
       files.set(created.id, created);
       writes.push('create');
       return created;
@@ -42,7 +44,7 @@ function harness(markdown: string) {
     renameFile: async () => {},
     getDocument: async id => {
       const body = files.get(id)?.body ?? '';
-      return { revisionId: 'r', text: body, endIndex: body.length + 1 };
+      return { revisionId: 'r', text: options.keepsOtherTabs ? undefined : body, endIndex: body.length + 1 };
     },
     replaceDocumentText: async (id, { text }) => {
       const target = files.get(id);
@@ -65,19 +67,23 @@ function harness(markdown: string) {
   ];
   const store = {
     exclusively: (task: () => Promise<void>) => task(),
+    publicationAdmission: () => (send: () => Promise<Response>) => send(),
     connection: async () => ({ credential: {}, status: 'active', retryAt: null, lastError: null, generation: '1' }),
     works: async () => [work],
     work: async () => work,
     files: async () => rows(),
-    saveFile: async (_projectId: string, next: PublishedFile) => {
+    saveFile: async (_generation: string, _projectId: string, next: PublishedFile) => {
       saved = next;
       return true;
     },
-    markChecked: async () => true,
+    markChecked: async (_generation: string, _projectId: string, value: boolean) => {
+      succeeded = value;
+      return true;
+    },
   } as unknown as DriveSyncStore;
   const persistence = { read: async () => ({ markdown }) } as unknown as Persistence;
   const engine = createDriveSyncEngine({ store, persistence, provider: { client: () => client } as unknown as DriveProvider });
-  return { engine, files, writes, saved: () => saved };
+  return { engine, files, writes, saved: () => saved, succeeded: () => succeeded };
 }
 
 test('a missing document is created, an edited one is overwritten and a matching one is left alone', async () => {
@@ -95,8 +101,17 @@ test('a missing document is created, an edited one is overwritten and a matching
 });
 
 test('text Docs cannot hold is reported instead of published', async () => {
-  const { engine, writes, saved } = harness('line\r\n');
+  const { engine, writes, saved, succeeded } = harness('line\r\n');
   await engine.run();
   assert.deepEqual(writes, []);
   assert.ok(saved()?.error);
+  assert.equal(succeeded(), false);
+});
+
+test('a document that cannot be made to hold exactly the manuscript is an error, not a success', async () => {
+  const { engine, files, saved, succeeded } = harness('本文\n', { keepsOtherTabs: true });
+  await engine.run();
+  assert.ok(saved()?.error);
+  assert.equal(succeeded(), false);
+  assert.equal(files.size, 1);
 });

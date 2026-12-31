@@ -5,16 +5,20 @@ import {
   DriveError,
   type DriveFile,
   type DriveProvider,
+  type DriveWriteAdmission,
+  documentMimeType,
   isPublishableText,
   type SealedDriveCredential,
 } from './drive-client.js';
-import type { ConnectionRow, DriveSyncStore, FileRow, WorkRow } from './store.js';
+import { type ConnectionRow, type DriveSyncStore, DriveSyncSupersededError, type FileRow, type WorkRow } from './store.js';
 
 /**
  * Publication of manuscripts to Google Docs (#2521). PostgreSQL is the only source: each pass makes the work folder
  * hold one document per manuscript with exactly its text, creating what is missing and overwriting what differs.
  * Nothing is read back into Codexia.
  */
+
+const folderMimeType = 'application/vnd.google-apps.folder';
 
 /** How often an unchanged work is compared again, which undoes edits made on the Google side. */
 const RECHECK_MS = 15 * 60_000;
@@ -58,16 +62,25 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
   const usable = (connection: ConnectionRow | undefined): connection is ConnectionRow =>
     connection?.status === 'active' && (connection.retryAt?.getTime() ?? 0) <= now();
 
-  const folderFor = async (client: DriveClient, projectId: string) => {
+  /** The folder Codexia made for the work, so that a repeated or unanswered create leaves no second one. */
+  async function folderFor(client: DriveClient, projectId: string, admitWrite: DriveWriteAdmission) {
+    const found = (await client.findFiles({ codexiaProjectId: projectId })).find(file => file.mimeType === folderMimeType);
+    if (found) return found;
     const project = await persistence.read(reader => reader.getProject(projectId as ProjectId));
     if (!project) throw new DriveSyncError(404, 'WORK_NOT_FOUND', 'Work was not found');
-    return client.createFolder(`Codexia - ${project.title}`.slice(0, 100), { codexiaProjectId: projectId });
-  };
+    return client.createFolder(`Codexia - ${project.title}`.slice(0, 100), { codexiaProjectId: projectId }, admitWrite);
+  }
 
-  async function publish(client: DriveClient, work: WorkRow, row: FileRow, existing: DriveFile | undefined) {
+  async function publish(
+    client: DriveClient,
+    generation: string,
+    work: WorkRow,
+    row: FileRow,
+    existing: DriveFile | undefined,
+  ): Promise<boolean> {
     const name = publicationName(row.title, row.documentId);
     const save = (fileId: string | null, fileVersion: string | null, error: string | null) =>
-      store.saveFile(work.projectId, {
+      store.saveFile(generation, work.projectId, {
         documentId: row.documentId,
         fileId,
         revisionId: row.headRevisionId,
@@ -76,63 +89,72 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
         error,
       });
     // Unchanged on both sides: nothing to read.
-    if (existing && !row.error && isPublished(row) && existing.name === name && existing.version === row.fileVersion) return;
+    if (existing?.id === row.fileId && !row.error && isPublished(row) && existing.name === name && existing.version === row.fileVersion)
+      return true;
     const revision = await persistence.read(reader =>
       reader.getRevision(work.projectId as ProjectId, row.documentId as DocumentId, row.headRevisionId as RevisionId),
     );
-    if (!revision) return;
+    if (!revision) return true;
     if (!isPublishableText(revision.markdown)) {
       await save(existing?.id ?? null, null, '原稿にGoogleドキュメントへ公開できない文字があります');
-      return;
+      return false;
     }
+    const admitWrite = store.publicationAdmission(generation, work.projectId, work.folderId);
+    // Docs always ends a body with one paragraph break of its own.
+    const expected = `${revision.markdown}\n`;
     let fileId = existing?.id ?? null;
     try {
       const file =
         existing ??
-        (await client.createDocument({
-          name,
-          parentId: work.folderId,
-          appProperties: { codexiaProjectId: work.projectId, codexiaDocumentId: row.documentId },
-        }));
+        (await client.createDocument(
+          { name, parentId: work.folderId, appProperties: { codexiaProjectId: work.projectId, codexiaDocumentId: row.documentId } },
+          admitWrite,
+        ));
       fileId = file.id;
-      if (file.name !== name) await client.renameFile(file.id, name);
+      if (file.name !== name) await client.renameFile(file.id, name, admitWrite);
       const document = await client.getDocument(file.id);
-      // Docs always ends a body with one paragraph break of its own.
-      const matches = document.text === `${revision.markdown}\n`;
-      if (!matches)
-        await client.replaceDocumentText(file.id, {
-          text: revision.markdown,
-          endIndex: document.endIndex,
-          requiredRevisionId: document.revisionId,
-        });
+      const matches = document.text === expected;
+      if (!matches) {
+        const input = { text: revision.markdown, endIndex: document.endIndex, requiredRevisionId: document.revisionId };
+        await client.replaceDocumentText(file.id, input, admitWrite);
+        // Other tabs and the like survive a body replacement, so success is what the document then holds.
+        if ((await client.getDocument(file.id)).text !== expected) {
+          await save(file.id, null, 'Googleドキュメントに原稿以外の構造があるため、本文を一致させられません');
+          return false;
+        }
+      }
       // A write moves the file version, so the next comparison confirms it.
       await save(file.id, matches && file === existing && file.name === name ? file.version : null, null);
+      return true;
     } catch (error) {
-      if (isConnectionError(error)) throw error;
+      if (isConnectionError(error) || error instanceof DriveSyncSupersededError) throw error;
       console.error('Codexia Drive sync could not publish a document.', error instanceof Error ? error.name : 'unknown error');
       await save(fileId, null, error instanceof Error ? error.message : 'unknown error');
-      return 'failed';
+      return false;
     }
   }
 
-  async function publishWork(client: DriveClient, work: WorkRow, rows: readonly FileRow[]) {
+  async function publishWork(client: DriveClient, generation: string, work: WorkRow, rows: readonly FileRow[]) {
     const folder = await client.getFile(work.folderId);
     let target = work;
     if (!folder || folder.trashed) {
-      const created = await folderFor(client, work.projectId);
-      await store.saveFolder(work.projectId, created.id, created.name);
-      target = { ...work, folderId: created.id };
+      const found = await folderFor(client, work.projectId, store.publicationAdmission(generation, work.projectId, work.folderId));
+      await store.saveFolder(generation, work.projectId, found.id, found.name);
+      target = { ...work, folderId: found.id };
     }
     const files = await client.listFolder(target.folderId);
     let succeeded = true;
     for (const row of rows) {
-      // A pause, unlink or disconnect made during the pass stops the remaining writes.
-      const current = await store.work(work.projectId);
-      if (!current || current.paused || !(await store.connection())) return;
-      const existing = files.find(file => file.appProperties.codexiaDocumentId === row.documentId);
-      if ((await publish(client, target, row, existing)) === 'failed') succeeded = false;
+      const managed = files.filter(
+        file =>
+          file.mimeType === documentMimeType &&
+          file.appProperties.codexiaProjectId === work.projectId &&
+          file.appProperties.codexiaDocumentId === row.documentId,
+      );
+      const existing = managed.find(file => file.id === row.fileId) ?? managed[0];
+      if (!(await publish(client, generation, target, row, existing))) succeeded = false;
     }
-    await store.markChecked(work.projectId, succeeded);
+    await store.markChecked(generation, work.projectId, succeeded);
   }
 
   async function connectionFailed(connection: ConnectionRow, error: unknown) {
@@ -155,8 +177,10 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
           const due = !work.checkedAt || now() - work.checkedAt.getTime() >= RECHECK_MS || rows.some(row => !isPublished(row));
           if (!due) continue;
           try {
-            await publishWork(client, work, rows);
+            await publishWork(client, connection.generation, work, rows);
           } catch (error) {
+            // Paused, unlinked, disconnected or reconnected meanwhile: the next pass starts from what is true then.
+            if (error instanceof DriveSyncSupersededError) continue;
             console.error('Codexia Drive sync stopped this pass.', error instanceof Error ? error.name : 'unknown error');
             await connectionFailed(connection, error);
             return;
@@ -166,11 +190,15 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     },
 
     async link(projectId: string): Promise<void> {
-      const connection = await store.connection();
-      if (!usable(connection)) throw new DriveSyncError(409, 'DRIVE_SYNC_NOT_CONNECTED', 'Google Drive is not available');
-      if (await store.work(projectId)) throw new DriveSyncError(409, 'DRIVE_SYNC_ALREADY_LINKED', 'The work is already linked');
-      const folder = await folderFor(clientFor(connection), projectId);
-      await store.insertWork(projectId, folder.id, folder.name);
+      // Serialized with the passes and other links, so that two requests cannot each make a folder.
+      await store.afterPublishing(async () => {
+        const connection = await store.connection();
+        if (!usable(connection)) throw new DriveSyncError(409, 'DRIVE_SYNC_NOT_CONNECTED', 'Google Drive is not available');
+        if (await store.work(projectId)) throw new DriveSyncError(409, 'DRIVE_SYNC_ALREADY_LINKED', 'The work is already linked');
+        const admitWrite = store.connectionAdmission(connection.generation);
+        const folder = await folderFor(clientFor(connection), projectId, admitWrite);
+        await store.insertWork(connection.generation, projectId, folder.id, folder.name);
+      });
     },
 
     async startAuthorization(start: () => Promise<DriveAuthorizationStart>): Promise<DriveAuthorizationStart> {

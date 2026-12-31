@@ -29,8 +29,8 @@ CREATE TABLE file (
   project_id uuid NOT NULL REFERENCES work(project_id) ON DELETE CASCADE,
   document_id uuid NOT NULL,
   file_id text,
-  revision_id uuid NOT NULL,
-  title text NOT NULL,
+  revision_id uuid,
+  title text,
   -- Drive file version at which the text was seen to match; NULL until a later comparison confirms a write.
   file_version text,
   error text,

@@ -50,20 +50,32 @@ export class DriveError extends Error {
   }
 }
 
+/** Revalidate permission immediately before initiating each external write attempt. */
+export type DriveWriteAdmission = (send: () => Promise<Response>) => Promise<Response>;
+
 export interface DriveClient {
-  createFolder(name: string, appProperties: Record<string, string>): Promise<DriveFile>;
+  createFolder(name: string, appProperties: Record<string, string>, admitWrite: DriveWriteAdmission): Promise<DriveFile>;
+  /** Files, not in the trash, that carry all of these appProperties. */
+  findFiles(appProperties: Readonly<Record<string, string>>): Promise<readonly DriveFile[]>;
   getFile(fileId: string): Promise<DriveFile | undefined>;
   /** Files directly inside a folder that are not in the trash. */
   listFolder(folderId: string): Promise<readonly DriveFile[]>;
   /** An empty native Google document. */
-  createDocument(input: { name: string; parentId: string; appProperties: Record<string, string> }): Promise<DriveFile>;
-  renameFile(fileId: string, name: string): Promise<void>;
+  createDocument(
+    input: { name: string; parentId: string; appProperties: Record<string, string> },
+    admitWrite: DriveWriteAdmission,
+  ): Promise<DriveFile>;
+  renameFile(fileId: string, name: string, admitWrite: DriveWriteAdmission): Promise<void>;
   getDocument(documentId: string): Promise<DriveDocument>;
   /**
    * Replace the whole body with `text`, inserted literally, on condition that the document is still at
    * `requiredRevisionId`. `text` must be publishable (see `isPublishableText`).
    */
-  replaceDocumentText(documentId: string, input: { text: string; endIndex: number; requiredRevisionId: string }): Promise<void>;
+  replaceDocumentText(
+    documentId: string,
+    input: { text: string; endIndex: number; requiredRevisionId: string },
+    admitWrite: DriveWriteAdmission,
+  ): Promise<void>;
 }
 
 /** Docs `InsertTextRequest` silently removes these, so a manuscript holding one cannot be published faithfully. */

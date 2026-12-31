@@ -52,7 +52,10 @@ test('a write whose outcome is unknown is not sent again', async () => {
       calls += 1;
       return failure();
     });
-    await assert.rejects(api.createDocument({ name: 'x', parentId: 'folder-1', appProperties: {} }), kind('ambiguous'));
+    await assert.rejects(
+      api.createDocument({ name: 'x', parentId: 'folder-1', appProperties: {} }, send => send()),
+      kind('ambiguous'),
+    );
     assert.equal(calls, 1);
   }
 });
@@ -87,10 +90,11 @@ test('a replacement inserts the literal text and keeps only the final paragraph 
     bodies.push(JSON.parse(String(init?.body)));
     return json({});
   });
+  const admit = (send: () => Promise<Response>) => send();
   const text = '\u3000一行目 🌸\n\n# |漢字《かんじ》\n';
-  await api.replaceDocumentText('doc-1', { text, endIndex: 8, requiredRevisionId: 'r1' });
-  await api.replaceDocumentText('doc-1', { text: 'x', endIndex: 2, requiredRevisionId: 'r2' });
-  await api.replaceDocumentText('doc-1', { text: '', endIndex: 4, requiredRevisionId: 'r3' });
+  await api.replaceDocumentText('doc-1', { text, endIndex: 8, requiredRevisionId: 'r1' }, admit);
+  await api.replaceDocumentText('doc-1', { text: 'x', endIndex: 2, requiredRevisionId: 'r2' }, admit);
+  await api.replaceDocumentText('doc-1', { text: '', endIndex: 4, requiredRevisionId: 'r3' }, admit);
   assert.deepEqual(bodies, [
     {
       requests: [{ deleteContentRange: { range: { startIndex: 1, endIndex: 7 } } }, { insertText: { location: { index: 1 }, text } }],

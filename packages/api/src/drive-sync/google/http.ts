@@ -1,4 +1,4 @@
-import type { DriveErrorKind } from '../drive-client.js';
+import type { DriveErrorKind, DriveWriteAdmission } from '../drive-client.js';
 import { GoogleDriveError } from './errors.js';
 
 export interface GoogleRetryPolicy {
@@ -26,6 +26,7 @@ export interface GoogleRequest {
   accessToken: (forceRefresh: boolean) => Promise<string>;
   /** `read` is safe to repeat. `write` is repeated only after Google has definitely rejected it. */
   effect: 'read' | 'write';
+  admitWrite?: DriveWriteAdmission;
 }
 
 function retryAfterMs(value: string | null, now: number): number | undefined {
@@ -103,7 +104,7 @@ export class GoogleHttp {
       };
       let failure: GoogleDriveError;
       try {
-        const response = await transmit();
+        const response = await (request.admitWrite ? request.admitWrite(transmit) : transmit());
         if (response.ok) return response;
         failure = await classify(response, request.effect, this.now());
       } catch (error) {
