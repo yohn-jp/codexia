@@ -195,7 +195,6 @@ jobs:
         run: node scripts/release/frontend/initial-publication.mjs observe-ingress
       - name: Probe production identity endpoints and Access boundary
         id: probe
-        env:
         run: node scripts/release/frontend/verify-compatibility.mjs preflight
       - name: Select exact tested PR frontend artifact
         id: promotion
@@ -393,7 +392,6 @@ jobs:
       - name: Verify deployed frontend identity
         id: verify-deployed
         if: always() && steps.compatibility.outcome == 'success'
-        env:
         run: node scripts/release/frontend/verify-compatibility.mjs deployed
       - name: Recover the prior Worker on publication or identity verification failure
         if: >-

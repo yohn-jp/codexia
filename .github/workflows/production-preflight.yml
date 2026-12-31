@@ -63,7 +63,6 @@ jobs:
           CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN: ${{ secrets.CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN }}
         run: node scripts/release/frontend/initial-publication.mjs observe-ingress
       - name: Probe production identity endpoints and Access boundary
-        env:
         run: node scripts/release/frontend/verify-compatibility.mjs preflight
 
   lifecycle-candidate:
