@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LIBRARY_PATH, parseDesktopView } from '../application/navigation';
+import { DriveSyncPage } from '../drive-sync/DriveSyncPage';
 import { HelpView } from '../help/HelpView';
 import { LibraryHome } from '../library/LibraryHome';
 import { DesktopLink } from '../shells/desktop/DesktopLink';
@@ -55,13 +56,16 @@ export function DesktopRouter({
     return <PersistenceWorkspace coordinator={coordinator} sessionBlocked={sessionBlocked} onSignOut={onSignOut} onLeaveWork={leaveWork} />;
   return (
     <DesktopPage
-      current={view.view === 'unknown' ? null : view.view}
+      current={view.view === 'library' || view.view === 'help' ? view.view : null}
       navigate={navigate}
       returnPath={returnPath}
       sessionBlocked={sessionBlocked}
       onSignOut={onSignOut}
     >
       {view.view === 'library' && <LibraryHome coordinator={coordinator} sessionBlocked={sessionBlocked} navigate={navigate} />}
+      {view.view === 'drive-sync' && (
+        <DriveSyncPage projectId={view.projectId} focusDocumentId={view.documentId} sessionBlocked={sessionBlocked} navigate={navigate} />
+      )}
       {view.view === 'help' && <HelpView article={view.article} navigate={navigate} returnPath={returnPath} />}
       {view.view === 'unknown' && (
         <>

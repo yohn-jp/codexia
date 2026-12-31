@@ -17,7 +17,8 @@ export function DesktopShell({
   commands,
   onHome,
   onHelp,
-}: ApplicationShellProps & { onHome: () => void; onHelp: () => void }) {
+  driveSync,
+}: ApplicationShellProps & { onHome: () => void; onHelp: () => void; driveSync?: { href: string; onOpen: () => void } }) {
   return (
     <div className={`${styles.shell} st-desktop-shell st-studio-shell`}>
       <div className={styles.main}>
@@ -34,6 +35,11 @@ export function DesktopShell({
               <DesktopLink className={styles.place} href={helpPath()} onNavigate={onHelp}>
                 ヘルプ
               </DesktopLink>
+              {driveSync ? (
+                <DesktopLink className={styles.place} href={driveSync.href} onNavigate={driveSync.onOpen}>
+                  Drive同期
+                </DesktopLink>
+              ) : null}
             </nav>
             <nav className={`${styles.breadcrumb} st-studio-breadcrumb`} aria-label="現在の原稿">
               <span className={styles.breadcrumbContext} title={documentContext || undefined}>
