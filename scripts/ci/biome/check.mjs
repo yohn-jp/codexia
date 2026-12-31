@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { changedPaths, isBiomePolicyInput } from '../impact/contract.mjs';
 
 const plan = JSON.parse(readFileSync(process.env.CODEXIA_CI_PLAN_PATH ?? 'ci-plan.json', 'utf8'));
 const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -49,25 +50,8 @@ assert.equal(lintStatus, 0, 'Biome lint failed even though the combined check pa
 
 // A policy-only PR can have no changed source files. Check configured errors
 // across their complete scopes, preserving each rule and plugin override.
-const policyInputs = execFileSync(
-  'git',
-  [
-    'diff',
-    '--name-only',
-    base,
-    sha,
-    '--',
-    'biome.json',
-    'biome.jsonc',
-    '.gitignore',
-    ':(glob)**/.gitignore',
-    ':(glob)**/biome.json',
-    ':(glob)**/biome.jsonc',
-    'scripts/ci/biome',
-  ],
-  { encoding: 'utf8' },
-).trim();
-if (policyInputs) {
+const policyInputs = changedPaths(args => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }), base, sha);
+if (policyInputs.some(isBiomePolicyInput)) {
   console.log('Full-scope Biome lint for the complete configured source inventory');
   const policyStatus = execute(['lint', '.', '--diagnostic-level=error', '--max-diagnostics=none']);
   assert.equal(policyStatus, 0, 'Full-scope Biome configured error enforcement failed');

@@ -21,9 +21,11 @@ import {
   CONFORMANCE_TASKS,
   changedPaths,
   DISTRIBUTED_PROFILE,
+  isBiomePolicyInput,
   isChangedPath,
   isFastifyGenerationInput,
   isOpenApiGenerationInput,
+  matchesBiomeSource,
   PROFILES,
   TYPECHECK_TARGETS,
   VERIFICATION_GROUPS,
@@ -309,18 +311,6 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/ios/swift-linux-toolchain.json',
 ]);
 
-// Positive patterns only trigger the job conservatively. Biome itself resolves
-// exclusions (including directory and VCS ignores) for the actual check.
-const BIOME_CANDIDATE_GLOBS = JSON.parse(readFileSync(new URL('../../../biome.json', import.meta.url), 'utf8')).files.includes.filter(
-  pattern => !pattern.startsWith('!'),
-);
-function isBiomeInput(file) {
-  return (
-    /(?:^|\/)(?:biome\.jsonc?|\.gitignore)$/u.test(file) ||
-    file.startsWith('scripts/ci/biome/') ||
-    BIOME_CANDIDATE_GLOBS.some(pattern => path.matchesGlob(file, pattern))
-  );
-}
 // Reviewed Native inputs keep Apple acceptance in the dedicated workflows.
 // SwiftPM inputs also select the Linux task below. Unknown inputs fail closed.
 const NATIVE_IOS_WORKFLOW_INPUTS = new Set([
@@ -473,7 +463,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     const testOnly = /\.(?:test|spec)\.tsx?$/u.test(file);
     if (workspace && !testOnly) typecheckInputs.add(workspace.id);
     // Fail closed on changed JS/TS sources.
-    if (isBiomeInput(file)) add('biome-ci');
+    if (isBiomePolicyInput(file) || matchesBiomeSource(file)) add('biome-ci');
     // The official product site has its own static-only CI and no application inputs.
     if (file === '.github/workflows/product-site.yml' || file.startsWith('edge/product-site/')) continue;
     if (isRequirementsTraceInput(file) || isHttpContractRouteSource(file)) add('requirements-trace');

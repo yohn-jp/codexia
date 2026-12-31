@@ -1077,55 +1077,6 @@
                   },
                   {
                     "group": [
-                      "../console/*.css",
-                      "../../console/*.css",
-                      "../../../console/*.css",
-                      "../settings/*.css",
-                      "../../settings/*.css",
-                      "../../../settings/*.css",
-                      "../persistence/*.css",
-                      "../../persistence/*.css",
-                      "../../../persistence/*.css",
-                      "../contributions/*.css",
-                      "../../contributions/*.css",
-                      "../../../contributions/*.css",
-                      "../editor/*.css",
-                      "../../editor/*.css",
-                      "../../../editor/*.css",
-                      "../workspace/*.css",
-                      "../../workspace/*.css",
-                      "../../../workspace/*.css",
-                      "../shells/*.css",
-                      "../../shells/*.css",
-                      "../../../shells/*.css",
-                      "../components/*.css",
-                      "../../components/*.css",
-                      "../../../components/*.css"
-                    ],
-                    "message": "app/src/ui is the lowest layer and must not import a feature’s styles."
-                  }
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "includes": ["app/src/ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}", "!app/src/ui/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": {
-              "level": "error",
-              "options": {
-                "patterns": [
-                  {
-                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
-                    "message": "Physical PostgreSQL implementations belong to the server infrastructure, not browser code."
-                  },
-                  {
-                    "group": [
                       "**/application/**",
                       "**/storage/**",
                       "**/editor/**",

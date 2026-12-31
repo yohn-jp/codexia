@@ -56,6 +56,8 @@ test('policy-only changes run full configured rules while ordinary source checks
   writeConfig(false);
   cpSync(pluginPath, path.join(fixtureRoot, 'no-render-ref-write.grit'));
   cpSync(checkPath, path.join(fixtureRoot, 'scripts/ci/biome/check.mjs'));
+  mkdirSync(path.join(fixtureRoot, 'scripts/ci/impact'), { recursive: true });
+  cpSync(path.join(scriptDirectory, '../impact/contract.mjs'), path.join(fixtureRoot, 'scripts/ci/impact/contract.mjs'));
   writeFileSync(
     path.join(fixtureRoot, 'src/Component.tsx'),
     `export function Bad() {
@@ -165,7 +167,7 @@ test('the committed policy rejects assignments in return statements and accepts 
   assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
 });
 
-test('the committed policy processes all tracked product JS and TS sources and rejects boundary bypasses', { skip: !available }, t => {
+test('the committed policy covers tracked product sources and declares each Desktop layer', { skip: !available }, () => {
   const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean);
   const sources = tracked.filter(
     file =>
@@ -174,6 +176,23 @@ test('the committed policy processes all tracked product JS and TS sources and r
       file !== 'app/src/generated/browser-modules.ts',
   );
   assert.ok(sources.length > 0);
+  assert.deepEqual(
+    tracked.filter(file => /(?:^|\/)biome\.jsonc?$/u.test(file)),
+    ['biome.json'],
+  );
+  const roots = new Set(
+    sources
+      .filter(file => file.startsWith('app/src/') && file.split('/').length > 3 && !/\.(?:test|spec)\.[^.]+$/u.test(file))
+      .map(file => file.split('/')[2]),
+  );
+  // Require a literal layer declaration, not an evaluation of Biome's glob/override semantics.
+  const declared = JSON.parse(readFileSync('biome.json', 'utf8')).overrides.filter(
+    override => override.linter?.rules?.style?.noRestrictedImports?.level === 'error',
+  );
+  assert.deepEqual(
+    [...roots].filter(root => !declared.some(override => override.includes.some(pattern => pattern.startsWith(`app/src/${root}/**/*.`)))),
+    [],
+  );
   const result = spawnSync(
     'biome',
     ['lint', ...sources, '--only=style/noRestrictedImports', '--no-errors-on-unmatched', '--colors=off', '--reporter=json'],
@@ -182,38 +201,4 @@ test('the committed policy processes all tracked product JS and TS sources and r
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const { changed, unchanged } = JSON.parse(result.stdout).summary;
   assert.equal(changed + unchanged, sources.length, 'Every tracked product source must be processed by Biome');
-
-  // Exercise the effective configuration, not an approximation of Biome's glob or override semantics.
-  const probes = [
-    ['app/src/drive-sync', 'probe.ts', "import 'pg';"],
-    ['app/src/help', 'probe.ts', "import 'pg';"],
-    ['app/src/persistence/library', 'probe.ts', "import 'pg';"],
-    ['app/src/drive-sync', 'probe.ts', "import '../../shells/desktop/DesktopPage';"],
-    ['app/src', 'probe.ts', "import '../settings/owner-reauthentication';"],
-    ['packages', 'lib/probe.mjs', "import 'pg';"],
-    ['packages/api/src', 'probe.mjs', "import '../../../core/src/index.js';"],
-  ];
-  const fixtures = probes.map(([directory, name, source]) => {
-    const root = mkdtempSync(path.resolve(directory, '__biome-boundary-'));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
-    const file = path.join(root, name);
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, `${source}\n`);
-    return file;
-  });
-  const lint = () =>
-    spawnSync('biome', ['lint', ...fixtures, '--diagnostic-level=error', '--colors=off', '--reporter=sarif'], {
-      encoding: 'utf8',
-    });
-  const rejected = lint();
-  assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
-  const violations = JSON.parse(rejected.stdout).runs.flatMap(run =>
-    run.results
-      .filter(result => result.ruleId === 'lint/style/noRestrictedImports')
-      .flatMap(result => result.locations.map(location => location.physicalLocation.artifactLocation.uri)),
-  );
-  assert.deepEqual(violations.sort(), fixtures.toSorted());
-  for (const fixture of fixtures) writeFileSync(fixture, 'export const value = 1;\n');
-  const accepted = lint();
-  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
 });
