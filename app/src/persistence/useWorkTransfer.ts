@@ -1,4 +1,5 @@
-import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
+import type { Project } from '@codexia/persistence-contracts';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { ApiError } from '../api-error';
 import type { Library } from './useProjectLibrary';
@@ -14,12 +15,11 @@ export interface WorkTransfer {
   readonly status: string;
   /** Whether a ZIP download is in flight and can be aborted. */
   readonly exportAbortable: boolean;
-  /** Aborts the ZIP download when the transfer disclosure is removed. */
-  readonly attachDisclosure: (element: HTMLDetailsElement | null) => void;
+  readonly clearStatus: () => void;
   readonly abortExport: () => void;
   readonly exportOpenWork: () => Promise<void>;
   readonly exportCurrentWork: () => Promise<void>;
-  readonly importPortableWork: (event: ChangeEvent<HTMLInputElement>) => Promise<void>;
+  readonly importPortableWork: (file: File) => Promise<Project | null>;
 }
 
 function saveWorkBlob(blob: Blob, filename: string): void {
@@ -44,9 +44,6 @@ export function useWorkTransfer(
   const [workTransferStatus, setWorkTransferStatus] = useState('');
   const openWorkExportAbort = useRef<AbortController | null>(null);
   useEffect(() => () => openWorkExportAbort.current?.abort(), [project?.id]);
-  const attachWorkTransfer = useCallback((element: HTMLDetailsElement | null) => {
-    if (element === null) openWorkExportAbort.current?.abort();
-  }, []);
   const abortExport = useCallback(() => openWorkExportAbort.current?.abort(), []);
 
   async function exportOpenWork(): Promise<void> {
@@ -110,16 +107,14 @@ export function useWorkTransfer(
     }
   }
 
-  async function importPortableWork(event: ChangeEvent<HTMLInputElement>): Promise<void> {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = '';
-    if (!file || workTransferBusy) return;
+  async function importPortableWork(file: File): Promise<Project | null> {
+    if (workTransferBusy) return null;
     const isZip = /\.zip$/iu.test(file.name);
     const source = isZip ? '離脱用ZIP' : 'JSON';
     const sourceFile = isZip ? source : '作品JSON';
     if (!isZip && file.size > 12 * 1024 * 1024) {
       setPageError('JSONファイルが12 MiBの受信上限を超えています。');
-      return;
+      return null;
     }
     setWorkTransferBusy(true);
     setWorkTransferStatus('');
@@ -137,8 +132,10 @@ export function useWorkTransfer(
           : '') +
         (imported.omittedRecords ? ` 元データで機密設定など ${imported.omittedRecords} 項目は除外済みです。` : '');
       setWorkTransferStatus((replayNotice ?? `新しい作品として${source}を取り込みました。`) + carriedNotice);
+      return imported.project;
     } catch (error) {
       setPageError(error instanceof Error ? error.message : `${sourceFile}を取り込めませんでした。`);
+      return null;
     } finally {
       setWorkTransferBusy(false);
     }
@@ -148,7 +145,7 @@ export function useWorkTransfer(
     busy: workTransferBusy,
     status: workTransferStatus,
     exportAbortable: Boolean(openWorkExportAbort.current),
-    attachDisclosure: attachWorkTransfer,
+    clearStatus: () => setWorkTransferStatus(''),
     abortExport,
     exportOpenWork,
     exportCurrentWork,

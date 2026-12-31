@@ -4,13 +4,17 @@ flowchart TD
     STATE -->|いいえ| RETRY["DB/権限/通信を区別して再試行"]
     STATE -->|はい・空| EMPTY["最初の作品を作成"]
     STATE -->|はい・存在| ITEMS["一覧 / 最近の作業"]
-    EMPTY --> CREATE["作品名で作成"]
+    EMPTY --> CREATE["ヘッダーから作品名を入力・作成"]
+    ITEMS --> CREATE
+    EMPTY --> IMPORT["ファイル選択と明示確認"]
+    ITEMS --> IMPORT
     ITEMS -->|作品を選ぶ| OUTLINE["OUT-01構成"]
     ITEMS -->|再開| WRITE["WRT-01本文"]
-    ITEMS -->|JSONを取り込む| IMPORT["検証して新しい作品を作る"]
-    ITEMS -->|書き出す| EXPORT["固定snapshotをJSONで返す"]
+    ITEMS -->|作品カードの持ち出し| EXPORT["対象ID固定でJSON/ZIPを取得"]
     CREATE --> CHECK{"DB結果・対象IDを確認"}
-    IMPORT --> CHECK
+    IMPORT --> RESULT["検証し新作品を追加、結果を確認"]
+    RESULT -->|開く| OUTLINE
+    RESULT -->|閉じる| ITEMS
     CHECK -->|成功| OUTLINE
     CHECK -->|不明・拒否| RETRY
     EXPORT --> ITEMS
