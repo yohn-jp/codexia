@@ -108,6 +108,8 @@ if [[ -L "$root/current" && "$(realpath -e -- "$root/current")" == "$release" ]]
   exit 0
 fi
 [[ ! -e "$root/current" || -L "$root/current" ]]
+# First provisioning has no backup directory yet; an existing path still has to pass the checks below.
+[[ -e "$root" || -L "$root" ]] || install -d -m 0700 -- "$root"
 [[ -d "$root" && ! -L "$root" && -O "$root" && ! -L "$root/releases" ]]
 install -d -m 0700 -- "$root/releases"
 [[ -d "$root/releases" && ! -L "$root/releases" && -O "$root/releases" ]]
