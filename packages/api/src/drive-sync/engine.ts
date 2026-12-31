@@ -97,7 +97,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       sha256: candidate.sha256,
       validator: row.remoteValidator ?? undefined,
     };
-    if (markdown === expected.markdown) {
+    if (markdown === expected.markdown.replace(/\r\n/gu, '\n')) {
       // The Owner kept the Codexia text: the head still differs from the base, so it is uploaded next.
       await store.resolveCandidate(candidate.id, 'applied', expected.id, actorId);
       await store.markObserved(row, remote);

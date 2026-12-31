@@ -234,15 +234,19 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
       });
       const { document, current, base } = texts;
       if (!document || !current) return context.reject(404, 'DRIVE_SYNC_DOCUMENT_NOT_FOUND', 'Document was not found');
-      const merged = base ? mergeMarkdown(base.markdown, current.markdown, candidate.markdown) : undefined;
+      const merged = base
+        ? mergeMarkdown(base.markdown.replace(/\r\n/gu, '\n'), current.markdown.replace(/\r\n/gu, '\n'), candidate.markdown)
+        : undefined;
+      // The editors that resolve conflicts produce LF line breaks, so every side is compared with the same ones.
+      const lf = (text: string) => text.replace(/\r\n/gu, '\n');
       context.json(200, {
         candidateId: candidate.id,
         documentId: candidate.documentId,
         title: document.title,
         kind: candidate.kind,
         status: candidate.status,
-        ...optional('base', base && { revisionId: base.id, markdown: base.markdown }),
-        current: { revisionId: current.id, markdown: current.markdown },
+        ...optional('base', base && { revisionId: base.id, markdown: lf(base.markdown) }),
+        current: { revisionId: current.id, markdown: lf(current.markdown) },
         external: candidate.markdown,
         ...optional('merged', merged),
         detectedAt: candidate.detectedAt.toISOString(),
