@@ -475,8 +475,8 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   assert.equal(failedIntent.schemaChange.planDigest, failedPlan.digest);
   await assertHold(ctx);
   assert.equal((await plan(ctx, failedImage, upgraded)).steps, 0);
-  // An older release would drop the committed probes; reject it at native planning, before Ansible admission.
-  await assert.rejects(plan(ctx, replacement, upgraded), { name: 'FixtureCommandError', exitCode: 1 });
+  // An older release would drop the committed probes; planning names that as destructive and changes nothing.
+  assert.equal((await plan(ctx, replacement, upgraded)).destructive, true);
   await assertHold(ctx);
   assert.deepEqual(await jsonRootless(ctx, journalFile(ctx)), failedIntent);
   assert.equal(await db(ctx, "SELECT to_regclass('public.lifecycle_schema_probe_b') IS NOT NULL"), 't');

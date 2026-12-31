@@ -214,11 +214,6 @@
     },
     {
       "kind": "iacResource",
-      "id": "cloudflareAccess.protocol:/api/drive-sync/google/notifications",
-      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
-    },
-    {
-      "kind": "iacResource",
       "id": "cloudflareAccess.protocol:/api/auth/oauth2/consent-context",
       "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
     },

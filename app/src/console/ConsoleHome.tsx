@@ -5,12 +5,14 @@ import { fetchOwnerIdentity } from '../settings/owner-security-client';
 import { backupConsoleClient } from './backup-client';
 import * as styles from './console.css';
 import { backupReadiness, consentReadiness, identityReadiness, memberReadiness, securityReadiness } from './console-readiness';
+import { CONNECTION_STATE_LABELS, driveConnectionApi } from './drive-connection-client';
 
 const GROUPS = [
   { key: 'security', path: '/console/security', title: 'セキュリティ', description: 'パスキーとセッションを管理します。' },
   { key: 'members', path: '/console/members', title: '利用者', description: '招待と作品ごとの権限を管理します。' },
   { key: 'identity', path: '/console/identity', title: '連携ID', description: '外部IDプロバイダーの設定を管理します。' },
   { key: 'apps', path: '/console/identity', title: 'アプリのアクセス', description: 'アプリの同意と外部AIの許可を管理します。' },
+  { key: 'drive', path: '/console/drive-sync', title: '原稿の外部公開', description: '公開先のGoogleアカウントを接続します。' },
   { key: 'backups', path: '/console/backups', title: 'バックアップ', description: '保管先と保全状況を確認します。' },
 ] as const;
 
@@ -42,6 +44,9 @@ function useReadiness(): Readiness {
       identity => ({ identity: identityReadiness(identity.provider), apps: consentReadiness(identity.consents.length) }),
       { identity: UNCONFIRMED, apps: UNCONFIRMED },
     );
+    settle(driveConnectionApi.connection(signal), connection => ({ drive: CONNECTION_STATE_LABELS[connection.state] }), {
+      drive: UNCONFIRMED,
+    });
     settle(backupConsoleClient.status(undefined, signal), status => ({ backups: backupReadiness(status) }), { backups: UNCONFIRMED });
     return () => controller.abort();
   }, []);

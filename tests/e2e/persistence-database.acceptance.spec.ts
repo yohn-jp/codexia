@@ -9,6 +9,7 @@ import { workspaceHeading } from './author-oauth-server';
 import {
   appendManuscript,
   confirmRevisionRestore,
+  confirmWorkImport,
   createOAuthWritingFixture,
   createWorkFromLibrary,
   expectDeviceDraft,
@@ -20,6 +21,7 @@ import {
   openManuscriptScene,
   openProtectionDetails,
   openRevisionHistory,
+  openWorkImport,
   openWritingProject,
   placeEditor,
   readManuscriptMarkdown,
@@ -73,6 +75,7 @@ preparedAuthorTest('a delayed work creation keeps the project the author selecte
   await openLibrary(page);
   await createWorkFromLibrary(page, title);
   const createdId = await committed;
+  await page.getByRole('dialog').getByRole('button', { name: '閉じる（処理は継続）' }).click();
   const draft = '別の作品で編集中の原稿。';
   try {
     await page.getByRole('link', { name: new RegExp(next.project.title, 'u') }).click();
@@ -112,8 +115,8 @@ preparedAuthorTest('a delayed document creation keeps the manuscript the author 
     await route.fulfill({ response });
   });
 
-  const form = outline.locator('.pg-library-create-document');
-  await form.locator('summary').click();
+  const form = page.getByRole('dialog', { name: '文書を追加' });
+  await openRootDocumentCreation(page);
   await form.getByLabel('文書名').fill(title);
   await form.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await committed;
@@ -122,6 +125,7 @@ preparedAuthorTest('a delayed document creation keeps the manuscript the author 
     // Selecting the open document again is a newer decision than the pending creation.
     await outline.getByRole('treeitem', { name: new RegExp(fixture.scene.title, 'u') }).click();
     await replaceManuscript(page, draft);
+    await openRootDocumentCreation(page);
     await form.getByLabel('文書名').fill('');
     await form.getByLabel('文書名').fill(title);
   } finally {
@@ -1041,8 +1045,7 @@ preparedAuthorTest(
 
     const heldDelete = await holdNextDocumentDelete(page, a.project.id, a.second.id);
     try {
-      page.once('dialog', dialog => dialog.accept());
-      await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
+      await deleteSelectedOutlineDocument(page);
       expect(await heldDelete.committed).toBe(200);
 
       const committedDocuments = await readProjectDocuments(a.author.fetch, a.project.id);
@@ -1107,9 +1110,11 @@ preparedAuthorTest(
     const heldImport = await holdNextWorkImport(page, CARRIED);
     try {
       await openLibrary(page);
-      await workTransfer(page).locator('summary').click();
+      await openWorkImport(page);
       await workTransfer(page).locator('input[type="file"]').setInputFiles(file);
+      await confirmWorkImport(page);
       expect(await heldImport.committed).toBe(201);
+      await workTransfer(page).getByRole('button', { name: '閉じる（処理は継続）' }).click();
 
       await page.getByRole('link', { name: '執筆を再開' }).click();
       const editor = manuscriptEditor(page);
@@ -1127,12 +1132,14 @@ preparedAuthorTest(
       await heldImport.remove();
       const heldReimport = await holdNextWorkImport(page, CARRIED);
       try {
-        await workTransfer(page).locator('summary').click();
+        await openWorkImport(page);
         await workTransfer(page).locator('input[type="file"]').setInputFiles(file);
+        await confirmWorkImport(page);
         await heldReimport.committed;
         heldReimport.release();
-        const replayed = workTransfer(page).getByRole('status').filter({ hasText: 'このJSONは既に取り込み済みです。' });
-        for (const notice of CARRIED_NOTICE) await expect(replayed).toContainText(notice);
+        await expect(workTransfer(page).locator(`a[href="/desktop/projects/${heldReimport.projectId}"]`)).toBeVisible();
+        expect(heldReimport.projectId).toBe(heldImport.projectId);
+        for (const count of Object.values(CARRIED)) await expect(workTransfer(page).getByRole('status')).toContainText(String(count));
       } finally {
         heldReimport.release();
         await heldReimport.remove();
@@ -1151,8 +1158,7 @@ preparedAuthorTest('a departure ZIP is imported as a new work with its current m
   const zipResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/open-export`);
   expect(zipResponse.ok()).toBe(true);
   await openLibrary(page);
-  const transfer = workTransfer(page);
-  await transfer.locator('summary').click();
+  const transfer = await openWorkImport(page);
   const input = transfer.locator('input[type="file"]');
   let imports = 0;
   const isImport = (request: Request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/persistence/import';
@@ -1161,28 +1167,32 @@ preparedAuthorTest('a departure ZIP is imported as a new work with its current m
   });
   const importResponse = () => page.waitForResponse(response => isImport(response.request()));
   await input.setInputFiles({ name: 'broken.zip', mimeType: 'application/zip', buffer: Buffer.from('not a ZIP') });
-  await expect(page.getByRole('alert').filter({ hasText: '離脱用ZIPが破損' })).toBeVisible();
+  expect(imports).toBe(0);
+  await confirmWorkImport(page);
+  await expect(transfer.getByRole('alert')).toBeVisible();
   expect(imports).toBe(0);
   const archive = { name: 'work.zip', mimeType: 'application/zip', buffer: await zipResponse.body() };
   const firstResponse = importResponse();
   await input.setInputFiles(archive);
+  expect(imports).toBe(0);
+  await confirmWorkImport(page);
   const first = await firstResponse;
   expect(first.status()).toBe(201);
   const imported = await first.json();
   expect(imported.replayed).toBe(false);
-  await expect(transfer.getByRole('status').filter({ hasText: '新しい作品として離脱用ZIPを取り込みました。' })).toContainText(
-    '現在の原稿だけです',
-  );
+  await expect(transfer.locator(`a[href="/desktop/projects/${imported.project.id}"]`)).toBeVisible();
   expect(imported.project.id).not.toBe(fixture.project.id);
   expect(imports).toBe(1);
   const replayResponse = importResponse();
   await input.setInputFiles(archive);
+  expect(imports).toBe(1);
+  await confirmWorkImport(page);
   const replay = await replayResponse;
   expect(replay.status()).toBe(201);
   expect(await replay.json()).toMatchObject({ replayed: true, project: { id: imported.project.id } });
-  await expect(transfer.getByRole('status').filter({ hasText: 'この離脱用ZIPは既に取り込み済みです。' })).toBeVisible();
+  await expect(transfer.locator(`a[href="/desktop/projects/${imported.project.id}"]`)).toBeVisible();
   expect(imports).toBe(2);
-  await page.locator(`a[href="/desktop/projects/${imported.project.id}"]`).click();
+  await transfer.locator(`a[href="/desktop/projects/${imported.project.id}"]`).click();
   await expect.poll(() => new URL(page.url()).pathname).toContain(`/projects/${imported.project.id}/scenes/`);
   await expect.poll(() => readManuscriptMarkdown(page)).toBe(markdown);
   await expectServerSaved(page);
@@ -1217,18 +1227,71 @@ async function openSceneUnderChapter(page: Page, authorizeAuthor: Parameters<typ
   return { project, chapter, scene, second, author, route, headers, orderKey, dragSecondIntoChapter };
 }
 
+async function openSelectedOutlineActions(page: Page) {
+  await page
+    .locator('.pg-outline-row')
+    .filter({ has: page.locator('[role="treeitem"][aria-selected="true"]') })
+    .getByRole('button', { name: /の構成操作$/u })
+    .click();
+}
+
+async function deleteSelectedOutlineDocument(page: Page) {
+  await openSelectedOutlineActions(page);
+  await page.getByRole('dialog', { name: '文書の名前と位置' }).getByRole('button', { name: persistenceLabels.deleteDocument }).click();
+  await page.getByRole('dialog', { name: persistenceLabels.deleteDocument }).getByRole('button', { name: '削除', exact: true }).click();
+}
+
+async function openRootDocumentCreation(page: Page) {
+  await page.locator('[data-workspace-panel="outline"]').getByRole('button', { name: '＋ 作品の直下に追加' }).click();
+}
+
 async function renameOpenDocument(page: Page, title: string) {
-  await page.getByRole('button', { name: '選択文書の構成を変更', exact: true }).click();
+  await openSelectedOutlineActions(page);
   const dialog = page.getByRole('dialog', { name: '文書の名前と位置' });
   await dialog.getByLabel('文書名').fill(title);
   await dialog.getByRole('button', { name: '変更を適用' }).click();
 }
 
+preparedAuthorTest('outline row creation and deletion act on that row, not the open scene', async ({ page, authorizeAuthor }) => {
+  const { project, chapter, scene, second, author, route } = await openSceneUnderChapter(page, authorizeAuthor);
+  const row = (id: string) => page.locator(`[data-document-id="${id}"] > .pg-outline-row`);
+  const action = (id: string) => row(id).getByRole('button', { name: /の構成操作$/u });
+  const actions = page.getByRole('dialog', { name: '文書の名前と位置' });
+  const title = `追加シーン ${crypto.randomUUID()}`;
+  await action(chapter.id).click();
+  await actions.getByRole('button', { name: '配下に追加' }).click();
+  const creation = page.getByRole('dialog', { name: '文書を追加' });
+  await expect(creation.getByLabel('種類')).toHaveValue('scene');
+  await creation.getByLabel('文書名').fill(title);
+  await creation.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  const response = await author.fetch(route);
+  expect(response.ok()).toBe(true);
+  const { documents } = (await response.json()) as { documents: Array<{ id: string; title: string; parentId: string | null }> };
+  const created = documents.find(document => document.title === title);
+  expect(created?.parentId).toBe(chapter.id);
+  expect(documents.filter(document => document.parentId === chapter.id).map(document => document.id)).toEqual([scene.id, created?.id]);
+
+  await action(second.id).click();
+  await actions.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
+  const confirmation = page.getByRole('dialog', { name: persistenceLabels.deleteDocument });
+  await confirmation.getByRole('button', { name: 'キャンセル' }).click();
+  await expect(action(second.id)).toBeFocused();
+  await expect(row(second.id)).toBeVisible();
+  await action(second.id).click();
+  await actions.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
+  await confirmation.getByRole('button', { name: '削除', exact: true }).click();
+  await expect(row(second.id)).toHaveCount(0);
+  expect((await readProjectDocuments(author.fetch, project.id)).some(document => document.id === second.id)).toBe(false);
+  await expect(row(present(created?.id)).getByRole('treeitem')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+});
+
 preparedAuthorTest(
   'outline actions place a different scene before the open scene without changing selection',
   async ({ page, authorizeAuthor }) => {
     const { project, chapter, scene, second } = await openSceneUnderChapter(page, authorizeAuthor);
-    const trigger = page.getByRole('button', { name: `${second.title}の名前・移動先を変更`, exact: true });
+    const trigger = page.getByRole('button', { name: `${second.title}の構成操作`, exact: true });
     const dialog = page.getByRole('dialog', { name: '文書の名前と位置' });
     await trigger.click();
     await dialog.getByLabel('文書名').fill('取り消す名前');
@@ -1253,7 +1316,7 @@ preparedAuthorTest(
     await expect(page.locator('[role="treeitem"][aria-selected="true"]')).toBeFocused();
     const row = (id: string) => page.locator(`.pg-outline-item[data-document-id="${id}"] > .pg-outline-row`);
     const returnToRoot = async () => {
-      await row(second.id).getByRole('button', { name: '章の先頭の名前・移動先を変更' }).click();
+      await row(second.id).getByRole('button', { name: '章の先頭の構成操作' }).click();
       await dialog.getByLabel('移動先').selectOption('');
       await expect(dialog).toContainText('を「作品の直下」の末尾に移動します。');
       await dialog.getByRole('button', { name: '変更を適用' }).click();
@@ -1346,7 +1409,7 @@ preparedAuthorTest('outline actions are discarded when history changes to a copy
   expect(copy.id).not.toBe(project.id);
   const outline = page.locator('[data-workspace-panel="outline"]');
   const projects = outline.getByLabel('作品', { exact: true });
-  const trigger = outline.getByRole('button', { name: `${second.title}の名前・移動先を変更`, exact: true });
+  const trigger = outline.getByRole('button', { name: `${second.title}の構成操作`, exact: true });
   const dialog = page.getByRole('dialog', { name: '文書の名前と位置' });
   await outline.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
   await expect(projects.locator(`option[value="${copy.id}"]`)).toHaveCount(1);
@@ -1544,8 +1607,7 @@ preparedAuthorTest('deleting the still-selected document safely selects the firs
   await openManuscriptScene(page, a.second);
   const heldDelete = await holdNextDocumentDelete(page, a.project.id, a.second.id);
   try {
-    page.once('dialog', dialog => dialog.accept());
-    await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
+    await deleteSelectedOutlineDocument(page);
     expect(await heldDelete.committed).toBe(200);
     heldDelete.release();
 
@@ -1577,8 +1639,7 @@ preparedAuthorTest(
     await openManuscriptScene(page, fixture.second);
     const heldDelete = await holdNextDocumentDelete(page, fixture.project.id, fixture.second.id);
     try {
-      page.once('dialog', dialog => dialog.accept());
-      await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
+      await deleteSelectedOutlineDocument(page);
       expect(await heldDelete.committed).toBe(200);
 
       await failPersistenceDraftWrites(page);
@@ -1622,8 +1683,7 @@ preparedAuthorTest(
     await openManuscriptScene(page, fixture.second);
     const heldDelete = await holdNextDocumentDelete(page, fixture.project.id, fixture.second.id);
     try {
-      page.once('dialog', dialog => dialog.accept());
-      await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
+      await deleteSelectedOutlineDocument(page);
       expect(await heldDelete.committed).toBe(200);
 
       const editor = manuscriptEditor(page);
@@ -1681,8 +1741,7 @@ preparedAuthorTest(
       } else await route.continue();
     };
     try {
-      page.once('dialog', dialog => dialog.accept());
-      await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
+      await deleteSelectedOutlineDocument(page);
       expect(await heldDelete.committed).toBe(200);
       await page.route(isOutlineRoute, failOutlineRefresh);
       heldDelete.release();
@@ -1722,8 +1781,7 @@ preparedAuthorTest(
     await openManuscriptScene(page, fixture.second);
     const heldDelete = await holdNextDocumentDelete(page, fixture.project.id, fixture.second.id);
     try {
-      page.once('dialog', dialog => dialog.accept());
-      await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
+      await deleteSelectedOutlineDocument(page);
       expect(await heldDelete.committed).toBe(200);
       heldDelete.abort();
 
@@ -2265,11 +2323,6 @@ async function setPersistenceDraftWritesFailing(page: Page, fail: boolean): Prom
 }
 
 const CARRIED = { unresolvedAnchors: 3, omittedRecords: 2 };
-const CARRIED_NOTICE = [
-  '旧Revisionの根拠 3 件は記録を保持し、現在の文書には自動リンクしていません。',
-  '元データで機密設定など 2 項目は除外済みです。',
-];
-
 /** Holds the committed import response; `carried` replaces the counts of what the import could not carry over. */
 async function holdNextWorkImport(
   page: Page,
@@ -2900,14 +2953,13 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   });
 
   const author = await authorizeAuthor('desktop');
-  const outline = page.locator('[data-workspace-panel="outline"]');
   await createWorkFromLibrary(page, projectTitle);
   const libraryAlert = page.getByRole('alert');
   await expect(libraryAlert).toHaveText('synthetic gateway timeout');
   await expect(page.getByRole('alert')).toHaveCount(1);
   expect(projectReadMissed).toBe(true);
   await expect(page.getByLabel('作品名', { exact: true })).toHaveValue(projectTitle);
-  await page.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect(page.getByRole('heading', { name: projectTitle, exact: true })).toBeVisible();
 
   const projectsResponse = await author.fetch('/api/v1/persistence/projects?limit=100');
@@ -2933,13 +2985,14 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   expect(projectId).not.toBe(projectBodies[0]?.id);
 
   const editorAlert = page.getByRole('main', { name: '原稿編集' }).getByRole('alert');
-  const createDocument = outline.locator('.pg-library-create-document');
-  await createDocument.locator('summary').click();
+  const createDocument = page.getByRole('dialog', { name: '文書を追加' });
+  await openRootDocumentCreation(page);
   await createDocument.getByLabel('文書名').fill(documentTitle);
   await createDocument.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect(editorAlert).toHaveText('synthetic gateway timeout');
   await expect(editorAlert).toHaveCount(1);
   expect(documentReadMissed).toBe(true);
+  await openRootDocumentCreation(page);
   await expect(createDocument.getByLabel('文書名')).toHaveValue(documentTitle);
   await createDocument.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect(page.getByRole('heading', { name: documentTitle, exact: true })).toBeVisible();
@@ -2951,6 +3004,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   expect(documentBodies).toHaveLength(2);
   expect(documentBodies[1]).toEqual(documentBodies[0]);
 
+  await openRootDocumentCreation(page);
   await createDocument.getByLabel('文書名').fill(documentTitle);
   await createDocument.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect
@@ -3010,11 +3064,13 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
     }
     await route.fallback();
   });
+  await openRootDocumentCreation(page);
   await createDocument.getByLabel('文書名').fill(collisionTitle);
   await createDocument.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect(editorAlert).toContainText('同じ文書IDに別の文書が存在');
   expect(collisionReadCount).toBe(1);
   expect(collidingAttempt?.documentId).toBeTruthy();
+  await openRootDocumentCreation(page);
   await createDocument.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect.poll(() => documentBodies.length).toBe(4);
   expect(documentBodies[3]?.documentId).not.toBe(collidingAttempt?.documentId);
@@ -3051,22 +3107,22 @@ preparedAuthorTest(
       },
     );
     await authorizeAuthor('desktop', page, { path: '/desktop/' });
-    const firstProject = page.getByRole('button', { name: '最初の作品を作成' });
+    const firstProject = page.getByRole('button', { name: '新しい作品' });
     await firstProject.click();
     const projectName = page.getByLabel('作品名', { exact: true });
     await expect(projectName).toBeFocused();
-    await page.locator('.pg-library-create > summary').click();
+    await page.getByRole('dialog').getByRole('button', { name: '閉じる', exact: true }).click();
     await expect(firstProject).toBeVisible();
     await firstProject.click();
     await expect(projectName).toBeFocused();
     await projectName.fill(`Empty state desktop ${crypto.randomUUID()}`);
-    await page.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
     await expect(page.getByText('編集を始める文書を作成してください。', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '最初の文書を作成' }).click();
     const documentName = page.getByLabel('文書名', { exact: true });
     await expect(documentName).toBeFocused();
     await documentName.fill('最初のシーン');
-    await page.locator('.pg-library-create-document').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
+    await page.getByRole('dialog', { name: '文書を追加' }).getByRole('button', { name: persistenceLabels.create, exact: true }).click();
     const editor = manuscriptEditor(page);
     await expect(editor).toBeVisible();
     await editor.click();
@@ -3095,10 +3151,9 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await authorizeAuthor('desktop', page, { path: '/desktop/?acceptance=database' });
   await createWorkFromLibrary(page, projectTitle);
 
-  const outline = page.locator('[data-workspace-panel="outline"]');
   await expect(page.getByRole('heading', { name: projectTitle })).toBeVisible();
-  const createDocument = outline.locator('.pg-library-create-document');
-  await createDocument.locator('summary').click();
+  const createDocument = page.getByRole('dialog', { name: '文書を追加' });
+  await openRootDocumentCreation(page);
   await createDocument.getByLabel('文書名').fill(documentTitle);
   await createDocument.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
 
@@ -3386,7 +3441,7 @@ preparedAuthorTest('desktop move destinations exclude descendants and identify s
   await authorizeAuthor('desktop', page, { path: `/desktop/projects/${project.id}/scenes/${volume.id}` });
   await expect(manuscriptEditor(page)).toContainText(volume.markdown);
   const scope = page.locator('[data-workspace-panel="outline"]');
-  const actions = scope.getByRole('button', { name: '選択文書の構成を変更', exact: true });
+  const actions = scope.locator(`[data-document-id="${volume.id}"] > .pg-outline-row`).getByRole('button', { name: /の構成操作$/u });
   await actions.click();
   const dialog = page.getByRole('dialog', { name: '文書の名前と位置' });
   const targets = dialog.getByRole('combobox', { name: '移動先', exact: true });
@@ -3505,8 +3560,8 @@ preparedAuthorTest(
     const outline = page.locator('[data-workspace-panel="outline"]');
     await expect(outline.locator('.pg-outline-item')).toHaveCount(501);
     await expect(outline.locator(`[data-document-id="${last.id}"] .pg-outline-document`)).toHaveAttribute('aria-current', 'page');
-    const create = outline.locator('.pg-library-create-document');
-    await create.locator('summary').click();
+    const create = page.getByRole('dialog', { name: '文書を追加' });
+    await openRootDocumentCreation(page);
     await create.getByLabel('文書名').fill('Large scene 502');
     await create.getByLabel('種類').selectOption('scene');
     await create.getByRole('button', { name: persistenceLabels.create, exact: true }).click();

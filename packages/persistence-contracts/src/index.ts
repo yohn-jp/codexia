@@ -511,8 +511,6 @@ export const HIERARCHY_CREATE_SOURCE = 'native-hierarchy-create';
 export const NOTE_CHANGESET_SOURCE = 'native-note-change';
 export const CORE_DOCUMENT_PATHS = 'core.document-paths';
 export const PUBLISHING_CHANGESET_SOURCE = 'publishing.native';
-/** Proposals made from external Drive content. Only the Owner reads or decides them. */
-export const DRIVE_SYNC_CHANGESET_SOURCE = 'drive-sync';
 export const STORY_CHANGESET_SOURCE = 'native-story-change';
 export const STORY_ARTIFACTS = 'core.artifacts';
 /** A ChangeSet registered by an optional module other than Story. */

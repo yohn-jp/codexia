@@ -170,6 +170,12 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   await expect(page.locator('.native-changeset-card')).toContainText('"expectedVersion": null');
   const review = page.getByRole('region', { name: persistenceLabels.changeProposals });
   const confirmed = review.getByRole('status', { name: '提案の操作結果' });
+  await expect(
+    review
+      .getByRole('region', { name: '未確認', exact: true })
+      .locator('.native-changeset-select[data-status=proposed]')
+      .filter({ hasText: proposal.changeSetId }),
+  ).toHaveCount(1);
   await expect(confirmed).toBeEmpty();
   const priorRegion = await confirmed.evaluateHandle(node => node);
   await page.getByRole('button', { name: persistenceLabels.approve }).click();
@@ -180,6 +186,12 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   expect(approved.ok()).toBe(true);
   const { changeSet: approvedChangeSet } = (await approved.json()) as { changeSet: { status: string; version: number } };
   expect(approvedChangeSet.status).toBe('approved');
+  await expect(
+    review
+      .getByRole('region', { name: '承認済み・適用待ち', exact: true })
+      .locator('.native-changeset-select[data-status=approved]')
+      .filter({ hasText: proposal.changeSetId }),
+  ).toHaveCount(1);
   expect(Number.isInteger(approvedChangeSet.version)).toBe(true);
   const beforeApply = await author.fetch(`/api/v1/persistence/projects/${project.id}/nodes?limit=100`);
   expect(beforeApply.status()).toBe(200);
@@ -203,6 +215,7 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   await review.getByRole('button', { name: '最新状態を再確認' }).click();
   await page.getByRole('button', { name: persistenceLabels.applyApproved }).click();
   await expect(page.getByRole('region', { name: persistenceLabels.applyReceipt })).toBeVisible();
+  await review.getByText('操作の記録・技術詳細', { exact: true }).click();
   const audit = review.getByRole('region', { name: '変更操作の記録' });
   await expect(audit).toContainText('作者');
   await expect(page.locator('.native-changeset-card').getByText('適用済み', { exact: true })).toHaveCount(1);
@@ -471,6 +484,7 @@ test('author review reads native ChangeSets from the unified feed and keeps one 
     if (/\/changesets$/u.test(path)) nativeListReads += 1;
   });
   await openReview(page);
+  await page.getByText(/^過去の提案記録/u).click();
   const coreCard = page.locator('.proposal-card').filter({ hasText: coreProposalId });
   await expect(coreCard).toHaveCount(1);
   await expect(coreCard).toContainText('Core feed proposal');
@@ -499,7 +513,11 @@ test('author review shows durable Core status once when IndexedDB journal is una
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openReview(page);
-  const feed = page.getByRole('region', { name: 'Core提案の承認と適用状況' });
+  await page.getByText(/^過去の提案記録/u).click();
+  const feed = page
+    .locator('details')
+    .filter({ has: page.locator('summary').filter({ hasText: /^過去の提案記録/u }) })
+    .first();
   await expect(feed).toContainText('Server-only Core review');
   await expect(feed).toContainText(coreProposalId);
   await expect(page.getByRole('heading', { name: '一括適用の提案はありません。' })).toBeVisible();
@@ -629,6 +647,7 @@ test('desktop author review presents exact native merge effects and refreshes ca
   expect(((await appliedTarget.json()) as { node: { attributes: Record<string, unknown> } }).node.attributes.createdFor).toBe(
     'native-merge-review',
   );
+  await receipt.getByText('receiptの詳細', { exact: true }).click();
   await expect(receipt).toContainText(merge.changeSet.id);
   const detail = await author.fetch(`/api/v1/persistence/projects/${project.id}/changesets/${merge.changeSet.id}`);
   const final = (await detail.json()) as { receipt: { results: Array<{ auditId: string }> } };

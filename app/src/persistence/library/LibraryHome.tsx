@@ -1,12 +1,15 @@
 import type { Project } from '@codexia/persistence-contracts';
-import { useCallback, useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { applicationPath, driveSyncPath } from '../../application/navigation';
-import { useCanCreateWork, useWorkAccess } from '../../session-access';
+import { useCanCreateWork, useSessionPrincipal, useWorkAccess, workAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
+import { buttonStyle } from '../../ui/button.css';
 import { DesktopLink } from '../../ui/DesktopLink';
+import { formatDateTime } from '../../ui/date-time';
 import * as page from '../../ui/desktop-page.css';
 import { Select, TextInput } from '../../ui/Field';
 import { fieldStyle } from '../../ui/field.css';
+import { Modal } from '../../ui/Modal';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
 import { persistenceLabels } from '../labels';
 import { useWorkspaceJournal } from '../use-workspace-journal';
@@ -17,6 +20,7 @@ import * as styles from './library.css';
 import { ResumeCard } from './ResumeCard';
 
 type Order = 'updated' | 'title';
+type Operation = { kind: 'create' } | { kind: 'import' } | { kind: 'export'; project: Project };
 
 const searchable = (text: string) => text.normalize('NFKC').toLocaleLowerCase('ja');
 
@@ -47,17 +51,18 @@ export function LibraryHome({
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [order, setOrder] = useState<Order>('updated');
-  const [exportId, setExportId] = useState('');
-  const creationDetails = useRef<HTMLDetailsElement>(null);
-  const creationInput = useRef<HTMLInputElement>(null);
-  const transferDetails = useRef<HTMLDetailsElement | null>(null);
-  const importInput = useRef<HTMLInputElement>(null);
+  const [operation, setOperation] = useState<Operation | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [importedProject, setImportedProject] = useState<Project | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const noProject = useRef('');
+  const principal = useSessionPrincipal();
   const canCreateWork = useCanCreateWork();
   const { journal, journalError } = useWorkspaceJournal(coordinator);
   const library = useProjectLibrary(coordinator, { projectId: '', sessionBlocked }, { onSuggested: nothing });
   const { projects } = library;
-  const target = projects.find(project => project.id === exportId) ?? projects[0] ?? null;
+  const target = operation?.kind === 'export' ? (projects.find(project => project.id === operation.project.id) ?? null) : null;
   const { canPublish } = useWorkAccess(target?.id ?? '');
   const protectTransition = async (isCurrent?: () => boolean, intent?: number) =>
     (await coordinator.protectTransition({ intent, isCurrent })).allowed;
@@ -80,34 +85,82 @@ export function LibraryHome({
   );
   // An import stays on this screen, so that what it could not carry over is read before the work is opened.
   const transfer = useWorkTransfer(target, { setPageError: setError, upsertProject: library.upsert });
-  // Kept stable: a replaced ref callback is detached first, which the transfer reads as the disclosure being removed.
-  const { attachDisclosure } = transfer;
-  const attachTransfer = useCallback(
-    (element: HTMLDetailsElement | null) => {
-      transferDetails.current = element;
-      attachDisclosure(element);
-    },
-    [attachDisclosure],
-  );
   const shown = arrange(projects, query, order);
-  const openCreation = () => {
-    if (creationDetails.current) creationDetails.current.open = true;
-    creationInput.current?.focus();
+  const busy = creation.busy || transfer.busy;
+  const openOperation = (next: Operation) => {
+    if (sessionBlocked || busy) return;
+    setError('');
+    setFile(null);
+    setImportedProject(null);
+    transfer.clearStatus();
+    setOperation(next);
   };
-  const openImport = () => {
-    if (transferDetails.current) transferDetails.current.open = true;
-    importInput.current?.focus();
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (sessionBlocked) element?.close();
+    else if (operation && element && !element.open) element.showModal();
+  }, [operation, sessionBlocked]);
+  const closeOperation = () => {
+    if (operation?.kind === 'export') transfer.abortExport();
+    setOperation(null);
   };
+  const importSelected = async () => {
+    if (!file || !canCreateWork || sessionBlocked || busy) return;
+    const imported = await transfer.importPortableWork(file);
+    if (imported) {
+      setImportedProject(imported);
+      setFile(null);
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  };
+  const importResult = (
+    <>
+      {Boolean(transfer.status) && <p role="status">{transfer.status}</p>}
+      {importedProject !== null && (
+        <DesktopLink href={applicationPath('desktop', { projectId: importedProject.id })} onNavigate={navigate}>
+          「{importedProject.title}」を開く
+        </DesktopLink>
+      )}
+    </>
+  );
 
   return (
     <>
       <h1 className={page.title}>マイライブラリ</h1>
-      {Boolean(error || library.error || journalError) && <p role="alert">{error || library.error || journalError}</p>}
+      {Boolean((!operation && error) || library.error || journalError) && (
+        <p role="alert">{(!operation && error) || library.error || journalError}</p>
+      )}
+      {!operation && importResult}
+      {!operation && busy && <p role="status">作品データを処理中です。</p>}
       <ResumeCard authorScope={coordinator.authorScope} journal={journal} navigate={navigate} />
       <section className={styles.section} aria-labelledby={`${id}-works`}>
-        <h2 className={styles.heading} id={`${id}-works`}>
-          作品
-        </h2>
+        <div className={styles.sectionHeading}>
+          <h2 className={styles.heading} id={`${id}-works`}>
+            作品
+          </h2>
+          {canCreateWork && (
+            <div className={styles.actions}>
+              <Button
+                type="button"
+                tone="primary"
+                size="control"
+                disabled={sessionBlocked || busy}
+                onClick={() => openOperation({ kind: 'create' })}
+              >
+                新しい作品
+              </Button>
+              <Button
+                type="button"
+                tone="outline"
+                size="control"
+                disabled={sessionBlocked || busy}
+                onClick={() => openOperation({ kind: 'import' })}
+              >
+                取り込む
+              </Button>
+            </div>
+          )}
+        </div>
         {projects.length > 0 && (
           <div className={styles.actions}>
             <label className={styles.field}>
@@ -135,16 +188,6 @@ export function LibraryHome({
                 ? '作品、原稿の版、知識、根拠は保存先へ保存されます。'
                 : '作品への参加が必要な場合は、所有者に確認してください。'}
             </p>
-            {Boolean(canCreateWork) && (
-              <div className={styles.actions}>
-                <Button type="button" tone="outline" size="control" onClick={openCreation}>
-                  最初の作品を作成
-                </Button>
-                <Button type="button" tone="outline" size="control" onClick={openImport}>
-                  既存作品を取り込む
-                </Button>
-              </div>
-            )}
           </div>
         )}
         {projects.length > 0 && shown.length === 0 && <p role="status">一致する作品はありません。</p>}
@@ -155,19 +198,42 @@ export function LibraryHome({
                 <span className={styles.cardTitle} id={`${id}-title-${project.id}`}>
                   {project.title}
                 </span>
-                <span className={styles.hint}>更新: {new Date(project.updatedAt).toLocaleDateString('ja-JP')}</span>
+                <span className={styles.hint}>更新: {formatDateTime(project.updatedAt)}</span>
               </DesktopLink>
-              {drive.owner ? (
-                // The work title describes the link instead of naming it: the card stays the one link named by the title.
-                <DesktopLink
-                  className={styles.hint}
-                  href={driveSyncPath(project.id)}
-                  onNavigate={navigate}
-                  aria-describedby={`${id}-title-${project.id}`}
-                >
-                  Drive同期{drive.summaries.get(project.id) ?? ''}
-                </DesktopLink>
-              ) : null}
+              {Boolean(drive.owner || workAccess(principal, project.id).canPublish) && (
+                <div className={styles.cardActions}>
+                  {Boolean(drive.owner) && <span className={styles.hint}>Drive同期{drive.summaries.get(project.id) ?? ''}</span>}
+                  <details className={styles.cardMenu}>
+                    <summary className={buttonStyle({ tone: 'chrome', size: 'control' })} aria-label={`${project.title}の操作`}>
+                      …
+                    </summary>
+                    <div className={styles.menuItems}>
+                      {Boolean(workAccess(principal, project.id).canPublish) && (
+                        <Button
+                          type="button"
+                          tone="ghost"
+                          size="control"
+                          disabled={sessionBlocked || busy}
+                          onClick={event => {
+                            // Close the disclosure before the native dialog takes focus.
+                            const trigger = event.currentTarget.closest('details');
+                            trigger?.querySelector('summary')?.focus();
+                            if (trigger) trigger.open = false;
+                            openOperation({ kind: 'export', project });
+                          }}
+                        >
+                          持ち出し
+                        </Button>
+                      )}
+                      {Boolean(drive.owner) && (
+                        <DesktopLink className={styles.menuLink} href={driveSyncPath(project.id)} onNavigate={navigate}>
+                          Google Drive同期の設定
+                        </DesktopLink>
+                      )}
+                    </div>
+                  </details>
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -184,103 +250,134 @@ export function LibraryHome({
           )}
         </div>
       </section>
-      <section className={styles.section} aria-label="作品の管理">
-        {Boolean(canCreateWork) && (
-          <details className="pg-library-create" ref={creationDetails}>
-            <summary>作品を作成</summary>
-            <form className={styles.actions} data-ux-control="LIB-01.B" onSubmit={event => void creation.createProject(event)}>
-              <label className={styles.field}>
-                作品名
-                <TextInput
-                  ref={creationInput}
-                  value={creation.projectTitle}
-                  onChange={event => creation.setProjectTitle(event.target.value)}
-                  maxCodePoints={256}
-                  required
-                  placeholder="作品名"
-                />
-              </label>
-              <Button tone="outline" size="control" type="submit" disabled={creation.busy || !creation.projectTitle.trim()}>
-                {persistenceLabels.create}
+      {operation !== null && (
+        <Modal
+          ref={dialog}
+          size="form"
+          title={
+            operation.kind === 'create'
+              ? '新しい作品'
+              : operation.kind === 'import'
+                ? '作品を取り込む'
+                : `「${operation.project.title}」を持ち出す`
+          }
+          onClose={closeOperation}
+          footer={
+            <>
+              <Button type="button" tone="outline" size="control" onClick={() => dialog.current?.close()}>
+                {busy && operation.kind !== 'export' ? '閉じる（処理は継続）' : '閉じる'}
               </Button>
-            </form>
-          </details>
-        )}
-        <details
-          ref={attachTransfer}
-          onToggle={event => {
-            if (!event.currentTarget.open) transfer.abortExport();
-          }}
+              {operation.kind === 'create' && (
+                <Button
+                  type="submit"
+                  tone="primary"
+                  size="control"
+                  form={`${id}-create`}
+                  disabled={sessionBlocked || !canCreateWork || busy || !creation.projectTitle.trim()}
+                >
+                  {persistenceLabels.create}
+                </Button>
+              )}
+              {operation.kind === 'import' && (
+                <Button
+                  type="button"
+                  tone="primary"
+                  size="control"
+                  disabled={sessionBlocked || !canCreateWork || busy || !file}
+                  onClick={() => void importSelected()}
+                >
+                  取り込みを確定
+                </Button>
+              )}
+            </>
+          }
         >
-          <summary>作品のエクスポート・インポート</summary>
           <div className={styles.section}>
-            <p className={styles.hint}>
-              交換用の作品 JSON には、現在の Markdown 本文、構成、知識、根拠、作者データを収録します。離脱用 ZIP には保存済みの Revision
-              履歴も含まれます。離脱用 ZIP の取り込みは作品名・目次・現在の原稿だけを新しい作品にします（完全な復元ではありません）。
-            </p>
-            {target !== null && (
-              <label className={styles.field}>
-                持ち出す作品
-                <Select data-ux-control="LIB-01.A" value={target.id} onChange={event => setExportId(event.target.value)}>
-                  {projects.map(project => (
-                    <option key={project.id} value={project.id}>
-                      {project.title}
-                    </option>
-                  ))}
-                </Select>
-              </label>
+            {Boolean(error) && <p role="alert">{error}</p>}
+            {operation.kind === 'create' && (
+              <form
+                id={`${id}-create`}
+                className="pg-library-create"
+                data-ux-control="LIB-01.B"
+                onSubmit={event => void creation.createProject(event)}
+              >
+                <label className={styles.field}>
+                  作品名
+                  <TextInput
+                    value={creation.projectTitle}
+                    onChange={event => creation.setProjectTitle(event.target.value)}
+                    maxCodePoints={256}
+                    required
+                    disabled={busy || sessionBlocked || !canCreateWork}
+                  />
+                </label>
+              </form>
             )}
-            {target !== null && !canPublish && <p className={styles.hint}>この作品を持ち出す権限がありません。</p>}
-            <div className={styles.actions}>
-              {target !== null && Boolean(canPublish) && (
-                <>
+            {operation.kind === 'import' && (
+              <>
+                <p className={styles.hint}>
+                  作品JSONは現在の原稿、構成、知識、根拠などを取り込みます。離脱用ZIPは作品名・目次・現在の原稿だけを取り込みます。いずれも新しい作品に追加し、既存作品は上書きしません。
+                </p>
+                <label className={styles.field}>
+                  作品JSON・離脱用ZIP
+                  <input
+                    ref={fileInput}
+                    className={fieldStyle({ control: 'file' })}
+                    data-ux-control="LIB-01.C"
+                    type="file"
+                    accept=".json,application/json,.zip,application/zip"
+                    disabled={sessionBlocked || !canCreateWork || busy}
+                    onChange={event => {
+                      setError('');
+                      transfer.clearStatus();
+                      setImportedProject(null);
+                      setFile(event.currentTarget.files?.[0] ?? null);
+                    }}
+                  />
+                </label>
+                {file !== null && <p className={styles.hint}>選択したファイル: {file.name}</p>}
+              </>
+            )}
+            {operation.kind === 'export' && (
+              <>
+                {!target || !canPublish ? <p role="alert">この作品を持ち出せません。作品と権限を確認してください。</p> : null}
+                <p className={styles.hint}>
+                  作品JSONは現在の原稿、構成、知識、根拠などを収録します。離脱用ZIPには保存済みのRevision履歴も含まれます。ブラウザー内の未保存下書きは含まれません。
+                </p>
+                <div className={styles.actions}>
                   <Button
+                    type="button"
                     tone="outline"
                     size="control"
+                    data-ux-control="LIB-01.D"
+                    disabled={sessionBlocked || !target || !canPublish || busy}
+                    onClick={() => void transfer.exportCurrentWork()}
+                  >
+                    作品JSONをダウンロード
+                  </Button>
+                  <Button
                     type="button"
+                    tone="outline"
+                    size="control"
                     data-ux-control="LIB-01.E"
-                    disabled={transfer.busy}
+                    disabled={sessionBlocked || !target || !canPublish || busy}
                     onClick={() => void transfer.exportOpenWork()}
                   >
                     離脱用 ZIP をダウンロード
                   </Button>
-                  <Button
-                    tone="outline"
-                    size="control"
-                    type="button"
-                    data-ux-control="LIB-01.D"
-                    disabled={transfer.busy}
-                    onClick={() => void transfer.exportCurrentWork()}
-                  >
-                    選択中の作品をJSONでエクスポート
-                  </Button>
-                </>
-              )}
-              {Boolean(transfer.exportAbortable) && (
-                <Button tone="outline" size="control" type="button" onClick={transfer.abortExport}>
-                  ZIP の受信を中止
-                </Button>
-              )}
-            </div>
-            {Boolean(canCreateWork) && (
-              <label className={styles.field}>
-                作品JSON・離脱用ZIPをインポート（既存作品は上書きしません）
-                <input
-                  ref={importInput}
-                  className={fieldStyle({ control: 'file' })}
-                  data-ux-control="LIB-01.C"
-                  type="file"
-                  accept=".json,application/json,.zip,application/zip"
-                  disabled={transfer.busy}
-                  onChange={event => void transfer.importPortableWork(event)}
-                />
-              </label>
+                  {Boolean(transfer.exportAbortable) && (
+                    <Button type="button" tone="outline" size="control" onClick={transfer.abortExport}>
+                      ZIP の受信を中止
+                    </Button>
+                  )}
+                </div>
+              </>
             )}
-            {Boolean(transfer.busy) && <p role="status">作品データを処理中です。</p>}
-            {Boolean(transfer.status) && <p role="status">{transfer.status}</p>}
+            {Boolean(busy) && <p role="status">作品データを処理中です。</p>}
+            {importResult}
           </div>
-        </details>
-      </section>
+        </Modal>
+      )}
     </>
   );
 }

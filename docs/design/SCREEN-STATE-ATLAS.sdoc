@@ -192,6 +192,8 @@ TITLE: REV-01 — 提案・ChangeSet一覧
 [TEXT]
 MID: 6979e5e88c7c91a37f0e7db7163404d8
 STATEMENT: >>>
+Desktopの一覧は取得済みChangeSetを未確認・承認済みで適用待ち・履歴に分け、判断対象から選ぶ。旧方式の提案記録と変更監査ログは閲覧用の展開領域で確認でき、現在の提案がない場合も入口を保つ。
+
 [ANCHOR: ATLAS-DIAGRAM-screen-12]
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/screen-12.mmd) · [設計図ポータル](https://yohn-jp.github.io/codexia/architecture/?diagram=screen-12)
@@ -207,6 +209,8 @@ TITLE: REV-02 — 提案の比較・作者承認/適用
 [TEXT]
 MID: 6b68e64a4781fd2503346feb253356ea
 STATEMENT: >>>
+Desktopの詳細は対象・提案理由・変更差分を中心に表示する。ChangeSet全体に対する承認・却下・適用の操作は差分上部の固定領域に置き、版・権限・結果照合の条件は既存の状態機械に従う。操作の記録・技術情報・receiptの内容は展開して確認し、未確認の結果を成功として扱わない。
+
 [ANCHOR: ATLAS-DIAGRAM-screen-13]
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/screen-13.mmd) · [設計図ポータル](https://yohn-jp.github.io/codexia/architecture/?diagram=screen-13)
@@ -379,7 +383,7 @@ MID: f0a8e2520f630d167f2269d9b0e6595b
 STATEMENT: >>>
 CON-30〜34 の操作はオペレーターが有効化した API と executor を使う。
 実 S3 保管と独立復旧の受入は、配備環境ごとの証拠で判定する。[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理の受入契約]
-トップではRestic復旧パスワードのVM外保管について利用者が確認した事実を「確認済み/未確認」で示し、最新復元試験結果と並べる。保管申告を復元成功に昇格させない。SFTPでは接続先と保存済み host-key fingerprint を示す。Codexia が発行した鍵は公開鍵と fingerprint を示す。鍵更新は「設定を変更」から同じ手順で行い、秘密鍵は再表示しない。
+トップには保全状態、最後に確認した遠隔保全、独立復元の確認状態、定期実行予定と状況別の次の操作を示す。手動実行および保存先の無効化は対象・影響を確認する共通モーダルから既存の承認・再認証手順へ進む。Restic復旧パスワードのVM外保管申告を独立復元の確認状態と並べる。技術詳細を展開するとSFTP接続先、保存済み host-key fingerprint、Codexia が発行した鍵の公開鍵と fingerprint、操作IDを確認できる。保管申告を復元成功に昇格させない。鍵更新は「設定を変更」から同じ手順で行い、秘密鍵は再表示しない。
 
 [ANCHOR: ATLAS-DIAGRAM-screen-23]
 

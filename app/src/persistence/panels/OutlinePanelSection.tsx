@@ -6,14 +6,14 @@ import type { RecentActivityResumeState } from '../../resume/useRecentActivityRe
 import { useWorkAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
+import { Modal, useShownModal } from '../../ui/Modal';
 import { visuallyHidden } from '../../ui/visually-hidden.css';
 import { DocumentOutlineTree, type OutlineTreeDocument } from '../DocumentOutlineTree';
 import { persistenceLabels } from '../labels';
 import { OutlineActions } from '../OutlineActions';
-import { documentKindLabel, type OutlineDocument, outlineAncestors } from '../outline-projection';
+import { documentKindLabel, documentPlaceNames, type OutlineDocument, outlineAncestors } from '../outline-projection';
 import * as libraryStyle from '../PersistenceLibrary.css';
 import * as noticeStyle from '../PersistenceNotice.css';
-import type { ActiveStructure } from '../useAuthoringProjection';
 import type { DocumentStructureUpdate } from '../useDocumentStructure';
 import type { ContinuePosition } from '../useManuscriptNavigation';
 import type { Outline } from '../useOutline';
@@ -48,7 +48,6 @@ export function OutlinePanelSection({
   outlineTreeItems,
   outlineFocusId,
   resume,
-  active,
   canCreateDocument,
   creation,
   handle,
@@ -73,7 +72,6 @@ export function OutlinePanelSection({
   outlineTreeItems: OutlineTreeDocument[];
   outlineFocusId: string | null;
   resume: RecentActivityResumeState;
-  active: ActiveStructure | null;
   canCreateDocument: boolean;
   creation: Pick<
     WorkCreation,
@@ -94,29 +92,45 @@ export function OutlinePanelSection({
   const noResults = searching && !loading && !outlineError && outline.readyProject === projectId && outlineTreeItems.length === 0;
   const { createDocument, documentTitle, setDocumentTitle, documentKind, setDocumentKind, newDocumentParent, setNewDocumentParent } =
     creation;
-  const [action, setAction] = useState<{ projectId: string; documentId: string } | null>(null);
-  const openActions = (id: string) => setAction({ projectId, documentId: id });
+  const [action, setAction] = useState<{ projectId: string; documentId: string; kind: 'edit' | 'create' | 'delete' } | null>(null);
+  const openActions = (id: string) => setAction({ projectId, documentId: id, kind: 'edit' });
   const target = action?.projectId === projectId && documents.find(item => item.id === action.documentId && item.projectId === projectId);
+  const rootCreation = action?.projectId === projectId && action.kind === 'create' && action.documentId === '';
+  const parentId = target ? (target.kind === 'volume' || target.kind === 'chapter' ? target.id : (target.parentId ?? '')) : '';
+  const parent = documents.find(item => item.id === parentId && item.projectId === projectId);
+  const previousCreation = useRef<{ projectId: string; documentId: string } | null>(null);
+  const openCreation = (id: string) => {
+    const source = documents.find(item => item.id === id && item.projectId === projectId);
+    if (id && !source) return;
+    const destination = source && (source.kind === 'volume' || source.kind === 'chapter' ? source.id : source.parentId);
+    const previous = previousCreation.current;
+    if (previous?.projectId !== projectId || previous.documentId !== id) {
+      setDocumentTitle('');
+      setDocumentKind(source?.kind === 'volume' ? 'chapter' : source?.kind === 'note' ? 'note' : 'scene');
+    }
+    setNewDocumentParent(destination ?? '');
+    previousCreation.current = { projectId, documentId: id };
+    setAction({ projectId, documentId: id, kind: 'create' });
+  };
   const root = useRef<HTMLElement>(null);
   const { canWrite } = useWorkAccess(projectId);
   const searchInput = useRef<HTMLInputElement>(null);
-  const creationDetails = useRef<HTMLDetailsElement>(null);
-  const creationInput = useRef<HTMLInputElement>(null);
+  const creationButton = useRef<HTMLButtonElement>(null);
   const projectRef = useRef(projectId);
   useLayoutEffect(() => {
     projectRef.current = projectId;
     // Imported copies may retain document IDs. A vanished target or a changed work ends this intent.
-    if (action && !target) setAction(null);
-  }, [action, projectId, target]);
+    if (action && (!canWrite || (!target && !rootCreation))) setAction(null);
+  }, [action, canWrite, projectId, rootCreation, target]);
   const focusEntry = useCallback(
     () => root.current?.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]') ?? searchInput.current ?? undefined,
     [],
   );
-  async function editStructureRetainingFocus(update: DocumentStructureUpdate, id: string): Promise<void> {
+  async function editStructureRetainingFocus(update: DocumentStructureUpdate, id: string, remove = false): Promise<void> {
     const panel = root.current;
     const focused = document.activeElement;
     const ownedFocus = focused instanceof HTMLElement && Boolean(panel?.contains(focused));
-    await editStructure(update, false, id);
+    await editStructure(update, remove, id);
     // The native dialog restores its opener on close. A moved/filtered row may then be unmounted.
     if (!ownedFocus) return;
     requestAnimationFrame(() => {
@@ -124,21 +138,31 @@ export function OutlinePanelSection({
         focusEntry()?.focus();
     });
   }
-  useImperativeHandle(
-    handle,
-    () => ({
-      focusEntry,
-      openCreation: () => {
-        if (!creationDetails.current) return undefined;
-        creationDetails.current.open = true;
-        return creationInput.current ?? undefined;
-      },
-    }),
-    [focusEntry],
-  );
+  useImperativeHandle(handle, () => ({
+    focusEntry,
+    openCreation: () => {
+      if (!canWrite || !canCreateDocument) return undefined;
+      creationButton.current?.focus();
+      openCreation('');
+      return creationButton.current ?? undefined;
+    },
+  }));
   return (
     <section className={libraryStyle.panel} ref={root}>
       <h2 className={libraryStyle.heading}>目次</h2>
+      {Boolean(canWrite) && (
+        <Button
+          ref={creationButton}
+          type="button"
+          tone="outline"
+          size="control"
+          aria-haspopup="dialog"
+          disabled={!canCreateDocument}
+          onClick={() => openCreation('')}
+        >
+          ＋ 作品の直下に追加
+        </Button>
+      )}
       <details className="pg-library-continue">
         <summary className={libraryStyle.summary}>続きを開く</summary>
         <section className={libraryStyle.continuePanel} aria-label="続きから">
@@ -298,98 +322,156 @@ export function OutlinePanelSection({
         }}
         kindLabel={documentKindLabel}
       />
-      {target ? (
+      {target && action?.kind === 'edit' && canWrite ? (
         <OutlineActions
           key={target.id}
           target={target}
           documents={documents}
           busy={loading}
+          canCreate={canCreateDocument}
           onClose={() => setAction(current => (current === action ? null : current))}
+          onCreate={() => openCreation(target.id)}
+          onDelete={() => setAction({ projectId, documentId: target.id, kind: 'delete' })}
           onApply={update => void editStructureRetainingFocus(update, target.id)}
         />
       ) : null}
-      {Boolean(canWrite) && (
-        <details className="pg-library-create-document" ref={creationDetails}>
-          <summary className={libraryStyle.summary}>巻・章・シーンを追加</summary>
-          <form className={libraryStyle.form} data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>
-            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-title`}>
-              文書名
-            </label>
-            <TextInput
-              id={`${idPrefix}-pg-document-title`}
-              ref={creationInput}
-              value={documentTitle}
-              onChange={event => setDocumentTitle(event.target.value)}
-              maxCodePoints={DOCUMENT_TITLE_MAX_LENGTH}
-              required
-              placeholder="章・シーン名"
-            />
-            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-kind`}>
-              種類
-            </label>
-            <Select
-              className={libraryStyle.select}
-              id={`${idPrefix}-pg-document-kind`}
-              value={documentKind}
-              onChange={event => setDocumentKind(event.target.value)}
-            >
-              <option value="volume">巻</option>
-              <option value="chapter">章</option>
-              <option value="scene">シーン</option>
-              <option value="note">ノート</option>
-            </Select>
-            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-parent`}>
-              追加先
-            </label>
-            <Select
-              className={libraryStyle.select}
-              id={`${idPrefix}-pg-document-parent`}
-              value={newDocumentParent}
-              onChange={event => setNewDocumentParent(event.target.value)}
-            >
-              <option value="">作品の直下</option>
-              {documents.map(item => (
-                <option key={item.id} value={item.id}>
-                  {item.title}
-                </option>
-              ))}
-            </Select>
-            <Button tone="outline" size="control" type="submit" disabled={loading || !canCreateDocument || !documentTitle.trim()}>
-              {persistenceLabels.create}
-            </Button>
-          </form>
-        </details>
-      )}
-      {Boolean(canWrite) && active !== null && (
-        <div className={libraryStyle.form}>
-          <Button
-            tone="outline"
-            size="control"
-            type="button"
-            aria-haspopup="dialog"
-            disabled={
-              loading ||
-              active.document.projectId !== projectId ||
-              !documents.some(item => item.id === active.document.id && item.projectId === projectId)
-            }
-            onClick={() => openActions(active.document.id)}
-          >
-            選択文書の構成を変更
+      {canWrite && action?.kind === 'create' && (target || rootCreation) ? (
+        <OutlineCreation
+          key={action.documentId}
+          idPrefix={idPrefix}
+          destination={
+            parentId ? (parent ? (documentPlaceNames(documents).get(parent.id) ?? parent.title) : '追加先が見つかりません') : '作品の直下'
+          }
+          title={documentTitle}
+          kind={documentKind}
+          setTitle={setDocumentTitle}
+          setKind={setDocumentKind}
+          disabled={loading || !canCreateDocument || newDocumentParent !== parentId || Boolean(parentId && !parent)}
+          onClose={() => setAction(current => (current === action ? null : current))}
+          onSubmit={createDocument}
+        />
+      ) : null}
+      {canWrite && target && action?.kind === 'delete' ? (
+        <OutlineDelete
+          title={documentPlaceNames(documents).get(target.id) ?? target.title}
+          busy={loading}
+          onClose={() => setAction(current => (current === action ? null : current))}
+          onDelete={() => void editStructureRetainingFocus({}, target.id, true)}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function OutlineCreation({
+  idPrefix,
+  destination,
+  title,
+  kind,
+  setTitle,
+  setKind,
+  disabled,
+  onClose,
+  onSubmit,
+}: {
+  idPrefix: string;
+  destination: string;
+  title: string;
+  kind: string;
+  setTitle: (value: string) => void;
+  setKind: (value: string) => void;
+  disabled: boolean;
+  onClose: () => void;
+  onSubmit: WorkCreation['createDocument'];
+}) {
+  const dialog = useShownModal();
+  const form = `${idPrefix}-pg-document-create`;
+  return (
+    <Modal
+      ref={dialog}
+      title="文書を追加"
+      description={`「${destination}」の末尾に追加します。`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button type="button" tone="outline" onClick={() => dialog.current?.close()}>
+            キャンセル
+          </Button>
+          <Button type="submit" form={form} disabled={disabled || !title.trim()}>
+            {persistenceLabels.create}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={form}
+        className={libraryStyle.form}
+        data-ux-control="OUT-01.C"
+        onSubmit={event => {
+          event.preventDefault();
+          if (disabled || !title.trim()) return;
+          dialog.current?.close();
+          void onSubmit(event);
+        }}
+      >
+        <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-title`}>
+          文書名
+        </label>
+        <TextInput
+          id={`${idPrefix}-pg-document-title`}
+          value={title}
+          onChange={event => setTitle(event.target.value)}
+          maxCodePoints={DOCUMENT_TITLE_MAX_LENGTH}
+          required
+          placeholder="章・シーン名"
+        />
+        <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-kind`}>
+          種類
+        </label>
+        <Select
+          className={libraryStyle.select}
+          id={`${idPrefix}-pg-document-kind`}
+          value={kind}
+          onChange={event => setKind(event.target.value)}
+        >
+          <option value="volume">巻</option>
+          <option value="chapter">章</option>
+          <option value="scene">シーン</option>
+          <option value="note">ノート</option>
+        </Select>
+      </form>
+    </Modal>
+  );
+}
+
+function OutlineDelete({ title, busy, onClose, onDelete }: { title: string; busy: boolean; onClose: () => void; onDelete: () => void }) {
+  const dialog = useShownModal();
+  return (
+    <Modal
+      ref={dialog}
+      size="confirm"
+      title={persistenceLabels.deleteDocument}
+      description={`「${title}」を削除しますか？保存済みRevisionは保持されます。`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button type="button" tone="outline" onClick={() => dialog.current?.close()}>
+            キャンセル
           </Button>
           <Button
-            tone="outline"
-            size="control"
             type="button"
+            tone="danger"
             data-ux-control="OUT-01.E"
+            disabled={busy}
             onClick={() => {
-              if (window.confirm(`「${active.document.title}」を削除しますか？保存済みRevisionは保持されます。`))
-                void editStructure({}, true);
+              dialog.current?.close();
+              onDelete();
             }}
           >
-            {persistenceLabels.deleteDocument}
+            削除
           </Button>
-        </div>
-      )}
-    </section>
+        </>
+      }
+    />
   );
 }

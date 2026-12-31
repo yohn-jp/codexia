@@ -322,9 +322,9 @@ export function DocumentOutlineTree({
                 type="button"
                 className={outline.actions}
                 tabIndex={id === effectiveFocusedId ? 0 : -1}
-                aria-label={`${node.title}の名前・移動先を変更`}
+                aria-label={`${node.title}の構成操作`}
                 aria-haspopup="dialog"
-                title="名前・移動先を変更（Shift+F10）"
+                title="追加・名前・移動・削除（Shift+F10）"
                 disabled={busy}
                 onFocus={() => item.setFocused()}
                 onClick={() => onActions(id)}

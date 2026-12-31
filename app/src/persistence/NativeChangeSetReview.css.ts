@@ -115,25 +115,6 @@ export const coreMeta = style({ ...metaRowBase, gap: '0.6rem' });
 export const coreTitle = style({ color: themeVars.ink, fontSize: '0.84rem', letterSpacing: 'normal', overflowWrap: 'anywhere' });
 export const coreNote = style({ margin: '0.35rem 0', color: themeVars.muted, fontSize: '0.77rem', lineHeight: '1.5' });
 
-export const emptyState = style({
-  display: 'grid',
-  minHeight: '12rem',
-  alignContent: 'center',
-  justifyItems: 'center',
-  padding: '1.5rem',
-  borderBottom: `1px solid ${themeVars.line}`,
-  textAlign: 'center',
-});
-export const emptyMark = style({ color: themeVars.accent, fontFamily: 'Georgia, serif', fontSize: '2rem' });
-export const emptyTitle = style({ margin: '0.35rem 0', fontSize: '1.08rem' });
-export const emptyText = style({
-  maxWidth: '26rem',
-  margin: '0',
-  color: themeVars.muted,
-  fontSize: '0.9rem',
-  lineHeight: '1.55',
-});
-
 export const layout = style({
   display: 'grid',
   gap: '1rem',
@@ -151,6 +132,15 @@ export const queue = style({
 });
 export const detail = style({ minWidth: '0' });
 
+export const queueGroup = style({ marginBottom: '0.9rem' });
+export const decision = style({
+  position: 'sticky',
+  top: '0',
+  zIndex: '2',
+  background: themeVars.paper,
+  borderBottom: `1px solid ${themeVars.line}`,
+  display: 'flow-root',
+});
 export const queueHeading = style({
   display: 'flex',
   alignItems: 'baseline',

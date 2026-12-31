@@ -147,15 +147,26 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   expect(confirmed.status()).toBe(200);
   expect(await confirmed.json()).toEqual({ authenticated: true });
   await expect(page.getByRole('heading', { name: consoleLabels.title, exact: true })).toBeVisible();
-  // Each operation group reports its own readiness; this fixture has no backup control plane.
-  const groups = page.getByRole('navigation', { name: '設定項目' }).getByRole('link');
-  await expect(groups).toHaveText([
-    /^セキュリティ.*登録済みパスキー \d+件・有効なセッション [1-9]\d*件/u,
-    /^利用者.*登録済み 0人（停止中 0人）・招待中 0件/u,
-    /^連携ID.*外部IDプロバイダー/u,
-    /^アプリのアクセス.*保存したアプリ同意 \d+件/u,
-    /^バックアップ.*準備状況を確認できません。/u,
-  ]);
+  // Every management operation group preserves the opaque return location, including the separate Google connection.
+  const groups = page.getByRole('navigation', { name: '設定項目' });
+  for (const [path, count] of [
+    ['security', 1],
+    ['members', 1],
+    ['identity', 2],
+    ['drive-sync', 1],
+    ['backups', 1],
+  ] as const) {
+    await expect(groups.locator(`a[href^="/console/${path}?return="]`)).toHaveCount(count);
+  }
+  await page.route(`${origin}/api/drive-sync/connection`, route =>
+    route.fulfill({
+      json: { state: 'disconnected', clientConfigured: false },
+    }),
+  );
+  await groups.locator('a[href^="/console/drive-sync?return="]').click();
+  await expect(page.locator('input[type="password"]')).toBeVisible();
+  await expect(page.locator('a[href="https://console.cloud.google.com/auth/clients"]')).toBeVisible();
+  await expect(page.locator('button[type="submit"]')).toBeDisabled();
   const backupsLink = page.getByRole('navigation', { name: consoleLabels.title }).getByRole('link', { name: 'バックアップ' });
   await expect(backupsLink).toHaveAttribute('href', /^\/console\/backups\?return=[0-9a-f-]{36}$/u);
   await backupsLink.click();
