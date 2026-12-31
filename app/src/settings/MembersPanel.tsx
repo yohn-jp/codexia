@@ -271,6 +271,7 @@ export function MembersPanel({ identityHref }: { identityHref: string }) {
                 <li className={styles.listItem} key={invitation.invitationId}>
                   <div className={styles.itemMain}>
                     <p className={styles.meta}>{invitation.email ?? `subject: ${invitation.subject}`}</p>
+                    <p className={styles.meta}>issuer: {invitation.issuer}</p>
                     <p className={styles.meta}>未使用・期限 {formatDateTime(invitation.expiresAt)}</p>
                   </div>
                   <div className={styles.providerActions}>
@@ -283,7 +284,7 @@ export function MembersPanel({ identityHref }: { identityHref: string }) {
                           action: {
                             title: '招待を取り消す',
                             target: invitation.email ?? `subject: ${invitation.subject}`,
-                            effects: ['この招待URLからは登録できなくなります。'],
+                            effects: [`issuer: ${invitation.issuer}`, 'この招待URLからは登録できなくなります。'],
                             confirm: 'パスキーで認証して取り消す',
                             danger: true,
                             done: '招待を取り消しました。',

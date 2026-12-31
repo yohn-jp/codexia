@@ -199,7 +199,9 @@ ownerConsoleTest(
       await expect(invite).toBeFocused();
       const invitations = page.getByRole('list', { name: '未使用の招待' });
       await expect(invitations).toContainText('member@example.test');
+      await expect(invitations).toContainText(`issuer: ${authorServer.upstreamOidcIssuer}`);
       await invitations.getByRole('button', { name: '取り消す', exact: true }).click();
+      await expect(inviteDialog).toContainText(`issuer: ${authorServer.upstreamOidcIssuer}`);
       await inviteDialog.getByRole('button', { name: 'パスキーで認証して取り消す', exact: true }).click();
       await expect(page.getByText('未使用の招待はありません。', { exact: true })).toBeVisible();
 
