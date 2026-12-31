@@ -3,7 +3,17 @@
 import { lstat, mkdir, readFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { baseEnvironment, check, installProtectedFile, lockEnvironment, run, step, targetEnvironment, userEnvironment } from './common.mjs';
+import {
+  baseEnvironment,
+  check,
+  installProtectedFile,
+  lockEnvironment,
+  run,
+  sharedDirectory,
+  step,
+  targetEnvironment,
+  userEnvironment,
+} from './common.mjs';
 
 const baseNames = ['codexia-postgres-admin-password', 'codexia-postgres-app-password'];
 const authNames = ['codexia-auth-database-url', 'codexia-auth-secret', 'codexia-oauth-introspection-client-secret'];
@@ -20,11 +30,10 @@ const service = user => {
   };
 };
 
-async function ensurePrivateDirectory(path, uid, mode) {
-  await mkdir(path, { recursive: true, mode });
+async function ensurePrivateDirectory(path, uid) {
+  await mkdir(path, { recursive: true, mode: 0o700 });
   const info = await lstat(path);
-  const allowedModes = mode === 0o755 ? [0o700, 0o755] : [mode];
-  check(info.isDirectory() && info.uid === uid && allowedModes.includes(info.mode & 0o777), 'The protected credential directory is unsafe');
+  check(info.isDirectory() && info.uid === uid && (info.mode & 0o777) === 0o700, 'The protected credential directory is unsafe');
 }
 
 function validateBaseValues(values) {
@@ -54,10 +63,8 @@ async function importExplicitSecrets({ target, values, kind, approved, lockHolde
   const helperDirectory = join(localDirectory, 'bin');
   const helper = join(helperDirectory, 'codexia-bootstrap-secrets');
   const stateDirectory = join(user.homedir, '.local/state/codexia-deploy');
-  await ensurePrivateDirectory(localDirectory, user.uid, 0o755);
-  await ensurePrivateDirectory(helperDirectory, user.uid, 0o700);
-  await ensurePrivateDirectory(join(localDirectory, 'state'), user.uid, 0o700);
-  await ensurePrivateDirectory(stateDirectory, user.uid, 0o700);
+  for (const shared of [localDirectory, helperDirectory, join(localDirectory, 'state')]) await sharedDirectory(shared, user);
+  await ensurePrivateDirectory(stateDirectory, user.uid);
   await installProtectedFile(helper, await readFile(helperSource), 0o700, user.uid);
   step(`Verify approved ${kind} Podman secret identities`);
   const result = await execute(helper, [`import-${kind}`], { env, input: JSON.stringify({ approved, values }) });
@@ -97,10 +104,8 @@ export async function convergeManagedSecrets(
   const stateDirectory = join(user.homedir, '.local/state/codexia-deploy');
   step('Validate admitted Podman secret identities');
   // The reviewed helper is copied atomically by the same service account; no bootstrap secret is placed in a file.
-  await ensurePrivateDirectory(localDirectory, user.uid, 0o755);
-  await ensurePrivateDirectory(helperDirectory, user.uid, 0o700);
-  await ensurePrivateDirectory(join(localDirectory, 'state'), user.uid, 0o700);
-  await ensurePrivateDirectory(stateDirectory, user.uid, 0o700);
+  for (const shared of [localDirectory, helperDirectory, join(localDirectory, 'state')]) await sharedDirectory(shared, user);
+  await ensurePrivateDirectory(stateDirectory, user.uid);
   await installProtectedFile(helper, await readFile(helperSource), 0o700, user.uid);
   const payload = JSON.stringify({ host: hostId, hashes: secretHashes });
   const result = await execute(helper, [payload, installing ? 'install' : 'adopt'], { env });

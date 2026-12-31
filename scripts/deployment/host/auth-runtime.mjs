@@ -5,7 +5,17 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { baseEnvironment, check, HostFailure, lockEnvironment, run, step, targetEnvironment, userEnvironment } from './common.mjs';
+import {
+  baseEnvironment,
+  check,
+  HostFailure,
+  lockEnvironment,
+  run,
+  sharedDirectory,
+  step,
+  targetEnvironment,
+  userEnvironment,
+} from './common.mjs';
 import { databaseImage, verifyDatabaseContainer } from './db-container.mjs';
 import { convergeAuthSecrets, secretNames } from './secrets.mjs';
 
@@ -20,12 +30,11 @@ const secretNamesList = secretNames.auth;
 const isServiceUser = user =>
   user.username === 'codexia' || (process.env.CODEXIA_DISPOSABLE_HOST === 'base-integration' && user.username === 'codexia-phase-b-test');
 
-async function privateDirectory(path, uid, mode = 0o700) {
-  await mkdir(path, { recursive: true, mode: Array.isArray(mode) ? mode[0] : mode });
+async function privateDirectory(path, uid) {
+  await mkdir(path, { recursive: true, mode: 0o700 });
   const info = await lstat(path);
-  const allowedModes = Array.isArray(mode) ? mode : [mode];
   check(
-    info.isDirectory() && info.uid === uid && allowedModes.includes(info.mode & 0o777),
+    info.isDirectory() && info.uid === uid && (info.mode & 0o777) === 0o700,
     'A protected Auth directory has unsafe owner, type or mode',
   );
 }
@@ -287,11 +296,8 @@ export async function prepareAuthRuntime(
   const state = join(home, '.local/state/codexia-deploy');
   const bin = join(home, '.local/bin');
   const config = join(home, '.config/codexia-auth');
-  await privateDirectory(join(home, '.local'), user.uid, [0o700, 0o755]);
-  await privateDirectory(bin, user.uid);
-  await privateDirectory(join(home, '.local/state'), user.uid);
+  for (const shared of ['.local', '.local/bin', '.local/state', '.config']) await sharedDirectory(join(home, shared), user);
   await privateDirectory(state, user.uid);
-  await privateDirectory(join(home, '.config'), user.uid, [0o700, 0o755]);
   await privateDirectory(config, user.uid);
 
   const lockPath = join(state, 'host.lock');

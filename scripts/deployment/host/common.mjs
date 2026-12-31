@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 
 export class HostFailure extends Error {}
@@ -90,6 +90,19 @@ export const statOf = file =>
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
     throw new HostFailure(`${basename(file)} cannot be inspected (${error.code})`);
   });
+
+/**
+ * A parent directory the service account shares with other tools (`~/.local`, `~/.config`). Distribution umask 002
+ * leaves these 0775 for the account's own primary group, so only others' or a foreign group's write is refused.
+ */
+export async function sharedDirectory(directory, { uid, gid }) {
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const info = await lstat(directory);
+  check(
+    info.isDirectory() && info.uid === uid && (info.mode & 0o002) === 0 && ((info.mode & 0o020) === 0 || info.gid === gid),
+    `A shared account directory has unsafe owner, type or mode: ${basename(directory)}`,
+  );
+}
 
 /** Atomic placement: an identical regular file with the same mode is left untouched. */
 export async function installFile(destination, content, mode) {
