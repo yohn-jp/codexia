@@ -4,6 +4,7 @@ import { Button } from '../ui/Button';
 import { CheckInput, TextInput } from '../ui/Field';
 import { Modal, useShownModal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
+import * as stepStyles from '../ui/steps.css';
 import { DelegationEditor, DelegationReview } from './DelegationEditor';
 import * as styles from './identity-management.css';
 import { McpConnectionGuide } from './McpConnectionGuide';
@@ -195,11 +196,11 @@ export function McpClientDialog({
       }
     >
       {start.type === 'add' && !draft.existing && (
-        <ol className={styles.steps} aria-label="追加の手順">
+        <ol className={stepStyles.steps} aria-label="追加の手順">
           {STEPS.map(item => (
             <li
               key={item.label}
-              className={item.steps.includes(step) ? styles.currentStep : undefined}
+              className={item.steps.includes(step) ? stepStyles.currentStep : undefined}
               aria-current={item.steps.includes(step) ? 'step' : undefined}
             >
               {item.label}
@@ -207,7 +208,7 @@ export function McpClientDialog({
           ))}
         </ol>
       )}
-      <h3 ref={heading} tabIndex={-1} className={styles.stepHeading}>
+      <h3 ref={heading} tabIndex={-1} className={stepStyles.stepHeading}>
         {step === 'client' && '使う外部AIを選んでください'}
         {step === 'works' && '作品ごとの許可を設定してください'}
         {step === 'confirm' && `${mcpClientName(clientId)} に次の作品を許可します`}
@@ -220,10 +221,10 @@ export function McpClientDialog({
       )}
       {step === 'client' && (
         <form id={formId} onSubmit={submit} noValidate>
-          <fieldset className={styles.tiles}>
+          <fieldset className={stepStyles.tiles}>
             <legend className={styles.fieldLabel}>クライアント</legend>
             {MCP_CLIENT_PRESETS.map(item => (
-              <label key={item.id} className={styles.tile}>
+              <label key={item.id} className={stepStyles.tile}>
                 <CheckInput
                   type="radio"
                   name={`${id}-preset`}
@@ -236,7 +237,7 @@ export function McpClientDialog({
                   }}
                 />
                 <strong>{item.name}</strong>
-                <span className={`${styles.meta} ${styles.tileText}`} id={`${id}-${item.id}`}>
+                <span className={`${styles.meta} ${stepStyles.tileText}`} id={`${id}-${item.id}`}>
                   {item.summary}
                 </span>
               </label>

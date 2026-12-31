@@ -6,6 +6,7 @@ import { Button } from '../ui/Button';
 import { Select } from '../ui/Field';
 import { Modal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
+import * as stepStyles from '../ui/steps.css';
 import { DelegationEditor, DelegationReview } from './DelegationEditor';
 import { delegationSummary, delegationWire, limitDelegation } from './delegation-editor';
 import * as styles from './identity-management.css';
@@ -170,7 +171,7 @@ export function MemberMcpButton() {
         {Boolean(message) && <StatusMessage role="status">{message}</StatusMessage>}
         {guide !== null ? (
           <>
-            <h3 ref={heading} tabIndex={-1} className={styles.stepHeading}>
+            <h3 ref={heading} tabIndex={-1} className={stepStyles.stepHeading}>
               {guide.saved ? 'Codexiaでの許可が保存されました' : `${mcpClientName(guide.clientId)} の接続方法`}
             </h3>
             <McpConnectionGuide
@@ -181,7 +182,7 @@ export function MemberMcpButton() {
           </>
         ) : (
           <>
-            <h3 ref={heading} tabIndex={-1} className={styles.stepHeading}>
+            <h3 ref={heading} tabIndex={-1} className={stepStyles.stepHeading}>
               {draft.confirming ? '許可の内容を確認してください' : '許可の一覧と設定'}
             </h3>
             {list?.clients.map(client => (

@@ -67,3 +67,9 @@ export const runId = style({ marginInlineStart: '0.6rem', fontWeight: 'normal' }
 
 /** A failure notice and its one follow-up action. */
 export const feedback = style({ display: 'grid', justifyItems: 'start', gap: themeVars.spaceSm });
+
+/** Folded preparation steps inside the setup dialog. */
+export const guide = style({ lineHeight: 1.7, minInlineSize: 0 });
+export const guideSummary = style({ minBlockSize: '2.75rem', display: 'flex', alignItems: 'center', cursor: 'pointer', fontWeight: 650 });
+export const copyValue = style({ display: 'block', userSelect: 'all', overflowWrap: 'anywhere' });
+export const inline = style({ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' });

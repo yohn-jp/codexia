@@ -327,9 +327,9 @@
       "id": "CON-31",
       "title": "/console/backups/destination",
       "principal": "OWNER-SESSION＋fresh（secret/active変更時）",
-      "purpose": "S3のprovider、endpoint、bucket、prefix、credential（write-only）を編集し、CON-32へ進む",
+      "purpose": "CON-30上の案内付きモーダル。保存先の選択、準備ガイド、接続、prefix、運用設定、write-only資格を入力して設定案を保存し、CON-32へ進む",
       "adoption": "adopted",
-      "form": "page",
+      "form": "dialog",
       "platforms": [
         "console"
       ]
@@ -338,9 +338,9 @@
       "id": "CON-32",
       "title": "/console/backups/verification",
       "principal": "OWNER-SESSION＋fresh（activate時）",
-      "purpose": "probeを実行してRevisionを照合し、active設定の適用結果を再取得してCON-30へ戻る",
+      "purpose": "同じモーダルの確認と有効化の段階。probeを実行してRevisionを照合し、active設定の適用結果を再取得してCON-30へ戻る",
       "adoption": "adopted",
-      "form": "page",
+      "form": "dialog",
       "platforms": [
         "console"
       ]
@@ -794,7 +794,7 @@
     {
       "id": "CON-31.A",
       "screen": "CON-31",
-      "label": "S3設定案を保存",
+      "label": "保存先の設定案を保存",
       "prerequisite": "PUT /api/console/backups/config/draft、If-Match、secretはwrite-only",
       "success": "設定revision取得→CON-32",
       "recovery": "412/422なら同じ入力を保持、秘密値を再表示しない"
@@ -802,7 +802,7 @@
     {
       "id": "CON-32.A",
       "screen": "CON-32",
-      "label": "S3接続検証",
+      "label": "保存先の接続検証",
       "prerequisite": "POST /api/console/backups/config/probes、draft revision",
       "success": "probe IDで状態を再取得、結果がPASSEDならactivateへ",
       "recovery": "probe失敗や応答不明を保全済みにしない"

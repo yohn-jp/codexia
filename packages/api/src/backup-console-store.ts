@@ -68,6 +68,12 @@ export interface GoogleDriveBackupDestination extends BackupDestinationBase {
 
 export type BackupDestination = S3BackupDestination | SftpBackupDestination | GoogleDriveBackupDestination;
 
+export const driveSetupDisabled = 'BACKUP_GOOGLE_DRIVE_SETUP_DISABLED';
+
+export function isBackupDriveActivationDisabled(provider: BackupDestination['provider'], current: boolean): boolean {
+  return provider === 'google-drive' && !current;
+}
+
 type Kind = 'probe' | 'activate' | 'disable';
 type Phase = 'QUEUED' | 'RUNNING' | 'PASSED' | 'FAILED' | 'BLOCKED' | 'APPLIED';
 export interface BackupOperation {
@@ -452,6 +458,9 @@ export class BackupConsoleStore {
       const settings = await readBackupRevision(client, current);
       if (!settings) throw conflict('BACKUP_DESTINATION_MISSING');
       if (kind === 'activate') {
+        if (isBackupDriveActivationDisabled(settings.destination.provider, state.active_revision === revision)) {
+          throw conflict(driveSetupDisabled);
+        }
         const probe = probeId ? await readCurrentBackupProbe(client, probeId, revision) : undefined;
         if (state.active_revision === revision || !probe) throw conflict('BACKUP_PROBE_REQUIRED');
         if (!backupRetentionProven(settings.destination.retentionRequest, probe.evidence)) {
