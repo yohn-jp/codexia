@@ -20,6 +20,8 @@
       CODEXIA_TARGET_REPOSITORY_ID: "{{ codexia_target_repository_id }}"
       CODEXIA_TARGET_OWNER_ID: "{{ codexia_target_owner_id }}"
       CODEXIA_IMAGE_REPOSITORY: "{{ codexia_image_repository }}"
+      # Passed only by the guarded disposable integration fixture, as in site.yml.
+      CODEXIA_DISPOSABLE_HOST: "{{ lookup('ansible.builtin.env', 'CODEXIA_DISPOSABLE_HOST') if lookup('ansible.builtin.env', 'GITHUB_ACTIONS') == 'true' else '' }}"
   tasks:
     - name: Read the committed release record
       become: true

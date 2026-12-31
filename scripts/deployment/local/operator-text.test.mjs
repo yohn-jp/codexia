@@ -112,7 +112,7 @@ test('the local VM check runs before any Cloudflare sign-in and a host failure n
     code: 2,
     task: 'Validate the supported host',
     censored: true,
-    origin: 'deploy/ansible/inspect.yml:3',
+    origin: 'deploy/ansible/site.yml:3',
     changed: 'NONE_REPORTED',
     readOnly: true,
     warnings: 2,

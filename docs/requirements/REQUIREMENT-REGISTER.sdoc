@@ -1240,7 +1240,7 @@ UID: OBL-REQ-OPS-001-O01
 TITLE: REQ-OPS-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml
-SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/auth-runtime.yml; ansibleSource=deploy/ansible/base-runtime.yml; ansibleSource=deploy/ansible/base-secrets.yml; ansibleSource=deploy/ansible/deploy-ssh-key.yml; ansibleSource=deploy/ansible/host-validate.yml; ansibleSource=deploy/ansible/host.yml; ansibleSource=deploy/ansible/inspect.yml; ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/managed-bootstrap-secrets.yml; ansibleSource=deploy/ansible/owner-setup.yml; ansibleSource=deploy/ansible/preflight-observe.yml; ansibleSource=deploy/ansible/recreate-missing-app-database.yml; ansibleSource=deploy/ansible/site.yml; ansibleSource=deploy/ansible/verify-base-db-container.yml; ansibleSource=deploy/ansible/prepare-api-gate.yml
+SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/auth-runtime.yml; ansibleSource=deploy/ansible/base-runtime.yml; ansibleSource=deploy/ansible/base-secrets.yml; ansibleSource=deploy/ansible/deploy-ssh-key.yml; ansibleSource=deploy/ansible/host-validate.yml; ansibleSource=deploy/ansible/host.yml; ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/managed-bootstrap-secrets.yml; ansibleSource=deploy/ansible/owner-setup.yml; ansibleSource=deploy/ansible/recreate-missing-app-database.yml; ansibleSource=deploy/ansible/site.yml; ansibleSource=deploy/ansible/prepare-api-gate.yml
 TEST_IDS: TEST-OPS-001-001
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う
 RELATIONS:
@@ -1261,21 +1261,19 @@ RELATIONS:
 - TYPE: File
   PATH: deploy/ansible/host.yml
 - TYPE: File
-  PATH: deploy/ansible/inspect.yml
-- TYPE: File
   PATH: deploy/ansible/inventory.example.yml
 - TYPE: File
   PATH: deploy/ansible/owner-setup.yml
 - TYPE: File
-  PATH: deploy/ansible/preflight-observe.yml
-- TYPE: File
   PATH: deploy/ansible/recreate-missing-app-database.yml
-- TYPE: File
-  PATH: deploy/ansible/verify-base-db-container.yml
 - TYPE: File
   PATH: deploy/ansible/prepare-api-gate.yml
 - TYPE: File
   PATH: deploy/ansible/managed-bootstrap-secrets.yml
+- TYPE: File
+  PATH: scripts/deployment/host/observe.mjs
+- TYPE: File
+  PATH: scripts/deployment/host/db-container.mjs
 
 [OBLIGATION]
 MID: cb27b407c7973bbd49d24c26765176d7
@@ -1378,7 +1376,7 @@ UID: OBL-REQ-OPS-002-O01
 TITLE: REQ-OPS-002の成立を検証ケースで確認
 DESIGN_REFERENCE: [更新フロー](../deployment/UPDATE-FLOW.sdoc)、[CI/CD](../verification/CI-CD.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/update-compatibility.json; .github/workflows/backend-release.yml; scripts/deployment/lifecycle/fixture.mjs
-SURFACE_IDENTIFIERS: iacResource=cloudflareRoute.static:/*; iacResource=cloudflareAccess.protocol:/mcp; ansibleSource=deploy/ansible/deploy-lifecycle-fixture.yml; ansibleSource=deploy/ansible/deploy-prepare.yml; ansibleSource=deploy/ansible/deploy-transaction.yml; ansibleSource=deploy/ansible/deploy.yml; ansibleSource=deploy/ansible/verify-deploy-base-runtime.yml
+SURFACE_IDENTIFIERS: iacResource=cloudflareRoute.static:/*; iacResource=cloudflareAccess.protocol:/mcp
 TEST_IDS: TEST-OPS-002-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-OPS-002, 親要求] の成立を確認する。
@@ -1393,15 +1391,9 @@ RELATIONS:
 - TYPE: File
   PATH: scripts/deployment/lifecycle/fixture.mjs
 - TYPE: File
-  PATH: deploy/ansible/deploy-lifecycle-fixture.yml
+  PATH: scripts/deployment/host/deploy.mjs
 - TYPE: File
-  PATH: deploy/ansible/deploy-prepare.yml
-- TYPE: File
-  PATH: deploy/ansible/deploy-transaction.yml
-- TYPE: File
-  PATH: deploy/ansible/deploy.yml
-- TYPE: File
-  PATH: deploy/ansible/verify-deploy-base-runtime.yml
+  PATH: scripts/deployment/engine/host-program.mjs
 
 [REQUIREMENT]
 MID: e4124266c15f499a077b6ff54563008b

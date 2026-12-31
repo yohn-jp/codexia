@@ -70,7 +70,7 @@ test('test-only changes do not request runtime component release builds', () => 
 test('lifecycle-only changes do not request a backend production release', () => {
   for (const path of [
     '.github/workflows/push-app-lifecycle.yml',
-    'deploy/ansible/deploy-transaction.yml',
+    'scripts/deployment/host/deploy.mjs',
     'deploy/backup/backup.sh',
     'deploy/postgres/010-create-app-role.sh',
     'deploy/quadlet/codexia-api.container',

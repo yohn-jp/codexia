@@ -126,7 +126,7 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
     'packages/core/package.json',
     'modules/mcp/package.json',
     'deploy/quadlet/codexia-api.container',
-    'deploy/ansible/deploy.yml',
+    'scripts/deployment/host/deploy.mjs',
     'scripts/deployment/lifecycle/fixture.mjs',
     'scripts/deployment/local/uninstall.py',
     'scripts/deployment/local/privilege-supervisor.py',
@@ -345,7 +345,7 @@ test('changes to trace inputs select the existing trace task without dropping do
     ['docs/design/SCREEN-CONTROL-CATALOG.sdoc', null],
     ['docs/design/INTERACTION-CONTRACT.sdoc', null],
     ['app/src/entries/desktop.tsx', 'unit-app'],
-    ['deploy/ansible/deploy.yml', 'unit-root'],
+    ['deploy/ansible/base-runtime.yml', 'unit-root'],
     ['deploy/ansible/site.yml', 'unit-root'],
     ['deploy/cloudflare/ui-routes.json', 'unit-root'],
     ['deploy/cloudflare/public-protocol-paths.json', 'unit-root'],
@@ -755,8 +755,6 @@ test('known operational inputs retain root proof and trace evidence for register
       [
         '.github/workflows/backend-deployment-handoff.yml',
         '.github/workflows/push-backup.yml',
-        'deploy/ansible/deploy-transaction.yml',
-        'deploy/ansible/deploy.yml',
         'deploy/ansible/restore-drill.yml',
         'docs/deployment/BACKUP.sdoc',
         'docs/deployment/DEPLOYMENT-REFERENCE.sdoc',
@@ -893,7 +891,7 @@ test('push backup changes and registered tests retain trace selection with indep
   );
   const source = [
     'deploy/backup/backup.sh',
-    'deploy/ansible/deploy.yml',
+    'deploy/ansible/site.yml',
     'deploy/ansible/restore-drill.yml',
     'deploy/ansible/lifecycle.mjs',
     'scripts/deployment/recovery/backup.test.mjs',
@@ -906,7 +904,7 @@ test('push backup changes and registered tests retain trace selection with indep
     if (/\.[cm]?[jt]sx?$/u.test(file)) expected.push('biome-ci');
     if (
       [
-        'deploy/ansible/deploy.yml',
+        'deploy/ansible/site.yml',
         'deploy/ansible/restore-drill.yml',
         '.github/workflows/push-backup.yml',
         'deploy/ansible/lifecycle.mjs',

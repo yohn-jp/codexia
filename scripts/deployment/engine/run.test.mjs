@@ -297,11 +297,14 @@ function ports(s, calls, hooks = {}) {
       hooks.onObserve?.(observed);
       return s.observation();
     },
+    async deployBackend(variables) {
+      await this.ansible.run('deploy', { variables }, null);
+    },
     ansible: {
-      run: async (stage, { extraVarsFile }, lock) => {
-        const vars = JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
-        calls.push(`ansible:${stage}:${lock ? 'locked' : 'unlocked'}`);
-        hooks.vars?.(stage, vars, extraVarsFile);
+      run: async (stage, { extraVarsFile, variables }, lock) => {
+        const vars = variables ?? JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
+        calls.push(`${stage === 'deploy' ? '' : 'ansible:'}${stage}:${lock ? 'locked' : 'unlocked'}`);
+        hooks.vars?.(stage, vars);
         await hooks[stage]?.(lock, vars);
         const { certificate, installedIdentity, world } = s;
         if (
@@ -437,7 +440,7 @@ test('an update admits, plans, locks, deploys and re-observes in order with real
     const calls = [];
     const result = await withoutGitHubVariables(() => run(s, state, calls));
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-    assert.deepEqual(effects(calls), ['frontend:locked', 'ansible:deploy:unlocked']);
+    assert.deepEqual(effects(calls), ['frontend:locked', 'deploy:unlocked']);
     assert.equal(calls[0], 'observe', 'Preflight observation precedes every mutation');
     assert.ok(hostLockFree(state));
   } finally {
@@ -458,7 +461,7 @@ test('an API epoch advance across several versions proves the closed candidate, 
       publication: ({ unpublished }) => served.push(unpublished),
     });
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked', 'frontend:locked', 'ansible:deploy:unlocked']);
+    assert.deepEqual(effects(calls), ['deploy:unlocked', 'frontend:locked', 'deploy:unlocked']);
     assert.deepEqual(served, [[true, 15], true, [true, 17]]);
   } finally {
     cleanup();
@@ -491,7 +494,7 @@ test('same-epoch Backend proceeds after a failed Frontend attempt only if its ap
       assert.equal(result.verdict, 'FAILED');
       assert.equal(result.phases.frontend, 'FAILED');
       assert.equal(result.phases.backend, changed ? 'NOT_RUN' : 'VERIFIED');
-      assert.deepEqual(effects(calls), changed ? ['frontend:locked'] : ['frontend:locked', 'ansible:deploy:unlocked']);
+      assert.deepEqual(effects(calls), changed ? ['frontend:locked'] : ['frontend:locked', 'deploy:unlocked']);
     } finally {
       cleanup();
     }
@@ -540,7 +543,7 @@ test('a failed Frontend switch leaves the epoch step held and unpublished', asyn
       },
     });
     assert.notEqual(result.verdict, 'VERIFIED');
-    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked', 'frontend:locked']);
+    assert.deepEqual(effects(calls), ['deploy:unlocked', 'frontend:locked']);
     assert.equal(s.world.host.backend.state, 'held');
     assert.equal(s.world.host.topology.systemUnits.gateState, 'closed');
   } finally {
@@ -583,7 +586,7 @@ test('a corrected release on a switched Frontend is proven and held again before
     const calls = [];
     const result = await run(s, state, calls);
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked', 'frontend:locked', 'ansible:deploy:unlocked']);
+    assert.deepEqual(effects(calls), ['deploy:unlocked', 'frontend:locked', 'deploy:unlocked']);
   } finally {
     cleanup();
   }
@@ -665,7 +668,7 @@ test('an approved Auth snapshot reaches the same-image Backend transaction and v
       clock: s.clock,
     });
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked']);
+    assert.deepEqual(effects(calls), ['deploy:unlocked']);
     assert.equal(s.world.host.backend.writer.settingsSha256, digest('3'));
   } finally {
     cleanup();
@@ -735,7 +738,7 @@ for (const zeroDiff of [false, true])
           clock: s.clock,
         });
         assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-        assert.deepEqual(effects(calls), zeroDiff ? ['frontend:locked'] : ['ansible:deploy:unlocked']);
+        assert.deepEqual(effects(calls), zeroDiff ? ['frontend:locked'] : ['deploy:unlocked']);
       } finally {
         cleanup();
       }
@@ -748,18 +751,17 @@ test('a first activation is admitted with an honest absence of any installed Bac
     const calls = [];
     let captured = null;
     const result = await run(s, state, calls, {
-      vars: (stage, vars, file) => {
-        if (stage === 'deploy') captured = { vars, mode: fs.statSync(file).mode & 0o777 };
+      vars: (stage, vars) => {
+        if (stage === 'deploy') captured = vars;
       },
     });
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked']);
-    assert.equal(captured.vars.codexia_image, s.certificate.image);
-    assert.equal(captured.vars.codexia_verified_main_sha, s.certificate.verifiedMainSha);
-    assert.equal(captured.vars.codexia_initial_install_approved, true);
-    assert.equal(captured.vars.codexia_expected_first_activation.hostId, h('a'));
-    assert.equal(captured.mode, 0o600, 'the Ansible variables are a private file');
-    assert.equal(fs.existsSync(captured.vars.codexia_deployment_certificate_file), false, 'the certificate copy is removed afterwards');
+    assert.deepEqual(effects(calls), ['deploy:unlocked']);
+    assert.equal(captured.codexia_image, s.certificate.image);
+    assert.equal(captured.codexia_verified_main_sha, s.certificate.verifiedMainSha);
+    assert.equal(captured.codexia_initial_install_approved, true);
+    assert.equal(captured.codexia_expected_first_activation.hostId, h('a'));
+    assert.deepEqual(captured.codexia_deployment_certificate, s.certificate, 'the admitted certificate travels with the variables');
     // an installed Backend that is not absent is not a first activation
     const other = setup('activation');
     try {
@@ -932,7 +934,7 @@ test('phases of one run proceed only from the state this run verified: own chang
       });
       assert.equal(result.phases.frontend, 'VERIFIED');
       assert.notEqual(result.phases.backend, 'VERIFIED', JSON.stringify(result));
-      assert.equal(calls.includes('ansible:deploy:unlocked'), false, 'no deployment on top of an externally changed state');
+      assert.equal(calls.includes('deploy:unlocked'), false, 'no deployment on top of an externally changed state');
     } finally {
       cleanup();
     }
@@ -1189,7 +1191,7 @@ test('phase bookkeeping consumes the initial and settled observations without a 
     const calls = [];
     const result = await run(s, state, calls, undefined, { changes: { backend: true } });
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-    assert.deepEqual(calls, ['observe', 'observe', 'ansible:deploy:unlocked', 'observe']);
+    assert.deepEqual(calls, ['observe', 'observe', 'deploy:unlocked', 'observe']);
   } finally {
     cleanup();
   }
@@ -1248,7 +1250,7 @@ test('a change that touches state the phase does not own, or does not converge, 
       assert.equal(result.phases.frontend, 'FAILED');
       assert.match(result.errors.frontend, /does not own/u);
       assert.equal(result.phases.backend, 'NOT_RUN');
-      assert.equal(calls.includes('ansible:deploy:unlocked'), false);
+      assert.equal(calls.includes('deploy:unlocked'), false);
     } finally {
       cleanup();
     }
@@ -1607,7 +1609,7 @@ test('a stage cannot report VERIFIED if Owner readiness or the certified Auth ca
           };
           const result = await runDeployment({ request: request(s, state), ports: fixturePorts, clock: s.clock });
           const phase = mode === 'bootstrap' ? 'host-config' : 'backend';
-          if (mode === 'activation') assert.deepEqual(effects(calls), ['ansible:deploy:unlocked']);
+          if (mode === 'activation') assert.deepEqual(effects(calls), ['deploy:unlocked']);
           assert.equal(result.phases[phase], 'UNKNOWN', JSON.stringify(result));
           assert.equal(result.verdict, 'UNKNOWN');
         } finally {

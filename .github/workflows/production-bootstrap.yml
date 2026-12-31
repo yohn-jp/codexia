@@ -23,7 +23,10 @@ on:
       - deploy/ansible/owner-setup*
       - deploy/ansible/test_owner_setup.py
       - deploy/ansible/auth-runtime*
-      - deploy/ansible/preflight-observe*
+      - deploy/ansible/preflight-observe.py
+      - deploy/ansible/test_preflight_observe.py
+      - scripts/deployment/host/**
+      - scripts/deployment/engine/host-*.mjs
       - deploy/ansible/preflight-writer-observe.sh
       - deploy/ansible/test-preflight-writer-observe.sh
       - scripts/release/frontend/initial-publication*.mjs
@@ -66,7 +69,7 @@ jobs:
           for fixture in test_production_bootstrap.py test_managed_bootstrap_secrets.py test_owner_setup.py test_preflight_observe.py; do
             PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/codexia-ansible/bin/python" -m unittest discover -s deploy/ansible -p "$fixture" -v
           done
-          for playbook in site preflight-observe prepare-owner-activation; do
+          for playbook in site prepare-owner-activation follow-backup-release; do
             "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i deploy/ansible/inventory.example.yml "deploy/ansible/$playbook.yml" --syntax-check
           done
 

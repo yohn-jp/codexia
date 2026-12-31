@@ -16,8 +16,9 @@ import {
 } from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertDeploymentPlanBinding, deferredBackend } from '../preflight/plan.mjs';
 import { admitCertifiedDeployment } from './admission.mjs';
-import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-vars.mjs';
+import { bootstrapAnsibleVariables } from './ansible-vars.mjs';
 import { admitBackendActivation, admitBackendAdoption, admitBackendRecovery } from './backend-admission.mjs';
+import { deploymentVariables } from './deployment-variables.mjs';
 import { withHostLock } from './lock.mjs';
 import { PHASES, reconcileLifecycle, runPhases, StateUnknown, selectPhases } from './phases.mjs';
 import { withPrivateDirectory } from './tofu.mjs';
@@ -150,12 +151,13 @@ export const ownerSetupVerdict = (state, host, edge, enrollment) => {
  *
  * request: { admission (incl. mode), preflight, changes, stateDirectory }
  * ports:   { observe() → {host, edge, hostPinSha256, authSchemaQuery?}, ansible: { run(stage, {target, extraVarsFile}, lock?) },
- *            lifecycle: { journalPresent(), recover(), observeRelease() }, publishFrontend({admitted, lock}) }
- * The Frontend candidate, the Backend image, the certificate file, the Ansible stages and the activation evidence are
+ *            deployBackend(variables, {target}), lifecycle: { journalPresent(), recover(), observeRelease() },
+ *            publishFrontend({admitted, lock}) }
+ * The Frontend candidate, the Backend image, the certificate, the Ansible stages and the activation evidence are
  * all derived from the admitted evidence. A checkpoint is recorded only inside the transaction that made the change,
  * only if the observation after it equals the observation before it except for what that phase owns and only if the
  * phase's own convergence condition holds. Between phases the next one must start from exactly that checkpoint.
- * `deploy` runs through lifecycle.mjs, which owns its own whole-transaction host lock; the engine hands it the
+ * The Backend deployment runs through lifecycle.mjs, which owns its own whole-transaction host lock; the engine hands it the
  * approved prior release (re-verified by lifecycle.mjs under its lock) and verifies the result immediately after, never
  * nesting the lock. `clock` supplies the current time at every observation, approval check and re-observation, and
  * `wait` the pause between the bounded re-observations of a just published Frontend.
@@ -506,31 +508,25 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
       backupOmissionApproved,
       'Backup admission changed after approval',
     );
-    await withPrivateDirectory('codexia-certificate-', async directory => {
-      const certificateFile = path.join(directory, 'certificate.json');
-      fs.writeFileSync(certificateFile, JSON.stringify(admitted.certificate), { mode: 0o600, flag: 'wx' });
-      applied.add(phase);
-      await runAnsible(
-        'deploy',
-        deployAnsibleVariables({
-          admitted,
-          certificateFile,
-          flags: input.flags,
-          evidence: fresh.evidence,
-          // An epoch step switches the Frontend between its two transactions, so the served one is observed again.
-          deployedUiEpoch: epochUpgrade ? fresh.edge.frontend?.apiEpoch : admitted.deployedUiEpoch,
-          priorImage,
-          schemaPlan: fresh.host.database?.schemaPlan ?? null,
-          authCatalogSha256: fresh.host.database?.authSchemaSha256 ?? null,
-          heldSchemaChange: held,
-          schemaChangeApproved: fresh.plan.requiredApprovals.includes('database-schema-change'),
-          backupOmissionApproved,
-          approvedAuthSettings,
-          apiEpochUpgradeApproved: epochUpgrade,
-        }),
-        null,
-      );
-    });
+    applied.add(phase);
+    await ports.deployBackend(
+      deploymentVariables({
+        admitted,
+        flags: input.flags,
+        evidence: fresh.evidence,
+        // An epoch step switches the Frontend between its two transactions, so the served one is observed again.
+        deployedUiEpoch: epochUpgrade ? fresh.edge.frontend?.apiEpoch : admitted.deployedUiEpoch,
+        priorImage,
+        schemaPlan: fresh.host.database?.schemaPlan ?? null,
+        authCatalogSha256: fresh.host.database?.authSchemaSha256 ?? null,
+        heldSchemaChange: held,
+        schemaChangeApproved: fresh.plan.requiredApprovals.includes('database-schema-change'),
+        backupOmissionApproved,
+        approvedAuthSettings,
+        apiEpochUpgradeApproved: epochUpgrade,
+      }),
+      { target },
+    );
     await settle(phase, fresh);
   };
 

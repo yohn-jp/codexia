@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-vars.mjs';
+import { bootstrapAnsibleVariables } from './ansible-vars.mjs';
+import { deploymentVariables } from './deployment-variables.mjs';
 
 const image = `ghcr.io/o/codexia-backend@sha256:${'a'.repeat(64)}`;
 const base = ({ requiredApprovals, bootstrapResume }) => ({
@@ -44,7 +45,6 @@ const admittedFor = mode => ({
   },
 });
 const updateBase = {
-  certificateFile: '/tmp/certificate.json',
   deployedUiEpoch: 3,
   priorImage: `ghcr.io/o/codexia-backend@sha256:${'d'.repeat(64)}`,
 };
@@ -58,8 +58,8 @@ const schemaPlan = {
 };
 
 test('every ordinary update carries a direct live-database plan, including a zero diff', () => {
-  assert.throws(() => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update') }), /direct live-database schema plan/u);
-  const vars = deployAnsibleVariables({
+  assert.throws(() => deploymentVariables({ ...updateBase, admitted: admittedFor('update') }), /direct live-database schema plan/u);
+  const vars = deploymentVariables({
     ...updateBase,
     admitted: admittedFor('update'),
     schemaPlan: { ...schemaPlan, steps: 0 },
@@ -69,7 +69,7 @@ test('every ordinary update carries a direct live-database plan, including a zer
 });
 
 test('the approved live-to-candidate plan digest and identities reach the transaction', () => {
-  const vars = deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan, schemaChangeApproved: true });
+  const vars = deploymentVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan, schemaChangeApproved: true });
   assert.equal(vars.codexia_database_schema_change_approved, true);
   assert.deepEqual(vars.codexia_expected_schema_change, {
     planDigest: schemaPlan.digest,
@@ -82,20 +82,19 @@ test('the approved live-to-candidate plan digest and identities reach the transa
 });
 
 test('a zero diff carries observation data without requesting schema approval', () => {
-  const vars = deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan: { ...schemaPlan, steps: 0 } });
+  const vars = deploymentVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan: { ...schemaPlan, steps: 0 } });
   assert.equal(vars.codexia_database_schema_change_approved, false);
   assert.equal(vars.codexia_expected_schema_change.steps, 0);
 });
 
 test('a schema change is applied only by an ordinary update, with a tagged digest and the explicit approval', () => {
   assert.throws(
-    () =>
-      deployAnsibleVariables({ ...updateBase, admitted: admittedFor('activation'), evidence: {}, schemaPlan, schemaChangeApproved: true }),
+    () => deploymentVariables({ ...updateBase, admitted: admittedFor('activation'), evidence: {}, schemaPlan, schemaChangeApproved: true }),
     /ordinary update/u,
   );
   assert.throws(
     () =>
-      deployAnsibleVariables({
+      deploymentVariables({
         ...updateBase,
         admitted: admittedFor('update'),
         schemaPlan: { ...schemaPlan, digest: 'e'.repeat(64) },
@@ -104,13 +103,13 @@ test('a schema change is applied only by an ordinary update, with a tagged diges
     /digest/u,
   );
   assert.throws(
-    () => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan }),
+    () => deploymentVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan }),
     /explicit database-schema-change approval/u,
   );
 });
 
 test('a zero-diff schema observation is valid during first activation without schema-change approval', () => {
-  const vars = deployAnsibleVariables({
+  const vars = deploymentVariables({
     ...updateBase,
     admitted: admittedFor('activation'),
     evidence: {},
@@ -127,8 +126,8 @@ test('a destructive schema plan requires both approvals to omit backup', () => {
     schemaPlan: { ...schemaPlan, destructive: true },
     backupOmissionApproved: true,
   };
-  assert.throws(() => deployAnsibleVariables(input));
-  const vars = deployAnsibleVariables({ ...input, schemaChangeApproved: true });
+  assert.throws(() => deploymentVariables(input));
+  const vars = deploymentVariables({ ...input, schemaChangeApproved: true });
   assert.equal(vars.codexia_backup_omission_approved, true);
   assert.equal(vars.codexia_database_schema_change_approved, true);
   assert.equal(vars.codexia_expected_schema_change.destructive, true);
@@ -141,7 +140,7 @@ test('a held schema change resumes only as the residual plan of the exact retain
     priorImage: updateBase.priorImage,
     backupRunId: '00000000-0000-4000-8000-000000000001',
   };
-  const vars = deployAnsibleVariables({
+  const vars = deploymentVariables({
     ...updateBase,
     admitted: admittedFor('update'),
     schemaPlan,
@@ -155,10 +154,10 @@ test('a held schema change resumes only as the residual plan of the exact retain
     backupRunId: held.backupRunId,
   });
   assert.throws(
-    () => deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), heldSchemaChange: held }),
+    () => deploymentVariables({ ...updateBase, admitted: admittedFor('update'), heldSchemaChange: held }),
     /direct live-database schema plan/u,
   );
-  const interrupted = deployAnsibleVariables({
+  const interrupted = deploymentVariables({
     ...updateBase,
     admitted: admittedFor('update'),
     schemaPlan: { ...schemaPlan, from: `sha256:${'3'.repeat(64)}` },
@@ -169,7 +168,7 @@ test('a held schema change resumes only as the residual plan of the exact retain
   assert.equal(interrupted.codexia_expected_held_schema_change.from, held.from);
   assert.throws(
     () =>
-      deployAnsibleVariables({
+      deploymentVariables({
         ...updateBase,
         admitted: admittedFor('update'),
         schemaPlan,
@@ -180,7 +179,7 @@ test('a held schema change resumes only as the residual plan of the exact retain
   );
   assert.equal(
     'codexia_expected_held_schema_change' in
-      deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan: { ...schemaPlan, steps: 0 } }),
+      deploymentVariables({ ...updateBase, admitted: admittedFor('update'), schemaPlan: { ...schemaPlan, steps: 0 } }),
     false,
   );
 });

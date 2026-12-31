@@ -173,23 +173,6 @@ jobs:
           actual=$(ssh -F "$RUNNER_TEMP/codexia-ssh/config" codexia-target 'id -un')
           [[ "$actual" == "$EXPECTED_USER" ]] || { echo 'The VM returned an unexpected SSH identity.' >&2; exit 1; }
           ssh -F "$RUNNER_TEMP/codexia-ssh/config" codexia-target 'sudo -n true'
-      - name: Prepare the pinned read-only Ansible inventory
-        env:
-          SSH_USER: ${{ inputs.management == 'runtime' && 'codexia' || steps.bootstrap.outputs.user }}
-        run: |
-          set -euo pipefail
-          bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ansible" -r deploy/ansible/requirements.txt
-          "$RUNNER_TEMP/codexia-ansible/bin/python" scripts/ci/ansible/strategy_env.py
-          echo "$RUNNER_TEMP/codexia-ansible/bin" >> "$GITHUB_PATH"
-          cat > "$RUNNER_TEMP/codexia-preflight-inventory.yml" <<EOF_INVENTORY
-          all:
-            hosts:
-              codexia:
-                ansible_host: codexia-target
-                ansible_user: $SSH_USER
-                ansible_ssh_use_tty: false
-                ansible_ssh_common_args: '-F "$RUNNER_TEMP/codexia-ssh/config"'
-          EOF_INVENTORY
       - name: Observe existing host evidence
         env:
           CODEXIA_PREFLIGHT_TARGET_HOST: ${{ steps.runtime.outputs.host || steps.bootstrap.outputs.host }}
