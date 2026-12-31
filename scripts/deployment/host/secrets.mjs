@@ -1,6 +1,6 @@
 // Secret convergence on the rootless service identity. Podman remains the secret store; the existing credential helper
 // owns creation and inspection while Node admits inputs and sequences work.
-import { lstat, mkdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -8,6 +8,7 @@ import {
   check,
   installProtectedFile,
   lockEnvironment,
+  privateDirectory,
   run,
   sharedDirectory,
   step,
@@ -29,12 +30,6 @@ const service = user => {
     ...userEnvironment({ username: user.username, shell: user.shell, home: user.homedir, uid: user.uid }),
   };
 };
-
-async function ensurePrivateDirectory(path, uid) {
-  await mkdir(path, { recursive: true, mode: 0o700 });
-  const info = await lstat(path);
-  check(info.isDirectory() && info.uid === uid && (info.mode & 0o777) === 0o700, 'The protected credential directory is unsafe');
-}
 
 function validateBaseValues(values) {
   check(
@@ -64,7 +59,7 @@ async function importExplicitSecrets({ target, values, kind, approved, lockHolde
   const helper = join(helperDirectory, 'codexia-bootstrap-secrets');
   const stateDirectory = join(user.homedir, '.local/state/codexia-deploy');
   for (const shared of [localDirectory, helperDirectory, join(localDirectory, 'state')]) await sharedDirectory(shared, user);
-  await ensurePrivateDirectory(stateDirectory, user.uid);
+  await privateDirectory(stateDirectory, user.uid);
   await installProtectedFile(helper, await readFile(helperSource), 0o700, user.uid);
   step(`Verify approved ${kind} Podman secret identities`);
   const result = await execute(helper, [`import-${kind}`], { env, input: JSON.stringify({ approved, values }) });
@@ -105,7 +100,7 @@ export async function convergeManagedSecrets(
   step('Validate admitted Podman secret identities');
   // The reviewed helper is copied atomically by the same service account; no bootstrap secret is placed in a file.
   for (const shared of [localDirectory, helperDirectory, join(localDirectory, 'state')]) await sharedDirectory(shared, user);
-  await ensurePrivateDirectory(stateDirectory, user.uid);
+  await privateDirectory(stateDirectory, user.uid);
   await installProtectedFile(helper, await readFile(helperSource), 0o700, user.uid);
   const payload = JSON.stringify({ host: hostId, hashes: secretHashes });
   const result = await execute(helper, [payload, installing ? 'install' : 'adopt'], { env });

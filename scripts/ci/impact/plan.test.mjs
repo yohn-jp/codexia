@@ -360,14 +360,14 @@ test('changes to trace inputs select the existing trace task without dropping do
   assert.ok(!unrelated.tasks.includes('requirements-trace'));
 });
 
-test('a Mitogen strategy-only change starts both dedicated host workflows', () => {
-  const filters = ['push-host', 'ansible-host'].flatMap(name => {
+test('a Mitogen strategy-only change does not select the native host workflow', () => {
+  const filters = ['push-host'].flatMap(name => {
     const { on } = parse(readFileSync(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
     return [on.pull_request, ...(on.push ? [on.push] : [])].map(event => event.paths);
   });
-  assert.equal(filters.length, 3);
+  assert.equal(filters.length, 1);
   for (const paths of filters) {
-    assert.equal(matchesWorkflowPaths(paths, ['scripts/ci/ansible/strategy_env.py']), true);
+    assert.equal(matchesWorkflowPaths(paths, ['scripts/ci/ansible/strategy_env.py']), false);
     assert.equal(matchesWorkflowPaths(paths, ['docs/design/unrelated-note.md']), false);
   }
 });
@@ -798,10 +798,10 @@ test('known operational inputs retain root proof and trace evidence for register
   ]) {
     assert.deepEqual((await plan([file])).tasks, NON_SWIFT_TASKS, file);
   }
-  const mixed = await plan(['deploy/ansible/host.yml', 'app/src/api.ts']);
+  const mixed = await plan(['scripts/deployment/host/configure.mjs', 'app/src/api.ts']);
   assert.ok(mixed.tasks.includes('unit-root') && mixed.tasks.includes('unit-app') && mixed.tasks.includes('browser-full-core'));
-  assert.deepEqual((await plan(['deploy/ansible/host.yml', 'pnpm-lock.yaml'])).tasks, VERIFICATION_TASKS);
-  assert.deepEqual((await plan(['deploy/ansible/host.yml'], 'push')).tasks, NON_SWIFT_TASKS);
+  assert.deepEqual((await plan(['scripts/deployment/host/configure.mjs', 'pnpm-lock.yaml'])).tasks, VERIFICATION_TASKS);
+  assert.deepEqual((await plan(['scripts/deployment/host/configure.mjs'], 'push')).tasks, NON_SWIFT_TASKS);
   assert.deepEqual((await plan(null)).tasks, VERIFICATION_TASKS);
 });
 
@@ -883,9 +883,14 @@ test('CI contract-test changes select root, coverage, and trace for test sources
   }
 });
 
-test('root, native document, and coverage-only plans have a single owner for contract test execution', async () => {
+test('root, native document, and native host source keep one owner for contract and source checks', async () => {
   assert.deepEqual((await plan(['docs/authoring.sdoc'])).tasks, ['coverage', 'requirements-trace']);
-  assert.deepEqual((await plan(['deploy/ansible/host.yml'])).tasks, ['unit-root', 'coverage', 'requirements-trace']);
+  assert.deepEqual((await plan(['scripts/deployment/host/configure.mjs'])).tasks, [
+    'unit-root',
+    'coverage',
+    'biome-ci',
+    'requirements-trace',
+  ]);
 });
 
 test('push backup changes and registered tests retain trace selection with independent exact-head verification', async () => {

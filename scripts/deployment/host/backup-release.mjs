@@ -11,17 +11,28 @@ const backupRoot = home => `${home}/.local/share/codexia-backup`;
 const digest = value => createHash('sha256').update(value).digest('hex');
 
 export async function followBackupRelease(
-  { target, profile = false, resumeEnabled = true, home = process.env.HOME } = {},
+  { target, profile = false, resumeEnabled = true, provision = false, home = process.env.HOME } = {},
   { execute = run } = {},
 ) {
   const identity = targetEnvironment(target);
   check(process.getuid() === process.geteuid(), 'Backup release follow requires the rootless deployment identity');
   check(typeof home === 'string' && home.startsWith('/'), 'The rootless deployment home is unavailable');
+  check(typeof provision === 'boolean', 'Backup runtime provisioning must be an explicit boolean');
   const state = stateDirectory(home);
   const current = await statOf(`${backupRoot(home)}/current`);
-  // A selected release alone does not prove the runtime was built: the caller owns initial provisioning.
-  if (!current) return { provisioningPending: true, changed: false };
-  check(current.isSymbolicLink(), 'The selected backup runtime is not a canonical release symlink');
+  if (current) check(current.isSymbolicLink(), 'The selected backup runtime is not a canonical release symlink');
+  const environment = { ...baseEnvironment(), ...userEnvironment({ home, uid: process.getuid() }) };
+  const { stdout: enablement } = await execute(
+    'systemctl',
+    ['--user', 'show', 'codexia-backup-executor.service', '--property=UnitFileState', '--value'],
+    { env: environment },
+  );
+  check(['', 'enabled', 'disabled', 'masked'].includes(enablement), 'Unrecognized backup executor enablement');
+  if (enablement === 'masked') return { selected: Boolean(current), provisioningPending: false, changed: false, fenced: true };
+  if (!current && !provision) return { selected: false, provisioningPending: true, changed: false, fenced: false };
+  // The existing provisioning transaction owns heartbeat inspection for an absent or still-disabled unit.
+  if (!provision && (enablement === '' || (resumeEnabled && enablement === 'disabled')))
+    return { selected: Boolean(current), provisioningPending: true, changed: false, fenced: false };
 
   const recordPath = `${state}/deployed-release.json`;
   const recordStat = await statOf(recordPath);
@@ -49,16 +60,6 @@ export async function followBackupRelease(
       /^[a-f0-9]{40}$/u.test(record.identity.sourceSha ?? ''),
     'The committed release is not an admitted Full release for this deployment target',
   );
-  const environment = { ...baseEnvironment(), ...userEnvironment({ home, uid: process.getuid() }) };
-  // No unit yet is an interrupted construction. A disabled unit is one too until it has reported a heartbeat; the
-  // provisioning playbook makes that distinction and leaves an executor that has run as the operator left it.
-  const { stdout: enablement } = await execute(
-    'systemctl',
-    ['--user', 'show', 'codexia-backup-executor.service', '--property=UnitFileState', '--value'],
-    { env: environment },
-  );
-  check(['', 'enabled', 'disabled', 'masked'].includes(enablement), 'Unrecognized backup executor enablement');
-  if (enablement === '' || (resumeEnabled && enablement === 'disabled')) return { provisioningPending: true, changed: false };
   step('Verify the committed Backend release and selected backup executor');
   const result = await execute('bash', [asset('follow-release.sh')], {
     env: {
@@ -67,12 +68,21 @@ export async function followBackupRelease(
       BACKUP_IMAGE: record.image,
       BACKUP_RECORD_SHA: digest(recordBytes),
       BACKUP_RESUME_ENABLED: resumeEnabled ? 'true' : 'false',
+      BACKUP_PROVISION: provision ? 'true' : 'false',
       BACKUP_PROFILE: profile ? 'true' : 'false',
       BACKUP_EXTRACTOR: asset('backup-extract-runtime.sh'),
     },
   });
+  const selectedRelease = await statOf(`${backupRoot(home)}/current`);
+  check(!selectedRelease || selectedRelease.isSymbolicLink(), 'The selected backup runtime is not a canonical release symlink');
+  const lines = result.stdout.split('\n');
+  const fenced = lines.includes('BACKUP_EXECUTOR_FENCED');
+  const changed = lines.some(line => line === 'BACKUP_RELEASE_SELECTED' || line === 'BACKUP_EXECUTOR_RESUMED');
+  check(!changed || selectedRelease, 'The Backup helper reported a release selection without an installed runtime');
   return {
+    selected: Boolean(selectedRelease),
     provisioningPending: false,
-    changed: result.stdout.split('\n').some(line => line === 'BACKUP_RELEASE_SELECTED' || line === 'BACKUP_EXECUTOR_RESUMED'),
+    changed: Boolean(selectedRelease && changed),
+    fenced,
   };
 }

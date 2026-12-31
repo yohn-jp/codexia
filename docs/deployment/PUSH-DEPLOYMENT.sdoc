@@ -90,7 +90,7 @@ STATEMENT: >>>
 
 [`push-app-lifecycle` workflow](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/push-app-lifecycle.yml)は、deployment transaction、host/Quadlet/backup実装、Better Authまたはbootstrap起動、database schema/connection、backend image packaging、dependency manifest、exact-image選択に変更があるpull requestと手動実行で起動する。通常のmodule/core機能変更、単独test、文書のみの変更は、使い捨てhostを起動せず、既存のVerifyとbackend image/browser証拠を保持する。このworkflowが起動した場合、独立した`app`と`auth`の受入laneは両方必須である。path filterによるskipは本番配備証明書にならない。workflowは本番Environmentを使わず、GitHub-hostedのUbuntu 26.04 runnerで動作する。exact-source Full OCI artifactを検証し、同じAPI epochと永続化形式を持つ最新の過去backend releaseを検索する。更新元の特定には不変Releaseの記録（tag、source、version、API epoch、永続化形式、Full digest）とそのimageのidentityを使う。これは使い捨てhostの更新元の特定であり配備の認定ではないため、認定証明書は読まない。fixtureは以前のFull imageを導入・再適用した後にexact-source imageへ更新する。対象のreleaseがあるのに記録やimageを検証できない場合は失敗する。対象のreleaseがない場合は、exact-source imageを導入して、同じapplication layerを持つ別のtest専用digestへ切り替える。reportには遷移、各image digest、各checkpointで観測したAPI writerを記録する。
 
-fixtureは`site.yml`で`host`、`secrets`、`base`を実行し、続いて `lifecycle/fixture-deploy.mjs` がrunに紐付くimage証拠を検証してから、本番と同じBackend配備プログラム（`host/deploy.mjs`）を実行する。本番stageでは本番証明書と導入済みimageの入場検査も引き続き必要となる。workflowは初回schema初期化、同じdigestの再適用、互換image更新、候補失敗時の切戻し、中断transactionの復旧、PostgreSQL dataとvolumeのidentity、API writer数、Quadletとrelease記録、health readinessを観測する。使い捨てfixtureはCloudflare credentialを使わず、host内のgateを検証する。実際の管理Tunnelは別途適格性を確認する。runに紐付く結果artifactと範囲を制限してredactしたlogを保存し、その後fixtureのcleanupを確認する。
+fixtureはNode.js host programを実行してから`site.yml`で`secrets`、`base`を実行し、続いて `lifecycle/fixture-deploy.mjs` がrunに紐付くimage証拠を検証してから、本番と同じBackend配備プログラム（`host/deploy.mjs`）を実行する。本番stageでは本番証明書と導入済みimageの入場検査も引き続き必要となる。workflowは初回schema初期化、同じdigestの再適用、互換image更新、候補失敗時の切戻し、中断transactionの復旧、PostgreSQL dataとvolumeのidentity、API writer数、Quadletとrelease記録、health readinessを観測する。使い捨てfixtureはCloudflare credentialを使わず、host内のgateを検証する。実際の管理Tunnelは別途適格性を確認する。runに紐付く結果artifactと範囲を制限してredactしたlogを保存し、その後fixtureのcleanupを確認する。
 
 fixtureは使い捨てのownerとclientを登録してBetter Authを有効にする。同じdigestの再適用、互換更新、候補失敗時の切戻し後もowner session、署名鍵、auth schemaが維持されることを検証する。
 
@@ -149,7 +149,7 @@ R2で [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護された復旧契約] に
 
 Node.js host programは候補配置前に保護された設定とPodman secretsを、既存Auth helperと認定imageを通して検証する。APIも起動時にclientと資格を再確認する。稼働中Better Auth QuadletはSHA-256で識別された非公開設定ファイルを参照する。image-only更新と中断再開はrelease記録、Quadlet、設定ファイルの一致を必須とする。旧token方式の互換配備や汎用cutoverは設けず、不明な旧transactionがあればサービス・復旧ファイルに触れず停止する。
 
-既存データを採用するときは対象と独立バックアップを事前に確認する。[LINK: DOC-DEPLOYMENT-PUSH-HOST-CI, ホスト基盤の受入] はhost stageを検証する。対象VMのreboot、Cloudflare routing、設定済みIdPでのログイン、独立backupからの復元をそれぞれ実測する。
+既存データを採用するときは対象と独立バックアップを事前に確認する。[LINK: DOC-DEPLOYMENT-PUSH-HOST-CI, ホスト基盤の受入] はnative Node.js host setupを検証する。対象VMのreboot、Cloudflare routing、設定済みIdPでのログイン、独立backupからの復元をそれぞれ実測する。
 <<<
 
 [[/SECTION]]

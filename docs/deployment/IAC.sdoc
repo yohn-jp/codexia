@@ -14,11 +14,11 @@ MID: c02ad2a8e9332151382a70c1dc1bff06
 STATEMENT: >>>
 **規範的な配備契約:** [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] がコンポーネント横断の入場検査、経路選択、共通排他と復旧を所有する。[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, VM初回配備]、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換Backend更新]、[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム設計] が状態遷移を定める。既存 `bootstrap` stageと個別のAnsible stageはこれに適合しなければならない。
 
-初回R4〜R6と先行R8は **VM内の共通配備入口 → Ansible hostと固定Node.js host operation（secrets、PostgreSQL base、auth-runtime） → rootless Podman Quadlet・systemd** とする。将来のActionsはAccess Service Auth、Tunnel、pin固定OpenSSHを経て同一入口を起動する。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一Tunnelの管理経路と製品公開の分離] が移行、独立公開ゲート、受入を所有する。pull型Updater、polling timer、署名release channel、独自reverse proxy切替器、第二のwriter制御を設けない。
+初回R4〜R6と先行R8は **VM内の共通配備入口 → 固定Node.js host operation（host、Connector、secrets、PostgreSQL base、auth-runtime）と残るAnsible責務 → rootless Podman Quadlet・systemd** とする。将来のActionsはAccess Service Auth、Tunnel、pin固定OpenSSHを経て同一入口を起動する。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一Tunnelの管理経路と製品公開の分離] が移行、独立公開ゲート、受入を所有する。pull型Updater、polling timer、署名release channel、独自reverse proxy切替器、第二のwriter制御を設けない。
 
 本番所望状態の正本は [LINK: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT, 配備実行境界] と[Quadlet](https://github.com/yohn-jp/codexia/tree/main/deploy/quadlet)に置く。共通配備入口は認定済みの不変Full GHCR digestとprovenanceを照合し、rootless host lockの下で適用を直列化する。互換イメージ更新には検証済み暗号化バックアップを要求し、readinessを確認する。PR検証に本番資格を付与しない。
 
-**採用済みIaC境界:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, VM内BootstrapとOpenTofu] が一時Node.js Bootstrap、公式cf認証、Codexia専用Cloudflare資源のOpenTofu/HCL収束、専用PostgreSQL `pg` Stateを所有する。Ansibleのhost stageとNode.jsのsecrets、PostgreSQL base、auth-runtime operationは同じBootstrap・host lock内で順に実行する。共有Cloudflare資源と通常Worker Version/ReleaseはOpenTofuの対象外とする。Terraform CLIと旧cfによる直接CRUDは実装の移行後に撤去する。Bootstrapは常駐・独自Release主体にならない。
+**採用済みIaC境界:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, VM内BootstrapとOpenTofu] が一時Node.js Bootstrap、公式cf認証、Codexia専用Cloudflare資源のOpenTofu/HCL収束、専用PostgreSQL `pg` Stateを所有する。Node.js host setup、secrets、PostgreSQL base、auth-runtime operationは同じBootstrap・host lock内で順に実行する。共有Cloudflare資源と通常Worker Version/ReleaseはOpenTofuの対象外とする。Terraform CLIと旧cfによる直接CRUDは実装の移行後に撤去する。Bootstrapは常駐・独自Release主体にならない。
 
 <<<
 
@@ -30,8 +30,8 @@ TITLE: VMから管理者登録までの責務
 [TEXT]
 MID: 2c7df41b512a3e213c4ce342603c8f8a
 STATEMENT: >>>
-- **入力VMの基準:** AnsibleからSSH接続でき、権限付きで構成変更できること。Ubuntu 26.04 x86-64、systemd/cgroup v2、UID/GIDと既存データの同一性はAnsibleが検査する。VM提供基盤やTerraformを必須の前提としない。
-- **AnsibleとPostgreSQL base operationの責務:** Ansibleはhost、host connector、Owner setup、backup runtimeを構成し、secretsとauth-runtimeは固定Node.js host operationがPodman secretsと既存Auth helperへ委譲する。固定Node.js base operationは既存Quadlet、systemd、PostgreSQL SQL/helperを使ってPostgreSQL、State backend、閉鎖API gateを収束する。初期登録操作の発行条件とOwner・Passkeyの成立は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]が所有し、AnsibleやSQLでOwnerを作らない。
+- **入力VMの基準:** Node.js host programまたは残るAnsible段階から接続でき、期限付きの承認済み権限で構成変更できること。Ubuntu 26.04 x86-64、systemd/cgroup v2、UID/GIDと既存データの同一性はNode.js host programと各責務が検査する。VM提供基盤やTerraformを必須の前提としない。
+- **構成管理の責務:** R4 supervisorは明示承認の下でshadow-utilsを使い、固定service accountと空のprivate homeを作成する。Node.js host programはgetent、APT/dpkg、loginctl、systemdでidentityとhomeを検証し、packages、rootless mapping、linger、SSH、Connectorを収束する。secretsとauth-runtimeは固定Node.js host operationがPodman secretsと既存Auth helperへ委譲する。固定Node.js base operationは既存Quadlet、systemd、PostgreSQL SQL/helperを使ってPostgreSQL、State backend、閉鎖API gateを収束する。Ownerの承認済み操作は既存 `owner-setup.sh` へ委譲し、backup runtimeの初回構成はAnsibleが担う。初期登録操作の発行条件とOwner・Passkeyの成立は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]が所有し、Node.jsやAnsible、SQLでOwnerを作らない。
 - **ブラウザーとAPIの責務:** Workers Static Assetsの`/console/setup`から、初期キー＋Better Auth WebAuthnでownerを一人だけ登録する。VMのFastify APIは本番展開前にsetup-only経路だけを許可し、原稿・MCPと一般登録を拒否する。管理者用のSSH一時登録サーバー起動は通常操作にしない。
 - **配備の責務:** setup成功後もWorkersの管理コンソールからインフラを変更しない。正本DB、owner、OAuth clients、証明済みdigest、公開経路を確認して承認済みローカルactivationへ移行する。既存データの保全は該当intentに従い、新規R4〜R6にバックアップを要求しない。初回は R5 で通常 Frontend を配備してから、R6 で Backend を起動する。
 - **復旧の責務:** VM再構築時は独立バックアップ、PostgreSQL roles、Podman Secrets等を復元して同じBetter Auth owner IDを維持する。owner/認証DBの復旧が不明なら初回キーを発行しない。詳細は[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入・復旧の状態遷移]を正本とする。
@@ -52,11 +52,7 @@ MID: 71e4bcc5159a9be55179565be85b9c9b
 STATEMENT: >>>
 | stage | 責務 |
 | --- | --- |
-| `bootstrap` | Ansible host、Node.js Podman secrets、Node.js PostgreSQL base operation（OpenTofu Stateを含む）、承認済みAuth runtimeを順に収束 |
-| `host` | rootlessサービスユーザーとhost前提条件 |
-| `base` | network、永続volume、PostgreSQL Quadlet、閉鎖された製品公開ゲート。Tunnel connectorを停止・再起動せず検証。OpenTofu State用の専用DB・Role・Schemaと所有者限定の資格ファイル（PGPASSFILE・暗号化passphrase）を収束（[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-iac, IaC実装契約]） |
-| `owner-setup` | Auth runtime準備後のOwner登録操作をstageする |
-| `connector` | IaC承認済みcredentialによる管理Tunnel connector |
+| `base` | 承認済みACTIVE installationのbackup runtimeのみ |
 
 宣言外のAnsible stageは拒否する。読取り専用の観測、DB schema計画、承認済みの初回起動と認定imageの互換更新（更新時の暗号化backup、health検査、rollback）は、対象VM上のNode.jsプログラムが担う（[LINK: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT, 実行境界]）。独立復元は正確なRestic revisionとsnapshotに拘束したNode.js CLIから既存 `deploy/backup/backup.sh` を実行し、Ansibleやlegacy age readerを経由しない。使い捨てfixtureはGitHub Actionsの使い捨てhostのみを対象とし、実行runと紐付く正確なimage証拠を要求する。本番配備入力として利用しない。実DBから最新宣言へのschema差分は別承認の保守操作で行い、image-only配備ではcandidate schema source identity、永続化形式、API epochの非互換を拒否する。
 
@@ -64,7 +60,7 @@ STATEMENT: >>>
 
 独立確認したSSH host key、明示承認、exact-source製品契約と対象identityから生成したローカルinventoryを要求する。後続Actionsのみmainに制限した保護Environmentを追加する。VMは新規storage上で内部資格を生成・保護する。純新規R4〜R6はbackupや復旧入力を前提としない。独立鍵管理と復旧受入はConsoleを利用可能にしてから行う。既存データの復旧は [LINK: DOC-DEPLOYMENT-BACKUP-通常運用のバックアップと災害復旧, 独立復旧手順] に従う。資格と秘密鍵をGitへ格納しない。
 
-`bootstrap` はAnsible `host`、Node.js `secrets`、PostgreSQL base operation、承認済みNode.js `auth-runtime` の順で実行する。未初期化DBで認定済み不変Full imageのアプリschemaを作成した後、Auth schemaを準備する。本人のブラウザー登録が完了するまで初回activationを開始しない。Full activationには認定imageと初回インストール・DB使用の別承認を要求する。[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, Backend配備]
+`bootstrap` はNode.js host setup、Node.js `secrets`、PostgreSQL base operation、承認済みNode.js `auth-runtime` の順で実行する。未初期化DBで認定済み不変Full imageのアプリschemaを作成した後、Auth schemaを準備する。本人のブラウザー登録が完了するまで初回activationを開始しない。Full activationには認定imageと初回インストール・DB使用の別承認を要求する。[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, Backend配備]
 
 [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ] と [LINK: DOC-DEPLOYMENT-PUSH-HOST-CI, host初期化の受入] が独立復元と使い捨てhost検証を所有する。本番受入には実VMと外部公開経路の観測も必要である。
 <<<

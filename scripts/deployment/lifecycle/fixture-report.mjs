@@ -254,7 +254,9 @@ export async function createFixtureReport(ctx) {
     );
     if (!present) return runPlaybook(varsPath, stage, { overridesFile, sourceDirectory });
     if (!/^[a-z0-9-]+$/u.test(stage)) throw new Error('Invalid lifecycle deployment stage');
+    // A historical source runs its own playbooks by repository-relative path, so it must run from its own root.
     return runStage(stage, {
+      cwd: sourceDirectory,
       program: process.execPath,
       args: [
         join(sourceDirectory, 'scripts/deployment/lifecycle/fixture-deploy.mjs'),
@@ -264,10 +266,11 @@ export async function createFixtureReport(ctx) {
       ],
     });
   }
-  async function runStage(stage, { program, args }) {
+  async function runStage(stage, { program, args, cwd }) {
     const log = join(tmp, `${stage}.log`);
     const started = now();
     const result = await ctx.run(program, args, {
+      cwd,
       env: { ...env, ANSIBLE_LOCAL_TEMP: join(tmp, 'ansible-local') },
       allowFailure: true,
       stdoutFile: log,

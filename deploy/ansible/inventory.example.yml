@@ -6,17 +6,13 @@ all:
           ansible_host: codexia.example.invalid
           ansible_user: codexia-bootstrap  # Existing SSH identity with sudo for initial provisioning
       vars:
-        # Select one Ansible stage per run with -e codexia_stage=<bootstrap|connector|host|base|owner-setup>.
+        # Select one Ansible stage per run with -e codexia_stage=<base>.
         # The fixed Node.js host program owns secrets and Auth runtime operations inside an admitted Bootstrap.
         codexia_service_user: codexia
         codexia_service_group: codexia
         codexia_service_uid: 1001
         codexia_service_gid: 1001
         codexia_service_home: /home/codexia
-        # Public half of the dedicated protected workflow key, when managed here.
-        # codexia_deploy_ssh_public_key: "ssh-ed25519 <public-key>"
-        codexia_host_approved: false
-        codexia_create_service_account: false
         codexia_secrets_approved: false
         codexia_base_approved: false
         # After ACTIVE, enable the VM backup runtime in the protected base operation.

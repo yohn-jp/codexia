@@ -3,10 +3,10 @@ flowchart LR
     FUTURE["将来のR8 Actions"] -.-> SSH["専用Access Service Auth / Tunnel / 固定SSH接続"]
     SSH -.-> LOCAL
     LOCAL --> NODE["Node.js: 観測 / DB計画 / Backend配備"]
-    LOCAL --> ANS["Ansible: host / connector / owner setup"]
+    LOCAL --> HOST["Node.js: host / connector / owner setup"]
     LOCAL --> BASE["Node.js: secrets / PostgreSQL / State / closed API gate / Auth runtime"]
     NODE --> QUAD
-    ANS --> QUAD["rootless方式のQuadlet + PostgreSQL"]
+    HOST --> QUAD["rootless方式のQuadlet + PostgreSQL"]
     BASE --> QUAD
     ADMIN --> BOOT["Node.jsによる初期設定 / 公式cfデバイス認証フロー"]
     BOOT --> TOFU["OpenTofu"]

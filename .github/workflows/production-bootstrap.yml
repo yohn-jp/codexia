@@ -19,7 +19,6 @@ on:
       - deploy/ansible/test_preflight_observe.py
       - deploy/ansible/prepare-production-bootstrap.py
       - deploy/ansible/test_production_bootstrap.py
-      - deploy/ansible/prepare-owner-activation.yml
       - deploy/ansible/owner-setup*
       - deploy/ansible/test_owner_setup.py
       - scripts/deployment/host/auth-runtime.mjs
@@ -36,8 +35,10 @@ on:
       - scripts/deployment/bootstrap/**
       - scripts/deployment/preflight/**
       - deploy/ansible/site.yml
-      - deploy/ansible/host.yml
-      - deploy/ansible/deploy-ssh-key.yml
+      - scripts/deployment/host/configure.mjs
+      - deploy/systemd/codexia-cloudflared.service
+      - deploy/connector.json
+      - scripts/deployment/ssh/install-cloudflared.sh
       - deploy/ansible/prepare-deploy-ssh.sh
       - docs/deployment/PRODUCTION-BOOTSTRAP.sdoc
 permissions:
@@ -72,14 +73,14 @@ jobs:
           for fixture in test_production_bootstrap.py test_managed_bootstrap_secrets.py test_owner_setup.py test_preflight_observe.py; do
             PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/codexia-ansible/bin/python" -m unittest discover -s deploy/ansible -p "$fixture" -v
           done
-          for playbook in site prepare-owner-activation follow-backup-release; do
+          for playbook in site prepare-dormant-backup; do
             "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i deploy/ansible/inventory.example.yml "deploy/ansible/$playbook.yml" --syntax-check
           done
 
       - name: Verify read-only writer observation
         run: bash deploy/ansible/test-preflight-writer-observe.sh
 
-      - name: Reject bootstrap when a retired transaction remains
+      - name: Reject Backup maintenance when a retired transaction remains
         run: |
           set -euo pipefail
           fixture=$(mktemp -d)
@@ -88,13 +89,15 @@ jobs:
           printf '{}\n' > "$fixture/.local/state/codexia-deploy/cutover-transaction.json"
           printf '[codexia]\nlocalhost ansible_connection=local\n' > "$fixture/inventory"
           if "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i "$fixture/inventory" deploy/ansible/site.yml \
-            -e "codexia_stage=bootstrap codexia_service_home=$fixture codexia_service_user=$(id -un)" > "$fixture/result" 2>&1; then
+            -e '{"codexia_stage":"base","codexia_backup_runtime_approved":true}' \
+            -e "codexia_service_home=$fixture codexia_service_user=$(id -un)" > "$fixture/result" 2>&1; then
             cat "$fixture/result"
             exit 1
           fi
           cat "$fixture/result"
-          grep -F 'Retired deployment journal requires explicit operator recovery before ordinary convergence.' "$fixture/result"
-          if grep -F 'TASK [Converge the rootless host account and dependencies]' "$fixture/result"; then exit 1; fi
+          printf '{}\n' | cmp - "$fixture/.local/state/codexia-deploy/cutover-transaction.json"
+          test ! -e "$fixture/.config"
+          test ! -e "$fixture/.local/share"
       - name: Verify backup maintenance on an unconfigured host cannot enter a privileged stage
         env:
           ANSIBLE_DISPLAY_SKIPPED_HOSTS: 'false'
@@ -108,12 +111,7 @@ jobs:
             -e "codexia_service_home=$fixture codexia_service_user=$(id -un)" > "$fixture/result" 2>&1; then
             echo 'Missing VM policy unexpectedly admitted backup provisioning.' >&2; exit 1
           fi
-          grep -Fq 'included: ' "$fixture/result"
-          grep -Fq '/backup-runtime.yml for localhost' "$fixture/result"
-          grep -Eq 'changed=0 .*failed=1' "$fixture/result"
-          if grep -Eq 'included: .*/(host|base-runtime|deploy|owner-setup)\.yml ' "$fixture/result"; then
-            echo 'Backup maintenance entered an unrelated convergence stage.' >&2; exit 1
-          fi
+          test -z "$(find "$fixture" -mindepth 1 ! -name inventory ! -name result -print -quit)"
 
   preflight:
     name: Protected read-only SSH preflight
@@ -249,6 +247,14 @@ jobs:
           control="$RUNNER_TEMP/codexia-ssh"
           export ANSIBLE_SSH_COMMON_ARGS="-F $control/config"
           [[ "$(ssh -F "$control/config" codexia-target 'id -un')" == codexia ]]
+          node --input-type=module - "$control/config" <<'NODE'
+          import { runHostProgram } from './scripts/deployment/engine/host-program.mjs';
+          await runHostProgram({
+            operation: 'verify-connector', request: {},
+            connection: { kind: 'ssh', config: process.argv[2], host: 'codexia-target' },
+            env: process.env, timeoutMs: 90_000,
+          });
+          NODE
           printf 'codexia ansible_host=codexia-target ansible_user=codexia\n' > "$control/inventory"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
           "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i "$control/inventory" deploy/ansible/site.yml \

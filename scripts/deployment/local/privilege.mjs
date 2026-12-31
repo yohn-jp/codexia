@@ -19,7 +19,7 @@ export async function exchange(request) {
   return response.toString() === 'Y';
 }
 
-/** Only approved R4 host/bootstrap and connector work request a lease; never the plan, Cloudflare, or ordinary deployment. */
+/** Only the two approved R4 host operations request a lease; never the plan, Cloudflare, or an ordinary deployment. */
 export async function withStagePrivilege(stage, operation, { request = exchange, assertRunning = () => {} } = {}) {
   if (!Object.hasOwn(stages, stage)) return operation();
   assertRunning();

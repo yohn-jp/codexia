@@ -13,7 +13,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
 const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'engine-ports-'));
 
-test('Bootstrap splits secret and Auth work onto the fixed host program around Ansible host/base stages', async () => {
+test('Bootstrap invokes native host operations in the admitted order without Ansible', async () => {
   const dir = scratch();
   try {
     const record = path.join(dir, 'record.json');
@@ -28,7 +28,8 @@ test('Bootstrap splits secret and Auth work onto the fixed host program around A
       vars,
       JSON.stringify({
         codexia_stage: 'bootstrap',
-        codexia_bootstrap_stages: ['host', 'secrets', 'base', 'auth-runtime'],
+        codexia_native_host_stage: true,
+        codexia_bootstrap_stages: ['secrets', 'base', 'auth-runtime'],
         codexia_managed_bootstrap_secrets: true,
         codexia_auth_runtime_approved: true,
         codexia_bootstrap_host_id: '1'.repeat(64),
@@ -57,29 +58,14 @@ test('Bootstrap splits secret and Auth work onto the fixed host program around A
     } finally {
       lock.release();
     }
-    const seen = fs
-      .readFileSync(record, 'utf8')
-      .trim()
-      .split('\n')
-      .map(line => JSON.parse(line));
-    assert.deepEqual(
-      seen.map(item => item.argv[item.argv.indexOf('-e') + 1]),
-      ['codexia_stage=bootstrap', 'codexia_stage=owner-setup'],
-    );
-    assert.deepEqual(seen[0].vars.codexia_bootstrap_stages, ['host']);
-    assert.equal(seen[1].vars.codexia_stage, 'owner-setup', 'Owner setup receives an unambiguous owner-setup inventory');
-    assert.deepEqual(seen[1].vars.codexia_bootstrap_stages, ['owner-setup']);
-    assert.ok(
-      seen.every(item => item.lock),
-      'Ansible host/base stages inherit the engine-held host lock',
-    );
+    assert.equal(fs.existsSync(record), false);
     assert.deepEqual(
       hostCalls.map(item => item.operation),
-      ['managed-secrets', 'base-runtime', 'auth-runtime'],
+      ['configure-host', 'managed-secrets', 'base-runtime', 'auth-runtime'],
     );
-    assert.equal(hostCalls[0].request.installing, true);
-    assert.equal(hostCalls[1].request.hostLockHolderPid, 1234);
-    assert.equal(hostCalls[1].request.baseRuntimeApproved, true);
+    assert.equal(hostCalls[1].request.installing, true);
+    assert.equal(hostCalls[2].request.hostLockHolderPid, 1234);
+    assert.equal(hostCalls[2].request.baseRuntimeApproved, true);
     const backupVars = path.join(dir, 'backup-vars.json');
     fs.writeFileSync(backupVars, JSON.stringify({ codexia_backup_runtime_approved: true }), { mode: 0o600 });
     const backupHostCalls = [];
@@ -96,7 +82,7 @@ test('Bootstrap splits secret and Auth work onto the fixed host program around A
     await backupRunner.run('base', { target, extraVarsFile: backupVars }, null);
     assert.deepEqual(backupHostCalls, [], 'backup-runtime stage does not re-run the initial base convergence');
     fs.writeFileSync(fake, '#!/bin/sh\nexit 2\n', { mode: 0o755 });
-    await assert.rejects(runner.run('base', { target, extraVarsFile: backupVars }, null), /base failed/u);
+    await assert.rejects(runner.run('base', { target, extraVarsFile: backupVars }, null), { code: 'ANSIBLE_STAGE_FAILED' });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

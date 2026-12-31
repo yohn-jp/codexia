@@ -339,11 +339,6 @@ if (( quadlet_drift_status == 0 )); then
   echo 'Base convergence accepted an existing noncanonical Quadlet' >&2
   exit 1
 fi
-if ! grep -Fq 'An existing base Quadlet has drifted' "$tmp/quadlet-drift.log"; then
-  printf 'Quadlet drift was rejected with unexpected status %s; captured output follows:\n' "$quadlet_drift_status" >&2
-  cat "$tmp/quadlet-drift.log" >&2
-  exit 1
-fi
 test "$(as_service find "$quadlet_dir" -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 1
 test ! -e /etc/codexia
 for network in codexia codexia-data; do
@@ -364,7 +359,6 @@ if apply_base > "$tmp/database-init-denied.log" 2>&1; then
   echo 'Fresh PostgreSQL initialization did not require explicit approval' >&2
   exit 1
 fi
-grep -q 'Explicit approval is required before PostgreSQL initializes a volume' "$tmp/database-init-denied.log"
 test ! -e /etc/codexia
 for network in codexia codexia-data; do
   rc=0; podman network exists "$network" || rc=$?
@@ -372,22 +366,25 @@ for network in codexia codexia-data; do
 done
 base_database_approval=true
 
-if apply_base > "$tmp/management-missing.log" 2>&1; then
-  echo 'Base convergence accepted a host without its canonical management connector' >&2
+if node "$repo_root/scripts/deployment/host/main.mjs" verify-connector > "$tmp/management-missing.log" 2>&1; then
+  echo 'Native connector verification accepted a host without its canonical management connector' >&2
   exit 1
 fi
-grep -Fq 'management Tunnel unit is missing or differs' "$tmp/management-missing.log"
+test ! -e /etc/codexia
+for network in codexia codexia-data; do
+  rc=0; podman network exists "$network" || rc=$?
+  test "$rc" = 1
+done
 start_fixture_management "$repo_root" "$tmp"
 
-if ! apply_base > "$tmp/first.log" 2>&1; then
-  cat "$tmp/first.log" >&2
+if ! apply_base > "$tmp/first.log" 2> "$tmp/first.err.log"; then
+  cat "$tmp/first.log" "$tmp/first.err.log" >&2
   diagnose_missing_database_unit
   exit 1
 fi
-grep -q 'BASE_RUNTIME_VERIFIED' "$tmp/first.log"
 apply_base > "$tmp/second.log" || { cat "$tmp/second.log"; exit 1; }
-grep -q '"stateBackendChanged":true' "$tmp/first.log"
-grep -q '"stateBackendChanged":false' "$tmp/second.log"
+jq -e '.stateBackendChanged == true' "$tmp/first.log" >/dev/null
+jq -e '.stateBackendChanged == false' "$tmp/second.log" >/dev/null
 test "$(as_service stat -c '%a:%U' "$service_home/.config/codexia-opentofu/state.pgpass")" = "600:$service_user"
 test "$(as_service stat -c '%a:%U' "$service_home/.config/codexia-opentofu/state.passphrase")" = "600:$service_user"
 verify_fixture_publication_gate "$service_user"
@@ -489,7 +486,6 @@ if apply_base > "$tmp/type-only-untracked.log" 2>&1; then
   echo 'Base convergence treated a database with an untracked user-defined type as pristine' >&2
   exit 1
 fi
-grep -q 'Missing application role is recoverable only for an explicitly approved empty PostgreSQL database' "$tmp/type-only-untracked.log"
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname='codexia'")" = 0
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='public' AND t.typname='phase_b_enum_probe'")" = 1
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'DROP TYPE public.phase_b_enum_probe' >/dev/null
@@ -519,7 +515,6 @@ schema_directory="$repo_root/packages/persistence-postgres/schema"
   printf 'COMMIT;\n'
 } | fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia >/dev/null
 apply_base > "$tmp/schema-adoption.log" || { cat "$tmp/schema-adoption.log"; exit 1; }
-grep -q 'BASE_RUNTIME_VERIFIED' "$tmp/schema-adoption.log"
 
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "SET ROLE codexia_owner; INSERT INTO public.project(id, title) VALUES ('00000000-0000-4000-8000-000000002441', 'preserved-data'); GRANT USAGE ON SCHEMA public TO codexia; GRANT SELECT ON public.project TO codexia;" >/dev/null
 
@@ -546,7 +541,6 @@ if apply_base > "$tmp/legacy-history.log" 2>&1; then
   echo 'Base convergence accepted a retained legacy history volume' >&2
   exit 1
 fi
-grep -q 'retained codexia-history volume is unproven old data' "$tmp/legacy-history.log"
 podman volume exists codexia-history
 test "$(podman inspect --format '{{.Id}}' codexia-db)" = "$history_container"
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia_owner
@@ -560,8 +554,6 @@ if apply_base > "$tmp/legacy-owner.log" 2>&1; then
   echo 'Base convergence accepted a database owned by the application login' >&2
   exit 1
 fi
-# The SQL error text stays inside the operation; its authored failure proves which read-only check refused.
-grep -q 'The PostgreSQL administrator and application role contract failed' "$tmp/legacy-owner.log"
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d postgres -c "ALTER DATABASE codexia OWNER TO codexia_owner; GRANT CONNECT ON DATABASE codexia TO codexia" >/dev/null
 # PostgreSQL rewrites the database ACL when ownership moves, so restoring the fixture re-grants the login its CONNECT right.

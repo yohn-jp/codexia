@@ -168,7 +168,7 @@ TITLE: 初回所有者登録ウィザード（/console/setup）
 [TEXT]
 MID: 5381faf36a37af659d2833e29d49c46a
 STATEMENT: >>>
-**目的:** VMをAnsibleで構成した後、所有者本人がブラウザーだけでPasskeyを登録できること。SSHによる一時Webサーバー手動起動、ポートフォワード、SQL、環境変数編集、登録済みowner IDの転記を**通常の初回登録導線から排除する**。AnsibleはCSPRNGによる256 bitの初期登録キーの発行・安全な引渡しに責任を持つが、ownerを登録しない。実装契約は [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入遷移] と [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証設計]。
+**目的:** BootstrapでVMを構成した後、所有者本人がブラウザーだけでPasskeyを登録できること。SSHによる一時Webサーバー手動起動、ポートフォワード、SQL、環境変数編集、登録済みowner IDの転記を**通常の初回登録導線から排除する**。承認済みOwner登録操作はCSPRNGによる256 bitの初期登録キーの発行・安全な引渡しに責任を持つが、ownerを登録しない。実装契約は [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入遷移] と [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証設計]。
 
 [初回登録の画面遷移図](https://yohn-jp.github.io/codexia/architecture/?diagram=admin-5)
 

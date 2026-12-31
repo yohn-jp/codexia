@@ -24,6 +24,7 @@ import {
   recoverErroredState,
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
+import { connectorPin as nativeConnectorPin } from '../host/configure.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import {
   authResumeCheckpoint,
@@ -191,18 +192,7 @@ const certifiedAuthSchemas = () => {
   return values;
 };
 
-const connectorPin = () => {
-  const vars = fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/repository-vars.yml'), 'utf8');
-  const url = /^codexia_connector_binary_url: (\S+)$/mu.exec(vars)?.[1];
-  const binarySha = /^codexia_connector_binary_sha256: ([a-f0-9]{64})$/mu.exec(vars)?.[1];
-  const version = /\/download\/([0-9.]+)\/cloudflared-linux-amd64$/u.exec(url ?? '')?.[1];
-  assert.ok(url && binarySha && version, 'The pinned connector release is not declared');
-  return {
-    version,
-    sha256: binarySha,
-    unitSha256: sha(fs.readFileSync(path.join(repositoryRoot, 'deploy/systemd/codexia-cloudflared.service'))),
-  };
-};
+const connectorPin = () => nativeConnectorPin;
 /** Longer than the longest single apply that uses one token. */
 const TOKEN_RENEWAL_MS = 15 * 60_000;
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -1013,29 +1003,33 @@ export async function buildDeps(
 
   const ports = {
     observe: observeWorld,
+    ownerSetup: (request, { target: ownerTarget }) =>
+      runHostProgram({ operation: 'owner', request, targetEnvironment: ownerTarget, env: baseEnvironment, onProgress }),
     // The approvals and public identity exist only in the inventory written for the stage run the operator approved.
-    ansible: {
-      run: (stage, ...rest) => {
-        assert.ok(state.origin, 'The signed Frontend origin is required before an Ansible stage runs');
-        const inputs = seam.bootstrapInventoryInputs({ origin: state.origin.origin });
-        stageRuns += 1;
-        const file = seam.localInventory({
-          scratch,
-          target,
-          ...seam.serviceIdentity({ userInfo: () => os.userInfo() }),
-          // Secrets and Auth are fixed Node host-program operations; they do not create a second Ansible stage.
-          stage: ['secrets', 'auth-runtime'].includes(stage) ? undefined : stage,
-          approvals: inputs.approvals,
-          variables: inputs.variables,
-          name: `inventory-${stage}-${stageRuns}.yml`,
-        });
-        return withStagePrivilege(
-          stage,
-          () => ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest),
+    host: {
+      connector: request =>
+        withStagePrivilege(
+          'connector',
+          () => runHostProgram({ operation: 'connector', request, env: baseEnvironment, timeoutMs: 180_000, onProgress }),
           { assertRunning: () => lifecycle.assertRunning() },
-        );
+        ),
+    },
+    ansible: {
+      run: (stage, options, lock) => {
+        assert.ok(state.origin, 'The signed Frontend origin is required before host convergence');
+        const inputs = seam.bootstrapInventoryInputs({ origin: state.origin.origin });
+        const run = () =>
+          ansibleRunner({ repositoryRoot, baseEnvironment, onProgress }).run(
+            stage,
+            {
+              ...options,
+              variables: { ...inputs.approvals, ...inputs.variables },
+            },
+            lock,
+          );
+        return withStagePrivilege(stage, run, { assertRunning: () => lifecycle.assertRunning() });
       },
-      // Protected operator playbooks (owner-setup) run against an inventory carrying only the service account identity; their
+      // Protected backup provisioners run against an inventory carrying only the service account identity; their
       // approvals come from the approved exact plan through extra-vars.
       playbook: (playbook, ...rest) => {
         stageRuns += 1;
@@ -1054,7 +1048,7 @@ export async function buildDeps(
         variables,
         env: baseEnvironment,
         onProgress,
-        provisionBackupRuntime: () => ports.ansible.playbook('follow-backup-release.yml', { target: deploymentTarget }),
+        provisionBackupRuntime: () => ports.ansible.playbook('prepare-dormant-backup.yml', { target: deploymentTarget }),
       }),
     lifecycle: lifecyclePort({
       stateDirectory,
@@ -1100,7 +1094,7 @@ export async function buildDeps(
     async followBackupRelease({ onStart }) {
       onStart();
       const followed = await runHostProgram({ operation: 'backup-release', request: { target }, env: baseEnvironment });
-      if (followed.provisioningPending) await ports.ansible.playbook('follow-backup-release.yml', { target });
+      if (followed.provisioningPending && !followed.fenced) await ports.ansible.playbook('prepare-dormant-backup.yml', { target });
       return true;
     },
     enableBackup: () =>
@@ -1120,7 +1114,10 @@ export async function buildDeps(
             variables,
           });
           lifecycle.assertRunning();
-          return ansibleRunner({ repositoryRoot, baseEnvironment, inventory, onProgress }).run(stage, { target });
+          return ansibleRunner({ repositoryRoot, baseEnvironment, inventory, onProgress }).run(stage, {
+            target,
+            variables: { ...approvals, ...variables },
+          });
         },
       }),
     uninstall: async () => {
@@ -1272,7 +1269,8 @@ export async function buildDeps(
             fs.writeFileSync(
               extraVarsFile,
               JSON.stringify({
-                codexia_bootstrap_stages: ['host', 'secrets', 'base', 'auth-runtime'],
+                codexia_bootstrap_stages: ['secrets', 'base', 'auth-runtime'],
+                codexia_native_host_stage: true,
                 codexia_host_lock_holder_pid: process.pid,
                 codexia_auth_bootstrap_image: state.release.admission.certificate.image,
                 codexia_bootstrap_host_id: binding.hostId,

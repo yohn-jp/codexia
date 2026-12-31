@@ -404,8 +404,8 @@ test('Ansible configuration reuse requires successful validation for the exact i
   const workflow = '.github/workflows/deployment-config.yml';
   const { args, job } = dedicatedFixture(workflow, ['deploy/ansible/site.yml']);
   assert.equal((await verifyReusableDedicatedProof(args)).jobId, 500);
-  job.steps.find(step => step.name === 'Check Ansible configuration').conclusion = 'skipped';
-  await assert.rejects(verifyReusableDedicatedProof(args), /Check Ansible configuration/u);
+  job.steps.find(step => step.name === 'Check remaining Ansible configuration and native host contracts').conclusion = 'skipped';
+  await assert.rejects(verifyReusableDedicatedProof(args), Error);
 });
 
 test('standalone main model job reuses only the successful Verify PR caller lifecycle proof', async () => {

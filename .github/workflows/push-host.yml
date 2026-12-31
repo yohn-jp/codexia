@@ -3,17 +3,14 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - scripts/shared/python-env.sh
       - .github/workflows/push-host.yml
-      - deploy/ansible/test-host-integration.sh
-      - deploy/ansible/test-push-host.sh
-      - deploy/ansible/host.yml
-      - deploy/ansible/host-validate.yml
-      - deploy/ansible/site.yml
-      - deploy/ansible/requirements.txt
-      - scripts/ci/ansible/strategy_env.py
+      - scripts/deployment/host/**
+      - scripts/deployment/engine/host-program.mjs
+      - scripts/deployment/engine/host-program.test.mjs
+      - deploy/connector.json
+      - deploy/product-contract.json
+      - deploy/systemd/codexia-cloudflared.service
       - docs/deployment/PUSH-HOST-CI.sdoc
-      - scripts/deployment/lifecycle/host.test.mjs
 permissions:
   contents: read
 concurrency:
@@ -21,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   disposable-host-bootstrap:
-    name: Ansible host bootstrap for codexia service account
+    name: Native Node host bootstrap for codexia service account
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     permissions:
@@ -38,22 +35,12 @@ jobs:
       - name: Check the isolated fixture contract
         run: |
           set -euo pipefail
-          bash -n deploy/ansible/test-host-integration.sh
-          bash -n deploy/ansible/test-push-host.sh
+          bash -n scripts/deployment/host/test-host-convergence.sh
           node --test scripts/deployment/lifecycle/host.test.mjs
-      - name: Install the pinned Ansible control environment
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-venv
-          sudo bash scripts/shared/python-env.sh create python3 /opt/codexia-ansible -r deploy/ansible/requirements.txt
-          /opt/codexia-ansible/bin/python scripts/ci/ansible/strategy_env.py
-          echo "HOST_ANSIBLE_PROFILE strategy=mitogen_linear"
-      - name: Converge and observe the disposable codexia host identity
+      - name: Converge and observe the disposable codexia host identity through the native host program
         env:
           CODEXIA_DISPOSABLE_HOST: push-host
-          ANSIBLE_PLAYBOOK: /opt/codexia-ansible/bin/ansible-playbook
-        run: bash deploy/ansible/test-push-host.sh
+        run: bash scripts/deployment/host/test-host-convergence.sh
       - name: Upload run-bound host bootstrap evidence
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -61,6 +48,6 @@ jobs:
           name: push-host-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/codexia-push-host/host-fixture-outcome.json
-            ${{ runner.temp }}/codexia-push-host/host-convergence-bounded.log
+            ${{ runner.temp }}/codexia-push-host/host-convergence.log
           if-no-files-found: warn
           retention-days: 7

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
@@ -36,16 +35,6 @@ export function ansibleRunner({
       stdio: lock ? lock.stdio : undefined,
       onProgress,
     });
-  const withVars = async (variables, action) => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'codexia-stage-'));
-    const file = path.join(directory, 'vars.json');
-    fs.writeFileSync(file, JSON.stringify(variables), { mode: 0o600, flag: 'wx' });
-    try {
-      await action(file);
-    } finally {
-      fs.rmSync(directory, { recursive: true, force: true });
-    }
-  };
   const operation = async (name, target, variables, lockHolderPid, inputs = null) => {
     const request = { target, variables, lockHolderPid, ...(inputs && { inputs }) };
     return hostProgram({
@@ -118,33 +107,34 @@ export function ansibleRunner({
     const { program, args, env } = ansibleCommand({ inventory, stage, target, extraVarsFile });
     return spawnPlaybook(`stage ${stage}`, { program, args, env }, lock);
   };
-  const bootstrap = async ({ target, extraVarsFile }, lock) => {
-    const source = extraVarsFile ? JSON.parse(fs.readFileSync(extraVarsFile, 'utf8')) : {};
-    const stages = source.codexia_bootstrap_stages ?? ['host', 'secrets', 'base', 'auth-runtime'];
-    if (!Array.isArray(stages) || stages.some(stage => !['host', 'secrets', 'base', 'auth-runtime'].includes(stage)))
-      throw new Error('The admitted Bootstrap stage list is invalid');
+  const bootstrap = async (target, source) => {
+    const stages = source.codexia_bootstrap_stages;
+    assert.ok(
+      Array.isArray(stages) && stages.every(stage => ['secrets', 'base', 'auth-runtime'].includes(stage)),
+      'Invalid admitted Bootstrap stages',
+    );
     const lockHolderPid = source.codexia_host_lock_holder_pid ?? null;
-    const runAnsibleBootstrap = stageList =>
-      withVars({ ...source, codexia_bootstrap_stages: stageList }, file => runStage('bootstrap', { target, extraVarsFile: file }, lock));
-
-    if (stages.includes('host')) await runAnsibleBootstrap(['host']);
+    if (source.codexia_native_host_stage === true) {
+      await hostProgram({
+        operation: 'configure-host',
+        request: { deployPublicKey: source.codexia_deploy_ssh_public_key },
+        env: baseEnvironment,
+        timeoutMs: 540_000,
+        onProgress,
+      });
+    }
     // The existing managed helper intentionally validates/generates credentials on every admitted Bootstrap resume.
     if (source.codexia_managed_bootstrap_secrets === true) await runManagedSecrets(target, source, lockHolderPid);
     else if (stages.includes('secrets')) await runBaseSecrets(target, source, lockHolderPid);
     if (stages.includes('base')) await runBaseRuntime(target, source, lockHolderPid);
     if (stages.includes('auth-runtime') && source.codexia_auth_runtime_approved === true) await runAuth(target, source, lockHolderPid);
-    // Initial-owner installation is D. Keep its existing independent helper and approval boundary after G completes.
-    if (source.codexia_owner_setup_install_intent === true)
-      await withVars({ ...source, codexia_stage: 'owner-setup', codexia_bootstrap_stages: ['owner-setup'] }, file =>
-        runStage('owner-setup', { target, extraVarsFile: file }, lock),
-      );
   };
   return {
     playbook: (playbook, { target, extraVarsFile }, lock) =>
       spawnPlaybook(playbook, playbookCommand({ inventory, playbook, target, extraVarsFile }), lock),
-    run(stage, { target, extraVarsFile }, lock) {
-      if (stage === 'bootstrap') return bootstrap({ target, extraVarsFile }, lock);
-      const variables = extraVarsFile ? JSON.parse(fs.readFileSync(extraVarsFile, 'utf8')) : {};
+    run(stage, { target, extraVarsFile, variables: defaults = {} }, lock) {
+      const variables = { ...defaults, ...(extraVarsFile && JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'))) };
+      if (stage === 'bootstrap') return bootstrap(target, variables);
       const lockHolderPid = variables.codexia_host_lock_holder_pid ?? null;
       if (stage === 'secrets') return runBaseSecrets(target, variables, lockHolderPid);
       if (stage === 'auth-runtime') return runAuth(target, variables, lockHolderPid);

@@ -3,7 +3,11 @@ import { closeSync, openSync } from 'node:fs';
 
 export class FixtureCommandError extends Error {
   constructor(description, result) {
-    super(`${description}: ${result.signal ?? result.code ?? 'process could not start'}`, { cause: result.error });
+    // The exit status alone cannot distinguish failures; the reporter redacts and bounds this tail before printing it.
+    const detail = result.stderr?.trim().split('\n').slice(-3).join(' | ');
+    super(`${description}: ${result.signal ?? result.code ?? 'process could not start'}${detail ? `: ${detail}` : ''}`, {
+      cause: result.error,
+    });
     this.name = 'FixtureCommandError';
     this.exitCode = result.code ?? 1;
     this.result = result;

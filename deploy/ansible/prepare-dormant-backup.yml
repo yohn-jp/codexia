@@ -91,14 +91,3 @@
           when: >-
             backup_initial_unit.stdout == '' or
             (backup_initial_unit.stdout == 'disabled' and backup_never_started.stdout | default('') == 't')
-
-    - name: Follow the committed release on the declared rootless host
-      ansible.builtin.include_tasks:
-        file: backup-follow.yml
-        apply:
-          become: true
-          become_user: "{{ codexia_service_user }}"
-          environment:
-            "{{ backup_follow_environment }}"
-      vars:
-        codexia_image: "{{ (codexia_followed_release.content | b64decode | from_json).image }}"

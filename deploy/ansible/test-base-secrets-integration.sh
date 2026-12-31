@@ -112,10 +112,10 @@ for pair in 'admin codexia-postgres-admin-password' 'app codexia-postgres-app-pa
   podman secret inspect --showsecret "$name" | jq -j '.[0].SecretData' | cmp - "$tmp/$file"
 done
 apply > "$tmp/repeat.log" || { cat "$tmp/repeat.log"; exit 1; }
-grep -q '"changed":false' "$tmp/repeat.log"
+jq -e '.changed == false' "$tmp/repeat.log" >/dev/null
 podman volume create codexia-postgres >/dev/null
 apply > "$tmp/adopt.log" || { cat "$tmp/adopt.log"; exit 1; }
-grep -q '"changed":false' "$tmp/adopt.log"
+jq -e '.changed == false' "$tmp/adopt.log" >/dev/null
 # A missing secret on a pre-existing volume must not be recreated.
 podman secret rm codexia-postgres-app-password >/dev/null
 if apply > "$tmp/fail.log"; then echo 'Existing volume with missing secret accepted' >&2; exit 1; fi

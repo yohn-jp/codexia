@@ -8,7 +8,7 @@ export { targetEnvironment };
 // that the Frontend switches before `backend` publishes the new pair.
 export const PHASES = Object.freeze(['host-config', 'backend-hold', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
 /** Every `codexia_stage` the remaining Ansible site accepts; secret and Auth operations use the fixed host program. */
-export const SITE_STAGES = Object.freeze(['bootstrap', 'connector', 'host', 'base', 'owner-setup']);
+export const SITE_STAGES = Object.freeze(['base']);
 
 /** Select the phases one change needs. */
 export function selectPhases({ changes }) {
@@ -25,9 +25,9 @@ export function selectPhases({ changes }) {
   return phases;
 }
 
-/** A protected operator playbook (the same one the Actions `owner-setup` mode runs), with the same target identity environment. */
+/** The dormant Backup Console provisioning playbook, with the target identity environment. */
 export function playbookCommand({ inventory, playbook, target, extraVarsFile }) {
-  assert.ok(['follow-backup-release.yml', 'prepare-owner-activation.yml'].includes(playbook), 'Unsupported operator playbook');
+  assert.equal(playbook, 'prepare-dormant-backup.yml', 'Unsupported operator playbook');
   return {
     program: 'ansible-playbook',
     args: ['-i', inventory, `deploy/ansible/${playbook}`, ...(extraVarsFile ? ['--extra-vars', `@${extraVarsFile}`] : [])],

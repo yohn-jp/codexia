@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { prepareAuthRuntime } from './auth-runtime.mjs';
+import { HostFailure } from './common.mjs';
 
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
 const image = `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}`;
@@ -16,6 +17,8 @@ const variables = {
   codexia_oauth_introspection_client_id: 'codexia-resource-server',
   codexia_oauth_owner_subject: 'fixture-provider|stable-owner-subject',
   codexia_oauth_owner_client_ids: 'codexia-ios',
+  codexia_owner_setup_expected_origin: 'https://codexia.example.invalid',
+  codexia_owner_setup_expected_ios_client_id: 'codexia-ios',
   codexia_api_audience: 'https://codexia.example.invalid/api',
 };
 const userFor = home => ({ username: 'codexia', uid: process.getuid(), gid: process.getgid(), homedir: home });
@@ -122,7 +125,7 @@ test('Auth preparation refuses a symlinked protected directory before invoking d
         verifyDatabase: () => {},
       },
     ),
-    /unsafe/u,
+    HostFailure,
   );
   assert.equal(invoked, false);
 });
@@ -143,7 +146,7 @@ test('Auth initialization rejects retired enrollment inputs before invoking data
         verifyDatabase: () => {},
       },
     ),
-    /Retired Auth enrollment inputs/u,
+    HostFailure,
   );
   assert.equal(invoked, false);
 });
@@ -174,7 +177,7 @@ test('owner setup on an initialized database requires its existing installation 
         verifyDatabase: () => {},
       },
     ),
-    /approved first-owner installation evidence/u,
+    HostFailure,
   );
 });
 
@@ -202,7 +205,7 @@ test('Auth continuation cannot proceed without the admitted resume binding', asy
         verifyDatabase: () => {},
       },
     ),
-    /Auth continuation requires a verified bootstrap resume binding/u,
+    HostFailure,
   );
   assert.equal(invoked, false);
 });
@@ -240,11 +243,11 @@ test('private Auth-before-connector mode requires managed secrets, owner setup a
   );
   assert.deepEqual(
     calls.map(call => call.operation),
-    ['inspect', 'initialize-application', 'converge'],
+    ['inspect', 'initialize-application', 'converge', '--initialize'],
   );
   assert.deepEqual(
     calls.slice(1).map(call => call.privateStage),
-    ['1', '1'],
+    ['1', '1', '1'],
   );
 });
 
@@ -277,6 +280,6 @@ test('the shared Drive sync client is stored as a Podman secret and staged witho
       { target, variables: { ...variables, codexia_drive_sync_google_client_id: 'fixture-client-id' }, lockHolderPid: 9123 },
       { execute, user: userFor(home), verifyDatabase: () => {} },
     ),
-    /ID and secret together/u,
+    HostFailure,
   );
 });

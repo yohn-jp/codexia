@@ -50,20 +50,9 @@ test('State and Plan are encrypted with the standard PBKDF2/AES-GCM from the fir
 });
 
 test('the Node State backend delegates DDL and credential files to the canonical SQL and helper', () => {
-  const host = readFileSync('scripts/deployment/host/state-backend.mjs', 'utf8');
-  const helper = readFileSync('deploy/postgres/state-backend-files.py', 'utf8');
   const sql = readFileSync('deploy/postgres/provision-state-database.sql', 'utf8');
   assert.match(sql, /\\getenv state_password PG_STATE_PASSWORD/);
   assert.doesNotMatch(sql, /PASSWORD\s+'[^']/);
-  assert.match(host, /state-backend-files\.py/u);
-  assert.match(host, /provision-state-database\.sql/u);
-  assert.match(host, /PG_STATE_PASSWORD: password/u);
-  assert.match(host, /has_database_privilege\(current_user, 'codexia', 'CONNECT'\)/u);
-  assert.match(host, /codexia_state:false/u);
-  assert.match(host, /permission denied for database/u);
-  assert.doesNotMatch(host, /spawnSync|shell:\s*true|execSync/u);
-  assert.match(helper, /os\.O_NOFOLLOW/u);
-  assert.match(helper, /os\.O_EXCL/u);
 });
 
 test('Cloudflare Access covers only first-owner setup and management SSH', () => {

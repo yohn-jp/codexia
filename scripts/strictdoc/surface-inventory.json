@@ -631,31 +631,19 @@
   ],
   "ansibleGroups": [
     {
-      "id": "entry-follow-backup-release",
-      "entrypoint": "deploy/ansible/follow-backup-release.yml",
-      "mappingBasis": "derivable",
-      "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; source membership follows literal playbook includes; host execution remains unverified."
-    },
-    {
-      "id": "entry-prepare-owner-activation",
-      "entrypoint": "deploy/ansible/prepare-owner-activation.yml",
-      "mappingBasis": "derivable",
-      "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; source membership follows literal playbook includes; host execution remains unverified."
-    },
-    {
       "id": "entry-site",
       "entrypoint": "deploy/ansible/site.yml",
       "mappingBasis": "derivable",
       "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; source membership follows literal playbook includes; host execution remains unverified."
+    },
+    {
+      "id": "entry-prepare-dormant-backup",
+      "entrypoint": "deploy/ansible/prepare-dormant-backup.yml",
+      "mappingBasis": "derivable",
+      "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; Node.js invokes this explicit initial dormant Backup setup path; host execution remains unverified."
     }
   ],
   "ansibleOverrides": [
-    {
-      "id": "source-deploy-ssh-key",
-      "path": "deploy/ansible/deploy-ssh-key.yml",
-      "mappingBasis": "semantic",
-      "classification": "Candidate REQ-OPS-001; access-key source role remains unverified."
-    },
     {
       "id": "source-example-inventory",
       "path": "deploy/ansible/inventory.example.yml",
@@ -710,7 +698,6 @@
       ],
       "ids": [
         ".github/workflows/ansible-base-secrets.yml",
-        ".github/workflows/ansible-host.yml",
         ".github/workflows/backend-deployment-handoff.yml",
         ".github/workflows/backend-handoff-revalidate.yml",
         ".github/workflows/backend-release.yml",
@@ -809,11 +796,9 @@
       "ids": [
         "deploy/ansible/backup-database.yml",
         "deploy/ansible/backup-helpers.yml",
-        "deploy/ansible/backup-release.yml",
+        "deploy/ansible/prepare-dormant-backup.yml",
         "deploy/ansible/backup-runtime.yml",
-        "deploy/ansible/connector.yml",
-        "deploy/ansible/repository-vars.yml",
-        "deploy/ansible/verify-api-connector.yml"
+        "deploy/ansible/repository-vars.yml"
       ]
     }
   ]

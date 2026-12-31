@@ -86,7 +86,7 @@ async function main() {
       await new Promise((resolve, reject) => {
         const child = spawn(
           process.env.ANSIBLE_PLAYBOOK ?? 'ansible-playbook',
-          ['-i', inventory, 'deploy/ansible/follow-backup-release.yml', '--extra-vars', 'codexia_lifecycle_profile_backup=true'],
+          ['-i', inventory, 'deploy/ansible/prepare-dormant-backup.yml', '--extra-vars', 'codexia_lifecycle_profile_backup=true'],
           { stdio: 'inherit' },
         );
         child.on('error', reject);

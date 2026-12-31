@@ -5,8 +5,8 @@ flowchart LR
     OP["運用者・独立SSH"] --> LOCAL
     FUTURE["将来のR8 Actions起動"] -.-> MANAGEMENT["専用Access Service Auth・Tunnel・固定SSH host key"]
     MANAGEMENT -.-> LOCAL
-    LOCAL --> ANS["Ansible所望状態・host lock"]
-    ANS --> POD["rootless方式のPodman Quadlet"]
+    LOCAL --> HOST["共通host lock・Node.js host操作"]
+    HOST --> POD["rootless方式のPodman Quadlet"]
     LOCAL --> NODE["Node.js観測・DB計画・Backend配備"]
     NODE --> POD
     POD --> PG[("PostgreSQL製品DB")]

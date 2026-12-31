@@ -1,15 +1,17 @@
 // Better Auth runtime preparation. The existing credential helper and packaged Full image own database identity and
 // schema work; Node owns input admission, exact Podman secret identity, protected config placement and sequencing.
-import { randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { lstat, readFile, rm } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import {
   baseEnvironment,
   check,
   HostFailure,
+  inspectProtectedFile,
+  installProtectedFile,
   lockEnvironment,
+  privateDirectory,
+  readProtectedFile,
   run,
   sharedDirectory,
   step,
@@ -17,6 +19,7 @@ import {
   userEnvironment,
 } from './common.mjs';
 import { databaseImage, verifyDatabaseContainer } from './db-container.mjs';
+import { runOwnerSetup, stageOwnerSetupUnit } from './owner-setup.mjs';
 import { convergeAuthSecrets, secretNames } from './secrets.mjs';
 
 const root = new URL('../../../', import.meta.url);
@@ -29,15 +32,6 @@ const string = (value, pattern) => typeof value === 'string' && pattern.test(val
 const secretNamesList = secretNames.auth;
 const isServiceUser = user =>
   user.username === 'codexia' || (process.env.CODEXIA_DISPOSABLE_HOST === 'base-integration' && user.username === 'codexia-phase-b-test');
-
-async function privateDirectory(path, uid) {
-  await mkdir(path, { recursive: true, mode: 0o700 });
-  const info = await lstat(path);
-  check(
-    info.isDirectory() && info.uid === uid && (info.mode & 0o777) === 0o700,
-    'A protected Auth directory has unsafe owner, type or mode',
-  );
-}
 
 // The shared Google OAuth client for Drive sync is optional. Without it the Owner enters their own client.
 const driveSecretName = 'codexia-drive-sync-google-client-secret';
@@ -68,60 +62,7 @@ async function installDriveSyncClient({ id, secret }, { execute, env, home, uid 
   const dropIn = join(home, '.config/containers/systemd/codexia-api.container.d');
   await privateDirectory(dropIn, uid);
   const content = `[Container]\nEnvironment=CODEXIA_DRIVE_SYNC_GOOGLE_CLIENT_ID=${id}\nSecret=${driveSecretName},type=env,target=CODEXIA_DRIVE_SYNC_GOOGLE_CLIENT_SECRET\n`;
-  await installOwned(join(dropIn, '20-drive-sync-client.conf'), content, uid, 0o600);
-}
-
-async function readOwned(file, uid, mode) {
-  let handle;
-  try {
-    handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
-  } catch (error) {
-    if (error.code === 'ELOOP') throw new HostFailure('A protected Auth file is a symlink');
-    throw new HostFailure('A protected Auth file cannot be opened');
-  }
-  try {
-    const info = await handle.stat();
-    check(info.isFile() && info.uid === uid && (info.mode & 0o777) === mode, 'A protected Auth file has unsafe owner, type or mode');
-    return await handle.readFile('utf8');
-  } finally {
-    await handle.close();
-  }
-}
-
-async function inspectOwned(file, uid, mode) {
-  try {
-    const info = await lstat(file);
-    check(info.isFile() && info.uid === uid && (info.mode & 0o777) === mode, 'An existing Auth file has unsafe owner, type or mode');
-    return true;
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
-}
-
-async function installOwned(file, content, uid, mode) {
-  const exists = await inspectOwned(file, uid, mode);
-  if (exists && (await readOwned(file, uid, mode)) === content) return false;
-  const temporary = `${file}.${randomUUID()}`;
-  let handle;
-  try {
-    handle = await open(temporary, 'wx', mode);
-    await handle.writeFile(content, 'utf8');
-    await handle.sync();
-    await handle.close();
-    handle = null;
-    await rename(temporary, file);
-    const directory = await open(join(file, '..'), 'r');
-    try {
-      await directory.sync();
-    } finally {
-      await directory.close();
-    }
-  } finally {
-    if (handle) await handle.close();
-    await rm(temporary, { force: true });
-  }
-  return true;
+  await installProtectedFile(join(dropIn, '20-drive-sync-client.conf'), content, 0o600, uid);
 }
 
 function authSettings(variables, ownerSetup) {
@@ -270,7 +211,14 @@ export async function prepareAuthRuntime(
   check(!continuationApproved || ownerSetup, 'Auth continuation is limited to the admitted first-owner installation');
   if (ownerSetup) {
     check(
-      !v.codexia_owner_setup_approved && (initializationApproved || continuationApproved || resume),
+      typeof v.codexia_owner_setup_expected_origin === 'string' &&
+        v.codexia_public_origin === v.codexia_owner_setup_expected_origin &&
+        typeof v.codexia_owner_setup_expected_ios_client_id === 'string' &&
+        v.codexia_oauth_owner_client_ids === v.codexia_owner_setup_expected_ios_client_id,
+      'The Owner setup binding differs from the certified frontend',
+    );
+    check(
+      !v.codexia_owner_setup_approved && (initializationApproved || (continuationApproved && resume)),
       'Owner setup requires approved fresh initialization or verified continuation',
     );
     check(
@@ -303,8 +251,8 @@ export async function prepareAuthRuntime(
   const lockPath = join(state, 'host.lock');
   const cleanTarget = join(bin, 'codexia-require-clean-api-target');
   const helper = join(bin, 'codexia-auth-runtime-bootstrap');
-  await installOwned(cleanTarget, await readFile(cleanTargetSource, 'utf8'), user.uid, 0o700);
-  await installOwned(helper, await readFile(authHelperSource, 'utf8'), user.uid, 0o700);
+  await installProtectedFile(cleanTarget, await readFile(cleanTargetSource, 'utf8'), 0o700, user.uid);
+  await installProtectedFile(helper, await readFile(authHelperSource, 'utf8'), 0o700, user.uid);
   const runAuth = (operation, args = [], options = {}) => execute(helper, [operation, lockPath, ...args], { env, ...options });
 
   step('Verify the canonical PostgreSQL container and protected Auth inputs');
@@ -326,11 +274,11 @@ export async function prepareAuthRuntime(
   );
 
   if (ownerSetup) {
-    const promoted = await inspectOwned(join(state, 'owner-setup.promoted'), user.uid, 0o600);
+    const promoted = await inspectProtectedFile(join(state, 'owner-setup.promoted'), user.uid, 0o600);
     check(!promoted, 'The enrolled owner configuration cannot be replaced by Bootstrap');
     if (dbState.applicationConverged) {
-      const intent = await inspectOwned(join(state, 'owner-setup.intent'), user.uid, 0o600);
-      const installation = await inspectOwned(join(state, 'owner-setup.installation'), user.uid, 0o600);
+      const intent = await inspectProtectedFile(join(state, 'owner-setup.intent'), user.uid, 0o600);
+      const installation = await inspectProtectedFile(join(state, 'owner-setup.installation'), user.uid, 0o600);
       check(intent || installation, 'An initialized database without approved first-owner installation evidence is outside owner setup');
       if (dbState.schemaExists && !installation)
         check(resume?.checkpoint === 'empty-auth-schema', 'An existing Auth schema requires verified empty-auth resume evidence');
@@ -400,17 +348,45 @@ export async function prepareAuthRuntime(
   });
 
   const runtimeFile = join(config, 'runtime.env');
-  if (ownerSetup && (await inspectOwned(runtimeFile, user.uid, 0o600))) {
+  if (ownerSetup && (await inspectProtectedFile(runtimeFile, user.uid, 0o600))) {
     // Existing protected settings are the accepted initial installation state. Preserve them byte-for-byte.
-    await readOwned(runtimeFile, user.uid, 0o600);
+    await readProtectedFile(runtimeFile, user.uid, 0o600);
   } else {
-    await installOwned(runtimeFile, settings, user.uid, 0o600);
+    await installProtectedFile(runtimeFile, settings, 0o600, user.uid);
   }
   if (driveClient) await installDriveSyncClient(driveClient, { execute, env, home, uid: user.uid });
   for (const name of ['codexia-register-auth', 'codexia-grant-passkey-owner', 'codexia-grant-passkey-recovery'])
     await removeRetired(join(bin, name), user.uid);
   for (const name of ['bootstrap.env', 'tls.crt', 'tls.key']) await removeRetired(join(config, name), user.uid);
-  await installOwned(join(bin, 'codexia-recover-passkey'), await readFile(recoverSource, 'utf8'), user.uid, 0o700);
+  await installProtectedFile(join(bin, 'codexia-recover-passkey'), await readFile(recoverSource, 'utf8'), 0o700, user.uid);
+  if (ownerSetup) {
+    await installProtectedFile(
+      join(bin, 'codexia-owner-setup'),
+      await readFile(asset('deploy/ansible/owner-setup.sh'), 'utf8'),
+      0o700,
+      user.uid,
+    );
+    await installProtectedFile(
+      join(bin, 'codexia-preflight-observe'),
+      await readFile(asset('deploy/ansible/preflight-observe.py'), 'utf8'),
+      0o700,
+      user.uid,
+    );
+    await stageOwnerSetupUnit({ home, image, user });
+    await runOwnerSetup(
+      {
+        operation: 'initialize',
+        target,
+        image,
+        lockHolderPid,
+        privateAuthBeforeConnector,
+        expectedOrigin: v.codexia_owner_setup_expected_origin,
+        expectedIosClientId: v.codexia_owner_setup_expected_ios_client_id,
+        resumeBootstrap: resume ? `${resume.clusterId}:${resume.databaseOid}` : null,
+      },
+      { execute, user },
+    );
+  }
   step('Verify the dedicated Auth role, schema and protected runtime settings');
   return { verified: true, initializedApplication: !dbState.applicationConverged, ownerSetup, runtimeSettings: 'staged' };
 }

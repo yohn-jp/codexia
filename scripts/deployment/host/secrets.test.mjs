@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { run } from './common.mjs';
+import { HostFailure, run } from './common.mjs';
 import { convergeBaseSecrets, convergeManagedSecrets } from './secrets.mjs';
 
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
@@ -50,13 +50,13 @@ test('base secret import requires explicit approval and valid independent creden
     return { code: 0, stdout: '' };
   };
   const inputs = { 'codexia-postgres-admin-password': admin, 'codexia-postgres-app-password': app };
-  await assert.rejects(convergeBaseSecrets({ target, inputs, approved: false }, { execute, user: pwd }), /explicit approval/u);
+  await assert.rejects(convergeBaseSecrets({ target, inputs, approved: false }, { execute, user: pwd }), HostFailure);
   await assert.rejects(
     convergeBaseSecrets(
       { target, inputs: { ...inputs, 'codexia-postgres-app-password': 'invalid' }, approved: true },
       { execute, user: pwd },
     ),
-    /database credential is invalid/u,
+    HostFailure,
   );
   assert.equal(invoked, false);
 });

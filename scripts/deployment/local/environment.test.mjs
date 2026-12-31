@@ -458,18 +458,18 @@ describe('localInventory', () => {
       serviceUid: 1001,
       serviceGid: 1001,
       serviceHome: '/home/codexia',
-      stage: 'host',
-      approvals: { codexia_host_approved: true },
+      stage: 'base',
+      approvals: { codexia_base_approved: true },
       uid,
     });
     assert.equal(path.dirname(file), dir);
     assert.equal(fs.statSync(file).mode & 0o777, 0o600);
     const text = fs.readFileSync(file, 'utf8');
     assert.match(text, /ansible_connection: local/u);
-    assert.match(text, /codexia_stage: "host"/u);
+    assert.match(text, /codexia_stage: "base"/u);
     assert.match(text, /codexia_target_repository_id: 42/u);
-    assert.match(text, /codexia_host_approved: true/u);
-    assert.doesNotMatch(text, /password|secret|token|_file:/iu);
+    assert.match(text, /codexia_base_approved: true/u);
+    assert.doesNotMatch(text, /(?:password|secret|token)\s*:|_file:/iu);
   });
 
   test('refuses a shared scratch directory, a non-approval flag, an unknown stage and a non-absolute home', () => {
@@ -559,16 +559,16 @@ describe('service identity and bootstrap inventory', () => {
         scratch: dir,
         target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
         ...serviceIdentity({ userInfo: () => info, readGroups: () => group }),
-        stage: 'bootstrap',
+        stage: 'base',
         ...inputs,
         name: 'inventory-bootstrap-1.yml',
       });
       const text = fs.readFileSync(file, 'utf8');
       for (const expected of [
-        'codexia_host_approved: true',
+        'codexia_secrets_approved: true',
         'codexia_public_origin: "https://example.test"',
         'codexia_service_uid: 1001',
-        'codexia_stage: "bootstrap"',
+        'codexia_stage: "base"',
       ]) {
         assert.ok(text.includes(expected), expected);
       }
@@ -760,11 +760,11 @@ describe('the inventory keeps identity, stage and approvals out of free variable
     fs.chmodSync(options.scratch, 0o700);
     const file = localInventory({
       ...options,
-      approvals: { codexia_host_approved: true },
+      approvals: { codexia_secrets_approved: true },
       variables: { codexia_public_origin: 'https://example.test' },
     });
     const text = fs.readFileSync(file, 'utf8');
-    assert.match(text, /codexia_host_approved: true/u);
+    assert.match(text, /codexia_secrets_approved: true/u);
     assert.match(text, /codexia_public_origin: "https:\/\/example.test"/u);
   });
 });

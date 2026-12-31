@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promise
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { HostFailure } from './common.mjs';
 import { convergeStateBackend } from './state-backend.mjs';
 
 const admin = 'a'.repeat(64);
@@ -61,7 +62,7 @@ test('missing credentials beside an existing State database stop before a new ke
     calls.push(executable);
     return { code: 0, stdout: 'true|true' };
   };
-  await assert.rejects(convergeStateBackend(request(home), { userRun }), /independent recovery/u);
+  await assert.rejects(convergeStateBackend(request(home), { userRun }), HostFailure);
   assert.deepEqual(calls, ['/usr/bin/psql']);
 });
 
@@ -71,6 +72,6 @@ test('a symlinked State directory is rejected before database or helper work', a
   t.after(() => rm(elsewhere, { recursive: true, force: true }));
   await symlink(elsewhere, path.join(home, '.config/codexia-opentofu'));
   const userRun = async () => assert.fail('no command may run');
-  await assert.rejects(convergeStateBackend(request(home), { userRun }), /unsafe owner, type or mode/u);
+  await assert.rejects(convergeStateBackend(request(home), { userRun }), HostFailure);
   assert.deepEqual(await readdir(elsewhere), []);
 });

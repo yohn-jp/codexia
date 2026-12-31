@@ -1,7 +1,7 @@
 // Controller side of the target programs (`../host/main.mjs`). The connection is the only difference between origins:
 // local runs the reviewed checkout in place; `ssh` (pinned config) and `sudo` (disposable fixture) receive the same
 // fixed files over stdin into a private temporary directory. The operation is one of the program's fixed names.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -17,10 +17,12 @@ export const HOST_PROGRAM_FILES = Object.freeze([
     'base-runtime',
     'candidate-identity',
     'common',
+    'configure',
     'db-container',
     'deploy',
     'main',
     'observe',
+    'owner-setup',
     'schema-plan',
     'secrets',
     'state-backend',
@@ -32,19 +34,21 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   'scripts/release/backend/update-identity.mjs',
   'scripts/release/components/version.mjs',
   'scripts/shared/api-epoch.mjs',
+  'deploy/product-contract.json',
+  'deploy/connector.json',
   ...[
     'host-lock-held.py',
     'lifecycle.mjs',
     'managed-bootstrap-secrets.py',
     'observe-postgres-cluster.sql',
+    'owner-setup.container.j2',
+    'owner-setup.sh',
     'preflight-observe.py',
     'preflight-writer-observe.sh',
     'provision-auth-database.sh',
     'recover-passkey-owner.sh',
     'require-clean-api-target.mjs',
   ].map(name => `deploy/ansible/${name}`),
-  'deploy/ansible/repository-vars.yml',
-  'deploy/product-contract.json',
   ...[
     '010-create-app-role.sh',
     'check-volume.py',
@@ -86,9 +90,13 @@ const labels = {
   'base-secrets': 'base secrets',
   'managed-secrets': 'managed secrets',
   'auth-runtime': 'Auth runtime',
+  'configure-host': 'host setup',
+  connector: 'connector setup',
+  'verify-connector': 'connector verification',
   'backup-release': 'backup release follow',
+  owner: 'Owner setup',
 };
-const readOnlyOperations = ['observe', 'inspect'];
+const readOnlyOperations = ['observe', 'inspect', 'verify-connector'];
 // The staged run needs Node on the target; a host that has none yet is retried once with the controller's own binary.
 const NEEDS_NODE = 86;
 
@@ -196,19 +204,24 @@ function archive(files, { directory, extra }) {
 }
 
 /** The only remote command: unpack the fixed files privately, run the fixed entry, remove them. */
-export const remoteScript = operation =>
-  [
+export function remoteScript(operation) {
+  const script = [
     'set -eu',
-    'umask 022',
+    'umask 077',
     'd=$(mktemp -d /tmp/codexia-host.XXXXXX)',
     `trap 'rm -rf -- "$d"' EXIT`,
-    'chmod 0755 "$d"',
     'tar -C "$d" -xf -',
     'n=$(command -v node || true)',
     'if [ -x "$d/node" ] && [ -z "$n" ]; then n="$d/node"; fi',
     `[ -n "$n" ] || exit ${NEEDS_NODE}`,
     `"$n" "$d/scripts/deployment/host/main.mjs" ${operation} < "$d/request.json"`,
   ].join('; ');
+  // Stage as the identity that must read the bundle. The directory stays private even for SSH from an administrator.
+  if (!['observe', 'inspect', 'auth-runtime', 'base-secrets', 'managed-secrets', 'owner', 'backup-release'].includes(operation))
+    return script;
+  const quoted = "'" + script.replaceAll("'", "'\\''") + "'";
+  return `s=${quoted}; if id -u codexia >/dev/null 2>&1 && [ "$(id -un)" != codexia ]; then exec sudo -n -H -u codexia -- sh -c "$s"; fi; exec sh -c "$s"`;
+}
 
 export async function remoteCommand({ connection, operation, env = {} }) {
   if (connection.kind === 'ssh') return { program: 'ssh', args: ['-F', connection.config, connection.host, remoteScript(operation)] };
@@ -293,4 +306,9 @@ export async function runHostProgram({
   } catch {
     throw failed('failed', 'the program returned no machine-readable result');
   }
+}
+
+// `host-program.yml` packs the same file set for playbooks, which reach the target through Ansible's own connection.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  execFileSync('tar', ['-cf', process.argv[2], '-C', repositoryRoot, ...HOST_PROGRAM_FILES]);
 }

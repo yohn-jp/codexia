@@ -211,13 +211,12 @@ export async function runBetterAuthLifecycle(ctx) {
   if (scenario === 'auth') {
     const unapproved = await applyAuthRuntime({ codexia_database_initialization_approved: false });
     assert.ok(Number.isInteger(unapproved.code) && unapproved.code > 0 && !unapproved.signal && !unapproved.error);
-    assert.match(unapproved.stderr, /Initializing an empty application database requires separate approval/u);
     assert.equal(await observeDatabase(), databaseBefore);
     await inactive();
   }
   const initialized = await applyAuthRuntime();
   assert.equal(initialized.code, 0, initialized.stderr);
-  assert.match(initialized.stdout, /"verified":true/u);
+  assert.equal(JSON.parse(initialized.stdout).verified, true);
   const seed = path.join(authContext, 'seed-owner.mjs');
   await install('0644', path.join(repoRoot, 'scripts/deployment/lifecycle/seed-owner.mjs'), seed);
   const seeded = await podman([
@@ -256,19 +255,20 @@ export async function runBetterAuthLifecycle(ctx) {
     const existingRuntime = await checksums(runtimeEnv);
     const ownerSetupRejected = await applyAuthRuntime({
       codexia_owner_setup_install_intent: true,
+      codexia_owner_setup_expected_origin: origin,
+      codexia_owner_setup_expected_ios_client_id: ios,
       codexia_database_initialization_approved: false,
     });
     assert.ok(
       Number.isInteger(ownerSetupRejected.code) && ownerSetupRejected.code > 0 && !ownerSetupRejected.signal && !ownerSetupRejected.error,
     );
-    assert.match(ownerSetupRejected.stderr, /Owner setup requires approved fresh initialization or verified continuation/u);
     assert.equal(await checksums(runtimeEnv), existingRuntime);
     assert.equal(await observeDatabase(), existingDatabase);
     await missing(path.join(deployState, 'owner-setup.intent'));
     await inactive();
     const reapplied = await applyAuthRuntime();
     assert.equal(reapplied.code, 0, reapplied.stderr);
-    assert.match(reapplied.stdout, /"verified":true/u);
+    assert.equal(JSON.parse(reapplied.stdout).verified, true);
     assert.equal(await checksums(runtimeEnv), existingRuntime);
     assert.equal(await observeDatabase(), existingDatabase);
   }

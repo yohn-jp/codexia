@@ -61,35 +61,6 @@ const apiRuntime = running => {
   else delete topology.containerHashes['codexia-api'];
   topology.systemUnits = { ...topology.systemUnits, gateState: running ? 'open' : 'closed' };
 };
-if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation.startsWith('owner-setup') && !process.env.NO_HANDOFF) {
-  world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64) } };
-  world.host.backend = { state: 'setup', containerSha256: 'c'.repeat(64) };
-  apiRuntime(true);
-}
-if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'prepare-activation') {
-  // The canonical operation closes the setup-only writer and fixes the owner subject; it never issues a grant.
-  if (world.host.database.authState !== 'unprepared') process.exit(7);
-  world.host.database = { ...world.host.database, authState: 'ready', settingsSha256: 'd'.repeat(64) }; world.host.backend = { state: 'absent' };
-  apiRuntime(false);
-}
-if (stage === 'connector') {
-  world.host = { ...world.host, H: 'ready', topology: { ...world.host.topology, systemUnits: { gateState: 'closed' } } };
-  if (process.env.SETUP_IMAGE) world.host.topology.secretHashes = { 'codexia-auth-secret': 'a'.repeat(64) };
-  world.edge = { ...world.edge, routesReady: true };
-}
-if (stage === 'bootstrap') {
-  world.host = { ...world.host, H: 'partial', topology: { hostReadyExceptConnector: true, ...world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } },
-    database: { ...world.host.database, state: 'initialized', clusterId: '123', schemaPlan: ${JSON.stringify(directSchemaPlan)}, authSchemaSha256: ${JSON.stringify(schema)}, ownerBindingSha256: ${JSON.stringify(digest('d'))}, authState: 'pending' } };
-  if (vars.codexia_expected_bootstrap_resume) {
-    delete world.host.database.emptyAuthSchema;
-    world.host.database.ownerBindingSha256 = null;
-  }
-  // After first-time base the next operation is the Owner-setup route (R5), which needs the setup image and its checkpoint.
-  const setupImage = process.env.SETUP_IMAGE ?? vars.codexia_auth_bootstrap_image;
-  world.host.database = { ...world.host.database, setupImage, databaseOid: '456',
-    bootstrapIntent: { clusterId: '123', databaseOid: '456', image: setupImage },
-    ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null } };
-}
 if (stage === 'deploy') {
   const certificate = vars.codexia_deployment_certificate;
   if (world.host.database.schemaPlan && vars.codexia_database_schema_change_approved) {
@@ -236,6 +207,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
           .map(line => JSON.parse(line))
       : [];
   const uploads = [];
+  const hostCalls = [];
   const edge = {
     stage: async input => {
       uploads.push(input);
@@ -308,24 +280,54 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
   // The fixed target operations (secrets, base, Auth) are substituted at the same process boundary. On a resume without
   // the host stage, the Auth operation is what consumes the retained bootstrap checkpoint in the world.
   const hostProgram = async ({ operation, request }) => {
-    if (operation === 'auth-runtime' && request.variables.codexia_expected_bootstrap_resume) {
-      const current = JSON.parse(fs.readFileSync(world, 'utf8'));
-      const setupImage = request.variables.codexia_auth_bootstrap_image;
-      const { emptyAuthSchema: _, ...database } = current.host.database;
+    const current = readWorld();
+    const stage = operation === 'owner' ? 'owner-setup' : operation;
+    fs.appendFileSync(
+      `${world}.calls`,
+      `${JSON.stringify({ stage, operation: request.operation, request, vars: request.variables, locked: true })}\n`,
+    );
+    if (operation === 'configure-host') {
+      current.host.H = 'partial';
+      current.host.topology.hostReadyExceptConnector = true;
+    } else if (operation === 'managed-secrets' || operation === 'base-secrets') {
       current.host.topology.secrets = { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true };
+    } else if (operation === 'base-runtime') {
+      current.host.H = 'partial';
+      current.host.topology.hostReadyExceptConnector = true;
+      current.host.topology.systemUnits = { gateState: 'closed' };
+      current.host.database = {
+        ...current.host.database,
+        state: 'initialized',
+        clusterId: current.host.database.clusterId ?? '123',
+        databaseOid: current.host.database.databaseOid ?? '456',
+        schemaPlan: directSchemaPlan,
+      };
+    } else if (operation === 'auth-runtime') {
+      const setupImage = baseEnvironment.SETUP_IMAGE ?? request.variables.codexia_auth_bootstrap_image;
+      const { emptyAuthSchema: _, ...database } = current.host.database;
       current.host.database = {
         ...database,
         schemaPlan: directSchemaPlan,
         authState: 'pending',
         authSchemaSha256: schema,
-        ownerBindingSha256: null,
+        ownerBindingSha256: request.variables.codexia_expected_bootstrap_resume ? null : digest('d'),
         setupImage,
         bootstrapIntent: { clusterId: database.clusterId, databaseOid: database.databaseOid, image: setupImage },
         ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null },
       };
-      fs.writeFileSync(world, JSON.stringify(current));
+    } else if (operation === 'owner' && request.operation.startsWith('owner-setup') && !baseEnvironment.NO_HANDOFF) {
+      current.host.database.ownerSetupCheckpoint = { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64) };
+      current.host.backend = { state: 'setup', containerSha256: 'c'.repeat(64) };
+      current.host.topology = { ...current.host.topology, systemUnits: { gateState: 'open' } };
+    } else if (operation === 'owner' && request.operation === 'prepare-activation') {
+      assert.equal(current.host.database.authState, 'unprepared');
+      current.host.database = { ...current.host.database, authState: 'ready', settingsSha256: 'd'.repeat(64) };
+      current.host.backend = { state: 'absent' };
+      current.host.topology = { ...current.host.topology, systemUnits: { gateState: 'closed' } };
     }
-    return { verified: true };
+    if (operation === 'backup-release') return { selected: false, provisioningPending: false, changed: false, fenced: false };
+    fs.writeFileSync(world, JSON.stringify(current));
+    return { verified: true, completed: true };
   };
   const ansible = ansibleRunner({
     binary,
@@ -369,6 +371,18 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     ports: {
       observe: observeWorld,
       ansible,
+      host: {
+        connector: async ({ token }) => {
+          assert.equal(token, 'tunnel-secret-token', 'the connector operation receives only the approved State output');
+          hostCalls.push({ stage: 'connector', credential: 'approved-state' });
+          const value = readWorld();
+          value.host = { ...value.host, H: 'ready', topology: { ...value.host.topology, systemUnits: { gateState: 'closed' } } };
+          if (baseEnvironment.SETUP_IMAGE) value.host.topology.secretHashes = { 'codexia-auth-secret': 'a'.repeat(64) };
+          value.edge = { ...value.edge, routesReady: true };
+          fs.writeFileSync(world, JSON.stringify(value));
+        },
+      },
+      ownerSetup: request => hostProgram({ operation: 'owner', request }),
       deployBackend,
       lifecycle: lifecyclePort({
         stateDirectory: state,
@@ -399,6 +413,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     env: baseEnvironment,
     notices,
     calls,
+    hostCalls: () => hostCalls,
     uploads,
     readWorld,
     archiveFiles,

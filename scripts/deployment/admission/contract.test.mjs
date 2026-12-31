@@ -499,6 +499,6 @@ esac
   assert.deepEqual(readFileSync(invocation, 'utf8').trim().split('\n'), [
     '-i',
     'inventory.yml',
-    'deploy/ansible/follow-backup-release.yml',
+    'deploy/ansible/prepare-dormant-backup.yml',
   ]);
 });

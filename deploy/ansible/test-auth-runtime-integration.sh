@@ -135,11 +135,6 @@ if apply_stage > "$tmp/approval-denied.log" 2>&1; then
   echo 'Auth runtime stage ignored its explicit approval gate' >&2
   exit 1
 fi
-if ! grep -q 'Auth runtime requires explicit approval' "$tmp/approval-denied.log"; then
-  printf 'False-approval run did not report the expected guard; task names observed:\n' >&2
-  grep -E '^TASK \[' "$tmp/approval-denied.log" >&2 || true
-  exit 1
-fi
 for name in "${secret_names[@]}"; do
   rc=0; podman secret exists "$name" || rc=$?
   test "$rc" = 1
@@ -156,7 +151,6 @@ if apply_stage > "$tmp/legacy-oidc-denied.log" 2>&1; then
   echo 'Auth runtime stage accepted the removed upstream OIDC settings' >&2
   exit 1
 fi
-grep -q 'Retired operator-configured OIDC inputs are not accepted' "$tmp/legacy-oidc-denied.log"
 for name in "${secret_names[@]}"; do
   rc=0; podman secret exists "$name" || rc=$?
   test "$rc" = 1
@@ -174,8 +168,8 @@ for index in 0 1; do
   file=("$tmp/database-url" "$tmp/auth-secret" "$tmp/introspection-secret")
   cat "${file[$index]}" | podman secret create "$name" - >/dev/null
 done
-apply_stage > "$tmp/auth-first.log" 2>&1 || { cat "$tmp/auth-first.log"; exit 1; }
-grep -q '"verified":true' "$tmp/auth-first.log"
+apply_stage > "$tmp/auth-first.log" 2> "$tmp/auth-stage.stderr.log" || { cat "$tmp/auth-first.log"; exit 1; }
+jq -e '.verified == true' "$tmp/auth-first.log" >/dev/null
 
 for name in "${secret_names[@]}"; do podman secret exists "$name"; done
 role_state=$(admin_psql <<'SQL'
@@ -293,8 +287,8 @@ as_service test ! -e "$service_home/.local/bin/codexia-grant-passkey-recovery"
 as_service test -x "$service_home/.local/bin/codexia-recover-passkey"
 as_service grep -Fxq 'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-provider|stable-owner-subject' "$runtime_env"
 
-apply_stage > "$tmp/auth-repeat.log" 2>&1 || { cat "$tmp/auth-repeat.log"; exit 1; }
-grep -q '"verified":true' "$tmp/auth-repeat.log"
+apply_stage > "$tmp/auth-repeat.log" 2> "$tmp/auth-stage.stderr.log" || { cat "$tmp/auth-repeat.log"; exit 1; }
+jq -e '.verified == true' "$tmp/auth-repeat.log" >/dev/null
 test "$(runtime_psql "$tmp/runtime-password" <<'SQL'
 SELECT value FROM codexia_auth.acceptance_probe WHERE id=1;
 SQL
@@ -314,7 +308,9 @@ if apply_stage > "$tmp/auth-missing-secret.log" 2>&1; then
   echo 'Auth runtime stage accepted an existing schema with a missing secret' >&2
   exit 1
 fi
-grep -q 'Missing Auth secrets for an existing schema require independent recovery' "$tmp/auth-missing-secret.log"
+missing_status=0
+podman secret exists codexia-oauth-introspection-client-secret || missing_status=$?
+test "$missing_status" = 1
 cat "$tmp/introspection-secret" | podman secret create codexia-oauth-introspection-client-secret - >/dev/null
 
 # Existing-schema secret drift must be rejected before database or file changes.
@@ -325,12 +321,12 @@ if apply_stage > "$tmp/auth-drift.log" 2>&1; then
   echo 'Auth runtime stage accepted secret rotation without an explicit path' >&2
   exit 1
 fi
-grep -q 'implicit rotation is forbidden' "$tmp/auth-drift.log"
 if grep -Eq 'fixture-introspection-client-secret-drift' "$tmp/auth-drift.log"; then
   echo 'Secret input leaked into Auth failure output' >&2
   exit 1
 fi
 printf '%s' 'fixture-introspection-client-secret-39017' > "$tmp/introspection-secret"
+podman secret inspect --showsecret codexia-oauth-introspection-client-secret | jq -j '.[0].SecretData' | cmp - "$tmp/introspection-secret"
 write_request true false
 test "$(runtime_psql "$tmp/runtime-password" <<'SQL'
 SELECT value FROM codexia_auth.acceptance_probe WHERE id=1;

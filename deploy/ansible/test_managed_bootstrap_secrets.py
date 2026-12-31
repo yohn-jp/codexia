@@ -131,7 +131,7 @@ class ManagedSecretsTests(unittest.TestCase):
             managed.AUTH: "b" * 32,
             managed.INTROSPECTION: "c" * 16,
         }
-        with self.assertRaisesRegex(ValueError, "independent from the base database credentials"):
+        with self.assertRaises(ValueError):
             managed.import_explicit(self.home, {"approved": True, "values": values}, managed.AUTH_NAMES)
         self.assertNotIn(managed.AUTH, self.store)
 

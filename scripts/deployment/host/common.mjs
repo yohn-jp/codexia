@@ -104,6 +104,43 @@ export async function sharedDirectory(directory, { uid, gid }) {
   );
 }
 
+export async function privateDirectory(path, uid) {
+  await mkdir(path, { recursive: true, mode: 0o700 });
+  const info = await lstat(path);
+  check(
+    info.isDirectory() && info.uid === uid && (info.mode & 0o777) === 0o700,
+    'A protected account directory has unsafe owner, type or mode',
+  );
+}
+
+export async function readProtectedFile(file, uid, mode) {
+  let handle;
+  try {
+    handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error) {
+    if (error.code === 'ELOOP') throw new HostFailure('A protected file is a symlink');
+    throw new HostFailure('A protected file cannot be opened');
+  }
+  try {
+    const info = await handle.stat();
+    check(info.isFile() && info.uid === uid && (info.mode & 0o777) === mode, 'A protected file has unsafe owner, type or mode');
+    return await handle.readFile();
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function inspectProtectedFile(file, uid, mode) {
+  try {
+    const info = await lstat(file);
+    check(info.isFile() && info.uid === uid && (info.mode & 0o777) === mode, 'An existing protected file has unsafe owner, type or mode');
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 /** Atomic placement: an identical regular file with the same mode is left untouched. */
 export async function installFile(destination, content, mode) {
   const bytes = Buffer.from(content);
@@ -118,13 +155,8 @@ export async function installFile(destination, content, mode) {
 
 /** Atomic replacement of a fixed helper only when its current path is a private regular file owned by this identity. */
 export async function installProtectedFile(destination, content, mode, uid = process.getuid()) {
-  const current = await statOf(destination);
-  if (current) {
-    check(
-      current.isFile() && current.uid === uid && (current.mode & 0o777) === mode,
-      'A protected helper path has unsafe owner, type or mode',
-    );
-    if (Buffer.from(content).equals(await readFile(destination))) return false;
+  if (await inspectProtectedFile(destination, uid, mode)) {
+    if (Buffer.from(content).equals(await readProtectedFile(destination, uid, mode))) return false;
   }
   const temporary = `${destination}.${randomUUID()}.new`;
   let descriptor;

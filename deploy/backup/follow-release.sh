@@ -7,8 +7,11 @@ umask 077
 : "${BACKUP_IMAGE:?}"
 : "${BACKUP_RECORD_SHA:?}"
 : "${BACKUP_RESUME_ENABLED:?}"
+: "${BACKUP_PROVISION:=false}"
 : "${BACKUP_PROFILE:=false}"
 : "${BACKUP_EXTRACTOR:?}"
+[[ "$BACKUP_RESUME_ENABLED" == true || "$BACKUP_RESUME_ENABLED" == false ]]
+[[ "$BACKUP_PROVISION" == true || "$BACKUP_PROVISION" == false ]]
 
 state="$HOME/.local/state/codexia-deploy"
 record="$state/deployed-release.json"
@@ -31,12 +34,24 @@ running_id="${running##* }"
    "${running_id#sha256:}" == "${image_id#sha256:}" ]]
 
 unit=codexia-backup-executor.service
+unit_state="$(systemctl --user show "$unit" --property=UnitFileState --value)"
+case "$unit_state" in
+  enabled|disabled|'') ;;
+  masked) echo BACKUP_EXECUTOR_FENCED; exit 0 ;;
+  *) echo 'Unrecognized backup executor enablement' >&2; exit 1 ;;
+esac
 resume_worker=false
 if [[ "$BACKUP_RESUME_ENABLED" == true ]]; then
-  case "$(systemctl --user show "$unit" --property=UnitFileState --value)" in
+  case "$unit_state" in
     enabled) resume_worker=true ;;
-    disabled|masked) exit 0 ;;
+    disabled) exit 0 ;;
     *) echo 'Unrecognized backup executor enablement' >&2; exit 1 ;;
+  esac
+fi
+if [[ "$BACKUP_PROVISION" == true && ! -e "$root/current" ]]; then
+  case "$(systemctl --user show "$unit" --property=ActiveState --value)" in
+    inactive|failed|'') ;;
+    *) echo 'A backup executor without a selected release is not dormant' >&2; exit 1 ;;
   esac
 fi
 timed() {
@@ -93,6 +108,8 @@ if [[ -L "$root/current" && "$(realpath -e -- "$root/current")" == "$release" ]]
   exit 0
 fi
 [[ ! -e "$root/current" || -L "$root/current" ]]
+# First provisioning has no backup directory yet; an existing path still has to pass the checks below.
+[[ -e "$root" || -L "$root" ]] || install -d -m 0700 -- "$root"
 [[ -d "$root" && ! -L "$root" && -O "$root" && ! -L "$root/releases" ]]
 install -d -m 0700 -- "$root/releases"
 [[ -d "$root/releases" && ! -L "$root/releases" && -O "$root/releases" ]]

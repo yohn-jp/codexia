@@ -92,7 +92,7 @@ sudo /usr/bin/codexia-bootstrap run \
   --management-hostname <ssh-host>
 ```
 
-この対話実行では、Cloudflareに一度ログインするだけで、R4基盤準備、Cloudflare収束、connector配置、R5 Frontend公開、Owner登録、R6通常稼働まで順に進みます。段階ごとに操作の確認を求めます。既存の `--auto-approve` を指定した場合もR5・Owner登録完了・外部MCP公開・保護修復などの承認は残ります。認証期限が切れたときだけ同じrunで再認証します。R4でAnsibleが必要な直前には、Bootstrap上の承認に加えて運用者本人が特権段階を承認します。期限付きsudoersはそのAnsible段階のためだけに作られ、実行後に撤去・検証されます。認証、OpenTofu、Plan待ち、R5/R6に包括sudoは付与されません。
+この対話実行では、Cloudflareに一度ログインするだけで、R4基盤準備、Cloudflare収束、connector配置、R5 Frontend公開、Owner登録、R6通常稼働まで順に進みます。段階ごとに操作の確認を求めます。既存の `--auto-approve` を指定した場合もR5・Owner登録完了・外部MCP公開・保護修復などの承認は残ります。認証期限が切れたときだけ同じrunで再認証します。R4のhost/Connector操作と残るAnsible特権操作の直前には、Bootstrap上の承認に加えて運用者本人が別途承認します。期限付きsudoersは各特権操作のためだけに作られ、操作終了時に撤去・検証されます。認証、OpenTofu、Plan待ち、R5/R6に包括sudoは付与されません。
 
 State のない新しい VM へ建て直す場合は、旧 VM の connector を停止し、再接続しないことを確認します。原稿や旧 State は移行されません。旧配備の版や公開状態にかかわらず、同じ `run` で既存資源を取り込み、現在の版の構成へ揃えます（廃止資源の削除を含む）。変更は保存 Plan の表示を確認して承認します。`--allow-*` の指定は不要です。外部 MCP の公開は閉じるため、稼働後の確認で公開を承認すると有効化し直せます。中断後の再実行で、承認した対象にも適用計画の作成記録にもない資源が見つかると、変更せず停止します。その資源の出所を確認して Cloudflare 側で解消してから、同じ `run` を再実行します。
 
