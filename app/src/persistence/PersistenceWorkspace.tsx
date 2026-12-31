@@ -1042,6 +1042,30 @@ export function PersistenceWorkspace({
     saveProjection.protection === 'other-tab';
   const editor = (
     <EditorColumn>
+      {searchOrigin?.projectId === projectId && !sessionBlocked && (
+        <Button
+          type="button"
+          tone="quiet"
+          size="compact"
+          onClick={() => {
+            const origin = searchOrigin;
+            void selectDocument(
+              origin.documentId,
+              origin.position ? { kind: 'writing', ...origin.position, remoteRevisionId: origin.position.baseRevisionId } : undefined,
+              false,
+              true,
+            ).then(opened => {
+              if (opened) {
+                setSearchOrigin(current => (current === origin ? undefined : current));
+                // Resume restores the model caret; the workspace must focus the existing editor, not its frame.
+                requestPanel({ id: 'editor', keepReference: true, getFocusTarget: () => editorRef.current ?? undefined });
+              }
+            });
+          }}
+        >
+          検索前の原稿へ戻る
+        </Button>
+      )}
       {active && !hasWriter && !sessionBlocked && (
         <div>
           <p role="status">このタブは閲覧のみです。別タブが編集中か、ブラウザーで編集権を確認できません。</p>
@@ -1514,32 +1538,6 @@ export function PersistenceWorkspace({
           status={
             <>
               {loading ? <p role="status">作品の状態を読み込んでいます。</p> : null}
-              {searchOrigin?.projectId === projectId && !sessionBlocked && (
-                <Button
-                  type="button"
-                  tone="quiet"
-                  size="compact"
-                  onClick={() => {
-                    const origin = searchOrigin;
-                    void selectDocument(
-                      origin.documentId,
-                      origin.position
-                        ? { kind: 'writing', ...origin.position, remoteRevisionId: origin.position.baseRevisionId }
-                        : undefined,
-                      false,
-                      true,
-                    ).then(opened => {
-                      if (opened) {
-                        setSearchOrigin(current => (current === origin ? undefined : current));
-                        // Resume restores the model caret; the workspace must focus the existing editor, not its frame.
-                        requestPanel({ id: 'editor', keepReference: true, getFocusTarget: () => editorRef.current ?? undefined });
-                      }
-                    });
-                  }}
-                >
-                  検索前の原稿へ戻る
-                </Button>
-              )}
               {active && (
                 <DriveSyncDocumentStatus
                   projectId={active.document.projectId}
