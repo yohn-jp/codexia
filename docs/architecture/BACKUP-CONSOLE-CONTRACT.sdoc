@@ -180,6 +180,8 @@ MID: eb06ce4cd7f7b7374906dbd25e1f7002
 STATEMENT: >>>
 正規UIの入口は`/console`→`/console/backups`。子画面は`/console/backups/destination`、`/console/backups/verification`、`/console/backups/history`、`/console/backups/recovery`。画面IDは`CON-30`〜`CON-34`。具体的な遷移とコントロールは上記のUI正本に記録する。`destination`と`verification`は`/console/backups`上の案内付きモーダルの段階を開くURLとする。
 
+CON-30の概要は保全状態・最後に確認した遠隔保全・独立復元の確認状態・定期実行予定を先に表示し、保存先の技術情報と操作IDは展開して参照する。手動実行と無効化は対象・影響を確認する共通モーダル内で既存の承認・再認証手順を維持する。
+
 接続試験`PASSED`、有効設定`ACTIVE`、遠隔バックアップ`VERIFIED`、独立復旧`DRILL_PASSED`は**異なる事実**。dashboardに「保護済み」と表示できるのはポリシー上必要な保全・暗号文の遠隔照合が完了している場合だけ。DR復旧可能性は別のdrill成功に限る。オンライン/オフライン・空状態・credential期限切れ・課金/容量不足を区別し、再認証後も入力秘密の再表示はしない。
 
 Google Driveを保存先にする新規・変更の設定は、画面とAPIの両方で停止する（#2508）。認可の開始・照会・取消、Driveの設定案の保存、適用中でないDrive設定案の有効化は拒否する。受付済みの未適用のDrive有効化要求も実行時に拒否する。適用中のDrive設定の実行、復元、参照、停止は維持し、変更・削除を自動で行わない。
