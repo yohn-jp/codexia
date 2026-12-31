@@ -199,7 +199,9 @@ export function MemberInviteDialog({
         <>
           <CopyValue label="招待URL" value={issued.url} />
           <p className={styles.meta}>期限: {formatDateTime(issued.expiresAt)}</p>
-          <p>本人がこのURLを開き、IDプロバイダーで認証すると登録されます。その後、一覧の「作品権限を割り当てる」で作品を割り当ててください。</p>
+          <p>
+            本人がこのURLを開き、IDプロバイダーで認証すると登録されます。その後、一覧の「作品権限を割り当てる」で作品を割り当ててください。
+          </p>
           <p className={styles.hint}>このモーダルを閉じると、招待URLは再表示できません。</p>
         </>
       )}
