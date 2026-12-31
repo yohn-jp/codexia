@@ -21,7 +21,7 @@ const result = await deployBackendRelease({
     await new Promise((resolve, reject) => {
       const child = spawn('ansible-playbook', ['-i', inventory, 'deploy/ansible/follow-backup-release.yml'], { stdio: 'inherit' });
       child.on('error', reject);
-      child.on('close', code => code === 0 ? resolve() : reject(new Error(`Initial backup runtime provisioning failed (${code})`)));
+      child.on('close', code => (code === 0 ? resolve() : reject(new Error(`Initial backup runtime provisioning failed (${code})`))));
     });
   },
 });

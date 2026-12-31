@@ -4,7 +4,6 @@
 // Usage: fixture-deploy.mjs <inventory.yml> <variables.json> [overrides.json]
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deployBackendRelease } from '../engine/backend-deployment.mjs';
 import { outcomeMessage } from '../engine/backend-outcome.mjs';
@@ -85,10 +84,13 @@ async function main() {
       assert.ok(inventory, 'Initial backup runtime provisioning requires the disposable fixture inventory');
       const { spawn } = await import('node:child_process');
       await new Promise((resolve, reject) => {
-        const child = spawn(process.env.ANSIBLE_PLAYBOOK ?? 'ansible-playbook',
-          ['-i', inventory, 'deploy/ansible/follow-backup-release.yml', '--extra-vars', 'codexia_lifecycle_profile_backup=true'], { stdio: 'inherit' });
+        const child = spawn(
+          process.env.ANSIBLE_PLAYBOOK ?? 'ansible-playbook',
+          ['-i', inventory, 'deploy/ansible/follow-backup-release.yml', '--extra-vars', 'codexia_lifecycle_profile_backup=true'],
+          { stdio: 'inherit' },
+        );
         child.on('error', reject);
-        child.on('close', code => code === 0 ? resolve() : reject(new Error(`Initial backup runtime provisioning failed (${code})`)));
+        child.on('close', code => (code === 0 ? resolve() : reject(new Error(`Initial backup runtime provisioning failed (${code})`))));
       });
     },
   });

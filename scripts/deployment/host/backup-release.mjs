@@ -21,15 +21,28 @@ export async function followBackupRelease({ target, profile = false, resumeEnabl
 
   const recordPath = `${state}/deployed-release.json`;
   const recordStat = await statOf(recordPath);
-  check(recordStat?.isFile() && !recordStat.isSymbolicLink() && (recordStat.mode & 0o777) === 0o600 && recordStat.uid === process.getuid(), 'The committed release record is missing or unsafe');
+  check(
+    recordStat?.isFile() && !recordStat.isSymbolicLink() && (recordStat.mode & 0o777) === 0o600 && recordStat.uid === process.getuid(),
+    'The committed release record is missing or unsafe',
+  );
   const recordBytes = await readFile(recordPath);
   let record;
-  try { record = JSON.parse(recordBytes); } catch { throw new HostFailure('The committed release record is invalid'); }
+  try {
+    record = JSON.parse(recordBytes);
+  } catch {
+    throw new HostFailure('The committed release record is invalid');
+  }
   check(
     record.format === 'codexia-push-deployment/v1' &&
-      record.repository === target.repository && record.repositoryId === target.repositoryId && record.ownerId === target.ownerId &&
-      typeof record.image === 'string' && identity.CODEXIA_IMAGE_REPOSITORY && record.image.startsWith(`${identity.CODEXIA_IMAGE_REPOSITORY}@sha256:`) &&
-      record.identity?.format === 'codexia-backend-identity/v1' && record.identity.profile === 'full' && /^[a-f0-9]{40}$/u.test(record.identity.sourceSha ?? ''),
+      record.repository === target.repository &&
+      record.repositoryId === target.repositoryId &&
+      record.ownerId === target.ownerId &&
+      typeof record.image === 'string' &&
+      identity.CODEXIA_IMAGE_REPOSITORY &&
+      record.image.startsWith(`${identity.CODEXIA_IMAGE_REPOSITORY}@sha256:`) &&
+      record.identity?.format === 'codexia-backend-identity/v1' &&
+      record.identity.profile === 'full' &&
+      /^[a-f0-9]{40}$/u.test(record.identity.sourceSha ?? ''),
     'The committed release is not an admitted Full release for this deployment target',
   );
   step('Verify the committed Backend release and selected backup executor');

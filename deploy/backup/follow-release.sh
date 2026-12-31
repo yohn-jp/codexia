@@ -92,6 +92,9 @@ if [[ -L "$root/current" && "$(realpath -e -- "$root/current")" == "$release" ]]
   exit 0
 fi
 [[ ! -e "$root/current" || -L "$root/current" ]]
+[[ -d "$root" && ! -L "$root" && -O "$root" && ! -L "$root/releases" ]]
+install -d -m 0700 -- "$root/releases"
+[[ -d "$root/releases" && ! -L "$root/releases" && -O "$root/releases" ]]
 stage="$(mktemp -d "$root/.install.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 if [[ ! -e "$release" && ! -L "$release" ]]; then

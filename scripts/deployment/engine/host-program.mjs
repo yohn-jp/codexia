@@ -52,7 +52,13 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   ...['codexia-api-gate.service', 'codexia-api.socket', 'codexia-cloudflared.service'].map(name => `deploy/systemd/${name}`),
 ]);
 
-const labels = { observe: 'observation', inspect: 'observation', 'schema-plan': 'schema plan', deploy: 'stage deploy', 'backup-release': 'backup release follow' };
+const labels = {
+  observe: 'observation',
+  inspect: 'observation',
+  'schema-plan': 'schema plan',
+  deploy: 'stage deploy',
+  'backup-release': 'backup release follow',
+};
 const readOnlyOperations = ['observe', 'inspect'];
 // The staged run needs Node on the target; a host that has none yet is retried once with the controller's own binary.
 const NEEDS_NODE = 86;
