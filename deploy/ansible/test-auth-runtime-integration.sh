@@ -319,6 +319,8 @@ cat "$tmp/introspection-secret" | podman secret create codexia-oauth-introspecti
 
 # Existing-schema secret drift must be rejected before database or file changes.
 printf '%s' 'fixture-introspection-client-secret-drift' > "$tmp/introspection-secret"
+# The host operation receives protected inputs in its request, so the drifted value must be written into it.
+write_request true false
 if apply_stage > "$tmp/auth-drift.log" 2>&1; then
   echo 'Auth runtime stage accepted secret rotation without an explicit path' >&2
   exit 1
@@ -329,6 +331,7 @@ if grep -Eq 'fixture-introspection-client-secret-drift' "$tmp/auth-drift.log"; t
   exit 1
 fi
 printf '%s' 'fixture-introspection-client-secret-39017' > "$tmp/introspection-secret"
+write_request true false
 test "$(runtime_psql "$tmp/runtime-password" <<'SQL'
 SELECT value FROM codexia_auth.acceptance_probe WHERE id=1;
 SQL
