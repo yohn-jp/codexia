@@ -1,0 +1,232 @@
+import type { Pool } from 'pg';
+import { readQueryAsset } from '../query-assets.js';
+import type { ConditionalUpdateSupport, DriveChannel, SealedDriveCredential } from './drive-client.js';
+
+/** PostgreSQL state of the Drive sync (#2508). Manuscript Revisions stay with Core persistence. */
+
+export interface StoredChannel extends DriveChannel {
+  tokenSha256: string;
+}
+
+export interface ConnectionRow {
+  credential: SealedDriveCredential;
+  status: 'active' | 'reauth_required';
+  conditionalUpdate: 'unknown' | ConditionalUpdateSupport;
+  changesCursor: string | null;
+  channel: StoredChannel | null;
+  requestedAt: Date | null;
+  polledAt: Date | null;
+  succeededAt: Date | null;
+  retryAt: Date | null;
+  lastError: string | null;
+}
+
+export interface WorkRow {
+  projectId: string;
+  folderId: string;
+  folderName: string;
+  autoApply: boolean;
+  paused: boolean;
+  version: number;
+  succeededAt: Date | null;
+}
+
+export type FileAttention = 'remote_deleted' | 'remote_moved' | 'unsupported' | 'permission_lost' | 'failed';
+
+export interface PendingUpload {
+  revisionId: string;
+  sha256: string;
+  startedAt: string;
+}
+
+export interface FileRow {
+  projectId: string;
+  documentId: string;
+  fileId: string;
+  name: string;
+  baseRevisionId: string | null;
+  remoteVersion: string | null;
+  remoteSha256: string | null;
+  remoteValidator: string | null;
+  upload: PendingUpload | null;
+  attention: FileAttention | null;
+  attempts: number;
+  retryAt: Date | null;
+  lastError: string | null;
+  syncedAt: Date | null;
+  title: string;
+  headRevisionId: string | null;
+  headCreatedAt: Date | null;
+  deleted: boolean;
+  candidateId: string | null;
+  candidateKind: 'change' | 'conflict' | null;
+}
+
+export interface CandidateRow {
+  id: string;
+  projectId: string;
+  documentId: string;
+  kind: 'change' | 'conflict';
+  status: 'pending' | 'applied' | 'rejected' | 'superseded';
+  baseRevisionId: string | null;
+  localRevisionId: string;
+  markdown: string;
+  sha256: string;
+  remoteVersion: string;
+  changeSetId: string | null;
+  detectedAt: Date;
+}
+
+export interface EventRow {
+  documentId: string | null;
+  source: 'codexia' | 'drive';
+  result: string;
+  revisionId: string | null;
+  actorId: string;
+  occurredAt: Date;
+}
+
+export interface RemoteState {
+  version: string;
+  sha256: string;
+  validator: string | undefined;
+}
+
+const sql = Object.fromEntries(
+  (
+    [
+      'lock',
+      'unlock',
+      'connection-get',
+      'connection-put',
+      'connection-credential',
+      'connection-capability',
+      'connection-cursor',
+      'connection-polled',
+      'connection-failed',
+      'connection-channel',
+      'connection-request',
+      'connection-delete',
+      'work-list',
+      'work-get',
+      'work-insert',
+      'work-settings',
+      'work-succeeded',
+      'work-delete',
+      'work-pause-all',
+      'file-list',
+      'file-get',
+      'file-by-remote',
+      'file-insert',
+      'file-missing',
+      'file-synced',
+      'file-observed',
+      'file-upload',
+      'file-attention',
+      'file-retry',
+      'candidate-get',
+      'candidate-pending',
+      'candidate-insert',
+      'candidate-supersede',
+      'candidate-proposal',
+      'candidate-resolve',
+      'event-insert',
+      'event-list',
+    ] as const
+  ).map(name => [name, readQueryAsset(`drive-sync/${name}`)]),
+);
+
+export function createDriveSyncStore(pool: Pool) {
+  const rows = async <T>(name: string, values: unknown[] = []): Promise<T[]> =>
+    (await pool.query(sql[name] as string, values)).rows as T[];
+  const changed = async (name: string, values: unknown[] = []): Promise<boolean> =>
+    ((await pool.query(sql[name] as string, values)).rowCount ?? 0) > 0;
+  const one = async <T>(name: string, values: unknown[] = []): Promise<T | undefined> => (await rows<T>(name, values))[0];
+
+  return {
+    /** Run `task` only if no other process is syncing. The session lock is held on one dedicated client. */
+    async exclusively<T>(task: () => Promise<T>): Promise<T | undefined> {
+      const client = await pool.connect();
+      let locked = false;
+      try {
+        locked = (await client.query(sql.lock as string)).rows[0]?.locked === true;
+        return locked ? await task() : undefined;
+      } finally {
+        if (locked) await client.query(sql.unlock as string);
+        client.release();
+      }
+    },
+    connection: () => one<ConnectionRow>('connection-get'),
+    putConnection: (credential: SealedDriveCredential) => changed('connection-put', [JSON.stringify(credential)]),
+    saveCredential: (credential: SealedDriveCredential) => changed('connection-credential', [JSON.stringify(credential)]),
+    saveCapability: (support: ConditionalUpdateSupport) => changed('connection-capability', [support]),
+    saveCursor: (cursor: string) => changed('connection-cursor', [cursor]),
+    markPolled: (at: Date) => changed('connection-polled', [at]),
+    markFailed: (status: ConnectionRow['status'], retryAt: Date | null, error: string) =>
+      changed('connection-failed', [status, retryAt, error]),
+    saveChannel: (channel: StoredChannel | null) => changed('connection-channel', [channel && JSON.stringify(channel)]),
+    requestRun: () => changed('connection-request'),
+    deleteConnection: () => changed('connection-delete'),
+
+    works: () => rows<WorkRow>('work-list'),
+    work: (projectId: string) => one<WorkRow>('work-get', [projectId]),
+    insertWork: (projectId: string, folderId: string, folderName: string, autoApply: boolean) =>
+      changed('work-insert', [projectId, folderId, folderName, autoApply]),
+    updateWork: (projectId: string, expectedVersion: number, autoApply: boolean | undefined, paused: boolean | undefined) =>
+      changed('work-settings', [projectId, expectedVersion, autoApply ?? null, paused ?? null]),
+    workSucceeded: (projectId: string) => changed('work-succeeded', [projectId]),
+    deleteWork: (projectId: string) => changed('work-delete', [projectId]),
+    pauseAllWorks: () => changed('work-pause-all'),
+
+    files: (projectId: string) => rows<FileRow>('file-list', [projectId]),
+    file: (projectId: string, documentId: string) => one<FileRow>('file-get', [projectId, documentId]),
+    fileByRemoteId: (fileId: string) => one<FileRow>('file-by-remote', [fileId]),
+    insertFile: (projectId: string, documentId: string, fileId: string, name: string) =>
+      changed('file-insert', [projectId, documentId, fileId, name]),
+    unlinkedDocuments: (projectId: string) => rows<{ documentId: string; title: string }>('file-missing', [projectId]),
+    markSynced: (file: Pick<FileRow, 'projectId' | 'documentId'>, revisionId: string, remote: RemoteState) =>
+      changed('file-synced', [file.projectId, file.documentId, revisionId, remote.version, remote.sha256, remote.validator ?? null]),
+    markObserved: (file: Pick<FileRow, 'projectId' | 'documentId'>, remote: RemoteState) =>
+      changed('file-observed', [file.projectId, file.documentId, remote.version, remote.sha256, remote.validator ?? null]),
+    saveUpload: (file: Pick<FileRow, 'projectId' | 'documentId'>, upload: PendingUpload | null) =>
+      changed('file-upload', [file.projectId, file.documentId, upload && JSON.stringify(upload)]),
+    markAttention: (
+      file: Pick<FileRow, 'projectId' | 'documentId'>,
+      attention: FileAttention,
+      error: string | null,
+      retryAt: Date | null,
+    ) => changed('file-attention', [file.projectId, file.documentId, attention, error, retryAt]),
+    retryFiles: (projectId: string) => changed('file-retry', [projectId]),
+
+    candidate: (projectId: string, id: string) => one<CandidateRow>('candidate-get', [projectId, id]),
+    pendingCandidates: (projectId: string) => rows<CandidateRow>('candidate-pending', [projectId]),
+    insertCandidate: (candidate: Omit<CandidateRow, 'status' | 'changeSetId' | 'detectedAt'>) =>
+      changed('candidate-insert', [
+        candidate.id,
+        candidate.projectId,
+        candidate.documentId,
+        candidate.kind,
+        candidate.baseRevisionId,
+        candidate.localRevisionId,
+        candidate.markdown,
+        candidate.sha256,
+        candidate.remoteVersion,
+      ]),
+    supersedeCandidate: (projectId: string, documentId: string) => changed('candidate-supersede', [projectId, documentId]),
+    linkProposal: (candidateId: string, changeSetId: string) => changed('candidate-proposal', [candidateId, changeSetId]),
+    resolveCandidate: (id: string, status: 'applied' | 'rejected', revisionId: string | null, actorId: string) =>
+      changed('candidate-resolve', [id, status, revisionId, actorId]),
+
+    record: (
+      projectId: string,
+      documentId: string | null,
+      source: EventRow['source'],
+      result: string,
+      revisionId: string | null,
+      actorId: string,
+    ) => changed('event-insert', [projectId, documentId, source, result, revisionId, actorId]),
+    events: (projectId: string) => rows<EventRow>('event-list', [projectId]),
+  };
+}
+
+export type DriveSyncStore = ReturnType<typeof createDriveSyncStore>;
