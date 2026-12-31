@@ -2,7 +2,7 @@
 // canonical SQL and verifies the database-role boundary over PostgreSQL's existing Unix socket.
 import { lstat, mkdir, readFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { databaseImage, verifyDatabaseContainer } from './db-container.mjs';
 import {
   baseEnvironment,
@@ -28,7 +28,7 @@ const isServiceUser = user =>
 async function privateDirectory(path, uid, modes) {
   await mkdir(path, { recursive: true, mode: modes[0] });
   const info = await lstat(path);
-  check(info.isDirectory() && info.uid === uid && modes.includes(info.mode & 0o777), 'A protected State directory has unsafe owner, type or mode');
+  check(info.isDirectory() && info.uid === uid && modes.includes(info.mode & 0o777), `Protected State directory ${basename(path)} has unsafe owner, type or mode`);
 }
 
 async function present(file, uid) {
