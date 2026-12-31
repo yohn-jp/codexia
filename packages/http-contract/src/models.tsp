@@ -2246,11 +2246,6 @@ model ProjectAuditPageBody {
 model DriveSyncConnectionResponse {
   state: "disconnected" | "active" | "reauth_required";
   clientConfigured: boolean;
-  @doc("Whether Drive was observed to reject an update carrying a stale validator. Recorded only; it does not decide overwriting.")
-  conditionalUpdate?: "unknown" | "enforced" | "unenforced";
-  @doc("Whether this deployment may replace existing Drive files: off until the update protocol is accepted against real Google.")
-  overwriteEnabled: boolean;
-  notifications: boolean;
   lastSuccessAt?: string;
   lastError?: string;
   @doc("Google asked to wait until this time; nothing is requested from it before then.")
@@ -2275,30 +2270,13 @@ model DriveSyncAuthorizationPollResponse {
   retryAfterSeconds?: int32;
 }
 
-alias DriveSyncFileState =
-  | "synced"
-  | "pending_upload"
-  | "awaiting_approval"
-  | "conflict"
-  | "upload_blocked"
-  | "remote_renamed"
-  | "check_pending"
-  | "detached"
-  | "remote_deleted"
-  | "remote_moved"
-  | "unsupported"
-  | "permission_lost"
-  | "failed"
-  | "send_unknown"
-  | "unexplained";
+alias DriveSyncFileState = "synced" | "pending" | "failed";
 
 model DriveSyncCounts {
   total: int32;
   synced: int32;
-  pendingUpload: int32;
-  awaitingApproval: int32;
-  conflict: int32;
-  attention: int32;
+  pending: int32;
+  failed: int32;
 }
 
 model DriveSyncWorkSummary {
@@ -2316,66 +2294,21 @@ model DriveSyncWorkListResponse {
 model DriveSyncFileView {
   documentId: PersistenceId;
   title: string;
-  name: string;
-  fileUrl: string;
+  @doc("Absent until the Google document exists.")
+  fileUrl?: string;
   state: DriveSyncFileState;
-  revisionId?: PersistenceId;
-  remoteName?: string;
-  @doc("The Owner rejected external content that is still in Drive.")
-  externalRejected?: boolean;
-  candidateId?: PersistenceId;
-  @doc("How the waiting external content is reviewed. It does not follow `state`, which may report a stop instead.")
-  candidateKind?: "change" | "conflict";
   error?: string;
   syncedAt?: string;
-}
-
-@pattern("^[A-Za-z0-9_-]{1,256}$")
-scalar DriveFileId extends string;
-
-model DriveSyncIncomingFile {
-  fileId: DriveFileId;
-  name: string;
-  fileUrl: string;
-  detectedAt: string;
-}
-
-model DriveSyncChapter {
-  documentId: PersistenceId;
-  title: string;
-}
-
-model DriveSyncFileResolveRequest {
-  action: "recreate" | "detach" | "delete_document" | "rename_document" | "keep_title" | "acknowledge" | "overwrite_external";
-  expectedRevisionId: PersistenceId;
-}
-
-model DriveSyncIncomingResolveRequest {
-  action: "import" | "ignore";
-  parentDocumentId?: PersistenceId;
-}
-
-model DriveSyncEventView {
-  documentId?: PersistenceId;
-  source: "codexia" | "drive";
-  result: string;
-  revisionId?: PersistenceId;
-  actorId: string;
-  occurredAt: string;
 }
 
 model DriveSyncLink {
   folderName: string;
   folderUrl: string;
-  autoApply: boolean;
   paused: boolean;
   version: PositiveVersion;
   lastSuccessAt?: string;
   counts: DriveSyncCounts;
   files: DriveSyncFileView[];
-  incoming: DriveSyncIncomingFile[];
-  chapters: DriveSyncChapter[];
-  events: DriveSyncEventView[];
 }
 
 model DriveSyncWorkResponse {
@@ -2384,38 +2317,8 @@ model DriveSyncWorkResponse {
   link?: DriveSyncLink;
 }
 
-model DriveSyncLinkRequest {
-  @doc("Commit non-conflicting external changes without approval.")
-  autoApply: boolean;
-}
-
 model DriveSyncSettingsRequest {
   expectedVersion: PositiveVersion;
-  autoApply?: boolean;
   paused?: boolean;
 }
 
-model DriveSyncRevisionText {
-  revisionId: PersistenceId;
-  markdown: string;
-}
-
-@doc("`base` is the last Revision both sides shared, absent when there was none; `current` is the confirmed Codexia text.")
-model DriveSyncCandidateResponse {
-  candidateId: PersistenceId;
-  documentId: PersistenceId;
-  title: string;
-  kind: "change" | "conflict";
-  status: "pending" | "applied" | "rejected" | "superseded";
-  base?: DriveSyncRevisionText;
-  current: DriveSyncRevisionText;
-  external: string;
-  @doc("Conflict-free three-way merge, when one exists. A conflict is still confirmed by the Owner.")
-  merged?: string;
-  detectedAt: string;
-}
-
-model DriveSyncApplyRequest {
-  expectedRevisionId: PersistenceId;
-  markdown: string;
-}

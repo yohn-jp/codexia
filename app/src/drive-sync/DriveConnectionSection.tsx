@@ -131,14 +131,7 @@ export function DriveConnectionSection({
         状態: {CONNECTION_STATE_LABELS[connection.state]}
         {connection.lastSuccessAt ? `（最終成功 ${formatDateTime(connection.lastSuccessAt)}）` : ''}
       </p>
-      {connection.state === 'active' && (
-        <p className={styles.hint}>
-          {connection.notifications ? 'Driveの変更通知を受信します。' : 'Driveの変更は定期的な確認で取り込みます。'}
-          {connection.overwriteEnabled
-            ? ' 上書きの直前と直後に本文を確認しますが、その間のDrive側の編集は失われる可能性があります。'
-            : ' 実環境の受入確認が済むまで、既存のDriveファイルは上書きしません。'}
-        </p>
-      )}
+      <p className={styles.hint}>接続に使うGoogle Cloudプロジェクトでは、Google Drive APIとGoogle Docs APIを有効にしてください。</p>
       {connection.lastError ? <StatusMessage tone="error">{connection.lastError}</StatusMessage> : null}
       {connection.retryAt ? <p className={styles.hint}>{formatDateTime(connection.retryAt)}まで、Googleへの要求を控えています。</p> : null}
       {error ? (
@@ -196,7 +189,7 @@ export function DriveConnectionSection({
       {confirming ? (
         <ConfirmDialog
           title="Googleアカウントを切断しますか"
-          description="すべての作品の同期が止まります。Drive上のファイルと共有設定はGoogle側に残ります。未解決の外部変更はCodexiaに残ります。"
+          description="すべての作品の同期が止まります。Drive上のファイルと共有設定はGoogle側に残ります。"
           confirmLabel="切断する"
           onClose={() => setConfirming(false)}
           onConfirm={() =>

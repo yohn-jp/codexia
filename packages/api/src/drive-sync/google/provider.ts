@@ -1,8 +1,7 @@
-/** Google implementation of the sync engine's DriveProvider. */
+/** Google implementation of the publication engine's DriveProvider. */
 import { createHash, randomUUID } from 'node:crypto';
 import { GoogleDriveDeviceFlow } from '../../backup-google-device-flow.js';
-import type { DriveAuthorizationPoll, DriveClient, DriveProvider, SealedDriveCredential } from '../drive-client.js';
-import { probeConditionalUpdate } from './cas-probe.js';
+import type { DriveAuthorizationPoll, DriveProvider, SealedDriveCredential } from '../drive-client.js';
 import type { GoogleDriveCredential, GoogleDriveCredentialVault, SealedGoogleDriveCredential } from './credential-vault.js';
 import { GoogleDriveClient } from './drive-api.js';
 import { GoogleHttp, type GoogleHttpOptions } from './http.js';
@@ -61,11 +60,6 @@ export class GoogleDriveProvider implements DriveProvider {
   client(sealed: SealedDriveCredential, persist: (next: SealedDriveCredential) => Promise<void>): GoogleDriveClient {
     const grant = this.grant(this.options.vault.open(sealed as unknown as SealedGoogleDriveCredential), persist);
     return new GoogleDriveClient(this.http, grant.tokens.accessToken);
-  }
-
-  probeConditionalUpdate(client: DriveClient, folderId: string) {
-    if (!(client instanceof GoogleDriveClient)) throw new TypeError('A Google Drive client is required');
-    return probeConditionalUpdate(client, folderId);
   }
 
   private seal(credential: GoogleDriveCredential): SealedDriveCredential {
