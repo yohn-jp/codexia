@@ -173,6 +173,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/ansible/restore-drill.yml',
   'deploy/ansible/site.yml',
   'deploy/ansible/test-base-runtime-integration.sh',
+  'deploy/ansible/test-base-runtime-operation.mjs',
   'deploy/ansible/test-publication-gate-fixture.sh',
   'deploy/ansible/test-base-secrets-integration.sh',
   'deploy/ansible/test-base-secrets.sh',

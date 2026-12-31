@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-SCRIPT = Path(__file__).with_name("state-backend-files.py")
+SCRIPT = Path(__file__).resolve().parents[1] / "postgres" / "state-backend-files.py"
 SPEC = importlib.util.spec_from_file_location("state_files", SCRIPT)
 state_files = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(state_files)

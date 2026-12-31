@@ -14,7 +14,6 @@ import { runHostProgram } from '../engine/host-program.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { runDeployment } from '../engine/run.mjs';
-import { databaseImage } from '../host/db-container.mjs';
 import {
   assertStateCredentials,
   changeInfrastructure,
@@ -25,6 +24,7 @@ import {
   recoverErroredState,
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
+import { databaseImage } from '../host/db-container.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import {
   authResumeCheckpoint,
@@ -1034,7 +1034,11 @@ export async function buildDeps(
           withPrivateDirectory('codexia-ansible-', async directory => {
             const extraVarsFile = path.join(directory, 'vars.json');
             fs.writeFileSync(extraVarsFile, JSON.stringify(variables), { mode: 0o600, flag: 'wx' });
-            return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(runStage, { target, extraVarsFile }, lock);
+            return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(
+              runStage,
+              { target, extraVarsFile },
+              lock,
+            );
           });
         return withStagePrivilege(
           stage,
@@ -1046,10 +1050,12 @@ export async function buildDeps(
                 return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest);
               throw new Error('PostgreSQL base convergence runs only inside the already approved bootstrap lease');
             }
-            if (stage !== 'bootstrap') return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest);
+            if (stage !== 'bootstrap')
+              return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest);
             const variables = JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
             const admittedStages = variables.codexia_bootstrap_stages ?? [];
-            if (!admittedStages.includes('base')) return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest);
+            if (!admittedStages.includes('base'))
+              return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest);
             const before = admittedStages.filter(value => value === 'host' || value === 'secrets');
             if (before.length) await runAnsible(stage, { ...variables, codexia_bootstrap_stages: before }, lock);
             const quadlet = fs.readFileSync(path.join(repositoryRoot, 'deploy/quadlet/codexia-db.container'), 'utf8');

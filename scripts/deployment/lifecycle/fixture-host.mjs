@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
+import { databaseImage } from '../host/db-container.mjs';
 import { must } from './fixture-process.mjs';
 
 const read = file => readFile(file, 'utf8');
@@ -167,6 +168,7 @@ async function bootstrap(ctx) {
     vars,
     [
       'codexia_stage: bootstrap',
+      'codexia_bootstrap_stages: [host, secrets]',
       'codexia_host_approved: true',
       'codexia_create_service_account: true',
       `codexia_deploy_ssh_public_key: ${JSON.stringify(s.deployPublicKey)}`,
@@ -185,6 +187,37 @@ async function bootstrap(ctx) {
   await ctx.startManagement();
   const result = await ctx.runPlaybook(vars, 'bootstrap');
   if (result?.code !== 0 || result.signal || result.error) fail('host bootstrap playbook failed');
+  const deployState = join(home, '.local/state/codexia-deploy');
+  const hostLock = join(deployState, 'host.lock');
+  await ctx.rootless('install', ['-d', '-m', '0700', deployState]);
+  if (!(await exists(hostLock))) await ctx.rootless('install', ['-m', '0600', '/dev/null', hostLock]);
+  const quadlet = await read(join(ctx.repoRoot, 'deploy/quadlet/codexia-db.container'));
+  const operation = join(ctx.repoRoot, 'deploy/ansible/test-base-runtime-operation.mjs');
+  const request = {
+    baseRuntimeApproved: true,
+    databaseImage: databaseImage(quadlet),
+    databaseInitializationApproved: true,
+    connectorDeferred: true,
+    expectedAbsentDatabase: null,
+  };
+  await sudo(
+    ctx,
+    [
+      'env',
+      'GITHUB_ACTIONS=true',
+      'CODEXIA_DISPOSABLE_HOST=push-app-lifecycle',
+      `CODEXIA_SERVICE_USER=${user}`,
+      'CODEXIA_TEST_DATABASE_APPROVAL=true',
+      'CODEXIA_TEST_CONNECTOR_DEFERRED=true',
+      '/usr/bin/flock',
+      '--exclusive',
+      '--nonblock',
+      hostLock,
+      process.execPath,
+      operation,
+    ],
+    { input: JSON.stringify(request), timeoutMs: 600_000 },
+  );
   if ((await output(ctx.rootless('sudo', ['-n', '/usr/local/sbin/codexia-api-gate', 'status']))) !== 'closed')
     fail('bootstrap opened the publication gate');
   await ctx.assertManagement();

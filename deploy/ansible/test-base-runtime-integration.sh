@@ -172,28 +172,15 @@ as_service install -d -m 0700 "$service_home/.local/state/codexia-deploy"
 as_service install -m 0600 /dev/null "$service_home/.local/state/codexia-deploy/host.lock"
 base_database_approval=true
 apply_base() {
-  as_service env CODEXIA_TEST_REPO_ROOT="$repo_root" CODEXIA_TEST_DATABASE_APPROVAL="$base_database_approval" /usr/bin/flock --exclusive --nonblock \
-    "$service_home/.local/state/codexia-deploy/host.lock" "$node_executable" --input-type=module -e '
-      import { readFileSync } from "node:fs";
-      import { join } from "node:path";
-      import { pathToFileURL } from "node:url";
-      const root = process.env.CODEXIA_TEST_REPO_ROOT;
-      const { databaseImage } = await import(pathToFileURL(join(root, "scripts/deployment/host/db-container.mjs")));
-      const repository = "yohn-jp/codexia";
-      const request = {
-        baseRuntimeApproved: true,
-        databaseImage: databaseImage(readFileSync(join(root, "deploy/quadlet/codexia-db.container"), "utf8")),
-        databaseInitializationApproved: process.env.CODEXIA_TEST_DATABASE_APPROVAL === "true",
-        hostLockHolderPid: process.ppid,
-        connectorDeferred: false,
-        target: { repository, repositoryId: 1, ownerId: 1 },
-      };
-      const { spawnSync } = await import("node:child_process");
-      const result = spawnSync(process.execPath, [join(root, "scripts/deployment/host/main.mjs"), "base-runtime"], {
-        input: JSON.stringify(request), encoding: "utf8", stdio: ["pipe", "inherit", "inherit"],
-      });
-      process.exitCode = result.status ?? 1;
-    '
+  sudo -n env \
+    GITHUB_ACTIONS=true \
+    CODEXIA_DISPOSABLE_HOST=base-integration \
+    CODEXIA_SERVICE_USER="$service_user" \
+    CODEXIA_TEST_DATABASE_APPROVAL="$base_database_approval" \
+    CODEXIA_TEST_CONNECTOR_DEFERRED=false \
+    /usr/bin/flock --exclusive --nonblock \
+    "$service_home/.local/state/codexia-deploy/host.lock" \
+    "$node_executable" "$repo_root/deploy/ansible/test-base-runtime-operation.mjs"
 }
 diagnose_missing_database_unit() {
   local generator=/usr/lib/systemd/user-generators/podman-user-generator

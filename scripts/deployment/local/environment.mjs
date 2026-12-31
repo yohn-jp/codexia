@@ -315,7 +315,9 @@ export async function checkEnvironment({
       unknown
         ? `State 資格を確認できませんでした: ${error.message}`
         : `State 資格が未準備、または所有者・modeが不正です（host→secrets→base 未収束の可能性）。`,
-      unknown ? 'サービスホームの権限を確認してください。' : '承認済みR4でAnsible host/secretsとPostgreSQL base operationを順に収束させてください。',
+      unknown
+        ? 'サービスホームの権限を確認してください。'
+        : '承認済みR4でAnsible host/secretsとPostgreSQL base operationを順に収束させてください。',
     );
     // Only positively absent files mark the initial run; an unreadable or unsafe one is not evidence of it. The base operation writes the
     // passphrase before the PGPASSFILE, so a PGPASSFILE alone is a lost passphrase and is never completed with a new one.
