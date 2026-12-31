@@ -15,7 +15,7 @@ export async function deployBackendRelease({
   env,
   targetEnvironment,
   onProgress = null,
-  provisionAbsentBackupRuntime = null,
+  provisionBackupRuntime,
 }) {
   const result = await runHostProgram({
     operation: 'deploy',
@@ -34,8 +34,8 @@ export async function deployBackendRelease({
       targetEnvironment,
       onProgress,
     });
-    // A fresh install has no selected executor yet; that is an initial provisioning responsibility, not release-follow.
-    if (!followed.selected && variables.codexia_initial_install_approved === true) await provisionAbsentBackupRuntime?.();
+    // An absent or incomplete runtime is finished by the existing provisioning transaction, not by release-follow.
+    if (followed.provisioningPending) await provisionBackupRuntime();
   }
   return result;
 }

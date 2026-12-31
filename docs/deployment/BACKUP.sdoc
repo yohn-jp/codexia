@@ -136,6 +136,8 @@ TITLE: 実装の簡素化
 MID: bcbb2f73941355d78bcdbb1403f58e30
 STATEMENT: >>>
 PostgreSQL・Restic・rclone・systemdを利用し、独自暗号、転送、commit marker、実行履歴DB、常駐queue executorを置かない。Consoleは同じ固定型操作を呼ぶ。復旧用の既存配備journalと独立復元照合、設定revision、host lockの責務は維持する。
+
+Backend releaseの追従は、選択済みrelease symlinkだけでは基盤構築の完了と判定しない。executor unitが未作成、または稼働実績のないdisabledなら、追従せず既存の初回構築を再開する。稼働中executorは待機中の回復確認でhost lockを短時間取得するため、配備とrelease追従は上限付きで取得を待ち、保持が続けば停止する。
 <<<
 
 [[/SECTION]]

@@ -1053,7 +1053,7 @@ export async function buildDeps(
         variables,
         env: baseEnvironment,
         onProgress,
-        provisionAbsentBackupRuntime: () => ports.ansible.playbook('follow-backup-release.yml', { target: deploymentTarget }),
+        provisionBackupRuntime: () => ports.ansible.playbook('follow-backup-release.yml', { target: deploymentTarget }),
       }),
     lifecycle: lifecyclePort({
       stateDirectory,
@@ -1099,7 +1099,7 @@ export async function buildDeps(
     async followBackupRelease({ onStart }) {
       onStart();
       const followed = await runHostProgram({ operation: 'backup-release', request: { target }, env: baseEnvironment });
-      if (!followed.selected) await ports.ansible.playbook('follow-backup-release.yml', { target });
+      if (followed.provisioningPending) await ports.ansible.playbook('follow-backup-release.yml', { target });
       return true;
     },
     enableBackup: () =>

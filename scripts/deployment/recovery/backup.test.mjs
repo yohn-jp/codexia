@@ -469,27 +469,27 @@ test('update backup uses the pinned Restic revision and inherited deployment loc
     entrypoint,
     "if (['deploy-active-revision', 'deploy-revision'].includes(process.argv[2])) process.stdout.write('7\\n'); " +
       "else if (process.argv[2] === 'deploy-restic-receipt') process.stdout.write(" +
-      JSON.stringify(receiptJson + '\n') +
+      JSON.stringify(`${receiptJson}\n`) +
       "); else if (process.argv[2] !== 'deploy-restic-finish') process.exit(2);\n",
   );
-  await writeFile(settings, ['CODEXIA_BACKUP_DESTINATION=/untrusted', 'CODEXIA_BACKUP_AGE_RECIPIENT=age1private'].join('\n') + '\n', {
+  await writeFile(settings, `${['CODEXIA_BACKUP_DESTINATION=/untrusted', 'CODEXIA_BACKUP_AGE_RECIPIENT=age1private'].join('\n')}\n`, {
     mode: 0o600,
   });
   await writeFile(
     path.join(localBin, 'codexia-backup'),
-    [
+    `${[
       '#!/bin/bash',
       'set -eu',
       'case "$1" in',
       '  restic-check-locked)',
-      '    [[ "$2 $3 $4 $5 $6 $7" == ' + shellQuote('7 --approved --lock-file ' + fixture.lockFile + ' --lock-fd 9') + ' ]]',
+      `    [[ "$2 $3 $4 $5 $6 $7" == ${shellQuote(`7 --approved --lock-file ${fixture.lockFile} --lock-fd 9`)} ]]`,
       '    test -e /proc/self/fd/9 || exit 1',
       '    flock --exclusive --nonblock 9',
-      '    echo \'{"repositoryId":"' + repositoryId + '","checked":true}\'',
+      `    echo '{"repositoryId":"${repositoryId}","checked":true}'`,
       '    ;;',
       '  restic-backup-locked)',
-      '    [[ "$2 $4 $5 $6 $7 $8" == ' + shellQuote('7 --approved --lock-file ' + fixture.lockFile + ' --lock-fd 9') + ' ]]',
-      '    [[ "$3" == ' + runId + ' ]]',
+      `    [[ "$2 $4 $5 $6 $7 $8" == ${shellQuote(`7 --approved --lock-file ${fixture.lockFile} --lock-fd 9`)} ]]`,
+      `    [[ "$3" == ${runId} ]]`,
       '    test -e /proc/self/fd/9 || exit 1',
       '    flock --exclusive --nonblock 9',
       '    echo \'{"repositoryId":"' +
@@ -504,24 +504,24 @@ test('update backup uses the pinned Restic revision and inherited deployment loc
       '    ;;',
       '  *) exit 2;;',
       'esac',
-    ].join('\n') + '\n',
+    ].join('\n')}\n`,
     { mode: 0o700 },
   );
   const env = {
     ...process.env,
     HOME: fixture.home,
-    PATH: fixture.bin + ':' + process.env.PATH,
+    PATH: `${fixture.bin}:${process.env.PATH}`,
     CODEXIA_BACKUP_DESTINATION: '/untrusted',
     CODEXIA_BACKUP_AGE_RECIPIENT: 'age1untrusted',
   };
   const invoke = command => spawnSync('bash', ['-c', command], { encoding: 'utf8', env });
   const launcher = shellQuote(backupControl);
-  assert.notEqual(invoke(launcher + ' deploy-check').status, 0);
-  assert.notEqual(invoke(launcher + ' deploy-backup ' + runId).status, 0);
-  const preflight = invoke('exec 9>' + shellQuote(fixture.lockFile) + '; flock -nx 9 && ' + launcher + ' deploy-check');
+  assert.notEqual(invoke(`${launcher} deploy-check`).status, 0);
+  assert.notEqual(invoke(`${launcher} deploy-backup ${runId}`).status, 0);
+  const preflight = invoke(`exec 9>${shellQuote(fixture.lockFile)}; flock -nx 9 && ${launcher} deploy-check`);
   assert.equal(preflight.status, 0, preflight.stderr);
   assert.deepEqual(JSON.parse(preflight.stdout), { repositoryId, checked: true });
-  const locked = invoke(shellQuote(path.join(localBin, 'codexia-backup-runner')) + ' deploy-backup ' + runId);
+  const locked = invoke(`${shellQuote(path.join(localBin, 'codexia-backup-runner'))} deploy-backup ${runId}`);
   assert.equal(locked.status, 0, locked.stderr);
   assert.deepEqual(JSON.parse(locked.stdout), {
     repositoryId,
@@ -531,7 +531,7 @@ test('update backup uses the pinned Restic revision and inherited deployment loc
     revision: 7,
   });
   await chmod(settings, 0o644);
-  assert.notEqual(invoke('exec 9>' + shellQuote(fixture.lockFile) + '; flock -nx 9 && ' + launcher + ' deploy-check').status, 0);
+  assert.notEqual(invoke(`exec 9>${shellQuote(fixture.lockFile)}; flock -nx 9 && ${launcher} deploy-check`).status, 0);
 });
 test('the protected run shares the deploy lock and recovers the API and its publication gate after SIGKILL', async t => {
   const fixture = await createFixture();
