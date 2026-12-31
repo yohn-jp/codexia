@@ -89,6 +89,7 @@ STATEMENT: >>>
 | API admission / Better Auth / OAuth / project 認可 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]・[LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth契約] |
 | Module と外部 AI | [LINK: DOC-ARCHITECTURE-MODULES, モジュール群]・[LINK: DOC-ARCHITECTURE-MCP-FIRST, MCPを優先する設計]・[LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, モジュール化されたWorkspace] |
 | UI/UX と利用者操作 | [LINK: DOC-DESIGN-UX-CONTRACT, UX契約]・[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面遷移] |
+| Google Drive双方向同期 | [LINK: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT, Drive同期契約]（公開ワイヤはTypeSpec、物理定義は宣言的SQL） |
 | 所有者の管理 UI | [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面遷移]・[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]・[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理・S3制御]（運用設定と意味上の責務。公開ワイヤはTypeSpec、具体画面遷移はScreen State Atlas） |
 | 本番運用サイクル・実行者/実行面・入力/秘密の正本・経路選択・初回配備・更新・復旧・排他/再開 | [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番配備のライフサイクル]（横断契約。個別stage・認証・CI・backupの正本を置換しない） |
 | 初回配備・Cloudflare IaC・専用VM 上のローカル構築・OpenTofu State | [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC]（採用済みの統合正本。旧 Go/cf CRUD/初回Runner境界のみ置換） |

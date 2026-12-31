@@ -179,4 +179,34 @@ export const helpArticles: readonly HelpArticle[] = [
     ],
     related: ['first-work', 'outline-and-import'],
   },
+  {
+    slug: 'drive-sync',
+    title: 'Google Driveとの同期',
+    summary: 'DriveのMarkdownで編集し、承認と競合を扱う。',
+    sections: [
+      {
+        heading: '接続と同期',
+        body: [
+          'Google Driveとの接続と同期の操作は、所有者だけが行えます。Googleアカウントを接続してから、作品の同期管理画面で同期を始めます。',
+          '同期するのは現在の原稿です。履歴や設定は含まないため、バックアップの代わりにはなりません。',
+          'Google側の共有設定はCodexiaの権限とは別です。共有相手が行った編集も取り込みの対象になります。',
+        ],
+      },
+      {
+        heading: '外部の変更を受け入れる',
+        body: [
+          '「競合のない外部変更を自動反映」は初めはオフです。オフの間は、取り込んだ変更を確認して承認または却下します。',
+          'Codexiaと外部の両方で変更した場合は、比較して残す内容を選びます。解決するまで、その文書はDriveへ送りません。',
+          '安全に上書きできると確認できない場合は、Driveのファイルを上書きせず、未送信として表示します。',
+        ],
+      },
+      {
+        heading: '停止と切断',
+        body: [
+          '停止や切断をしても執筆は続けられます。Drive上のファイルと共有は自動では削除されないので、不要な場合はDrive側で削除してください。',
+        ],
+      },
+    ],
+    related: ['save-and-recovery', 'proposals'],
+  },
 ];
