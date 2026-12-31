@@ -10,25 +10,22 @@ import { requireFreshBackupOwner, useBackupRead, useBackupWorkflow } from './bac
 import { type BackupConfiguration, backupConsoleClient } from './backup-client';
 import * as styles from './backup-console.css';
 import {
-  type BackupProvider,
   clearSecretInputs,
-  driveFolderUrl,
   providerLabels,
   readDraft,
   readText,
   repositoryPath,
+  type SelectableProvider,
   scheduleLabel,
+  selectableProviders,
   weekdays,
 } from './backup-destination';
-import type { useGoogleAuthorization } from './backup-google';
-import { BackupDetails, BackupFeedback, BackupRefresh, backupTime, backupValue } from './backup-view';
-import * as consoleStyles from './console.css';
+import { BackupDetails, BackupFeedback, BackupRefresh } from './backup-view';
 
 export type BackupSetupStart = 'destination' | 'verification';
 
 interface Props {
   start: BackupSetupStart;
-  google: ReturnType<typeof useGoogleAuthorization>;
   onReauthenticate: () => void;
   onClose: () => void;
 }
@@ -52,11 +49,7 @@ export function BackupSetupDialog(props: Props) {
 const steps = ['保存先', '接続', '運用設定', '確認と有効化'] as const;
 const headings = ['保存先を選んでください', '保存先に接続します', '実行と保全の方法を決めます', '内容を確認して有効化します'] as const;
 
-const summaries: Readonly<Record<BackupProvider, readonly [string, string]>> = {
-  'google-drive': [
-    'Google アカウントと、必要に応じて OAuth クライアントを用意します。',
-    '専用フォルダーだけを使います。Drive の空き容量を消費します。',
-  ],
+const summaries: Readonly<Record<SelectableProvider, readonly [string, string]>> = {
   's3-compatible': ['専用バケット、エンドポイント、アクセスキーを用意します。', '削除への耐性はバケット側の設定に依存します。'],
   sftp: ['自分で管理する SSH サーバー、ホスト公開鍵、専用の秘密鍵を用意します。', 'サーバーの保守と容量は自分で管理します。'],
 };
@@ -69,7 +62,7 @@ function invalidField(section: Section) {
   );
 }
 
-function SetupSteps({ config, start, google, onReauthenticate, onClose }: Props & { config: BackupConfiguration }) {
+function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { config: BackupConfiguration }) {
   const id = useId();
   const formId = `${id}-form`;
   const dialog = useShownModal();
@@ -78,7 +71,7 @@ function SetupSteps({ config, start, google, onReauthenticate, onClose }: Props 
   const heading = useRef<HTMLHeadingElement>(null);
   const reportAt = useRef<number | null>(null);
   const current = config.draft ?? config.active;
-  const [provider, setProvider] = useState<BackupProvider>(current?.provider ?? 's3-compatible');
+  const [provider, setProvider] = useState<SelectableProvider>(current?.provider === 'sftp' ? 'sftp' : 's3-compatible');
   const [credentialMode, setCredentialMode] = useState<'operator-role' | 'sealed-access-key'>(
     config.ownerManagedDestinations || current?.credentialMode !== 'operator-role' ? 'sealed-access-key' : 'operator-role',
   );
@@ -92,13 +85,8 @@ function SetupSteps({ config, start, google, onReauthenticate, onClose }: Props 
   const [message, setMessage] = useState('');
   const mutation = useBackupWorkflow();
   const reviewRequired = ['conflict', 'unknown', 'disconnected'].includes(mutation.state);
-  const flow = google.flow?.revision === revision ? google.flow : null;
-  const googleReady = flow?.state === 'authorized';
-  const storedDrive = current?.provider === 'google-drive' ? current : null;
-  const folderName = flow?.folderName ?? storedDrive?.folderName;
-  const folderId = flow?.folderId ?? storedDrive?.folderId;
   const [prefix, setPrefix] = useState(current?.prefix ?? 'codexia');
-  const busy = mutation.busy || google.busy;
+  const busy = mutation.busy;
   const opened = useRef(step);
 
   // A step change moves the reader to the new step, or to the field that stopped a save.
@@ -110,15 +98,13 @@ function SetupSteps({ config, start, google, onReauthenticate, onClose }: Props 
     opened.current = step;
   }, [step]);
 
-  function chooseProvider(next: BackupProvider) {
+  function chooseProvider(next: SelectableProvider) {
     setProvider(next);
     setMessage('');
-    if (next !== 'google-drive' && google.flow) void google.cancel();
   }
 
   function blocked(index: number) {
     if (invalidField(sections.current[index] ?? null)) return '入力していない必須項目か、形式の違う項目があります。';
-    if (index === 1 && provider === 'google-drive' && !googleReady) return 'Google Drive への接続を完了してください。';
     if (index === 2 && config.ownerManagedDestinations && form.current && !new FormData(form.current).has('windowDay'))
       return '実行を許可する曜日を 1 つ以上選んでください。';
     return '';
@@ -136,8 +122,8 @@ function SetupSteps({ config, start, google, onReauthenticate, onClose }: Props 
         }
       : undefined;
     const path = repositoryPath(provider, {
-      folderName,
-      bucket: readText(data, 'bucket') || readText(data, 'host'),
+      bucket: readText(data, 'bucket').trim(),
+      host: readText(data, 'host').trim().toLowerCase(),
       prefix: readText(data, 'prefix').trim(),
     });
     const days = readText(data, 'days');
@@ -145,7 +131,7 @@ function SetupSteps({ config, start, google, onReauthenticate, onClose }: Props 
     return [
       ['保存先の種類', providerLabels[provider]],
       ['保存先', path],
-      ['認証', provider === 'google-drive' ? '認可済み・未保存' : '入力済み・未保存'],
+      ['認証', '入力済み・未保存'],
       ['遠隔保全', readText(data, 'offVmPolicy') === 'required' ? '必須' : '補助'],
       ['定期実行', scheduleLabel({ schedule, maintenanceWindow: window })],
       [
@@ -188,16 +174,10 @@ function SetupSteps({ config, start, google, onReauthenticate, onClose }: Props 
     void mutation.submit({ kind: 'draft' }, async () => {
       // Nothing leaves the form before the Passkey succeeds, so a cancelled prompt keeps the input.
       await requireFreshBackupOwner();
-      const body = readDraft(data, flow?.flowId);
+      const body = readDraft(data);
       clearSecretInputs(target);
       if (!body) throw new TypeError('Backup draft is incomplete');
-      try {
-        const result = await backupConsoleClient.saveDraft(body, revision);
-        setRevision(result.revision);
-      } finally {
-        // The server consumes an authorization when it accepts the request, whatever happens next.
-        if (body.provider === 'google-drive') google.reset();
-      }
+      setRevision((await backupConsoleClient.saveDraft(body, revision)).revision);
       setSaved(true);
       window.history.replaceState(window.history.state, '', '/console/backups/verification');
     });
@@ -310,7 +290,7 @@ function SetupSteps({ config, start, google, onReauthenticate, onClose }: Props 
           <div {...section(0)}>
             <fieldset className={stepStyles.tiles}>
               <legend className={styles.field}>保存先の種類</legend>
-              {(Object.keys(providerLabels) as BackupProvider[]).map(value => (
+              {selectableProviders.map(value => (
                 <label key={value} className={stepStyles.tile}>
                   <CheckInput
                     type="radio"
@@ -325,15 +305,18 @@ function SetupSteps({ config, start, google, onReauthenticate, onClose }: Props 
                 </label>
               ))}
             </fieldset>
+            {current?.provider === 'google-drive' && (
+              <p className={styles.hint}>
+                Google Drive を保存先にする新規の設定は停止しています。現在の Google Drive 設定は変更しない限り残ります。
+              </p>
+            )}
           </div>
 
           <div {...section(1)}>
             {/* Keyed by provider: another destination's credentials never stay in the form. */}
             <fieldset key={provider} className={styles.fieldGroup} disabled={mutation.busy}>
               <BackupGuide provider={provider} />
-              {provider === 'google-drive' ? (
-                <GoogleConnection config={config} revision={revision} google={google} />
-              ) : provider === 'sftp' ? (
+              {provider === 'sftp' ? (
                 <>
                   <label className={styles.field}>
                     許可されたホスト名
@@ -471,30 +454,6 @@ function SetupSteps({ config, start, google, onReauthenticate, onClose }: Props 
                 保存先の中でこのバックアップを置くディレクトリです。例: <code>codexia</code>、<code>codexia/production</code>。
                 既存の設定があるときは、変えると別の新しいリポジトリになります。
               </p>
-              {provider === 'google-drive' && Boolean(folderName) && (
-                <BackupDetails
-                  items={[
-                    ['専用フォルダー', folderName],
-                    ...(folderId
-                      ? ([
-                          [
-                            'フォルダーを開く',
-                            <a
-                              key="folder"
-                              className={`codexia-console__link ${consoleStyles.link}`}
-                              href={driveFolderUrl(folderId)}
-                              target="_blank"
-                              rel="noreferrer noopener"
-                            >
-                              Google Drive で確認
-                            </a>,
-                          ],
-                        ] as const)
-                      : []),
-                    ['最終的な保存先', backupValue(repositoryPath('google-drive', { folderName, prefix }))],
-                  ]}
-                />
-              )}
             </fieldset>
           </div>
 
@@ -616,7 +575,6 @@ function SetupSteps({ config, start, google, onReauthenticate, onClose }: Props 
             type="button"
             onClick={() => {
               setRevision(latest.revision);
-              google.reset();
               mutation.reviewCurrent();
               setReviewError(null);
               setStep(1);
@@ -685,110 +643,6 @@ function ResticPassword() {
           パスワードを表示
         </Button>
       </div>
-    </>
-  );
-}
-
-function GoogleConnection({ config, revision, google }: { config: BackupConfiguration; revision: number; google: Props['google'] }) {
-  const clientId = useRef<HTMLInputElement>(null);
-  const clientSecret = useRef<HTMLInputElement>(null);
-  const [retry, setRetry] = useState(false);
-  const flow = google.flow?.revision === revision ? google.flow : null;
-  const ownClient = config.ownerManagedDestinations === true;
-
-  function connect() {
-    const id = clientId.current?.value.trim() ?? '';
-    const secret = clientSecret.current?.value.trim() ?? '';
-    const missing = !config.googleClientRegistered && ownClient && !(id && secret);
-    setRetry(missing);
-    if (missing) return;
-    if (clientSecret.current) clientSecret.current.value = '';
-    void google.start(revision, id && secret ? { clientId: id, clientSecret: secret } : undefined);
-  }
-
-  const fields = (
-    <>
-      <label className={styles.field}>
-        Google OAuth クライアント ID
-        <TextInput ref={clientId} maxLength={512} autoComplete="off" spellCheck={false} />
-      </label>
-      <label className={styles.field}>
-        Google OAuth クライアントシークレット
-        <TextInput ref={clientSecret} type="password" maxLength={512} autoComplete="new-password" />
-      </label>
-    </>
-  );
-
-  return (
-    <>
-      {!config.googleDriveAvailable && <p role="status">Google OAuth クライアントが未設定のため接続できません。</p>}
-      {config.googleClientRegistered === true && (
-        <p className={styles.hint}>登録済みのクライアントを使えます。Google Cloud での準備は不要です。</p>
-      )}
-      {ownClient &&
-        !flow &&
-        (config.googleClientRegistered ? (
-          <details>
-            <summary className={styles.guideSummary}>自分のクライアントを使う</summary>
-            {fields}
-          </details>
-        ) : (
-          fields
-        ))}
-      {Boolean(retry) && <p role="alert">クライアント ID とシークレットを入力してください。</p>}
-      {flow ? (
-        <>
-          {flow.state === 'pending' && (
-            <>
-              <p>
-                Google の画面を開いて次のコードを入力し、同意してから「認証状態を確認」を押してください。
-                <code className={styles.copyValue}>{flow.userCode}</code>
-              </p>
-              <p>
-                <a
-                  className={`codexia-console__link ${consoleStyles.link}`}
-                  href={flow.verificationUrl}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                >
-                  Google の認証画面を開く
-                </a>
-              </p>
-              <p>有効期限: {backupTime(flow.expiresAt)}</p>
-            </>
-          )}
-          <p role="status">
-            {flow.state === 'pending' &&
-              (flow.retryAfterSeconds
-                ? `Google の認可を待っています。${flow.retryAfterSeconds} 秒以上あけて再確認してください。`
-                : 'Google の認可を待っています。')}
-            {flow.state === 'authorized' && 'Google Drive を認可しました（まだ保存していません）。「次へ」で進んでください。'}
-            {flow.state === 'denied' && '認可が拒否されたか、必要な権限が付与されませんでした。取り消してから再接続してください。'}
-            {flow.state === 'failed' && 'Drive の専用フォルダーを確認できませんでした。Drive API の有効化を確認して再接続してください。'}
-            {flow.state === 'expired' && '認証コードの有効期限が切れました。取り消してから再接続してください。'}
-          </p>
-          <div className={styles.inline}>
-            {flow.state === 'pending' && (
-              <Button tone="outline" type="button" disabled={google.busy} onClick={() => void google.poll()}>
-                認証状態を確認
-              </Button>
-            )}
-            <Button tone="quiet" type="button" disabled={google.busy} onClick={() => void google.cancel()}>
-              認証を取り消す
-            </Button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p className={styles.hint}>
-            認可は設定案を保存するまで一時的です。ページを再読み込みした場合や保存に失敗した場合は、もう一度接続します。
-          </p>
-          <Button tone="outline" type="button" disabled={!config.googleDriveAvailable || google.busy} onClick={connect}>
-            パスキーで再認証して Google Drive に接続
-          </Button>
-        </>
-      )}
-      {Boolean(google.error) && <p role="alert">{google.error}</p>}
     </>
   );
 }

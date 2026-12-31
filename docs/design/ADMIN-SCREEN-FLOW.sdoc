@@ -239,13 +239,13 @@ TITLE: バックアップ保管先と履歴の管理画面（/console/backups）
 [TEXT]
 MID: ab6bbff9cb215d0dce4c61d31f0f389e
 STATEMENT: >>>
-**目的:** ownerがSSHや環境変数を手入力せずに、**Google Drive・R2/S3互換・SFTPの保護済み保存先をUIで指定し、接続を検証して有効化**できるようにする。保全完了や復旧可能性を推測せず、ジョブ結果と証拠を区別する。画面ID `CON-30`〜`CON-34`、control ID、実際の認可は[LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面カタログ]、[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 状態遷移図]、[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップコンソール契約]が所有する。
+**目的:** ownerがSSHや環境変数を手入力せずに、**R2/S3互換・SFTPの保護済み保存先をUIで指定し、接続を検証して有効化**できるようにする。保全完了や復旧可能性を推測せず、ジョブ結果と証拠を区別する。画面ID `CON-30`〜`CON-34`、control ID、実際の認可は[LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面カタログ]、[LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 状態遷移図]、[LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップコンソール契約]が所有する。
 
 [ANCHOR: ATLAS-DIAGRAM-admin-6]
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/admin-6.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=admin-6)
 
-設定は「保存先」「接続」「運用設定」「確認と有効化」の4段階を持つ1つのモーダルで行う。モーダルの部品と段階表示は外部AIの追加と共通とする。外部サービスの準備手順は接続の段階に折りたたんで置き、画面内の手順を唯一の正本とする。選択した保存先以外の入力欄は持たず、保存先を変えると資格の入力と未保存の認可を破棄する。Google Driveの未保存の認可はページ内のメモリーにだけ保持し、モーダルを閉じても再利用できる。再読込、revisionの変化、保存要求の送信後は再認可を求める。
+設定は「保存先」「接続」「運用設定」「確認と有効化」の4段階を持つ1つのモーダルで行う。モーダルの部品と段階表示は外部AIの追加と共通とする。外部サービスの準備手順は接続の段階に折りたたんで置き、画面内の手順を唯一の正本とする。選択した保存先以外の入力欄は持たず、保存先を変えると資格の入力を破棄する。Google Driveを保存先にする新規の設定は提供しない（#2508）。
 
 画面の状態・回復を次のように区別する。
 

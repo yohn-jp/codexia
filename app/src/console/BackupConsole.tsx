@@ -4,7 +4,6 @@ import { BackupSetupDialog, type BackupSetupStart } from './BackupSetupDialog';
 import { useBackupRead } from './backup-actions';
 import { type BackupRun, backupConsoleClient, backupId } from './backup-client';
 import * as styles from './backup-console.css';
-import { useGoogleAuthorization } from './backup-google';
 import {
   BackupDetails,
   BackupFeedback,
@@ -33,7 +32,6 @@ export function BackupConsole({ href, onReauthenticate }: { href: BackupHref; on
   const requested = setupPaths[pathname] ?? null;
   const [setup, setSetup] = useState<BackupSetupStart | null>(requested);
   const [closed, setClosed] = useState(0);
-  const google = useGoogleAuthorization();
   // The setup dialog opens over the overview; its two URLs stay as entry points to it.
   const page = requested ? root : pathname;
 
@@ -59,7 +57,7 @@ export function BackupConsole({ href, onReauthenticate }: { href: BackupHref; on
       ) : (
         <BackupOverview key={closed} href={href} onReauthenticate={onReauthenticate} onSetup={setSetup} />
       )}
-      {setup != null && <BackupSetupDialog start={setup} google={google} onReauthenticate={onReauthenticate} onClose={close} />}
+      {setup != null && <BackupSetupDialog start={setup} onReauthenticate={onReauthenticate} onClose={close} />}
     </div>
   );
 }

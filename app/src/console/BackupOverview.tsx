@@ -135,7 +135,7 @@ export function BackupOverview({
               ],
               ['保存先設定', active ? '有効' : pendingDraft ? '設定案（未適用）' : '未設定'],
               ['保存先の種類', shown ? providerLabels[shown.provider] : '未設定'],
-              ['保存先', shown ? backupValue(repositoryPath(shown.provider, { ...shown, bucket: shown.bucket ?? shown.host })) : '未設定'],
+              ['保存先', shown ? backupValue(repositoryPath(shown.provider, shown)) : '未設定'],
               ...(shown?.folderId
                 ? ([
                     [

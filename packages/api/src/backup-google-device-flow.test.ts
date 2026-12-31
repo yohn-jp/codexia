@@ -56,7 +56,7 @@ test('Google device flow normalizes verification_url, scopes access, and consume
     state: 'Google Drive authorization was not found',
   });
   now += 5_000;
-  assert.equal((await flow.poll(owner, 4, started.flowId)).state, 'authorized');
+  assert.deepEqual(await flow.poll(owner, 4, started.flowId), { state: 'authorized' });
   const credential = flow.consume(owner, 4, started.flowId);
   assert.deepEqual(credential, {
     clientId,
@@ -133,7 +133,7 @@ test('Google device flow fails closed when Google grants a scope other than driv
   const flow = new GoogleDriveDeviceFlow(
     clientId,
     clientSecret,
-    async (url, _init) =>
+    async (url, init) =>
       new URL(String(url)).pathname === '/device/code'
         ? response({
             device_code: 'private-device-code',
@@ -191,7 +191,7 @@ test('Google Drive reauthorization verifies the existing folder ID and never cre
   );
   const started = await flow.start(owner, 3, { folderName, folderId });
   now = 5_000;
-  assert.equal((await flow.poll(owner, 3, started.flowId)).state, 'authorized');
+  assert.deepEqual(await flow.poll(owner, 3, started.flowId), { state: 'authorized' });
   assert.equal(flow.consume(owner, 3, started.flowId).folderId, folderId);
   assert.equal(createCalls, 1);
 });
@@ -413,7 +413,7 @@ test('Google device credentials cannot be consumed after the device flow expires
   );
   const started = await flow.start(owner, 15, { folderName });
   now = 5_000;
-  assert.equal((await flow.poll(owner, 15, started.flowId)).state, 'authorized');
+  assert.deepEqual(await flow.poll(owner, 15, started.flowId), { state: 'authorized' });
   now = 30_000;
   assert.throws(() => flow.consume(owner, 15, started.flowId));
 });

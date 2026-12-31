@@ -331,13 +331,10 @@ async function passkeyFixture(page: Page) {
   });
 }
 
-test('Backup setup dialog authorizes Google Drive and saves only Drive fields', async ({ context, page }, testInfo) => {
+test('Backup setup dialog offers no new Google Drive destination and saves only SFTP fields', async ({ context, page }, testInfo) => {
   const server = await serveDesktop();
   try {
     const { origin } = server;
-    const flowId = '00000000-0000-4000-8000-000000000006';
-    const folderName = 'codexia-00000000-0000-4000-8000-000000000007';
-    const folderId = 'fixtureFolderId123';
     let authSequence = 0;
     let saved: Record<string, unknown> | null = null;
     const config = () => ({
@@ -349,20 +346,20 @@ test('Backup setup dialog authorizes Google Drive and saves only Drive fields', 
       credentialConfigured: false,
       scheduleWindowAvailable: true,
       googleDriveAvailable: true,
-      googleClientRegistered: false,
       ownerManagedDestinations: true,
       revision: saved ? 1 : 0,
       draft: saved
         ? {
-            provider: 'google-drive',
+            provider: 'sftp',
             endpoint: null,
             region: null,
             bucket: null,
             prefix: 'codexia',
             addressing: null,
-            folderName,
-            folderId,
-            credentialMode: 'google-device',
+            host: 'backup.example.test',
+            port: 22,
+            username: 'codexia',
+            credentialMode: 'sealed-sftp-key',
             credentialConfigured: true,
             offVmPolicy: 'required',
             schedule: 'disabled',
@@ -386,14 +383,7 @@ test('Backup setup dialog authorizes Google Drive and saves only Drive fields', 
         authSequence += 1;
         await route.fulfill({ json: { session: { token: `fixture-session-${authSequence}` }, user: { id: 'fixture' } } });
       } else if (path === '/api/console/backups/config') await route.fulfill({ json: config() });
-      else if (path === '/api/console/backups/google/device') {
-        await route.fulfill({
-          status: 202,
-          json: { flowId, verificationUrl: 'https://www.google.com/device', userCode: 'ABCD-EFGH', expiresAt: now, intervalSeconds: 5 },
-        });
-      } else if (path === `/api/console/backups/google/device/${flowId}/poll`) {
-        await route.fulfill({ json: { state: 'authorized', folderName, folderId } });
-      } else if (path === '/api/console/backups/config/draft') {
+      else if (path === '/api/console/backups/config/draft') {
         saved = request.postDataJSON() as Record<string, unknown>;
         await route.fulfill({ json: config() });
       } else if (path === '/api/console/backups/status') {
@@ -419,56 +409,46 @@ test('Backup setup dialog authorizes Google Drive and saves only Drive fields', 
     const dialog = page.getByRole('dialog', { name: 'バックアップの設定' });
     const next = dialog.getByRole('button', { name: '次へ' });
     const fits = () => dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 2);
-    await dialog.getByRole('radio', { name: 'Google Drive' }).check();
+    await expect(dialog.getByRole('radio', { name: 'Google Drive' })).toHaveCount(0);
+    await dialog.getByRole('radio', { name: 'SFTP サーバー' }).check();
     await next.click();
-    await expect(dialog.getByLabel('アクセスキー ID')).toHaveCount(0);
-    await expect(dialog.getByLabel('SSH 秘密鍵')).toHaveCount(0);
-    await next.click();
-    await expect(dialog.getByRole('alert')).toContainText('Google Drive への接続を完了してください');
-    await dialog.getByText('Google Cloud で OAuth クライアントを用意する手順').click();
-    await expect(dialog.getByText('https://www.googleapis.com/auth/drive.file')).toBeVisible();
+    await dialog.getByText('SFTP のホスト鍵と SSH 鍵を用意する手順').click();
+    await expect(dialog.getByText('ssh-keygen -t ed25519 -f codexia-backup')).toBeVisible();
     expect(await fits()).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath('google-guide.png') });
-    await dialog.getByLabel('Google OAuth クライアント ID').fill('fixture-client-id');
-    await dialog.getByLabel('Google OAuth クライアントシークレット').fill('fixture-client-secret');
-    await dialog.getByRole('button', { name: 'パスキーで再認証して Google Drive に接続' }).click();
-    await dialog.getByRole('button', { name: '認証状態を確認' }).click();
-    await expect(dialog.getByRole('link', { name: 'Google Drive で確認' })).toHaveAttribute(
-      'href',
-      `https://drive.google.com/drive/folders/${folderId}`,
-    );
-    await expect(dialog.getByText(`${folderName}/codexia`, { exact: true })).toBeVisible();
-
-    // Leaving the step, and the dialog, keeps the unsaved authorization.
-    await dialog.getByRole('button', { name: '戻る' }).click();
-    await next.click();
-    await dialog.getByRole('button', { name: 'キャンセル' }).click();
-    await page.getByRole('button', { name: '保存先を設定' }).click();
-    await dialog.getByRole('radio', { name: 'Google Drive' }).check();
-    await next.click();
-    await expect(dialog.getByText('まだ保存していません', { exact: false })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('sftp-guide.png') });
+    await dialog.getByLabel('許可されたホスト名').fill('backup.example.test');
+    await dialog.getByLabel('SSH サーバーのホスト公開鍵').fill(`ssh-ed25519 ${'A'.repeat(44)}`);
+    await dialog.getByLabel('ユーザー名').fill('codexia');
+    await dialog.getByLabel('SSH 秘密鍵', { exact: true }).fill('fixture-private-key');
     await next.click();
     await dialog.getByRole('button', { name: '復旧パスワードを生成' }).click();
     await next.click();
-    await expect(dialog.getByText('認可済み・未保存')).toBeVisible();
+    await expect(dialog.getByText('backup.example.test/codexia', { exact: true })).toBeVisible();
     await dialog.getByRole('checkbox', { name: 'この保存先と認証情報の利用を承認する' }).check();
     expect(await fits()).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath('google-confirm.png') });
+    await page.screenshot({ path: testInfo.outputPath('sftp-confirm.png') });
     await dialog.getByRole('button', { name: 'パスキーで再認証して設定案を保存' }).click();
     await expect(dialog.getByRole('button', { name: '接続検証を要求' })).toBeVisible();
     expect(Object.keys(saved ?? {}).sort()).toEqual([
       'confirmed',
       'credentialMode',
-      'googleFlowId',
+      'host',
+      'hostKey',
       'maintenanceWindow',
       'offVmPolicy',
+      'port',
       'prefix',
       'provider',
       'resticPassword',
       'schedule',
+      'sftpPrivateKey',
+      'username',
     ]);
-    await expect(page).toHaveURL(`${origin}/console/backups/verification`);
-    await page.screenshot({ path: testInfo.outputPath('google-verification.png') });
+    await dialog.getByRole('button', { name: '閉じる' }).click();
+    await expect(page.getByText('backup.example.test/codexia', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '設定案の検証と有効化を続ける' }).click();
+    await expect(dialog.getByRole('button', { name: '接続検証を要求' })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('sftp-verification.png') });
   } finally {
     try {
       await context.close();

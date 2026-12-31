@@ -56,6 +56,8 @@ export function BackupVerification({ onReauthenticate, onEdit, onDone }: Props) 
     backupObservation(data?.probe.action, probe, data?.probe.error),
   ]);
   const current = draft && data?.config.active?.revision === draft.revision;
+  // A Drive draft that would newly enable Drive backups cannot be activated (#2508).
+  const driveStopped = draft?.provider === 'google-drive' && data?.config.active?.provider !== 'google-drive';
   const verifying = data?.probe.action && (!probe || pending(probe.status));
   const applying = data?.activate.action && (!operation || pending(operation.status));
 
@@ -96,7 +98,7 @@ export function BackupVerification({ onReauthenticate, onEdit, onDone }: Props) 
               items={[
                 ['設定案リビジョン', draft.revision],
                 ['保存先の種類', providerLabels[draft.provider]],
-                ['保存先', repositoryPath(draft.provider, { ...draft, bucket: draft.bucket ?? draft.host })],
+                ['保存先', repositoryPath(draft.provider, draft)],
                 ['資格情報', draft.credentialConfigured ? '設定済み' : '未設定'],
                 [
                   '接続検証',
@@ -146,6 +148,9 @@ export function BackupVerification({ onReauthenticate, onEdit, onDone }: Props) 
                 ...(operation?.reasonCode ? ([['有効化の理由コード', backupValue(operation.reasonCode)]] as const) : []),
               ]}
             />
+            {Boolean(driveStopped) && (
+              <p role="status">Google Drive を保存先にする新規の有効化は停止しています。別の保存先を設定してください。</p>
+            )}
             <p className={styles.hint}>この画面で確認するのは接続と設定の適用です。遠隔保全の照合結果は保全履歴で確認できます。</p>
             <div className={consoleStyles.actions}>
               <Button
@@ -155,7 +160,7 @@ export function BackupVerification({ onReauthenticate, onEdit, onDone }: Props) 
               >
                 {verifying && !probe ? '同じ接続検証要求を再送' : '接続検証を要求'}
               </Button>
-              {!current && (probe?.status === 'PASSED' || (applying && !operation)) && (
+              {!(current || driveStopped) && (probe?.status === 'PASSED' || (applying && !operation)) && (
                 <form
                   aria-label="検証済み設定の有効化"
                   method="post"

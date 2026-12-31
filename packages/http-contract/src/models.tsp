@@ -1844,8 +1844,6 @@ model BackupConfigView {
   credentialConfigured: boolean;
   scheduleWindowAvailable: boolean;
   googleDriveAvailable: boolean;
-  /** The operator registered a Google OAuth client; the owner does not have to bring one. */
-  googleClientRegistered?: boolean;
   ownerManagedDestinations?: boolean;
   revision: int32;
   draft?: BackupDestinationView | null;
@@ -2008,9 +2006,6 @@ model BackupGoogleDeviceResponse {
 
 model BackupGoogleDevicePollResponse {
   state: "pending" | "authorized" | "denied" | "failed" | "expired";
-  /** The dedicated Drive folder bound to this authorization; non-secret, present once authorized. */
-  folderName?: string;
-  folderId?: string;
   @minValue(1) @maxValue(60)
   retryAfterSeconds?: int32;
   ...Record<never>;

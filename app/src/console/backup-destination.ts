@@ -3,6 +3,10 @@ import type { BackupConfiguration, BackupDraftInput } from './backup-client';
 export type BackupProvider = 'google-drive' | 's3-compatible' | 'sftp';
 export type BackupDestinationView = NonNullable<BackupConfiguration['active']>;
 
+/** New Google Drive backup destinations are not offered (#2508); an existing one is still shown. */
+export const selectableProviders = ['s3-compatible', 'sftp'] as const;
+export type SelectableProvider = (typeof selectableProviders)[number];
+
 export const providerLabels: Readonly<Record<BackupProvider, string>> = {
   'google-drive': 'Google Drive',
   's3-compatible': 'R2・S3 互換ストレージ',
@@ -10,9 +14,12 @@ export const providerLabels: Readonly<Record<BackupProvider, string>> = {
 };
 export const weekdays = ['日', '月', '火', '水', '木', '金', '土'] as const;
 
-/** Where the encrypted repository lives, as the executor composes it for each provider. */
-export function repositoryPath(provider: BackupProvider, location: { folderName?: string; bucket?: string | null; prefix: string }) {
-  const root = provider === 'google-drive' ? location.folderName : provider === 's3-compatible' ? location.bucket : null;
+/** Where the encrypted repository lives: the folder, bucket or server, then the prefix inside it. */
+export function repositoryPath(
+  provider: BackupProvider,
+  location: { folderName?: string; bucket?: string | null; host?: string; prefix: string },
+) {
+  const root = provider === 'google-drive' ? location.folderName : provider === 's3-compatible' ? location.bucket : location.host;
   return [root, location.prefix].filter(Boolean).join('/');
 }
 
@@ -32,7 +39,7 @@ export function readText(data: FormData, key: string) {
 }
 
 /** Builds the request for the selected provider only; no other provider's field can reach the payload. */
-export function readDraft(data: FormData, googleFlowId?: string): BackupDraftInput | null {
+export function readDraft(data: FormData): BackupDraftInput | null {
   const days = readText(data, 'days');
   const generations = readText(data, 'generations');
   const provider = readText(data, 'provider');
@@ -64,10 +71,6 @@ export function readDraft(data: FormData, googleFlowId?: string): BackupDraftInp
       ? { retentionRequest: { ...(days ? { days: Number(days) } : {}), ...(generations ? { generations: Number(generations) } : {}) } }
       : {}),
   } as const;
-  if (provider === 'google-drive') {
-    if (!googleFlowId) return null;
-    return { ...common, provider, credentialMode: 'google-device', googleFlowId };
-  }
   if (provider === 'sftp') {
     const port = Number(readText(data, 'port'));
     const sftpKeyPassphrase = readText(data, 'sftpKeyPassphrase');

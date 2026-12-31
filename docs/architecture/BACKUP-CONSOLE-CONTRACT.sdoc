@@ -153,9 +153,7 @@ MID: eb06ce4cd7f7b7374906dbd25e1f7002
 STATEMENT: >>>
 正規UIの入口は`/console`→`/console/backups`。子画面は`/console/backups/destination`、`/console/backups/verification`、`/console/backups/history`、`/console/backups/recovery`。画面IDは`CON-30`〜`CON-34`。具体的な遷移とコントロールは上記のUI正本に記録する。`destination`と`verification`は`/console/backups`上の案内付きモーダルの段階を開くURLとする。
 
-利用者が保存前に最終保存先を確認できるよう、Google Driveの認可状態の照会は、認可済みの場合に専用フォルダーの名前とIDを返す。設定の参照は、operatorがOAuthクライアントを登録済みかを返す。どちらも秘密値を含まない。
-
-接続試験`PASSED`、有効設定`ACTIVE`、遠隔バックアップ`VERIFIED`、独立復旧`DRILL_PASSED`は**異なる事実**。dashboardに「保護済み」と表示できるのはポリシー上必要な保全・暗号文の遠隔照合が完了している場合だけ。DR復旧可能性は別のdrill成功に限る。オンライン/オフライン・空状態・credential期限切れ・課金/容量不足を区別し、再認証後も入力秘密の再表示はしない。
+Google Driveを保存先にする新規の設定と有効化は画面に提供しない（#2508）。既存のDrive設定は状態を表示し、変更・削除を自動で行わない。
 <<<
 
 [[/SECTION]]

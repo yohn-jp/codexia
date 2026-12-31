@@ -316,7 +316,7 @@
       "id": "CON-31",
       "title": "/console/backups/destination",
       "principal": "OWNER-SESSION＋fresh（secret/active変更時）",
-      "purpose": "CON-30上の案内付きモーダル。保存先の選択、準備ガイド、接続・認可、prefix、運用設定、write-only資格を入力して設定案を保存し、CON-32へ進む",
+      "purpose": "CON-30上の案内付きモーダル。保存先の選択、準備ガイド、接続、prefix、運用設定、write-only資格を入力して設定案を保存し、CON-32へ進む",
       "adoption": "adopted",
       "form": "dialog",
       "platforms": [
