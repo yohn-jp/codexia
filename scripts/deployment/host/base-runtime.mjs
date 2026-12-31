@@ -154,7 +154,7 @@ async function userRun(service, executable, args, options = {}) {
 
 async function verifyDatabaseContainer(service, databaseImage) {
   try {
-    await userRun(service, '/usr/bin/node', ['--input-type=module', '-'], {
+    await userRun(service, process.execPath, ['--input-type=module', '-'], {
       input: await readFile(path.join(repositoryRoot, 'scripts/deployment/host/db-container.mjs'), 'utf8'),
       env: { ...userEnvironment(service), CODEXIA_DB_IMAGE: databaseImage },
     });
