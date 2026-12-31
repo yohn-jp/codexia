@@ -76,7 +76,10 @@ async function convergePodmanSecrets({ values, env, execute, allowFresh }) {
   validateBaseValues(values);
   // Secret existence checks must not race each other against Podman's rootless storage lock.
   const existing = new Set();
-  for (const name of names) if (await podmanExists(execute, 'secret', name, env)) existing.add(name);
+  for (const name of names) {
+    step(`Check ${name} identity`);
+    if (await podmanExists(execute, 'secret', name, env)) existing.add(name);
+  }
   const missing = names.filter(name => !existing.has(name));
   if (missing.length && (await runtimeExists(execute, env)))
     throw new HostFailure('Existing application data or runtime with a missing secret requires independent recovery');
@@ -90,6 +93,7 @@ async function convergePodmanSecrets({ values, env, execute, allowFresh }) {
     }
   }
   for (const name of missing) {
+    step(`Create ${name} from approved stdin`);
     await execute('podman', ['secret', 'create', name, '-'], { env, input: values[name] });
   }
   for (const name of names)
