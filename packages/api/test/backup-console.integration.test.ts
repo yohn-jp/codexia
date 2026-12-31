@@ -691,13 +691,32 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     async () => {},
     sealBackupCredential(keys.publicKey, { resticPassword: draft.resticPassword }, backupCredentialBinding(destination)),
   );
+  const driveConfig = await api.config();
   const driveActivation = await fetch(`${base}/config/activate`, {
     method: 'POST',
     headers: { ...freshHeaders, 'idempotency-key': randomUUID() },
-    body: JSON.stringify({ revision: (await api.config()).revision, probeId: randomUUID(), confirmed: true }),
+    body: JSON.stringify({ revision: driveConfig.revision, probeId: randomUUID(), confirmed: true }),
   });
   assert.equal(driveActivation.status, 409);
   assert.equal((await driveActivation.json()).code, disabled);
+
+  // A queued activation from the previous release must not enable a new Drive destination either.
+  const oldDriveProbe = randomUUID();
+  const oldDriveActivation = randomUUID();
+  await admin.query(
+    "INSERT INTO codexia_backup.operations (id, request_id, kind, revision, state) VALUES ($1, $1::uuid::text, 'probe', $2, 'PASSED')",
+    [oldDriveProbe, driveConfig.revision],
+  );
+  await admin.query(
+    "INSERT INTO codexia_backup.operations (id, request_id, kind, revision, probe_id) VALUES ($1, $1::uuid::text, 'activate', $2, $3)",
+    [oldDriveActivation, driveConfig.revision, oldDriveProbe],
+  );
+  assert.equal(await worker.processNext(), true);
+  const oldOperation = await workerPool.query('SELECT state, reason_code FROM codexia_backup.operations WHERE id = $1', [
+    oldDriveActivation,
+  ]);
+  assert.deepEqual(oldOperation.rows[0], { state: 'BLOCKED', reason_code: 'google_drive_setup_disabled' });
+  assert.deepEqual((await api.config()).active, driveConfig.active);
 });
 
 test('a manual backup that misses its window is blocked, a pre-admission runner failure is failed and an admitted interruption stays unknown', async t => {

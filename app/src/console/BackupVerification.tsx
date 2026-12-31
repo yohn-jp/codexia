@@ -56,8 +56,8 @@ export function BackupVerification({ onReauthenticate, onEdit, onDone }: Props) 
     backupObservation(data?.probe.action, probe, data?.probe.error),
   ]);
   const current = draft && data?.config.active?.revision === draft.revision;
-  // A Drive draft that would newly enable Drive backups cannot be activated (#2508).
-  const driveStopped = draft?.provider === 'google-drive' && data?.config.active?.provider !== 'google-drive';
+  // A new or changed Drive draft cannot be activated (#2508).
+  const driveStopped = draft?.provider === 'google-drive' && !current;
   const verifying = data?.probe.action && (!probe || pending(probe.status));
   const applying = data?.activate.action && (!operation || pending(operation.status));
 

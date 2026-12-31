@@ -18,6 +18,7 @@ import {
   type BackupRevision,
   type BackupRun,
   backupTransaction,
+  isBackupDriveActivationDisabled,
   readBackupRevision,
   readBackupState,
   readCurrentBackupProbe,
@@ -343,6 +344,12 @@ export class BackupConsoleExecutor {
       return revision.destination.offVmPolicy === 'required' ? 'required_protection' : null;
     }
     if (state.draft_revision !== operation.revision) return 'revision_changed';
+    if (
+      operation.kind === 'activate' &&
+      isBackupDriveActivationDisabled(revision.destination.provider, state.active_revision === operation.revision)
+    ) {
+      return 'google_drive_setup_disabled';
+    }
     if (!allowedBackupDestination(revision.destination, this.options.policy)) return 'destination_not_allowed';
     if (operation.kind === 'activate') {
       if (state.active_revision === operation.revision) return 'already_applied';

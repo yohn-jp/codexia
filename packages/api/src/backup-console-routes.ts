@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Pool } from 'pg';
 import { z } from 'zod';
-import { BackupConsoleError, BackupConsoleStore, type BackupDestination } from './backup-console-store.js';
+import { BackupConsoleError, BackupConsoleStore, type BackupDestination, driveSetupDisabled } from './backup-console-store.js';
 import {
   backupCredentialBinding,
   backupCredentialKeyId,
@@ -252,7 +252,6 @@ export function loadBackupConsole(): BackupConsoleOptions | undefined {
 }
 
 const path = '/api/console/backups';
-const driveSetupDisabled = 'BACKUP_GOOGLE_DRIVE_SETUP_DISABLED';
 const CSRF = httpContractLiteralHeader('backup_console_runs_post');
 // Wire constraints (provider-specific shape, bucket/prefix/region/endpoint patterns, IDs) are owned by the generated TypeSpec schema.
 type DraftCommon = {
