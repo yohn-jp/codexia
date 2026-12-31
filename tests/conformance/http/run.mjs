@@ -152,7 +152,8 @@ try {
   };
   if (
     report.ownerReadSuccess.outsideSelection.length ||
-    report.ownerReadSuccess.unproven.some(operationId => operationId !== 'project_proposal_get')
+    // A proposal and a Drive candidate exist only after external input that this fixture does not produce.
+    report.ownerReadSuccess.unproven.some(operationId => !['project_proposal_get', 'drive_sync_candidate_get'].includes(operationId))
   )
     failed = true;
 

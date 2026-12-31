@@ -1,0 +1,196 @@
+[DOCUMENT]
+MID: da6e38d11f438f38e400c1bdef3c1764
+TITLE: Google Drive Markdown双方向同期の契約
+UID: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT
+OPTIONS:
+  ENABLE_MID: True
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @codexia
+
+[TEXT]
+MID: 00cb4b8d5a07109a1ad546b656a8b290
+STATEMENT: >>>
+**種別は採用済みの規範的設計。実Googleアカウントでの受入は未実施。**
+作品の原稿をGoogle Drive上のUTF-8 Markdownとして編集し、Codexiaと双方向に同期する契約を定める。
+対象読者は API、Desktop Web、永続化、配備の担当者。
+同期は外部編集と相互運用のための機能であり、災害復旧用バックアップではない。バックアップの契約は[LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧]が所有する。
+公開ワイヤは[TypeSpec](https://github.com/yohn-jp/codexia/blob/main/packages/http-contract/src/routes-drive-sync.tsp)、物理スキーマは宣言的SQL(`packages/persistence-postgres/schema/`)が正本である。
+<<<
+
+[[SECTION]]
+MID: 30ecf77870054de7b6b5a08254d29024
+UID: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-正本と確定境界
+TITLE: 正本と確定境界
+
+[TEXT]
+MID: f5f50e04a21cdd84e29a833822acd5dd
+STATEMENT: >>>
+- 確定済みの原稿の正本はPostgreSQLだけである。Drive上のファイルは外部編集面であり、第二の確定正本ではない。
+- Drive側の保存は外部変更の入力である。既存Coreの保存契約(base Revision、hash、冪等キー、receipt、認可)でcommitした時点で正本に反映する。
+- 同期は第二の保存実装を持たない。自動反映と手動承認は既存のRevisionとChangeSetを使う。
+- ACIDの保証はCodexia内部に限る。Google APIの呼出しをDBトランザクションと原稿保存のcommit条件に含めない。
+- 通信全体のexactly-onceは主張しない。少なくとも一度の配送と冪等な適用で再開し、結果が不明な操作は実際の外部状態を照合するまで再送しない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: f81f7fbb04ecf3dd0d7d5ad512bd9f55
+UID: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-対象とファイル契約
+TITLE: 同期対象とファイル契約
+
+[TEXT]
+MID: 49314949350116b62c685222ae9d949e
+STATEMENT: >>>
+- 対象は作品ごとに有効化した現行原稿(Document単位)である。Revision履歴、DB dump、秘密、認証情報、解析キャッシュ、監査記録は同期しない。
+- 対応付けは配備・作品・文書とDrive File IDで識別する。ファイル名を識別子にしない。外部のmetadataだけを信頼せず、別配備・別作品のファイルを処理しない。
+- 作品ごとの専用フォルダに通常のMarkdownを置く。Google Docs形式への変換を成功とみなさない。扱えない書式は検出して知らせ、原稿を壊さない。
+- ファイルの削除と連携の解除で、相手側を自動削除しない。
+- 移動、改名、構成変更、外部で追加されたファイルは、作品の階層契約に照らして確認待ちにする。
+- 複数ファイルの変更を単一のDriveトランザクションとみなさない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 422293e51abfcd32aef70c9346c54a9a
+UID: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-取込と受入
+TITLE: 外部変更の取込と受入
+
+[TEXT]
+MID: 251162e8cbb9d7ef2f8b4af7b7934422
+STATEMENT: >>>
+取得した外部本文は、反映の可否を判断する前にPostgreSQLへ耐久保全する。保全後、提案や反映の前に処理が止まった候補は次の回で続きから処理する。通常のChangeSet画面で承認・適用する場合も、直前にDriveの版と所属を再確認する。削除、改名、取込の確定直前も同じである。確定条件は一つで、同じFile ID、作品フォルダ内、ゴミ箱でない、Markdown、読んだ版と同じであることを確認し、接続世代と作品の設定を固定したままCoreを確定する。未解決の候補はDriveの履歴やキューのpayloadだけに依存させない。
+作品ごとに「競合のない外部変更を自動反映」を設定する。初期値はOFFである。
+
+| 状況 | 自動反映 ON | 自動反映 OFF |
+| --- | --- | --- |
+| 競合のない外部本文変更 | 既存Coreで検証して確定 | ChangeSetで承認待ち |
+| 双方の変更(競合) | 競合解決待ち | 競合解決待ち |
+| 外部の削除・移動・構成変更・権限喪失 | 明示の確認待ち | 明示の確認待ち |
+| 同一内容 | 新しいRevisionを作らない | 新しいRevisionを作らない |
+
+- 自動反映はbase Revision、hash、認可、入力検証を省略しない。workerは確定直前に現在の設定、認可、Revisionを検証する。
+- 設定の切替は、既存の承認待ちを一括確定しない。承認が必要な状態は候補に保持し、OFFの間に待っていた候補は、ONへの切替や再起動の後も承認を待つ。
+- 本文を変えずに競合を解決する確定も、確認時のRevisionが現行であることをproject lockの下で確認する。
+- 変更の通知を受けて本文を比較していないファイルは「確認待ち」とし、同期済みと表示しない。
+- 連続して外部編集された場合は承認対象の版を示し、古い候補の承認で新しい外部本文を消さない。
+- 却下は取込の拒否であり、Drive上の内容を書き換える許可ではない。却下した内容は、Ownerが上書きを別に指示するまで、後の保存があっても上書きしない。
+- 手動マージの確定だけでは共通ベースを進めない。反映した外部の版を次の送信が置き換える対象として持ち、Driveがその版のままであることを確認して送る。
+- 権限喪失とゴミ箱への移動を区別する。読めないだけの状態を削除とみなさず、原稿の削除を選択肢に出さない。
+- 競合解決は共通祖先、Codexiaの確定本文、Driveの本文を区別して示し、利用者が統合結果を明示して確定する。確定直前にRevisionと外部版を再検証する。
+- 改名されたファイルは本文の同期を続け、Ownerが文書のタイトルを合わせるか、現在のタイトルを保つかを選ぶ。
+- 削除、移動、または参照できなくなったファイルは、Ownerが作り直し、同期対象からの除外、文書の削除(外部で削除された場合に限る)のいずれかを選ぶまで変更しない。文書の削除は確認時のRevisionを照合する。
+- 作品フォルダで見つけた新しいMarkdownは、Ownerが章を指定して場面として取り込むか、無視するまで原稿にしない。`drive.file`で参照できないファイルは検出できない。
+- 監査は外部変更の出所、適用した受入方針、承認者を区別する。GoogleアカウントをCodexiaの利用者とみなさない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 1f3f215a026404d4181255e3a0557cba
+UID: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-送信と条件付き更新
+TITLE: Driveへの送信と結果整合性
+
+[TEXT]
+MID: 4caf31dcbb0afa77c1db796cb9f3252c
+STATEMENT: >>>
+Drive境界は結果整合性とする。公式に保証されたネイティブMarkdownの条件付き更新(CAS)は確認できていないため、必須条件にしない。取得してから更新する手順をCASと呼ばない。`If-Match`は値がある場合に補助として送り、観測した成立性は記録だけする。
+
+- 送信待ちは文書headのRevisionと共通ベースのRevisionの差から導出する。複数の確定Revisionは最新の反映対象へ集約し、途中のRevisionは履歴に残す。
+- 外部の未承認候補、却下した外部内容、または停止理由がある文書は送信しない。
+- 既存ファイルの更新は、更新前の本文と版の取得、保全の確認、送信意図(操作ID、Revision、本文hash、期待する版)の耐久化、更新、本文と版の再読取、共通ベースの更新の順で行う。取得した本文が最後に確認した外部内容と異なる場合は送信せず取り込む。BOMや改行がRevisionと異なる原文は、上書き前にそのまま保全する。
+- 同期成功は、特定のRevisionと検証時点のDrive本文の一致を確認した状態を指す。作成は既存IDの応答(409)を含めて本文を読み直し、本文か版が合わない場合は共通ベースを進めない。事前確認と書込の間の外部編集はDrive側で失われ得る。未観測の編集がなかったことや外部書込の一度だけの適用は保証しない。
+- 更新の前後で取得した本文は、再取得せずに候補として保全する。
+- 説明できない結果になった場合は、更新が期待した版より後のDrive Revisionを最大10件PostgreSQLへ保全する。テキストとして読めない版だけ`keepForever`を付ける。上限などで保全できない場合は停止を維持し、結果を記録する。CodexiaはDriveの履歴と固定指定を削除しない。保全した版を画面から選ぶ操作はない。
+- Codexiaで文書のタイトルを変えた場合は、Drive側の名前と版が最後の確認から変わっていなければファイル名を追従させる。既存ファイルの変更なので、本文の上書きと同じ受入まで行わない。Drive側でも変わった場合は、取込の手順で確認する。
+- 送信結果が不明な場合は再送せず、その文書の送信を止める。古い要求が遅れて反映され得るため、Ownerの確認や本文の一致だけでは解除しない。第三の本文を検出した場合も止めたままにし、本文は候補として保全する。更新は操作IDを本文と同じ要求でファイルの`appProperties`に書く。そのファイルで操作IDを確認した時、Driveの応答を受けた時、または別のFile IDへ作り直すか同期対象から外す時に送信記録を終える。未確定の記録がある文書は、同期済みや送信待ちとして表示しない。
+- 本文は一致するが送信で説明できない版の変化がある場合、共通ベースの本文を復元できない場合、Google Docsのコメント参照を含むファイルは、通常の成功にせず送信を止める。
+- 既存ファイルの上書きは、この手順を実環境のGoogleで受け入れるまで行わない。受入を行う配備だけが`CODEXIA_DRIVE_SYNC_OVERWRITE_VERIFIED=1`で有効にする。新規ファイルの作成は事前に確保したFile IDで行い、重複を作らない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 644d3226bf135f91b44e10dac8120ff7
+UID: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-耐久状態と配送
+TITLE: 耐久状態と配送
+
+[TEXT]
+MID: 21d3db07c04a62f43a84970545e73431
+STATEMENT: >>>
+- 同期に必要な状態は既存のPostgreSQLに置く。接続、作品設定、文書とファイルの対応、外部候補、結果の記録、変更feedのcursorを持つ。原稿の履歴を複製しない。Redis、Kafka、ジョブライブラリなどの追加基盤は使わない。
+- commit後の起動通知はヒントであり、耐久キューではない。欠落は耐久状態の再照合で回復する。
+- 変更feedは接続単位で消化する。ページごとに、比較が必要な対象の登録とcursorの前進を同じtransactionで行い、比較はその後に行う。cursorの失効や資格の交換では全ファイルを比較対象にする。
+- 接続を差し替えた場合、前の接続で開始した処理は外部へ書き込まず、接続・cursor・ファイルの状態も更新しない。書込は接続行の世代を条件にした同じtransactionで行う。
+- cursorを失った場合は、作品フォルダを列挙して未登録のファイルも確認待ちに加える。資格を交換した場合も同じで、作品フォルダを参照できない作品は停止する。候補の確定と送信より先に、外部の現状を比較する。
+- 認可の完了は、最後に開始し、その後に切断されていないフローだけが資格情報を保存する。
+- 連携の解除は同期と直列に行い、取得済みの外部本文は解除後も保持する。
+- DBを復元した配備は接続を削除して送信を止める。再接続後、全ファイルを比較してから送信する。古いDBの内容でDriveを無条件に上書きしない。
+- 初期同期は開始tokenを先に取得し、既存ファイルの対応付けと後続の変更を整合させる。途中で失敗しても冪等に再開する。
+- 自己の書込みの反響、重複通知、順序逆転、無効なcursorを扱う。変更がなければ本文を取得も送信もしない。
+- 429と403はRetry-Afterとjitter付きbackoffに従う。通知や画面表示は待機期間を短縮しない。同時実行数を制限する。token更新は接続ごとに1本にまとめる。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: e950624769fd62b397862e3882a45dbd
+UID: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-通知と公開経路
+TITLE: 変更通知と公開経路
+
+[TEXT]
+MID: be117dec4202114bbf1f5bab8d3f8be3
+STATEMENT: >>>
+Driveの`changes.watch`を接続単位で購読し、`POST /api/drive-sync/google/notifications`で通知を受ける。
+
+- この経路は利用者のCookie・Passkey認証とは別の入口で、Accessを通らない。公開の有無は他の公開プロトコル経路と同じ承認済みの遷移に従う([公開プロトコル経路の宣言](https://github.com/yohn-jp/codexia/blob/main/deploy/cloudflare/public-protocol-paths.json))。
+- Channel ID、高エントロピーのtoken、Resource ID、期限、接続の対応を検証する。ヘッダーの一致をGoogleの主体性や編集権限の保証とみなさない。
+- 受信は変更確認要求の耐久登録と速やかな応答に限る。通知から本文の書込み、任意URLの取得、作品の選択を行わない。秘密をログに出さない。
+- watch応答より先に届く初回通知、期限前の更新、新旧チャネルの重複、停止、切断、失効を扱う。
+- 通知は補助である。公開していない配備、または通知が届かない期間はpollingで変更を取得する。補完間隔の初期候補は15分で、作品を開いた時と手動同期は直ちに確認する。数値は計測で決める。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 89458d54bd11c629f7100428d37fd405
+UID: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-認可と資格情報
+TITLE: 認可と資格情報
+
+[TEXT]
+MID: ced128a54d79f8512bdcf585df6c1165
+STATEMENT: >>>
+- 同期の接続、設定、状態参照、承認、切断はOwnerに限る。追加利用者、MCPクライアント、共有readerには提供しない。匿名で到達できるのは通知の受信だけである。
+- OAuthは`drive.file`を基本とし、より広いDrive scopeへ拡張しない。認可の開始、資格情報の保存、切断は直近のPasskey認証を必要とする。切断や新しい開始の後は、古いOAuthフローで資格情報を保存しない。クライアント秘密と利用者のtokenを公開Gitとログに含めない。資格情報は暗号化して保管する。
+- 共通のOAuthクライアントは任意の配備設定である。`codexia_drive_sync_google_client_id`と`codexia_drive_sync_google_client_secret`を組で指定すると、秘密をPodman secretに置き、APIのQuadlet drop-inへ渡す。次のAPI起動から有効になる。指定しない配備では、Ownerが自分のクライアントを入力する。
+- Google ACLとCodexiaの認可は別である。共有されたDriveの編集者をCodexiaの利用者と推定しない。
+- 原稿の正本はCodexiaだけである。Driveは外部編集と同期の先である。同期した原稿は通常の原稿と同じ認可契約で扱い、MCP、RAG、Embeddingに同期由来を理由とする追加の制限を設けない。
+- 切断と権限喪失の後は新しいGoogle操作をしない。保全した本文は無断で削除せず、Google側に残るコピーと共有を利用者に説明する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 10889be4b3269d7d5b6718b1d42eea31
+UID: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-受入
+TITLE: 受入と未検証の範囲
+
+[TEXT]
+MID: 3922d7f92bfb3250d34e8d13fd0b4851
+STATEMENT: >>>
+次は実環境で確認するまで未検証とする。成功を推定しない。
+
+- multipart更新で操作ID(`appProperties`)と本文が一体で反映され、外部の編集後も操作IDが残ること。
+- 同一File IDでのGoogle Docs、モバイル、Drive for desktop、外部エディタの往復編集と、UTF-8・改行・BOM・ルビ・Markdown構文の差分。
+- 更新前後の読取による照合と復旧、結果不明の停止と再開、`If-Match`の成立性(補助記録)。
+- DB復元後の再照合と、再接続までの送信停止。
+- `drive.file`の範囲、OAuthクライアント種別と任意ドメインのセルフホストへの配布可否、Googleの規約。
+- 公開HTTPS経路での通知、購読更新、欠落時の回復、API使用量と同期遅延。
+- Gemini Workspaceからの参照と編集。
+- Driveで直接追加したファイルが`drive.file`の範囲で見えるか。Google Pickerによるファイル選択は未実装である。
+<<<
+
+[[/SECTION]]

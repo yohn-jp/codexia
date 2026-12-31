@@ -67,7 +67,7 @@ test('the NOLOGIN owner owns the database, schemas, tables and trigger functions
   assert.deepEqual(roles, { rolcanlogin: false, rolinherit: false, rolsuper: false });
   const nonOwned = await adminDatabase.query(
     `SELECT n.nspname || '.' || c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname IN ('public','codexia_job_history','codexia_activity','codexia_speaker_state')
+     WHERE n.nspname IN ('public','codexia_job_history','codexia_activity','codexia_speaker_state','codexia_drive_sync')
        AND c.relkind IN ('r','p','S','v','m') AND pg_get_userbyid(c.relowner) <> $1`,
     [owner],
   );

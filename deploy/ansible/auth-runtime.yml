@@ -416,6 +416,62 @@
     mode: '0600'
     force: "{{ not owner_setup_requested }}"
 
+# The shared Google OAuth client for Drive sync is optional. Without it the Owner enters their own client.
+- name: Require a complete Drive sync OAuth client
+  ansible.builtin.assert:
+    that:
+      - (codexia_drive_sync_google_client_id is defined) == (codexia_drive_sync_google_client_secret is defined)
+      - codexia_drive_sync_google_client_id is not defined or codexia_drive_sync_google_client_id is match('^[!-~]{8,512}$')
+      - codexia_drive_sync_google_client_secret is not defined or codexia_drive_sync_google_client_secret is match('^[!-~]{8,512}$')
+    fail_msg: Configure a registered Google TV and limited-input OAuth client ID and secret together.
+  no_log: true
+
+- name: Install or verify the protected Drive sync OAuth client secret
+  when: codexia_drive_sync_google_client_secret is defined
+  ansible.builtin.shell:
+    cmd: |
+      set -Eeuo pipefail
+      name=codexia-drive-sync-google-client-secret
+      status=0
+      podman secret exists "$name" || status=$?
+      if [[ "$status" == 0 ]]; then
+        current="$(podman secret inspect --showsecret --format '{{ '{{' }}.SecretData{{ '}}' }}' "$name")"
+        [[ "$current" == "$GOOGLE_CLIENT_SECRET" ]] || { echo 'The installed Drive sync client secret differs; rotate it under protected maintenance.' >&2; exit 1; }
+      elif [[ "$status" == 1 ]]; then
+        printf '%s' "$GOOGLE_CLIENT_SECRET" | podman secret create "$name" - >/dev/null
+        echo CREATED
+      else
+        exit "$status"
+      fi
+  args:
+    executable: /bin/bash
+  environment:
+    GOOGLE_CLIENT_SECRET: "{{ codexia_drive_sync_google_client_secret }}"
+  no_log: true
+  register: codexia_drive_sync_client_secret
+  changed_when: "'CREATED' in codexia_drive_sync_client_secret.stdout_lines"
+
+- name: Create the API Quadlet drop-in directory
+  when: codexia_drive_sync_google_client_id is defined
+  ansible.builtin.file:
+    path: "{{ home }}/.config/containers/systemd/codexia-api.container.d"
+    state: directory
+    owner: "{{ codexia_service_user }}"
+    group: "{{ codexia_service_group | default(codexia_service_user) }}"
+    mode: '0700'
+
+- name: Stage the Drive sync OAuth client for the next API start
+  when: codexia_drive_sync_google_client_id is defined
+  ansible.builtin.copy:
+    dest: "{{ home }}/.config/containers/systemd/codexia-api.container.d/20-drive-sync-client.conf"
+    owner: "{{ codexia_service_user }}"
+    group: "{{ codexia_service_group | default(codexia_service_user) }}"
+    mode: '0600'
+    content: |
+      [Container]
+      Environment=CODEXIA_DRIVE_SYNC_GOOGLE_CLIENT_ID={{ codexia_drive_sync_google_client_id }}
+      Secret=codexia-drive-sync-google-client-secret,type=env,target=CODEXIA_DRIVE_SYNC_GOOGLE_CLIENT_SECRET
+
 - name: Remove retired enrollment and recovery launchers and staged enrollment inputs
   ansible.builtin.file:
     path: "{{ item }}"

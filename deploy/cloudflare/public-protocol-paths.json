@@ -59,6 +59,11 @@
     "name": "Codexia owner-configured OIDC callback",
     "path": "/api/auth/sso/callback/codexia-owner-oidc"
   },
+  "drive_sync_notifications": {
+    "name": "Codexia Google Drive change notifications",
+    "path": "/api/drive-sync/google/notifications",
+    "tunnelPath": "^/api/drive-sync/google/notifications$"
+  },
   "oauth_login_page": {
     "name": "Codexia OAuth login page",
     "path": "/oauth/login"

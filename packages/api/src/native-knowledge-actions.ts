@@ -217,7 +217,7 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
       const limit = Math.min(100, count(v.limit, 50));
       const offset = count(v.offset, 0);
       // One extra row tells the caller whether another page exists.
-      const rows = await listNativeChangeSets(persistence, projectId, limit + 1, canReviewPrivateChangeSets, offset);
+      const rows = await listNativeChangeSets(persistence, projectId, limit + 1, canReviewPrivateChangeSets, offset, ownsReceipts);
       return {
         current: true,
         changeSets: rows.slice(0, limit).map(row => discloseNativeChangeSet(row, ownsReceipts, host.receiptReader)),
@@ -225,7 +225,13 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
       };
     }),
     read('core.changeset.get', changeSetGetInput, async v => {
-      const result = await getNativeChangeSet(persistence, projectId, v.changeSetId as ChangeSetId, canReviewPrivateChangeSets);
+      const result = await getNativeChangeSet(
+        persistence,
+        projectId,
+        v.changeSetId as ChangeSetId,
+        canReviewPrivateChangeSets,
+        ownsReceipts,
+      );
       if (!result) return undefined;
       const changeSet = discloseNativeChangeSet(result.changeSet, ownsReceipts, host.receiptReader);
       const receipt = canReadNativeReceipt(result.changeSet, ownsReceipts, host.receiptReader) ? result.receipt : undefined;

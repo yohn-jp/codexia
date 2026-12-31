@@ -8,6 +8,7 @@ const setupPaths = ['/console/setup', '/api/auth/codexia/setup/status'];
 const protectedPaths = ['/api/console/backups/status', `${projectBoundary}/local-inference`];
 const actionProbe = `${projectBoundary}/actions/edge-probe`;
 const versionPath = '/api/browser/version';
+const notificationPath = '/api/drive-sync/google/notifications';
 const nativeApiPaths = [
   '/api/projects',
   '/api/session',
@@ -49,7 +50,7 @@ function fixtureFetch(overrides = {}) {
     const url = new URL(input);
     calls.push({ url, init });
     assert.equal(url.origin, origin);
-    assert.equal(init.method, ['/mcp', actionProbe].includes(url.pathname) ? 'POST' : 'GET');
+    assert.equal(init.method, ['/mcp', actionProbe, notificationPath].includes(url.pathname) ? 'POST' : 'GET');
     assert.equal(init.credentials, 'omit');
     assert.equal(init.redirect, 'manual');
     const headers = new Headers(init.headers);
@@ -82,6 +83,8 @@ function fixtureFetch(overrides = {}) {
         return response({ error: 'UNAUTHORIZED' }, 401, {
           'www-authenticate': `Bearer resource_metadata="${resourceUrl}", scope="offline_access mcp:read mcp:compute mcp:propose"`,
         });
+      case notificationPath:
+        return response({ code: 'NOT_FOUND', error: 'unknown channel' }, 404);
       case versionPath:
         return response({ name: 'codexia', version: '0.0.0', contractVersion: 1, profile: 'core', auth: [], runtime: {}, modules: [] });
       case '/api/projects':
@@ -134,6 +137,7 @@ test('[TEST-EXT-001-001] public OAuth edge probe checks protocol metadata, MCP c
         '/mcp',
         ...nativeApiPaths,
         versionPath,
+        notificationPath,
         ...setupPaths,
         ...protectedPaths,
       ].map(path => origin + path),

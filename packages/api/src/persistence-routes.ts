@@ -4,6 +4,7 @@ import {
   ASSERTION_STATUSES,
   type AssertionId,
   type DocumentId,
+  DRIVE_SYNC_CHANGESET_SOURCE,
   EVIDENCE_ROLES,
   type EvidenceId,
   evidenceQuote,
@@ -242,7 +243,7 @@ async function assertReviewable(
   projectId: ProjectId,
   changeSetId: Parameters<typeof getNativeChangeSet>[2],
 ): Promise<void> {
-  const existing = await getNativeChangeSet(persistence, projectId, changeSetId, input.canReviewPrivateChangeSets);
+  const existing = await getNativeChangeSet(persistence, projectId, changeSetId, input.canReviewPrivateChangeSets, !input.memberUserId);
   if (!existing || !canReadNativeReceipt(existing.changeSet, !input.memberUserId))
     failure(404, 'PERSISTENCE_NOT_FOUND', 'ChangeSet was not found');
 }
@@ -330,7 +331,11 @@ const handlers: Record<string, PersistenceHandler> = {
     }
     const page = await new CoreStore({ persistence }).reviewPage(projectId, limit, visible, after, true);
     const items = page.items
-      .filter(item => item.kind !== 'core-proposal' || isVisibleProposal(item.status, visible))
+      .filter(item =>
+        item.kind === 'core-proposal'
+          ? isVisibleProposal(item.status, visible)
+          : !input.memberUserId || item.changeSet.provenance.source !== DRIVE_SYNC_CHANGESET_SOURCE,
+      )
       .map(item => {
         if (!input.memberUserId) return item;
         if (item.kind === 'core-proposal') {
@@ -351,9 +356,9 @@ const handlers: Record<string, PersistenceHandler> = {
     return {
       status: 200,
       body: {
-        changeSets: (await listNativeChangeSets(persistence, projectId, limit, input.canReviewPrivateChangeSets)).map(row =>
-          discloseNativeChangeSet(row, !input.memberUserId),
-        ),
+        changeSets: (
+          await listNativeChangeSets(persistence, projectId, limit, input.canReviewPrivateChangeSets, 0, !input.memberUserId)
+        ).map(row => discloseNativeChangeSet(row, !input.memberUserId)),
       },
     };
   },
@@ -376,7 +381,7 @@ const handlers: Record<string, PersistenceHandler> = {
   persistence_changeset_get: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
     const changeSetId = input.params.changeSetId as import('@codexia/persistence-contracts').ChangeSetId;
-    const result = await getNativeChangeSet(persistence, projectId, changeSetId, input.canReviewPrivateChangeSets);
+    const result = await getNativeChangeSet(persistence, projectId, changeSetId, input.canReviewPrivateChangeSets, !input.memberUserId);
     if (!result) return { status: 404, body: { error: 'ChangeSet was not found', code: 'PERSISTENCE_NOT_FOUND' } };
     const owner = !input.memberUserId;
     return {

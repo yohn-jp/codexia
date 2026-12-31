@@ -71,6 +71,16 @@ function ownerPasskeySessionId(sessionId: string): string {
   return `codexia:owner-passkey-session:v1:${sessionId}`;
 }
 
+/** Check the proof tied to the current authoritative session, irrespective of the transport. */
+export async function hasOwnerPasskeySession(
+  internalAdapter: Pick<GenericEndpointContext['context']['internalAdapter'], 'findVerificationValue'>,
+  sessionId: string,
+  userId: string,
+): Promise<boolean> {
+  const proof = await internalAdapter.findVerificationValue(ownerPasskeySessionId(sessionId));
+  return Boolean(proof && proof.value === userId && proof.expiresAt.getTime() > Date.now());
+}
+
 /** The successful Passkey ceremony is tied to the new authoritative Session, not to the user's last login. */
 export async function recordOwnerPasskeySession(
   internalAdapter: GenericEndpointContext['context']['internalAdapter'],
@@ -127,11 +137,8 @@ export async function requireOwner(
   if (!result) reject('UNAUTHORIZED', 'OWNER_SECURITY_SESSION_REQUIRED');
   if (result.user.id !== options.ownerId) reject('FORBIDDEN', 'OWNER_SECURITY_OWNER_REQUIRED');
   if (fresh && !isOwnerSessionFresh(result.session.createdAt)) reject('FORBIDDEN', 'OWNER_SECURITY_REAUTH_REQUIRED');
-  if (fresh === 'passkey') {
-    const proof = await ctx.context.internalAdapter.findVerificationValue(ownerPasskeySessionId(result.session.id));
-    if (!proof || proof.value !== result.user.id || proof.expiresAt.getTime() <= Date.now())
-      reject('FORBIDDEN', 'OWNER_SECURITY_REAUTH_REQUIRED');
-  }
+  if (fresh === 'passkey' && !(await hasOwnerPasskeySession(ctx.context.internalAdapter, result.session.id, result.user.id)))
+    reject('FORBIDDEN', 'OWNER_SECURITY_REAUTH_REQUIRED');
   return result;
 }
 

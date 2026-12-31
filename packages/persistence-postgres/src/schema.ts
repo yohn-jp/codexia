@@ -716,21 +716,50 @@ async function planMigration(
         .map(({ schema, type, operation, path }) => ({ schema, type, operation, path })),
     );
   };
+  const present = new Set(
+    (await client.query<{ nspname: string }>('SELECT nspname FROM pg_namespace WHERE nspname = ANY($1)', [applicationSchemas])).rows.map(
+      row => row.nspname,
+    ),
+  );
+  const missing = applicationSchemas.filter(schema => !present.has(schema));
   await withScratchDatabase(client, database, owner, async scratch => {
+    const planner: Planner = {
+      client,
+      database,
+      scratch,
+      directory,
+      ...(owner ? { owner } : {}),
+      ...(options.pgschemaContainer ? { container: options.pgschemaContainer } : {}),
+    };
     const plans = await planAll(
-      {
-        client,
-        database,
-        scratch,
-        directory,
-        ...(owner ? { owner } : {}),
-        ...(options.pgschemaContainer ? { container: options.pgschemaContainer } : {}),
-      },
-      applicationSchemas,
+      planner,
+      applicationSchemas.filter(schema => present.has(schema)),
       temporary,
     );
     observations.push(...plans.map(plan => [plan.schema, plan.source]));
     record(plans, owner);
+    if (!missing.length) return;
+    // A schema added by this release has no catalog to plan from, and planning must not write to the target:
+    // it is planned against an empty namespace in a disposable database, and created with its objects on apply.
+    await withScratchDatabase(client, database, owner, async empty => {
+      const pool = new Pool(connectionForDatabase(client, empty));
+      try {
+        const session = await pool.connect();
+        try {
+          await createManagedSchemas(session, owner, missing);
+        } finally {
+          session.release();
+        }
+      } finally {
+        await pool.end();
+      }
+      const added = await planAll(planner, missing, temporary, empty);
+      for (const plan of added) {
+        observations.push([plan.schema, plan.source]);
+        structural.push({ schema: 'public', ...(owner ? { role: owner } : {}), sql: `CREATE SCHEMA ${escapeIdentifier(plan.schema)}` });
+        record([plan], owner);
+      }
+    });
   });
   if (options.materializeAuth) {
     if (options.pgschemaContainer) throw new Error('Auth maintenance requires the native protected planner');
