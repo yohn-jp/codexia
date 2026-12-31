@@ -133,6 +133,7 @@ async function convergeSecretsAndBase(ctx, { admin, app }, { databaseInitializat
       [
         'env',
         'GITHUB_ACTIONS=true',
+        'CODEXIA_DISPOSABLE_HOST=push-app-lifecycle',
         `GITHUB_REPOSITORY=${ctx.env.GITHUB_REPOSITORY}`,
         `GITHUB_REPOSITORY_ID=${ctx.env.GITHUB_REPOSITORY_ID}`,
         `GITHUB_REPOSITORY_OWNER_ID=${ctx.env.GITHUB_REPOSITORY_OWNER_ID}`,

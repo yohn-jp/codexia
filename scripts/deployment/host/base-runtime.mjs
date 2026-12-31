@@ -770,10 +770,14 @@ async function databaseRuntime(service, request, { adminPassword, appPassword })
   return { socket: socketDirectory };
 }
 
-/** The fixed service identity; only the disposable base-integration runner substitutes its own rootless account. */
+/**
+ * The fixed service identity. Only the disposable runners differ: base-integration substitutes its own rootless account,
+ * and push-app-lifecycle creates `codexia` with a fixture UID instead of the product contract's.
+ */
 async function serviceAccount() {
-  const disposable = process.env.CODEXIA_DISPOSABLE_HOST === 'base-integration';
-  const name = disposable ? 'codexia-phase-b-test' : 'codexia';
+  const marker = process.env.CODEXIA_DISPOSABLE_HOST;
+  const disposable = marker === 'base-integration' || marker === 'push-app-lifecycle';
+  const name = marker === 'base-integration' ? 'codexia-phase-b-test' : 'codexia';
   const service = await account(name);
   check(service, 'The rootless service account is absent');
   const contract = JSON.parse(await readFile(path.join(repositoryRoot, 'deploy/product-contract.json'), 'utf8'));
