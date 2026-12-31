@@ -166,13 +166,18 @@ export class PostgresPersistence implements Persistence {
 }
 
 /**
- * Runs `work` inside BEGIN/COMMIT on a connected client and always releases it.
+ * Runs `work` inside BEGIN/COMMIT on a connected client. Releases it unless its caller retains ownership.
  * A server-side termination (idle-in-transaction timeout, admin kill) arrives as a client 'error'
  * event while no query is active; without a listener it would crash the process, so it is captured
  * and thrown instead of the follow-on error. A failed ROLLBACK or connection error destroys the
- * connection instead of returning it to the pool.
+ * connection instead of returning it to the pool. When the caller retains ownership, `onDiscard`
+ * lets it release the failed connection with the destroy flag.
  */
-export async function runClientTransaction<T>(client: PoolClient, work: () => Promise<T>): Promise<T> {
+export async function runClientTransaction<T>(
+  client: PoolClient,
+  work: () => Promise<T>,
+  options: { releaseClient?: boolean; onDiscard?: () => void } = {},
+): Promise<T> {
   let connectionError: Error | undefined;
   const onClientError = (error: Error) => {
     connectionError = error;
@@ -191,7 +196,13 @@ export async function runClientTransaction<T>(client: PoolClient, work: () => Pr
     throw connectionError ?? error;
   } finally {
     client.removeListener('error', onClientError);
-    client.release(discard || connectionError ? true : undefined);
+    if (discard || connectionError) {
+      if (options.releaseClient !== false) client.release(true);
+      else if (options.onDiscard) options.onDiscard();
+      else client.release(true);
+    } else if (options.releaseClient !== false) {
+      client.release();
+    }
   }
 }
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { Pool, PoolClient } from 'pg';
 
 import { readQueryAsset } from './query-assets.js';
@@ -133,17 +134,15 @@ const conflict = (code: string) => new BackupConsoleError(409, code);
 const mutationLock = 66501;
 export const backupProbeLifetimeSeconds = 15 * 60;
 
-export async function backupTransaction<T>(client: PoolClient, action: () => Promise<T>): Promise<T> {
-  await client.query('BEGIN');
-  try {
-    await client.query(SQL_BACKUP_TRANSACTION_SELECT_STATEMENT, [mutationLock]);
-    const result = await action();
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  }
+export async function backupTransaction<T>(client: PoolClient, action: () => Promise<T>, onDiscard?: () => void): Promise<T> {
+  return runClientTransaction(
+    client,
+    async () => {
+      await client.query(SQL_BACKUP_TRANSACTION_SELECT_STATEMENT, [mutationLock]);
+      return action();
+    },
+    { releaseClient: false, onDiscard },
+  );
 }
 
 export async function readBackupState(client: Pool | PoolClient): Promise<State> {
@@ -496,10 +495,17 @@ export class BackupConsoleStore {
 
   private async mutate<T>(action: (client: PoolClient) => Promise<T>) {
     const client = await this.pool.connect();
+    let discard = false;
     try {
-      return await backupTransaction(client, () => action(client));
+      return await backupTransaction(
+        client,
+        () => action(client),
+        () => {
+          discard = true;
+        },
+      );
     } finally {
-      client.release();
+      client.release(discard);
     }
   }
 }

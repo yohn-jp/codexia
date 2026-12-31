@@ -1,0 +1,10 @@
+language js
+
+or {
+  or { `$receiver.query($sql, $...)`, `$receiver.query<$type>($sql, $...)` } where {
+    $sql <: or { JsStringLiteralExpression(), JsTemplateExpression() },
+    $sql <: r"(?is)^['\"`]\s*(?:begin(?:\s+isolation\s+level\s+(?:read\s+committed|repeatable\s+read|serializable))?(?:\s+read\s+(?:only|write))?|commit|rollback(?:\s+to(?:\s+savepoint)?\s+\w+)?|savepoint\s+\w+|release\s+savepoint\s+\w+)\s*;?['\"`]$"
+  }
+} as $call where {
+  register_diagnostic(span=$call, message="Use the shared PostgreSQL transaction owner for transaction boundaries.", severity="error")
+}

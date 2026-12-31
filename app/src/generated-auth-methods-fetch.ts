@@ -1,5 +1,5 @@
 /**
- * Cookie-only transport for the public OAuth login capability endpoint.
+ * Cookie-only transport for public authentication entrypoint capabilities.
  * This file deliberately has no dependency on the author API transport, session
  * state, bearer credentials, or native runtime adapters.
  */
@@ -9,8 +9,8 @@ export interface GeneratedAuthMethodsOptions extends RequestInit {
 }
 
 export async function generatedAuthMethodsFetch<T>(path: string, { fetcher, schema, ...init }: GeneratedAuthMethodsOptions): Promise<T> {
-  if (path !== '/api/auth/codexia/auth-methods') {
-    throw new TypeError(`Unexpected auth methods endpoint: ${path}`);
+  if (path !== '/api/auth/codexia/auth-methods' && path !== '/api/auth/codexia/invitation/start') {
+    throw new TypeError(`Unexpected public auth endpoint: ${path}`);
   }
   if (!schema) throw new TypeError('Generated auth methods schema is required');
 

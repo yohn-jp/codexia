@@ -7,13 +7,20 @@ import { type CredentialRevocation, oauthGrantId } from './auth-credentials.js';
 import { revokeClientCredentials } from './better-auth/grants.js';
 import { withMemberMutationLock, withSessionWithdrawalLock } from './better-auth/mutation-lock.js';
 import { advanceMcpClientRevision, listMcpClientGrants, MEMBER_MCP_GRANT_MODEL } from './mcp-clients.js';
-import { boundedMemberDelegations, MEMBER_PERMISSIONS, type MemberAccessStore } from './member-access.js';
+import {
+  boundedMemberDelegations,
+  findMember,
+  isActiveMember,
+  MEMBER_MODEL,
+  MEMBER_PERMISSIONS,
+  type MemberAccessStore,
+  type MemberRecord,
+} from './member-access.js';
 import { reject, requireOwner } from './owner-security.js';
 
 // Additional users (docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc). Better Auth owns identities, sessions and
 // tokens; this module owns invitations and suspension, and the application database owns what a user may do.
 
-const MEMBER_MODEL = 'member';
 const INVITATION_MODEL = 'memberInvitation';
 const AUDIT_MODEL = 'memberAudit';
 export const MEMBERS_PATH = '/codexia/owner-security/members';
@@ -25,12 +32,7 @@ type Adapter = GenericEndpointContext['context']['adapter'];
 type Reader = Pick<Adapter, 'findOne' | 'findMany'>;
 type Writer = Parameters<Parameters<Adapter['transaction']>[0]>[0];
 
-export interface MemberRecord {
-  readonly id: string;
-  readonly issuer: string;
-  readonly subject: string;
-  readonly createdAt: Date;
-}
+export type { MemberRecord } from './member-access.js';
 
 interface InvitationRecord {
   readonly id: string;
@@ -59,17 +61,7 @@ export function memberMcpGrantId(userId: string, clientId: string): string {
     .digest('base64url');
 }
 
-export async function findMember(adapter: unknown, userId: string): Promise<MemberRecord | null> {
-  return (adapter as Reader).findOne<MemberRecord>({ model: MEMBER_MODEL, where: [{ field: 'id', value: userId }] });
-}
-
-/**
- * The identity is in the authentication database; whether it is suspended is read from the application database, the
- * only place that records it. A read failure throws, so it never admits.
- */
-export async function isActiveMember(adapter: unknown, access: MemberAccessStore, userId: string): Promise<boolean> {
-  return (await findMember(adapter, userId)) !== null && (await access.read(userId))?.active !== false;
-}
+export { findMember, isActiveMember };
 
 export async function findMemberMcpGrant(adapter: unknown, userId: string, clientId: string): Promise<MemberMcpGrant | null> {
   return (adapter as Reader).findOne<MemberMcpGrant>({
