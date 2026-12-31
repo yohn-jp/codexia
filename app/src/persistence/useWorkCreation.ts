@@ -72,8 +72,8 @@ export function useWorkCreation(
     documentInputRef.current += 1;
     set(value);
   };
-  // A parent chosen in another work, or removed since, is the root: what is shown is what is sent.
-  const newDocumentParent = documents.some(item => item.id === chosenParent && item.projectId === project?.id) ? chosenParent : '';
+  // An invalidated row destination must not silently turn into a root creation.
+  const newDocumentParent = chosenParent;
 
   async function createProject(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -149,6 +149,10 @@ export function useWorkCreation(
       if (!(await protectTransition(isCurrent, selectionIntent)) || !isCurrent()) return;
       if (!canCreateDocument) {
         setPageError('完全な目次を取得できていないか、文書数が現在の作品構成上限に達しています。');
+        return;
+      }
+      if (newDocumentParent && !documents.some(item => item.id === newDocumentParent && item.projectId === project.id)) {
+        setPageError('追加先の文書が見つかりません。目次で追加先を選び直してください。');
         return;
       }
       creationStarted = true;
