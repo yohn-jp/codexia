@@ -54,6 +54,7 @@ done
 state_dir="$service_home/.local/state/codexia-deploy"
 helper="$service_home/.local/bin/codexia-bootstrap-secrets"
 as_service mkdir -p -m 0700 "$state_dir" "$service_home/.local/bin"
+as_service chmod 0700 "$service_home/.local" "$service_home/.local/state" "$state_dir" "$service_home/.local/bin"
 sudo install -o "$service_user" -g "$(id -gn "$service_user")" -m 0700 deploy/ansible/managed-bootstrap-secrets.py "$helper"
 host_id=$(tr -d '\n' </etc/machine-id | sha256sum | cut -d' ' -f1)
 admission=$(jq -cn --arg host "$host_id" '{host:$host, hashes:{}}')

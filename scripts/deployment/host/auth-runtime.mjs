@@ -7,7 +7,7 @@ import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { baseEnvironment, check, HostFailure, lockEnvironment, run, step, targetEnvironment, userEnvironment } from './common.mjs';
 import { databaseImage, verifyDatabaseContainer } from './db-container.mjs';
-import { createSecret, secretNames } from './secrets.mjs';
+import { convergeAuthSecrets, secretNames } from './secrets.mjs';
 
 const root = new URL('../../../', import.meta.url);
 const asset = name => new URL(name, root);
@@ -346,18 +346,7 @@ export async function prepareAuthRuntime(
     });
   }
   if (supplied) {
-    const missing = secretNamesList.filter(name => !existingSecretNames.includes(name));
-    for (const name of missing) await createSecret(execute, name, supplied.values[name], env);
-    for (const name of secretNamesList) {
-      const result = await execute('podman', ['secret', 'inspect', '--showsecret', name], { env });
-      let actual;
-      try {
-        actual = JSON.parse(result.stdout)[0]?.SecretData;
-      } catch {
-        actual = undefined;
-      }
-      check(actual === supplied.values[name], 'An Auth Podman secret failed identity verification');
-    }
+    await convergeAuthSecrets({ target, inputs: supplied.values, lockHolderPid }, { execute, user });
   }
   const convergeArgs = resume
     ? [resume.image, `${resume.clusterId}:${resume.databaseOid}`, ...(resume.checkpoint === 'empty-auth-schema' ? [resume.checkpoint] : [])]

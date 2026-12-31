@@ -28,7 +28,7 @@ async function privateDirectory(directory, { uid, gid }) {
   const info = await lstat(directory);
   check(
     info.isDirectory() && info.uid === uid && (info.mode & 0o777) === 0o700,
-    'A protected State directory has unsafe owner, type or mode',
+    `Protected State directory ${path.basename(directory)} has unsafe owner, type or mode`,
   );
 }
 

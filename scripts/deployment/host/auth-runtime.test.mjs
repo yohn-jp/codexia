@@ -65,6 +65,44 @@ test('Auth initialization uses the existing DB helper, stages only nonsecret set
   assert.equal(settingsInfo.mode & 0o777, 0o600);
 });
 
+test('operator supplied Auth secrets use the existing credential helper over stdin', async t => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-explicit-secrets-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const inputs = {
+    'codexia-auth-database-url': 'postgresql://codexia_auth_runtime:Auth%40fixture%3Asecret-3981@codexia-db:5432/codexia',
+    'codexia-auth-secret': 'auth-secret-value-'.repeat(2),
+    'codexia-oauth-introspection-client-secret': 'oauth-client-secret-'.repeat(2),
+  };
+  const calls = [];
+  const execute = async (file, args, options = {}) => {
+    calls.push({ file, args, input: options.input, env: options.env });
+    if (args[0] === 'inspect')
+      return { code: 0, stdout: JSON.stringify({ applicationConverged: false, roleExists: false, schemaExists: false, schemaOwner: '' }) };
+    if (args[0] === 'initialize-application') return { code: 0, stdout: 'INITIALIZED_FRESH_SCHEMA' };
+    if (args[0] === 'converge') return { code: 0, stdout: 'AUTH_RUNTIME_ROLE_AND_SCHEMA_VERIFIED' };
+    if (args[0] === 'secret' && args[1] === 'exists') return { code: 1, stdout: '' };
+    if (args[0] === 'import-auth') return { code: 0, stdout: 'AUTH_SECRETS_INITIALIZED' };
+    assert.fail(`Unexpected Auth helper operation: ${args.join(' ')}`);
+  };
+  await prepareAuthRuntime(
+    { target, variables: { ...variables, codexia_managed_bootstrap_secrets: false }, inputs },
+    {
+      execute,
+      user: userFor(home),
+      verifyDatabase: () => {},
+    },
+  );
+  const importCall = calls.find(call => call.args[0] === 'import-auth');
+  assert.ok(importCall);
+  assert.equal(path.basename(importCall.file), 'codexia-bootstrap-secrets');
+  assert.deepEqual(JSON.parse(importCall.input), { approved: true, values: inputs });
+  assert.equal(importCall.args.includes(inputs['codexia-auth-secret']), false);
+  assert.equal(
+    calls.some(call => call.file === 'podman' && call.args[1] === 'create'),
+    false,
+  );
+});
+
 test('Auth preparation refuses a symlinked protected directory before invoking database helpers', async t => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-auth-runtime-link-'));
   t.after(() => rm(home, { recursive: true, force: true }));
