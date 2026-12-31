@@ -161,7 +161,7 @@ readonly AUTHORIZATION_CODE_PREDICATE="CASE WHEN value IS JSON OBJECT THEN (valu
 # With retained_only=1 the rows a restore revokes are left out; every other row stays covered.
 db_fingerprint(){
   local row_filter="''"
-  local schema_filter="n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state'" password
+  local schema_filter="n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state','codexia_drive_sync'" password
   local -a query
   [[ "${manifest_format:-}" == codexia-backup/v3 ]] || schema_filter+=",'codexia_backup'"
   schema_filter+=')'

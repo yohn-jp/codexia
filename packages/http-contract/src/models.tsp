@@ -2193,3 +2193,140 @@ model ProjectAuditPageBody {
   entries: ProjectAuditEntryBody[];
   nextCursor: ProjectAuditCursor | null;
 }
+
+// Google Drive Markdown sync (#2508).
+
+model DriveSyncConnectionResponse {
+  state: "disconnected" | "active" | "reauth_required";
+  clientConfigured: boolean;
+  @doc("`enforced` only when Drive was observed to reject an update carrying a stale validator. Otherwise existing Drive files are not overwritten.")
+  conditionalUpdate?: "unknown" | "enforced" | "unenforced";
+  notifications: boolean;
+  lastSuccessAt?: string;
+  lastError?: string;
+}
+
+model DriveSyncAuthorizationRequest {
+  @minLength(8) @maxLength(512) clientId?: string;
+  @minLength(8) @maxLength(512) clientSecret?: string;
+}
+
+model DriveSyncAuthorizationResponse {
+  flowId: PersistenceId;
+  verificationUrl: string;
+  userCode: string;
+  expiresAt: string;
+  intervalSeconds: int32;
+}
+
+model DriveSyncAuthorizationPollResponse {
+  state: "pending" | "authorized" | "denied" | "failed" | "expired";
+  retryAfterSeconds?: int32;
+}
+
+alias DriveSyncFileState =
+  | "synced"
+  | "pending_upload"
+  | "awaiting_approval"
+  | "conflict"
+  | "upload_blocked"
+  | "remote_deleted"
+  | "remote_moved"
+  | "unsupported"
+  | "permission_lost"
+  | "failed";
+
+model DriveSyncCounts {
+  total: int32;
+  synced: int32;
+  pendingUpload: int32;
+  awaitingApproval: int32;
+  conflict: int32;
+  attention: int32;
+}
+
+model DriveSyncWorkSummary {
+  projectId: PersistenceId;
+  title: string;
+  paused: boolean;
+  counts: DriveSyncCounts;
+  lastSuccessAt?: string;
+}
+
+model DriveSyncWorkListResponse {
+  works: DriveSyncWorkSummary[];
+}
+
+model DriveSyncFileView {
+  documentId: PersistenceId;
+  title: string;
+  name: string;
+  fileUrl: string;
+  state: DriveSyncFileState;
+  candidateId?: PersistenceId;
+  error?: string;
+  syncedAt?: string;
+}
+
+model DriveSyncEventView {
+  documentId?: PersistenceId;
+  source: "codexia" | "drive";
+  result: string;
+  revisionId?: PersistenceId;
+  actorId: string;
+  occurredAt: string;
+}
+
+model DriveSyncLink {
+  folderName: string;
+  folderUrl: string;
+  autoApply: boolean;
+  paused: boolean;
+  version: PositiveVersion;
+  lastSuccessAt?: string;
+  counts: DriveSyncCounts;
+  files: DriveSyncFileView[];
+  events: DriveSyncEventView[];
+}
+
+model DriveSyncWorkResponse {
+  projectId: PersistenceId;
+  connection: DriveSyncConnectionResponse;
+  link?: DriveSyncLink;
+}
+
+model DriveSyncLinkRequest {
+  @doc("Commit non-conflicting external changes without approval.")
+  autoApply: boolean;
+}
+
+model DriveSyncSettingsRequest {
+  expectedVersion: PositiveVersion;
+  autoApply?: boolean;
+  paused?: boolean;
+}
+
+model DriveSyncRevisionText {
+  revisionId: PersistenceId;
+  markdown: string;
+}
+
+@doc("`base` is the last Revision both sides shared, absent when there was none; `current` is the confirmed Codexia text.")
+model DriveSyncCandidateResponse {
+  candidateId: PersistenceId;
+  documentId: PersistenceId;
+  title: string;
+  kind: "change" | "conflict";
+  status: "pending" | "applied" | "rejected" | "superseded";
+  base?: DriveSyncRevisionText;
+  current: DriveSyncRevisionText;
+  external: string;
+  @doc("Conflict-free three-way merge, when one exists. A conflict is still confirmed by the Owner.")
+  merged?: string;
+  detectedAt: string;
+}
+
+model DriveSyncApplyRequest {
+  expectedRevisionId: PersistenceId;
+  markdown: string;
+}

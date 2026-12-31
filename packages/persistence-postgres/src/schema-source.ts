@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const applicationSchemas = ['public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state'] as const;
+export const applicationSchemas = ['public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state', 'codexia_drive_sync'] as const;
 export const schemaDirectory = fileURLToPath(new URL('../schema/', import.meta.url));
 export const schemaSourceNames = applicationSchemas.map(name => `${name}.sql`);
 const authCatalogName = 'auth-catalog.json';

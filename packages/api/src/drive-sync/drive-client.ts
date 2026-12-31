@@ -1,0 +1,128 @@
+/**
+ * Boundary between the sync engine and Google (#2508). The engine never calls Google directly; the adapter under
+ * `google/` implements this module's interfaces and owns OAuth, credential sealing, retries and quota handling.
+ */
+
+export interface DriveFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  /** Drive's monotonically increasing file version, as a decimal string. */
+  version: string;
+  /** Opaque value the adapter needs for a conditional update; undefined when Drive offers none. */
+  validator?: string;
+  trashed: boolean;
+  parents: readonly string[];
+  appProperties: Readonly<Record<string, string>>;
+}
+
+export interface DriveContent {
+  file: DriveFile;
+  bytes: Uint8Array;
+}
+
+export interface DriveChange {
+  fileId: string;
+  removed: boolean;
+  file?: DriveFile;
+}
+
+export interface DriveChangePage {
+  changes: readonly DriveChange[];
+  nextPageToken?: string;
+  /** Present on the last page only: the cursor for the next poll. */
+  newStartPageToken?: string;
+}
+
+export interface DriveChannel {
+  channelId: string;
+  resourceId: string;
+  expiresAt: string;
+}
+
+export type DriveUpdateResult = { updated: true; file: DriveFile } | { updated: false; reason: 'precondition_failed' };
+
+export type DriveErrorKind =
+  /** The credential was revoked or expired; the owner must reconnect. */
+  | 'unauthorized'
+  | 'not_found'
+  | 'forbidden'
+  | 'rate_limited'
+  /** The request did not reach Drive or Drive refused it without applying it. */
+  | 'unavailable'
+  /** A write may or may not have been applied. Read the file before sending again. */
+  | 'ambiguous';
+
+export class DriveError extends Error {
+  constructor(
+    readonly kind: DriveErrorKind,
+    message: string,
+    readonly retryAfterSeconds?: number,
+  ) {
+    super(message);
+    this.name = 'DriveError';
+  }
+}
+
+export interface DriveClient {
+  createFolder(name: string, appProperties: Record<string, string>): Promise<DriveFile>;
+  /** A server-generated ID, so that a create whose response was lost can be found again instead of repeated. */
+  generateFileId(): Promise<string>;
+  createMarkdownFile(input: {
+    id: string;
+    name: string;
+    parentId: string;
+    markdown: string;
+    appProperties: Record<string, string>;
+  }): Promise<DriveFile>;
+  getFile(fileId: string): Promise<DriveFile | undefined>;
+  readFile(fileId: string): Promise<DriveContent>;
+  /**
+   * Replace the content only if the file still matches `validator`. An implementation without a validator must not
+   * send an unconditional update; it returns `precondition_failed`.
+   */
+  updateMarkdownFile(fileId: string, markdown: string, validator: string | undefined): Promise<DriveUpdateResult>;
+  getStartPageToken(): Promise<string>;
+  listChanges(pageToken: string): Promise<DriveChangePage>;
+  watchChanges(input: {
+    pageToken: string;
+    channelId: string;
+    token: string;
+    address: string;
+  }): Promise<DriveChannel>;
+  stopChannel(channel: Pick<DriveChannel, 'channelId' | 'resourceId'>): Promise<void>;
+}
+
+/** Sealed credential as stored in `codexia_drive_sync.connection.credential`. The engine treats it as opaque. */
+export type SealedDriveCredential = Record<string, unknown>;
+
+export interface DriveAuthorizationStart {
+  flowId: string;
+  verificationUrl: string;
+  userCode: string;
+  expiresAt: string;
+  intervalSeconds: number;
+}
+
+export type DriveAuthorizationPoll =
+  | { state: 'pending'; retryAfterSeconds: number }
+  | { state: 'authorized'; credential: SealedDriveCredential }
+  | { state: 'denied' | 'failed' | 'expired' };
+
+export type ConditionalUpdateSupport = 'enforced' | 'unenforced';
+
+export interface DriveProvider {
+  /** False when no OAuth client is configured and none can be supplied. */
+  readonly clientConfigured: boolean;
+  startAuthorization(ownerBinding: string, client?: { clientId: string; clientSecret: string }): Promise<DriveAuthorizationStart>;
+  /** `authorized` is returned once; the flow is consumed by it. */
+  pollAuthorization(ownerBinding: string, flowId: string): Promise<DriveAuthorizationPoll>;
+  cancelAuthorization(ownerBinding: string, flowId: string): void;
+  /** `persist` receives the credential again whenever the adapter rotates it. */
+  client(credential: SealedDriveCredential, persist: (next: SealedDriveCredential) => Promise<void>): DriveClient;
+  /**
+   * Observe, on a disposable file inside `folderId`, whether Drive rejects an update carrying a stale validator
+   * (#2508 §2.2). Anything other than an observed rejection is `unenforced`.
+   */
+  probeConditionalUpdate(client: DriveClient, folderId: string): Promise<ConditionalUpdateSupport>;
+}

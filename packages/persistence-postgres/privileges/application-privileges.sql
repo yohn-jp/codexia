@@ -38,7 +38,7 @@ BEGIN
   EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), application_name);
   EXECUTE format('REVOKE CREATE, TEMPORARY ON DATABASE %I FROM %I', current_database(), application_name);
 
-  FOREACH schema_name IN ARRAY ARRAY['public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state'] LOOP
+  FOREACH schema_name IN ARRAY ARRAY['public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state', 'codexia_drive_sync'] LOOP
     -- A restored or previously application-owned schema converges to the owner role.
     IF schema_name <> 'public' THEN
       EXECUTE format('ALTER SCHEMA %I OWNER TO %I', schema_name, owner_name);
