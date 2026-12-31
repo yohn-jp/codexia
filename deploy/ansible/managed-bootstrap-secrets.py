@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Initialize rootless Podman credentials on an admitted fresh target, or adopt intact identities."""
+"""Initialize managed rootless Podman credentials or import explicitly approved values without rotation."""
 import base64
 import fcntl
 import hashlib
@@ -21,6 +21,8 @@ AUTH = "codexia-auth-secret"
 INTROSPECTION = "codexia-oauth-introspection-client-secret"
 LEGACY_TUNNEL_SECRET = "codexia-tunnel-token"
 LEGACY_TUNNEL_CONTAINER = "codexia-tunnel"
+BASE_NAMES = (ADMIN, APP)
+AUTH_NAMES = (AUTH_URL, AUTH, INTROSPECTION)
 NAMES = (ADMIN, APP, AUTH_URL, AUTH, INTROSPECTION)
 
 
@@ -72,6 +74,26 @@ def validate(values, installing):
             "Invalid Auth or introspection credential")
 
 
+def validate_explicit(values, names):
+    require(isinstance(values, dict) and set(values) == set(names), "Explicit credential identities are invalid")
+    for name, value in values.items():
+        require(isinstance(value, str) and len(value) <= 8192, "Explicit credential is invalid")
+        if name in BASE_NAMES:
+            require(re.fullmatch(r"[!-~]+(?:\n)?", value) and
+                    re.fullmatch(r"[A-Fa-f0-9]{64}(?:\n)?", value), "Base database credential is invalid")
+        else:
+            require(re.fullmatch(r"[!-~]+", value), "Auth credential is invalid")
+    if set(names) == set(BASE_NAMES):
+        normalized = [values[name].removesuffix("\n") for name in BASE_NAMES]
+        require(normalized[0] != normalized[1], "Database administrator and application credentials must be distinct")
+    if AUTH_URL in values:
+        auth_password(values[AUTH_URL])
+    if AUTH in values:
+        require(re.fullmatch(r"[!-~]{32,}", values[AUTH]), "Auth secret is invalid")
+    if INTROSPECTION in values:
+        require(re.fullmatch(r"[!-~]{16,}", values[INTROSPECTION]), "OAuth client secret is invalid")
+
+
 def value_for(name):
     value = secrets.token_hex(32)
     if name == AUTH_URL:
@@ -90,6 +112,46 @@ def require_fresh(home, missing, installing):
             and not any(exists("volume", name) for name in ("codexia-postgres", "codexia-data"))
             and not any(exists("container", name) for name in ("codexia-db", "codexia-api")),
             "Data, runtime or installation state with missing credentials requires independent recovery")
+
+
+def converge_explicit(home, values, names):
+    """Import approved operator inputs into existing Podman secret identities without rotation or value output."""
+    validate_explicit(values, names)
+    state = home / ".local/state/codexia-deploy"
+    info = state.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o700,
+            "Unsafe deployment state directory")
+    lock_path = state / "host.lock"
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    with os.fdopen(fd, "r+") as lock:
+        info = os.fstat(lock.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and
+                stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1, "Unsafe deployment host lock")
+        take_host_lock(lock, lock_path)
+        existing = {name: inspect(name)[1] for name in names if exists("secret", name)}
+        missing = [name for name in names if name not in existing]
+        if set(names) == set(BASE_NAMES) and missing:
+            require_fresh(home, missing, True)
+        if AUTH_URL in values:
+            role_password = auth_password(values[AUTH_URL])
+            for name in BASE_NAMES:
+                if exists("secret", name):
+                    require(inspect(name)[1].removesuffix("\n") != role_password,
+                            "The Auth database credential must be independent from the base database credentials")
+        for name in names:
+            if name in existing:
+                require(existing[name] == values[name], "Existing secret differs from its protected input; implicit rotation is forbidden")
+        for name in missing:
+            podman("secret", "create", name, "-", data=values[name])
+        for name in names:
+            require(inspect(name)[1] == values[name], "Podman did not retain the approved credential")
+        return bool(missing)
+
+
+def import_explicit(home, payload, names):
+    require(isinstance(payload, dict) and set(payload) == {"approved", "values"} and payload["approved"] is True,
+            "Explicit credential import requires approval")
+    return converge_explicit(home, payload["values"], names)
 
 
 def require_legacy_tunnel_retired():
@@ -189,6 +251,11 @@ if __name__ == "__main__":
             require(read_identities(Path.home() / ".local/state/codexia-deploy/bootstrap-secret-ids.json")[AUTH_URL]
                     == identity, "Auth database credential changed after bootstrap")
             print(base64.b64encode(auth_password(url).encode()).decode())
+        elif sys.argv[1:] in (["import-base"], ["import-auth"]):
+            names = BASE_NAMES if sys.argv[1] == "import-base" else AUTH_NAMES
+            changed = import_explicit(Path.home(), json.load(sys.stdin), names)
+            kind = "BASE" if names == BASE_NAMES else "AUTH"
+            print(f"{kind}_SECRETS_INITIALIZED" if changed else f"{kind}_SECRETS_VERIFIED")
         else:
             require(len(sys.argv) == 3 and sys.argv[2] in ("install", "adopt"), "Invalid bootstrap operation")
             changed = converge(Path(os.environ["HOME"]), json.loads(sys.argv[1]),

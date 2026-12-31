@@ -165,6 +165,8 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/ansible/test-auth-runtime-integration.sh',
   'deploy/ansible/test-publication-gate-fixture.sh',
   'deploy/ansible/test-base-secrets-integration.sh',
+  'deploy/ansible/managed-bootstrap-secrets.py',
+  'deploy/ansible/test_managed_bootstrap_secrets.py',
   'deploy/ansible/state-backend-files.py',
   'deploy/ansible/host-lock-held.py',
   'scripts/deployment/engine/host-program.mjs',

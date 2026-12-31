@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -22,87 +22,37 @@ test('host commands with protected stdin complete the write before the child exi
   assert.deepEqual(JSON.parse(result.stdout), { cwd: process.env.HOME, input: `${admin}\n` });
 });
 
-test('base Podman secret convergence creates only missing secrets from stdin and is idempotent', async () => {
-  const values = new Map();
+test('base secret import uses the existing credential helper with approved values on stdin', async t => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'codexia-base-secrets-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const user = { ...pwd, homedir: home };
   const calls = [];
   const execute = async (file, args, options = {}) => {
-    calls.push({ file, args, input: options.input });
-    if (args[0] === 'volume' || args[0] === 'container') return { code: 1, stdout: '' };
-    if (args[0] === 'secret' && args[1] === 'exists') return { code: values.has(args[2]) ? 0 : 1, stdout: '' };
-    if (args[0] === 'secret' && args[1] === 'inspect')
-      return { code: 0, stdout: JSON.stringify([{ Spec: { Name: args.at(-1) }, SecretData: values.get(args.at(-1)) }]) };
-    if (args[0] === 'secret' && args[1] === 'create') {
-      assert.equal(args[3], '-');
-      assert.equal(values.has(args[2]), false);
-      values.set(args[2], options.input);
-      return { code: 0, stdout: '' };
-    }
-    assert.fail(`Unexpected command ${file} ${args.join(' ')}`);
+    calls.push({ file, args, input: options.input, env: options.env });
+    return { code: 0, stdout: calls.length === 1 ? 'BASE_SECRETS_INITIALIZED' : 'BASE_SECRETS_VERIFIED' };
   };
   const inputs = { 'codexia-postgres-admin-password': admin, 'codexia-postgres-app-password': `${app}\n` };
-  assert.deepEqual(await convergeBaseSecrets({ target, inputs, approved: true }, { execute, user: pwd }), { changed: true, verified: 2 });
-  assert.equal(calls.some(call => call.args.includes(admin) || call.args.includes(app)), false, 'credential values never enter argv');
-  assert.equal(calls.filter(call => call.args[1] === 'create').length, 2);
-  calls.length = 0;
-  assert.deepEqual(await convergeBaseSecrets({ target, inputs, approved: true }, { execute, user: pwd }), { changed: false, verified: 2 });
-  assert.equal(calls.filter(call => call.args[1] === 'create').length, 0);
+  assert.deepEqual(await convergeBaseSecrets({ target, inputs, approved: true }, { execute, user }), { changed: true, verified: 2 });
+  assert.equal(calls.length, 1);
+  assert.equal(path.basename(calls[0].file), 'codexia-bootstrap-secrets');
+  assert.deepEqual(calls[0].args, ['import-base']);
+  assert.deepEqual(JSON.parse(calls[0].input), { approved: true, values: inputs });
+  assert.equal(calls[0].args.includes(admin), false, 'credential values never enter argv');
+  assert.equal(calls[0].env.CODEXIA_TARGET_REPOSITORY, target.repository);
+  assert.equal(readFileSync(calls[0].file, 'utf8').startsWith('#!/usr/bin/env python3'), true);
+  assert.deepEqual(await convergeBaseSecrets({ target, inputs, approved: true }, { execute, user }), { changed: false, verified: 2 });
 });
 
-test('base secret adoption rejects a missing identity beside existing data and refuses implicit rotation', async () => {
-  let volumePresent = true;
-  const values = new Map([['codexia-postgres-admin-password', admin]]);
-  const execute = async (_file, args, options = {}) => {
-    if (args[0] === 'volume' && args[1] === 'exists') return { code: volumePresent ? 0 : 1, stdout: '' };
-    if (args[0] === 'container') return { code: 1, stdout: '' };
-    if (args[0] === 'secret' && args[1] === 'exists') return { code: values.has(args[2]) ? 0 : 1, stdout: '' };
-    if (args[0] === 'secret' && args[1] === 'inspect')
-      return { code: 0, stdout: JSON.stringify([{ Spec: { Name: args.at(-1) }, SecretData: values.get(args.at(-1)) }]) };
-    if (args[0] === 'secret' && args[1] === 'create') {
-      values.set(args[2], options.input);
-      return { code: 0, stdout: '' };
-    }
-    assert.fail(`Unexpected command ${args.join(' ')}`);
-  };
+test('base secret import requires explicit approval and valid independent credentials', async () => {
+  let invoked = false;
+  const execute = async () => { invoked = true; return { code: 0, stdout: '' }; };
   const inputs = { 'codexia-postgres-admin-password': admin, 'codexia-postgres-app-password': app };
-  await assert.rejects(convergeBaseSecrets({ target, inputs, approved: true }, { execute, user: pwd }), /independent recovery/u);
-  assert.equal(values.has('codexia-postgres-app-password'), false);
-  volumePresent = false;
+  await assert.rejects(convergeBaseSecrets({ target, inputs, approved: false }, { execute, user: pwd }), /explicit approval/u);
   await assert.rejects(
-    convergeBaseSecrets({ target, inputs: { ...inputs, 'codexia-postgres-admin-password': 'c'.repeat(64) }, approved: true }, { execute, user: pwd }),
-    /implicit rotation is forbidden/u,
+    convergeBaseSecrets({ target, inputs: { ...inputs, 'codexia-postgres-app-password': 'invalid' }, approved: true }, { execute, user: pwd }),
+    /database credential is invalid/u,
   );
-  assert.equal(values.has('codexia-postgres-app-password'), false, 'all existing identities are checked before any create');
-});
-
-test('rootless Podman probes and creates are serialized against the shared storage lock', async () => {
-  const values = new Map();
-  let active = 0;
-  let maximum = 0;
-  const execute = async (_file, args, options = {}) => {
-    active += 1;
-    maximum = Math.max(maximum, active);
-    await new Promise(resolve => setTimeout(resolve, 1));
-    try {
-      if (args[0] === 'volume' || args[0] === 'container') return { code: 1, stdout: '' };
-      if (args[0] === 'secret' && args[1] === 'exists')
-        return { code: values.has(args[2]) ? 0 : 1, stdout: '' };
-      if (args[0] === 'secret' && args[1] === 'inspect')
-        return { code: 0, stdout: JSON.stringify([{ Spec: { Name: args.at(-1) }, SecretData: values.get(args.at(-1)) }]) };
-      if (args[0] === 'secret' && args[1] === 'create') {
-        values.set(args[2], options.input);
-        return { code: 0, stdout: '' };
-      }
-      assert.fail(`Unexpected command ${args.join(' ')}`);
-    } finally {
-      active -= 1;
-    }
-  };
-  await convergeBaseSecrets({
-    target,
-    inputs: { 'codexia-postgres-admin-password': admin, 'codexia-postgres-app-password': app },
-    approved: true,
-  }, { execute, user: pwd });
-  assert.equal(maximum, 1);
+  assert.equal(invoked, false);
 });
 
 test('managed bootstrap reuses the existing helper and keeps the admitted host lock binding', async t => {
