@@ -21,7 +21,7 @@ const service = user => {
   check(isServiceUser(user) && user.uid > 0, 'Secret operations require the rootless codexia identity');
   return {
     ...baseEnvironment(),
-    ...userEnvironment({ home: user.homedir, uid: user.uid }),
+    ...userEnvironment({ username: user.username, shell: user.shell, home: user.homedir, uid: user.uid }),
   };
 };
 

@@ -204,7 +204,7 @@ export async function prepareAuthRuntime(
   }
 
   const env = {
-    ...baseEnvironment(), ...userEnvironment({ home: user.homedir, uid: user.uid }), ...targetVars,
+    ...baseEnvironment(), ...userEnvironment({ username: user.username, shell: user.shell, home: user.homedir, uid: user.uid }), ...targetVars,
     ...lockEnvironment(lockHolderPid, lockVerifier.pathname),
     CODEXIA_IMAGE_REPOSITORY: targetVars.CODEXIA_IMAGE_REPOSITORY,
     CODEXIA_DB_IMAGE: databaseImage(await readFile(asset('deploy/quadlet/codexia-db.container'), 'utf8')),

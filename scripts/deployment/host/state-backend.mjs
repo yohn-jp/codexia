@@ -69,7 +69,7 @@ export async function convergeStateBackend(
   check(isServiceUser(user) && user.uid > 0, 'State backend requires the rootless codexia identity');
   const targetVars = targetEnvironment(target);
   const env = {
-    ...baseEnvironment(), ...userEnvironment({ home: user.homedir, uid: user.uid }), ...targetVars,
+    ...baseEnvironment(), ...userEnvironment({ username: user.username, shell: user.shell, home: user.homedir, uid: user.uid }), ...targetVars,
     ...lockEnvironment(lockHolderPid, lockVerifier.pathname),
     CODEXIA_DB_IMAGE: databaseImage(await readFile(asset('deploy/quadlet/codexia-db.container'), 'utf8')),
   };

@@ -70,7 +70,9 @@ export const baseEnvironment = (source = process.env) =>
   Object.fromEntries(inherited.filter(key => source[key] !== undefined).map(key => [key, source[key]]));
 
 /** The rootless runtime environment of the service account's own user manager. */
-export const userEnvironment = ({ home, uid }) => ({
+export const userEnvironment = ({ username, shell, home, uid }) => ({
+  ...(username ? { USER: username, LOGNAME: username } : {}),
+  ...(shell ? { SHELL: shell } : {}),
   HOME: home,
   XDG_CONFIG_HOME: `${home}/.config`,
   XDG_DATA_HOME: `${home}/.local/share`,
