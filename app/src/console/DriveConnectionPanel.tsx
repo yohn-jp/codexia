@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useId, useState } from 'react';
-import { ApiError } from '../api-error';
+import { ApiError, requestErrorMessage } from '../api-error';
 import { requireFreshOwnerPasskey } from '../settings/owner-reauthentication';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -9,8 +9,6 @@ import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './console.css';
 import { CONNECTION_STATE_LABELS, type DriveAuthorization, type DriveConnection, driveConnectionApi } from './drive-connection-client';
 import { GoogleOAuthGuide } from './GoogleOAuthGuide';
-
-const failureText = (error: unknown) => (error instanceof Error ? error.message : '処理に失敗しました。');
 
 const ENDED_AUTHORIZATION = {
   denied: 'Googleで許可されませんでした。',
@@ -69,7 +67,7 @@ function DriveConnectionSection({
       } catch (failure) {
         if (controller.signal.aborted) return;
         setFlow(undefined);
-        setError(failureText(failure));
+        setError(requestErrorMessage(failure));
       }
     };
     schedule(flow.intervalSeconds);
@@ -85,7 +83,7 @@ function DriveConnectionSection({
     try {
       await action();
     } catch (failure) {
-      setError(failureText(failure));
+      setError(requestErrorMessage(failure));
     }
     setBusy(false);
   };
@@ -224,7 +222,7 @@ export function DriveConnectionPanel() {
       setConnection(result);
       setError('');
     } catch (failure) {
-      if (!signal?.aborted) setError(failureText(failure));
+      if (!signal?.aborted) setError(requestErrorMessage(failure));
     }
   }, []);
   useEffect(() => {
