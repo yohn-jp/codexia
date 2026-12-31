@@ -369,6 +369,11 @@
     },
     {
       "kind": "nativeIosView",
+      "id": "LegacyReview",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
+      "kind": "nativeIosView",
       "id": "LibraryView",
       "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
     },

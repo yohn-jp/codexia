@@ -13,65 +13,180 @@ private func stateLabel(_ status: ChangeSet.statusPayload) -> String {
     }
 }
 
-/// Proposed changes of one work. Approval and application stay two separate author actions.
+/// The current and historical review records share the server's ordered cursor.
 struct ReviewScreen: View {
-    let account: AccountSession
+    @ObservedObject var account: AccountSession
     let projectID: String
     let allowsActions: Bool
 
+    @State private var items: [Components.Schemas.DesktopReviewFeedItem] = []
+    @State private var nextCursor: String?
+    @State private var loaded = false
+    @State private var loading = false
+    @State private var failure: String?
+    @State private var readGeneration = 0
+
+    private var canRead: Bool { account.allows("read", projectID: projectID) }
+
     var body: some View {
-        RemoteContent {
-            try await account.read { client in
-                try await client.persistence_review_feed_get(.init(
-                    path: .init(projectId: projectID), query: .init(limit: 100)
-                )).ok.body.json.items
-            }
-        } content: { items in
-            List {
-                let changeSets = items.compactMap { $0.value2?.changeSet }
-                ForEach(changeSets, id: \.id) { changeSet in
-                    NavigationLink {
-                        ChangeSetScreen(account: account, projectID: projectID,
-                                        changeSetID: changeSet.id, allowsActions: allowsActions)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(changeSet.operations.first.map { OperationSummary($0).title } ?? "変更なし")
-                            Text("\(stateLabel(changeSet.status))・\(changeSet.operations.count)件")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .accessibilityIdentifier("review.\(changeSet.id)")
-                }
-                let proposals = items.compactMap(\.value1)
-                if !proposals.isEmpty {
-                    Section {
-                        ForEach(proposals, id: \.id) { proposal in
-                            LabeledContent(proposal.createdAt.formatted(date: .abbreviated, time: .shortened),
-                                           value: proposalLabel(proposal.state))
-                        }
-                    } header: {
-                        Text("操作ごとに承認する提案")
-                    } footer: {
-                        Text("内容の照合が必要な提案は、Webのレビュー画面で承認します。")
+        List {
+            if !canRead {
+                Text("作品の閲覧権限を確認できません。")
+            } else {
+                if let failure {
+                    Text(failure).foregroundStyle(.secondary)
+                    if nextCursor == nil {
+                        Button("再試行") { Task { await load(continuing: false) } }.disabled(loading)
                     }
                 }
-            }
-            .overlay {
-                if items.isEmpty {
-                    ContentUnavailableView("確認待ちの提案はありません", systemImage: "checkmark.bubble")
+                if loaded && items.isEmpty && nextCursor == nil && failure == nil {
+                    ContentUnavailableView("提案の記録はありません", systemImage: "checkmark.bubble")
                 }
+                // Keep native changes and old records in the exact server order.
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    if let changeSet = item.value2?.changeSet {
+                        NavigationLink {
+                            ChangeSetScreen(account: account, projectID: projectID,
+                                            changeSetID: changeSet.id, allowsActions: allowsActions)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(changeSet.operations.first.map { OperationSummary($0).title } ?? "変更なし")
+                                Text("\(stateLabel(changeSet.status))・\(changeSet.operations.count)件")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityIdentifier("review.\(changeSet.id)")
+                    } else if let proposal = item.value1 {
+                        LegacyReview(proposal: proposal)
+                    }
+                }
+                if nextCursor != nil {
+                    Button("さらに読み込む") { Task { await load(continuing: true) } }.disabled(loading)
+                        .accessibilityIdentifier("review.loadMore")
+                }
+                if loading { ProgressView() }
             }
         }
         .accessibilityIdentifier("screen.review")
         .navigationTitle("提案レビュー")
+        .task(id: canRead) {
+            readGeneration += 1
+            items = []
+            nextCursor = nil
+            loaded = false
+            failure = nil
+            loading = false
+            if canRead { await load(continuing: false) }
+        }
+        .refreshable { await load(continuing: false) }
     }
 
-    private func proposalLabel(_ state: Components.Schemas.DesktopCoreReviewFeedItem.statePayload) -> String {
-        switch state {
-        case .proposed: "承認待ち"
-        case .partially_approved: "一部承認済み"
-        case .approved: "承認済み・適用待ち"
+    private func load(continuing: Bool) async {
+        guard canRead, !continuing || (!loading && nextCursor != nil) else { return }
+        readGeneration += 1
+        let generation = readGeneration
+        let cursor = continuing ? nextCursor : nil
+        loading = true
+        defer { if generation == readGeneration { loading = false } }
+        do {
+            let page = try await account.read { client in
+                try await client.persistence_review_feed_get(.init(
+                    path: .init(projectId: projectID), query: .init(limit: 100, cursor: cursor)
+                )).ok.body.json
+            }
+            guard !Task.isCancelled, generation == readGeneration, canRead else { return }
+            var seen = Set((continuing ? items : []).compactMap(reviewIdentity))
+            // The feed may change between pages. Distinguish record kinds even when old and new IDs coincide.
+            items = (continuing ? items : []) + page.items.filter { item in
+                guard let id = reviewIdentity(item) else { return true }
+                return seen.insert(id).inserted
+            }
+            nextCursor = page.nextCursor
+            loaded = true
+            failure = nil
+        } catch {
+            guard !Task.isCancelled, generation == readGeneration, canRead else { return }
+            failure = failureMessage(error)
+        }
+    }
+
+    private func reviewIdentity(_ item: Components.Schemas.DesktopReviewFeedItem) -> String? {
+        if let record = item.value1 { return "core-proposal:" + record.id }
+        if let record = item.value2 { return "native-change-set:" + record.id }
+        return nil
+    }
+}
+
+/// A retired proposal record is history, never a second writable proposal engine.
+private struct LegacyReview: View {
+    let proposal: Components.Schemas.DesktopCoreReviewFeedItem
+
+    private var status: Components.Schemas.CoreProposalStatusBody { proposal.status }
+
+    var body: some View {
+        DisclosureGroup {
+            Text("以前の方式の提案記録です。閲覧のみ可能です。")
+            LabeledContent("状態", value: proposalLabel)
+            LabeledContent("提案元", value: status.proposal.source.rawValue)
+            if let actor = status.createdBy {
+                LabeledContent("提案主体", value: actor.subject)
+                if let clientID = actor.clientId { LabeledContent("クライアント", value: clientID) }
+            }
+            if status.payloadComplete == false {
+                Text("元の提案内容は完全には保存されていません。").foregroundStyle(.secondary)
+            }
+            if proposal.state != .applied {
+                Text("保存されている未適用の変更を確認できます。必要な変更は通常の編集か、新しい識別子の提案で出し直して改めて承認してください。")
+                    .foregroundStyle(.secondary)
+                ForEach(Array(unappliedOperations.enumerated()), id: \.offset) { _, operation in
+                    Text(operation).textSelection(.enabled)
+                }
+            }
+            DisclosureGroup("保存済みの承認状態と適用receipt") {
+                LabeledContent("承認済み操作", value: status.approvedOperationIds.joined(separator: ", "))
+                LabeledContent("適用済み操作", value: status.appliedOperationIds.joined(separator: ", "))
+                if let data = try? JSONEncoder().encode(proposal.receipts),
+                   let object = try? JSONSerialization.jsonObject(with: data),
+                   let pretty = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) {
+                    Text(String(decoding: pretty, as: UTF8.self)).textSelection(.enabled)
+                }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("過去の提案記録")
+                Text("\(proposal.createdAt.formatted(date: .abbreviated, time: .shortened))・\(proposalLabel)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityIdentifier("review.legacy.\(proposal.id)")
+    }
+
+    private var proposalLabel: String {
+        switch proposal.state {
+        case .proposed: "未適用"
+        case .partially_approved: "一部承認・未適用"
+        case .approved: "承認済み・未適用"
         case .applied: "適用済み"
+        }
+    }
+
+    private var unappliedOperations: [String] {
+        let applied = Set(status.appliedOperationIds)
+        return status.proposal.operations.compactMap { operation in
+            guard let data = try? JSONEncoder().encode(operation),
+                  let value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                return "保存されている変更内容を読み取れません。"
+            }
+            if let id = value["id"] as? String, applied.contains(id) { return nil }
+            let message = value["message"] as? String ?? "変更内容"
+            let writes = (value["writes"] as? [[String: Any]] ?? []).map { write in
+                let path = write["path"] as? String ?? "対象不明"
+                let content = write["content"] is NSNull ? "（削除）"
+                    : write["encoding"] as? String == "base64" ? "（バイナリ内容）"
+                    : write["content"] as? String ?? "（内容不明）"
+                return "--- \(path)\n\(content)"
+            }
+            return ([message] + writes).joined(separator: "\n")
         }
     }
 }
@@ -145,7 +260,7 @@ private struct ChangeSetScreen: View {
         var confirmation: String { "\(rawValue)する" }
     }
 
-    let account: AccountSession
+    @ObservedObject var account: AccountSession
     let projectID: String
     let changeSetID: String
     let allowsActions: Bool
@@ -155,7 +270,22 @@ private struct ChangeSetScreen: View {
     @State private var working = false
     @State private var message: String?
 
+    private var canRead: Bool { account.allows("read", projectID: projectID) }
+    private var canApprove: Bool { allowsActions && account.allows("approve", projectID: projectID) }
+
     var body: some View {
+        Group {
+            if canRead {
+                detailContent
+            } else {
+                ContentUnavailableView("作品の閲覧権限を確認できません。", systemImage: "lock")
+            }
+        }
+        .navigationTitle("提案の内容")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var detailContent: some View {
         RemoteContent {
             try await load()
         } content: { detail in
@@ -190,7 +320,7 @@ private struct ChangeSetScreen: View {
                         }
                     }
                 }
-                if allowsActions { actions(detail.changeSet) }
+                if canApprove { actions(detail.changeSet) }
             }
             .confirmationDialog("この提案を\(pending?.rawValue ?? "")しますか？", isPresented: Binding(
                 get: { pending != nil }, set: { if !$0 { pending = nil } }
@@ -209,8 +339,6 @@ private struct ChangeSetScreen: View {
                     .accessibilityIdentifier("review.message")
             }
         }
-        .navigationTitle("提案の内容")
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder private func actions(_ changeSet: ChangeSet) -> some View {
@@ -258,7 +386,7 @@ private struct ChangeSetScreen: View {
     }
 
     private func perform(_ action: Action, version: Int32) async {
-        guard !working else { return }
+        guard canRead, canApprove, !working else { return }
         working = true
         defer { working = false }
         let body = Components.Schemas.ChangeSetActionRequest(expectedVersion: version)
