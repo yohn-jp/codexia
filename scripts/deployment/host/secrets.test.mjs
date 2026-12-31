@@ -12,10 +12,14 @@ const admin = 'a'.repeat(64);
 const app = 'b'.repeat(64);
 
 test('host commands with protected stdin complete the write before the child exits', async () => {
-  const result = await run(process.execPath, ['-e', 'process.stdout.write(require("node:fs").readFileSync(0, "utf8"))'], {
-    input: `${admin}\n`,
-  });
-  assert.equal(result.stdout, `${admin}`);
+  const result = await run(
+    process.execPath,
+    ['-e', 'process.stdout.write(JSON.stringify({cwd:process.cwd(), input:require("node:fs").readFileSync(0, "utf8")}))'],
+    {
+      input: `${admin}\n`,
+    },
+  );
+  assert.deepEqual(JSON.parse(result.stdout), { cwd: process.env.HOME, input: `${admin}\n` });
 });
 
 test('base Podman secret convergence creates only missing secrets from stdin and is idempotent', async () => {

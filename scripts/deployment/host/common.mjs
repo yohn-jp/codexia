@@ -16,9 +16,11 @@ export const step = name => process.stderr.write(`CODEXIA_STEP ${name}\n`);
 
 /** Fixed executable and argument array, no shell. `allow: null` returns every exit code to the caller. */
 export function run(file, args, { env = process.env, input, allow = [0], timeout = 0 } = {}) {
+  const cwd = env.HOME ?? undefined;
   if (input !== undefined) {
     const completed = spawnSync(file, args, {
       env,
+      cwd,
       input,
       encoding: 'utf8',
       timeout,
@@ -35,7 +37,7 @@ export function run(file, args, { env = process.env, input, allow = [0], timeout
     return Promise.reject(new HostFailure(`${basename(file)} ${args[0] ?? ''} failed (${result.signal ?? `exit ${result.code}`})`));
   }
   return new Promise((resolve, reject) => {
-    const child = spawn(file, args, { env, stdio: ['pipe', 'pipe', 'pipe'], timeout });
+    const child = spawn(file, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe'], timeout });
     const stdout = [];
     const stderr = [];
     child.stdout.on('data', part => stdout.push(part));
