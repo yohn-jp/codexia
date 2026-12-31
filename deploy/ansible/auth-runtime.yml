@@ -99,24 +99,8 @@
       - not owner_setup_promoted.stat.exists
     fail_msg: The owner is enrolled and first deployment has already been prepared.
 
-- name: Verify the declared rootless Codexia service identity
-  ansible.builtin.command:
-    argv: [getent, passwd, "{{ codexia_service_user }}"]
-  register: codexia_auth_service_identity
-  changed_when: false
-  failed_when: >-
-    codexia_auth_service_identity.rc != 0 or
-    codexia_auth_service_identity.stdout.split(':') | length != 7 or
-    codexia_auth_service_identity.stdout.split(':')[2] | int != codexia_service_uid or
-    codexia_auth_service_identity.stdout.split(':')[5] != codexia_service_home
-
-- name: Require rootless Podman for protected auth resources
-  ansible.builtin.command:
-    argv: [podman, info, --format, "{% raw %}{{.Host.Security.Rootless}}{% endraw %}"]
-  register: codexia_rootless_podman
-  changed_when: false
-  failed_when: codexia_rootless_podman.rc != 0 or codexia_rootless_podman.stdout != 'true'
-  # One host-identical observation per playbook run; later stages skip the ~1 s `podman info`.
+- name: Verify the rootless service runtime once in this play
+  ansible.builtin.include_tasks: verify-service-runtime.yml
   when: codexia_rootless_podman is not defined
 
 - name: Verify the current database image, storage, network and admin secret identity

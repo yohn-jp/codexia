@@ -18,7 +18,7 @@ STATEMENT: >>>
 
 **種別: 正本・規範的設計。** 通常互換更新R8はVMローカルを先行完成させる。運用者が認定済みmain成果物の候補を選択・承認し、共通Preflight・互換性検査・host lock・backup・公開gate・rollbackを実行する。将来のActions起動アダプターでも処理を再実装しない。
 
-R8のBackend/DB更新はConsole設定済みのVM内backup実行主体を用い、GitHubへ資格・復号鍵を渡さない。保存先が未設定と実観測できた場合に限り、その更新Planへの明示省略を承認できる。自動承認不可、host lock下で再観測し、設定済みの失敗・不明を省略へ置換しない。既存journal・配備記録に復元点なしを記録する。破壊的DB操作も保存先の未設定を実観測した場合は、具体的なDB差分とデータ喪失・復元不能のリスクを提示し、既存のDB変更承認に加えて明示省略を承認できる。API epoch更新には引き続き事前保全を要求する。
+R8のBackend/DB更新はConsole設定済みのVM内backup実行主体を用い、GitHubへ資格・復号鍵を渡さない。保存先が未設定と実観測できた場合に限り、その更新Planへの明示省略を承認できる。自動承認不可、host lock下で再観測し、設定済みの失敗・不明を省略へ置換しない。既存journal・配備記録に復元点なしを記録する。破壊的DB操作も保存先の未設定を実観測した場合は、具体的なDB差分とデータ喪失・復元不能のリスクを提示し、既存のDB変更承認に加えて明示省略を承認できる。API epoch更新の保全条件と明示省略は後述の同じ承認契約に従う。
 
 [LINK: DOC-VERIFICATION-CI-CD, CI/CD 規範]、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment]、[LINK: DOC-DEPLOYMENT-IAC, IaC]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] を補完し、独立した release authority を追加しない。
 <<<
@@ -62,6 +62,8 @@ STATEMENT: >>>
 | 再構築可能な cache/model データ | **条件付き** | 派生データとして再作成可能で、Core 執筆の妨げにならないこと |
 | Secret、サービス ID、Access policy の変更 | **画像更新と分離** | IaC / セキュリティの独立承認と実環境での適合確認 |
 
+DB Planだけが不明でも、稼働Backend・Frontend・Ownerと同一epoch互換性などFrontendの必要証拠が成立する場合はFrontendだけを収束させ、Backendは保留する。Frontend公開が失敗した場合、Backendの続行は旧公開状態が承認済みPlanと再一致することを確認できた場合に限る。Frontendの実artifact・epochが不明ならBackendを開始しない。公開gate・host lockを共有するFrontendとBackendの変更は並列適用しない。
+
 認定・排他・公開整合は[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル]、DB状態分類と承認は[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-convergence, PostgreSQL宣言的収束モデル]・[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, DB移行承認] が所有する。
 <<<
 
@@ -96,7 +98,7 @@ STATEMENT: >>>
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/update-2.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=update-2)
 
-移行後の writer quiesce は製品公開ゲートの listener/転送 service の閉鎖と API コンテナーの停止を確認する。基盤 Tunnel は管理接続のため稼働を維持する。明示承認された省略を除き、バックアップは host lock を保持した状態で PostgreSQL と history を対象に作成し、age 暗号化後の checksum と manifest を確認する。失敗したら候補を起動しない。オフ VM への転送は内側で 60 分を上限に強制終了され、外側の待機はその終了と失敗記録に要する時間を加えた 65 分とする。外側の待機が転送より先に尽きることはなく、省略の明示承認がない場合、承認済みplanの差分が実DBへ適用され、最新宣言との再planが空になるまで公開しない。
+移行前の writer quiesce は製品公開ゲートの listener/転送 service の閉鎖と API コンテナーの停止を確認する。基盤 Tunnel は管理接続のため稼働を維持する。明示承認された省略を除き、バックアップは host lock を保持した状態で [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ契約] のVM内実行主体によって作成・検証する。失敗したら候補を起動しない。オフVMへの転送は内側60分、外側65分を上限とし、外側の待機が転送の終了と失敗記録より先に尽きない。保全の省略可否とは独立して、承認済みplanの必要な差分を実DBへ適用し、最新宣言との再planが空になるまで公開しない。
 
 以前のQuadletを戻すだけではDB復元にならない。DB変更のrollback・収束認定・heldからの再開条件は[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, DB移行承認] が所有する。保留は閉gate・停止API・既存journal・旧release・事前backup（許容された省略記録を含む）を再観測し、通常runで残差の再planと承認（適用可能なbackup省略の再承認を含む）を行う。
 

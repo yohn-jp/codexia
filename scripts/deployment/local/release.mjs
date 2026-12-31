@@ -409,19 +409,28 @@ export async function fetchPublicRelease({ repository, tag, fetchImpl = globalTh
     fail('RELEASE_FILE_INVALID', 'Release の asset 集合がmanifestと一致しない');
   }
   const files = new Map([[BOOTSTRAP_RELEASE_MANIFEST, manifestBytes]]);
-  for (const name of expectedNames) {
-    if (name === BOOTSTRAP_RELEASE_MANIFEST) continue;
-    const asset = assetsByName.get(name);
-    const { response: assetResponse } = await fetchWithRedirects(
-      fetchImpl,
-      asset.url,
-      { headers: { Accept: 'application/octet-stream' }, signal },
-      allowedAssetHosts,
-      name,
-    );
-    const bytes = await readBoundedResponse(assetResponse, sizeLimit(name), name);
-    if (bytes.length !== asset.size) fail('RELEASE_FILE_INVALID', `${name} の取得サイズがGitHub asset情報と一致しない`);
-    files.set(name, bytes);
+  const controller = new AbortController();
+  const downloads = expectedNames
+    .filter(name => name !== BOOTSTRAP_RELEASE_MANIFEST)
+    .map(async name => {
+      const asset = assetsByName.get(name);
+      const { response: assetResponse } = await fetchWithRedirects(
+        fetchImpl,
+        asset.url,
+        { headers: { Accept: 'application/octet-stream' }, signal: AbortSignal.any([signal, controller.signal]) },
+        allowedAssetHosts,
+        name,
+      );
+      const bytes = await readBoundedResponse(assetResponse, sizeLimit(name), name);
+      if (bytes.length !== asset.size) fail('RELEASE_FILE_INVALID', `${name} の取得サイズがGitHub asset情報と一致しない`);
+      return [name, bytes];
+    });
+  try {
+    for (const [name, bytes] of await Promise.all(downloads)) files.set(name, bytes);
+  } catch (error) {
+    controller.abort();
+    await Promise.allSettled(downloads);
+    throw error;
   }
   return files;
 }

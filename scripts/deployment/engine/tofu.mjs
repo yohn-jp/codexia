@@ -352,7 +352,7 @@ const asSet = value => (value instanceof Set ? value : new Set(value ?? []));
 export async function changeInfrastructure(
   lock,
   config,
-  { variables = {}, allow = {}, replace = [], approvedTarget, observe, contract, confirm } = {},
+  { variables = {}, allow = {}, replace = [], approvedTarget, observe, contract, confirm, initializedDataDirectory } = {},
 ) {
   assert.ok(lock?.held?.(), 'An infrastructure change requires the host lock');
   assert.equal(typeof confirm, 'function', 'An approval of the reviewed Plan is required before apply');
@@ -375,15 +375,18 @@ export async function changeInfrastructure(
   const rules =
     contract ?? JSON.parse(fs.readFileSync(path.join(config.moduleDirectory ?? config.workingDirectory, 'import-contract.json'), 'utf8'));
   return withPrivateDirectory('codexia-tofu-', async directory => {
-    const { env } = openSession(config, path.join(directory, 'data'));
+    const { env } = openSession(config, initializedDataDirectory ?? path.join(directory, 'data'));
     const run = async (args, extra = []) => {
       const result = await execTofu({ lock, config, args: [...args, ...extra], env });
       assertNoErroredState(config.workingDirectory);
       return result;
     };
     const vars = variableArguments({ ...variables, ...identityVariables });
-    const init = await run(['init', '-input=false', '-lockfile=readonly']);
-    if (init.code !== 0) throw new Error(`OpenTofu initialisation failed: ${init.stderr.split('\n')[0]}`);
+    // Only a successful import in this same host-lock scope may supply an initialized directory.
+    if (!initializedDataDirectory) {
+      const init = await run(['init', '-input=false', '-lockfile=readonly']);
+      if (init.code !== 0) throw new Error(`OpenTofu initialisation failed: ${init.stderr.split('\n')[0]}`);
+    }
     const pulled = await run(['state', 'pull']);
     if (pulled.code !== 0) throw new Error('State is unreadable (missing database, key or credentials): no change was made');
     const state = pulled.stdout.trim() === '' ? null : JSON.parse(pulled.stdout);
@@ -461,7 +464,11 @@ export function failureDetail(stderr) {
  * existence and id were observed and whose import ID carries that exact id → `tofu import` → the State must now match
  * the observation. Nothing is planned or applied here: residual differences go through `changeInfrastructure`.
  */
-export async function importObservedResources(lock, config, { variables = {}, approvedTarget, observation, imports, confirm } = {}) {
+export async function importObservedResources(
+  lock,
+  config,
+  { variables = {}, approvedTarget, observation, imports, confirm, dataDirectory } = {},
+) {
   assert.ok(lock?.held?.(), 'A State import requires the host lock');
   assert.equal(typeof confirm, 'function', 'An approval of the import list is required before any import');
   assertObservationTarget({ approvedTarget, observation });
@@ -473,7 +480,7 @@ export async function importObservedResources(lock, config, { variables = {}, ap
     assert.ok(!(name in variables) || variables[name] === expected, `The ${name} variable differs from the approved target`);
   }
   return withPrivateDirectory('codexia-tofu-', async directory => {
-    const { env } = openSession(config, path.join(directory, 'data'));
+    const { env } = openSession(config, dataDirectory ?? path.join(directory, 'data'));
     const run = async args => {
       const result = await execTofu({ lock, config, args, env });
       assertNoErroredState(config.workingDirectory);

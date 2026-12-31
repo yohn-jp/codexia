@@ -316,7 +316,7 @@ MID: 5cb0dcfeb076fbd225d67b14b657f2ee
 STATEMENT: >>>
 確定した作品データはPostgreSQLに保存する。ファイルベースのhistory mount、ストア、形式読取、保守CLIを製品経路に置かない。旧v2 readerや予防的互換実装を設けない。
 
-DBのbackup producerは単一経路とし、age・S3・独立receipt・host lock・復元時の権限検証は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ契約] に従う。独立復旧の受入では隔離環境へ復元し、保持した保全物と独立鍵を使って、作品データと運用状態が回復することを検証する。具体的な構成と実行時点は配備・バックアップの正本と対象HEADのCI/PR証拠に従う。
+DBのbackup producerは単一経路とし、保全方式・独立保管・host lock・復元時の権限検証は [LINK: DOC-DEPLOYMENT-BACKUP, バックアップ契約] に従う。独立復旧の受入では隔離環境へ復元し、保持した保全物と独立鍵を使って、作品データと運用状態が回復することを検証する。具体的な構成と実行時点は配備・バックアップの正本と対象HEADのCI/PR証拠に従う。
 <<<
 
 [[/SECTION]]
