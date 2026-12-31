@@ -503,7 +503,8 @@ test('Backup setup dialog offers no new Google Drive destination and saves only 
       'username',
     ]);
     await dialog.getByRole('button', { name: '閉じる' }).click();
-    await expect(page.getByText('backup.example.test/codexia', { exact: true })).toBeVisible();
+    await page.locator('details > summary').click();
+    await expect(page.locator('details code').filter({ hasText: 'backup.example.test/codexia' })).toBeVisible();
     await page.getByRole('button', { name: '設定案の検証と有効化を続ける' }).click();
     await expect(dialog.getByRole('button', { name: '接続検証を要求' })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('sftp-verification.png') });
