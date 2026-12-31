@@ -1426,6 +1426,7 @@ export function PersistenceWorkspace({
             </>
           }
           workspaceScope={`postgres:${authorScope}`}
+          referenceScope={sessionBlocked ? undefined : projectId}
           panels={panels}
           commands={workspaceCommands}
           beforeLayoutChange={protectTransition}

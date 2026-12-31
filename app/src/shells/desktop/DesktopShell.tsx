@@ -12,6 +12,7 @@ export function DesktopShell({
   documentContext,
   status,
   workspaceScope,
+  referenceScope,
   panels,
   beforeLayoutChange,
   commands,
@@ -61,7 +62,14 @@ export function DesktopShell({
           </div>
         </div>
 
-        <Workspace scope={workspaceScope} mode="desktop" panels={panels} beforeLayoutChange={beforeLayoutChange} commands={commands} />
+        <Workspace
+          scope={workspaceScope}
+          referenceScope={referenceScope}
+          mode="desktop"
+          panels={panels}
+          beforeLayoutChange={beforeLayoutChange}
+          commands={commands}
+        />
         <section className={`${styles.status} st-desktop-status`} aria-label="保存と接続の状態">
           {status}
         </section>

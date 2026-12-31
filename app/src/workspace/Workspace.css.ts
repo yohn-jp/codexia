@@ -123,7 +123,7 @@ export const controls = style({
   borderBlockEnd: `1px solid ${themeVars.folioEdge}`,
   background: themeVars.canvas,
   // Keep the open list reachable above the maximized Workspace frames.
-  selectors: { [`&:has(.${panelMenu}[open])`]: { zIndex: '36' } },
+  selectors: { [`&:has(.${panelMenu}[open])`]: { zIndex: '37' } },
   '@container': { 'st-main (max-width: 760px)': { paddingInline: '0.75rem' } },
 });
 
@@ -647,4 +647,30 @@ export const contextMenu = style({
   borderRadius: '8px',
   padding: '6px',
   selectors: { '&:popover-open': { display: 'grid' } },
+});
+
+/** Temporary reference does not resize, move or overwrite the saved workspace. */
+export const referenceFrame = style({
+  position: 'absolute',
+  insetInlineEnd: '0.5rem',
+  insetBlock: '3.5rem 0.5rem',
+  zIndex: '36',
+  display: 'flex',
+  flexDirection: 'column',
+  inlineSize: 'min(28rem, calc(100% - 1rem))',
+  minBlockSize: '0',
+  border: `1px solid ${themeVars.line}`,
+  borderRadius: '8px',
+  background: themeVars.paper,
+  boxShadow: themeVars.shadowFloatActive,
+  overflow: 'hidden',
+});
+export const referenceHeader = style({
+  display: 'flex',
+  alignItems: 'center',
+  flexWrap: 'wrap',
+  gap: '0.35rem',
+  padding: '0.4rem 0.65rem',
+  borderBlockEnd: `1px solid ${themeVars.line}`,
+  background: themeVars.toolbarBg,
 });

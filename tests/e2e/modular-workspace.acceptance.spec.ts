@@ -934,17 +934,18 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   const modelAddress = modelApi.address();
   assert.ok(modelAddress && typeof modelAddress !== 'string');
   const entry = page.getByRole('button', { name: 'AIに依頼', exact: true });
-  const panel = page.locator('[data-workspace-panel="module:assistant.context"]');
+  const panel = page.locator('[data-reference-panel="module:assistant.context"]');
   const layout = page.getByRole('button', { name: workspaceLabels.layout, exact: true });
   await panelAction(page, '知識と根拠を表示');
   await layout.click();
   await page.getByRole('button', { name: '原稿を最大化', exact: true }).click();
   await expect(page.locator('[data-workspace-panel="editor"].is-maximized')).toBeVisible();
+  const beforeReference = (await workspaceStorage(page)).raw;
   await entry.click();
   await expect(panel).toBeFocused();
-  await expect(page.locator('.st-workspace-panel.is-maximized')).toHaveCount(0);
-  await layout.click();
-  await expect(page.getByRole('tab', { name: 'AIに依頼', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-workspace-panel="editor"].is-maximized')).toBeVisible();
+  expect((await workspaceStorage(page)).raw).toBe(beforeReference);
+  await expect(page.getByRole('tab', { name: 'AIに依頼', exact: true })).toHaveCount(0);
   await expect(panel.getByRole('heading', { name: 'このPCのモデルを使う', exact: true })).toBeHidden();
   await openConnectionSettings(panel);
   await expect(panel.getByRole('heading', { name: 'このPCのモデルを使う', exact: true })).toBeVisible();
@@ -967,8 +968,11 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   await expect.poll(() => frames).toEqual([JSON.stringify({ type: 'ready' })]);
   expect(sockets.map(url => new URL(url).pathname)).toEqual([`/api/projects/${project.id}/local-inference`]);
   expect(closed).toEqual([]);
-  await panelAction(page, 'AIに依頼を隠す');
+  await panel.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(panel).toHaveCount(0);
+  await expect(manuscriptEditor(page)).toBeFocused();
+  await expect(page.locator('[data-workspace-panel="editor"].is-maximized')).toBeVisible();
+  expect((await workspaceStorage(page)).raw).toBe(beforeReference);
   await expect.poll(() => closed).toEqual(sockets);
   await entry.click();
   await expect(panel).toBeFocused();
@@ -977,6 +981,10 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   await expect(allow).not.toBeChecked();
   expect(sockets).toHaveLength(1);
   expect(requests).toEqual(['/v1/models']);
+  await panel.getByRole('button', { name: '配置に固定', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('[data-workspace-panel="module:assistant.context"]')).toBeVisible();
+  expect((await workspaceStorage(page)).raw).not.toBe(beforeReference);
 });
 
 test('AI request previews saved context and hands off without sending or applying anything', async ({ page, authorizeAuthor }) => {
@@ -1010,7 +1018,7 @@ test('AI request previews saved context and hands off without sending or applyin
   assert.ok(address && typeof address !== 'string');
 
   await page.getByRole('button', { name: 'AIに依頼', exact: true }).click();
-  const panel = page.locator('[data-workspace-panel="module:assistant.context"]');
+  const panel = page.locator('[data-reference-panel="module:assistant.context"]');
   const instruction = panel.getByLabel('依頼内容', { exact: true });
   for (const name of ['続きを書く', '文章を推敲', '設定を確認', '展開を相談', '読者の反応', '自由に依頼'])
     await expect(panel.getByRole('button', { name, exact: true })).toBeVisible();
