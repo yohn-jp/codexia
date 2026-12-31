@@ -129,3 +129,13 @@ export function BackupRefresh({ refresh, disabled }: { refresh: () => void; disa
     </Button>
   );
 }
+
+export function backupRecoveryStateLabel(status: string | undefined) {
+  return status === 'DRILL_PASSED'
+    ? '最新の保全点で合格'
+    : status === 'stale'
+      ? '以前の保全点の記録。最新の保全点は未確認'
+      : status === 'partial'
+        ? '確認が一部未完了'
+        : '未確認';
+}
