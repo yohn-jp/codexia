@@ -1,10 +1,11 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
-import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
+import { CheckInput, Select, TextInput } from '../ui/Field';
 import { Modal, useShownModal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as stepStyles from '../ui/steps.css';
 import { BackupGuide } from './BackupGuide';
+import { HostKeyEntry, PublicKeyLine, SshKeyFields } from './BackupSftpFields';
 import { BackupVerification } from './BackupVerification';
 import { requireFreshBackupOwner, useBackupRead, useBackupWorkflow } from './backup-actions';
 import { type BackupConfiguration, backupConsoleClient } from './backup-client';
@@ -51,7 +52,7 @@ const headings = ['保存先を選んでください', '保存先に接続しま
 
 const summaries: Readonly<Record<SelectableProvider, readonly [string, string]>> = {
   's3-compatible': ['専用バケット、エンドポイント、アクセスキーを用意します。', '削除への耐性はバケット側の設定に依存します。'],
-  sftp: ['自分で管理する SSH サーバー、ホスト公開鍵、専用の秘密鍵を用意します。', 'サーバーの保守と容量は自分で管理します。'],
+  sftp: ['自分で管理する SSH サーバーを用意します。専用の SSH 鍵は Codexia で作成できます。', 'サーバーの保守と容量は自分で管理します。'],
 };
 
 type Section = HTMLDivElement | null;
@@ -131,6 +132,7 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
     return [
       ['保存先の種類', providerLabels[provider]],
       ['保存先', path],
+      ...(provider === 'sftp' && readText(data, 'hostKey') ? ([['ホスト鍵', '独立した信頼経路で照合してから固定']] as const) : []),
       ['認証', '入力済み・未保存'],
       ['遠隔保全', readText(data, 'offVmPolicy') === 'required' ? '必須' : '補助'],
       ['定期実行', scheduleLabel({ schedule, maintenanceWindow: window })],
@@ -174,7 +176,7 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
     void mutation.submit({ kind: 'draft' }, async () => {
       // Nothing leaves the form before the Passkey succeeds, so a cancelled prompt keeps the input.
       await requireFreshBackupOwner();
-      const body = readDraft(data);
+      const body = readDraft(data, config.ownerManagedDestinations === true);
       clearSecretInputs(target);
       if (!body) throw new TypeError('Backup draft is incomplete');
       setRevision((await backupConsoleClient.saveDraft(body, revision)).revision);
@@ -329,12 +331,6 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
                       defaultValue={current?.provider === 'sftp' ? current.host : ''}
                     />
                   </label>
-                  {config.ownerManagedDestinations === true && (
-                    <label className={styles.field}>
-                      SSH サーバーのホスト公開鍵
-                      <TextArea name="hostKey" required maxLength={16384} rows={3} spellCheck={false} />
-                    </label>
-                  )}
                   <label className={styles.field}>
                     ポート
                     <TextInput
@@ -357,25 +353,24 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
                       defaultValue={current?.provider === 'sftp' ? current.username : ''}
                     />
                   </label>
-                  <p className={styles.hint}>
-                    秘密鍵は送信時に消去し、保存後は読み戻せません。VM 全損からの独立復元にも必要なため、VM 外へ保管してください。
-                  </p>
-                  <label className={styles.field}>
-                    SSH 秘密鍵
-                    <TextArea
-                      name="sftpPrivateKey"
-                      required
-                      maxLength={16_384}
-                      rows={6}
-                      autoComplete="new-password"
-                      spellCheck={false}
-                      autoCapitalize="none"
+                  {config.ownerManagedDestinations === true ? (
+                    <HostKeyEntry
+                      currentFingerprint={current?.provider === 'sftp' ? current.hostKeyFingerprint : undefined}
+                      onReauthenticate={onReauthenticate}
                     />
-                  </label>
-                  <label className={styles.field}>
-                    SSH 秘密鍵のパスフレーズ（任意）
-                    <TextInput name="sftpKeyPassphrase" type="password" autoComplete="new-password" maxLength={1024} />
-                  </label>
+                  ) : (
+                    <p className={styles.hint}>この接続先は運用担当者が事前承認したホスト鍵へ固定されます。</p>
+                  )}
+                  <SshKeyFields generation={config.ownerManagedDestinations === true} />
+                  {current?.provider === 'sftp' && current.publicKey ? (
+                    <>
+                      <p className={styles.hint}>
+                        鍵を更新するときは現在の Restic 復旧パスワードを入力します。新しい設定を有効化した後、次の現在の公開鍵をサーバーの{' '}
+                        <code>authorized_keys</code> から削除してください。有効化の前には削除しないでください。
+                      </p>
+                      <PublicKeyLine publicKey={current.publicKey} fingerprint={current.publicKeyFingerprint} />
+                    </>
+                  ) : null}
                 </>
               ) : (
                 <>
@@ -600,6 +595,11 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
 
 function ResticPassword() {
   const input = useRef<HTMLInputElement>(null);
+  const stored = useRef<HTMLInputElement>(null);
+  /** The confirmation belongs to one value: any other value has not been stored yet. */
+  const forgetStored = () => {
+    if (stored.current) stored.current.checked = false;
+  };
   const [visible, setVisible] = useState(false);
   return (
     <>
@@ -608,6 +608,7 @@ function ResticPassword() {
         <TextInput
           ref={input}
           name="resticPassword"
+          onChange={forgetStored}
           type={visible ? 'text' : 'password'}
           autoComplete="new-password"
           minLength={32}
@@ -619,8 +620,8 @@ function ResticPassword() {
         />
       </label>
       <p className={styles.hint}>
-        バックアップを復号する唯一の鍵です。失うと復元できません。VM
-        の外のパスワード管理ツールなどに保管してください。保存後は読み戻せません。
+        バックアップを復号する唯一の鍵です。失うと復元できません。生成した値は保存前に VM
+        外のパスワード管理ツールなどへコピーしてください。保存後は読み戻せません。
       </p>
       <div className={styles.inline}>
         <Button
@@ -628,6 +629,7 @@ function ResticPassword() {
           type="button"
           onClick={() => {
             if (!input.current) return;
+            forgetStored();
             const random = new Uint8Array(32);
             window.crypto.getRandomValues(random);
             input.current.value = btoa(String.fromCharCode(...random))
@@ -643,6 +645,11 @@ function ResticPassword() {
           パスワードを表示
         </Button>
       </div>
+      <label className={styles.check}>
+        <CheckInput ref={stored} name="resticPasswordStoredExternally" type="checkbox" required />
+        復旧パスワードを VM 外の安全な場所へ保存しました
+      </label>
+      <p className={styles.hint}>この確認は利用者の申告を記録します。独立した復元試験の成功を示すものではありません。</p>
     </>
   );
 }

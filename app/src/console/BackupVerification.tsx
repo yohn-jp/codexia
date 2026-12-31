@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { Button } from '../ui/Button';
 import { CheckInput } from '../ui/Field';
+import { PublicKeyLine } from './BackupSftpFields';
 import {
   backupObservation,
   beginBackupAction,
@@ -148,6 +149,22 @@ export function BackupVerification({ onReauthenticate, onEdit, onDone }: Props) 
                 ...(operation?.reasonCode ? ([['有効化の理由コード', backupValue(operation.reasonCode)]] as const) : []),
               ]}
             />
+            {draft.provider === 'sftp' && draft.publicKey ? (
+              <>
+                <p className={styles.hint}>
+                  専用の公開鍵です。自分で登録する場合は、サーバーのそのユーザーに次の 1 行を追加してから接続検証を要求してください。
+                </p>
+                <PublicKeyLine publicKey={draft.publicKey} fingerprint={draft.publicKeyFingerprint} />
+                {data.config.active?.publicKey && data.config.active.publicKey !== draft.publicKey ? (
+                  <>
+                    <p className={styles.hint}>
+                      有効化が完了してから、次の旧い公開鍵をサーバーの <code>authorized_keys</code> から削除してください。
+                    </p>
+                    <code className={styles.copyValue}>{data.config.active.publicKey}</code>
+                  </>
+                ) : null}
+              </>
+            ) : null}
             {Boolean(driveStopped) && (
               <p role="status">Google Drive を保存先にする新規の有効化は停止しています。別の保存先を設定してください。</p>
             )}

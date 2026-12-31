@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { Pool, PoolClient } from 'pg';
 
@@ -39,6 +39,8 @@ interface BackupDestinationBase {
   retentionRequest?: { generations?: number; days?: number };
   schedule: 'disabled' | 'maintenance-window';
   maintenanceWindow?: BackupMaintenanceWindow;
+  /** User assertion only; never evidence that a restore succeeded. */
+  resticPasswordStoredExternally?: true;
 }
 
 export interface S3BackupDestination extends BackupDestinationBase {
@@ -56,6 +58,8 @@ export interface SftpBackupDestination extends BackupDestinationBase {
   port: number;
   username: string;
   hostKey: string;
+  /** Present when Codexia generated the dedicated key; the private half is only in the sealed credential. */
+  publicKey?: string;
   credentialMode: 'sealed-sftp-key';
 }
 
@@ -206,8 +210,12 @@ function viewRevision(row: BackupRevision | null, state: State) {
   if (!row) return null;
   if (row.destination.provider === 'sftp') {
     const { hostKey: _hostKey, ...destination } = row.destination;
+    const hostKeyFingerprint = storedSftpHostKeyFingerprint(row.destination.hostKey);
     return {
       ...destination,
+      ...(hostKeyFingerprint ? { hostKeyFingerprint } : {}),
+      ...(destination.publicKey ? { publicKeyFingerprint: publicKeyFingerprint(destination.publicKey) } : {}),
+      resticPasswordStoredExternally: row.destination.resticPasswordStoredExternally === true,
       endpoint: null,
       region: null,
       bucket: null,
@@ -219,6 +227,7 @@ function viewRevision(row: BackupRevision | null, state: State) {
   if (row.destination.provider === 'google-drive') {
     return {
       ...row.destination,
+      resticPasswordStoredExternally: row.destination.resticPasswordStoredExternally === true,
       endpoint: null,
       region: null,
       bucket: null,
@@ -230,6 +239,7 @@ function viewRevision(row: BackupRevision | null, state: State) {
   const { endpoint, bucket, ...destination } = row.destination;
   return {
     ...destination,
+    resticPasswordStoredExternally: row.destination.resticPasswordStoredExternally === true,
     endpoint: `${new URL(endpoint).protocol}//[redacted]`,
     bucket: `${bucket.slice(0, 2)}…`,
     revision: row.revision,
@@ -238,6 +248,42 @@ function viewRevision(row: BackupRevision | null, state: State) {
         ? state.executor_operator_origin === row.destination.endpoint
         : Boolean(row.key_id && state.executor_key_ids.includes(row.key_id)),
   };
+}
+
+/** OpenSSH SHA256 fingerprint of the pinned public key blob (the key is never returned). */
+export function sshHostKeyFingerprint(hostKey: string) {
+  const parts = hostKey.trim().split(/\s+/u);
+  const [algorithm, encoded] = parts;
+  const blob = Buffer.from(encoded ?? '', 'base64');
+  if (
+    parts.length !== 2 ||
+    !/^ssh-(?:ed25519|rsa|ecdsa-sha2-nistp256)$/u.test(algorithm ?? '') ||
+    !/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded ?? '') ||
+    blob.length < 5 ||
+    blob.toString('base64').replace(/=+$/u, '') !== (encoded ?? '').replace(/=+$/u, '')
+  ) {
+    throw new Error('Pinned SFTP host key is invalid');
+  }
+  const algorithmLength = blob.readUInt32BE(0);
+  if (
+    algorithmLength === 0 ||
+    algorithmLength > 64 ||
+    algorithmLength + 4 > blob.length ||
+    blob.subarray(4, 4 + algorithmLength).toString('ascii') !== algorithm
+  ) {
+    throw new Error('Pinned SFTP host key algorithm is invalid');
+  }
+  return `SHA256:${createHash('sha256').update(blob).digest('base64').replace(/=+$/u, '')}`;
+}
+
+const publicKeyFingerprint = (publicKey: string) => sshHostKeyFingerprint(publicKey.split(' ', 2).join(' '));
+
+function storedSftpHostKeyFingerprint(hostKey: string) {
+  try {
+    return sshHostKeyFingerprint(hostKey);
+  } catch {
+    return undefined;
+  }
 }
 
 export class BackupConsoleStore {

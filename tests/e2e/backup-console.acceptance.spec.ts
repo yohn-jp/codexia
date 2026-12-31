@@ -16,12 +16,15 @@ import {
   type BetterAuthFixture,
   startBetterAuthFixture,
 } from '../../packages/api/test/fixtures/better-auth-server.js';
+import { startSshServer } from '../../packages/api/test/fixtures/sshd.js';
 import { convergeBackupSchema, initializeFreshPostgresSchema } from '../../packages/persistence-postgres/src/schema.js';
 
 const desktop = resolve('app/dist/desktop');
 const revision = 7;
 const probeId = '00000000-0000-4000-8000-000000000001';
 const runId = '00000000-0000-4000-8000-000000000002';
+/** A well-formed wire-format public key; the dialog rejects a blob whose key type does not match. */
+const wireHostKey = `ssh-ed25519 ${Buffer.from(`\0\0\0\u000bssh-ed25519\0\0\0 ${'k'.repeat(32)}`, 'latin1').toString('base64')}`;
 const now = '2026-11-27T00:00:00.000Z';
 const activation = {
   kind: 'activate',
@@ -63,6 +66,7 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
         credentialMode: 'sealed-access-key',
         offVmPolicy: 'required',
         schedule: 'disabled',
+        resticPasswordStoredExternally: true,
       },
       active: null,
     };
@@ -274,6 +278,7 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     await page.getByLabel('シークレットアクセスキー').fill('fixture-input-key');
     await next.click();
     await page.getByLabel('Restic 復旧パスワード（必須）').fill('R'.repeat(43));
+    await page.getByRole('checkbox', { name: '復旧パスワードを VM 外の安全な場所へ保存しました' }).check();
     await next.click();
     const save = page.getByRole('button', { name: 'パスキーで再認証して設定案を保存' });
     await save.click();
@@ -290,6 +295,7 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     await page.getByLabel('シークレットアクセスキー').fill('fixture-new-key');
     await next.click();
     await page.getByLabel('Restic 復旧パスワード（必須）').fill('R'.repeat(43));
+    await page.getByRole('checkbox', { name: '復旧パスワードを VM 外の安全な場所へ保存しました' }).check();
     await next.click();
     await save.click();
     await expect(page.getByRole('alert')).toHaveText('所有者セッションまたは操作の権限を確認できませんでした。');
@@ -363,6 +369,7 @@ test('Backup setup dialog offers no new Google Drive destination and saves only 
             credentialConfigured: true,
             offVmPolicy: 'required',
             schedule: 'disabled',
+            resticPasswordStoredExternally: true,
             revision: 1,
           }
         : null,
@@ -413,15 +420,29 @@ test('Backup setup dialog offers no new Google Drive destination and saves only 
     await dialog.getByRole('radio', { name: 'SFTP サーバー' }).check();
     await next.click();
     await dialog.getByText('SFTP のホスト鍵と SSH 鍵を用意する手順').click();
-    await expect(dialog.getByText('ssh-keygen -t ed25519 -f codexia-backup')).toBeVisible();
+    await expect(dialog.getByText('ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub')).toBeVisible();
     expect(await fits()).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('sftp-guide.png') });
     await dialog.getByLabel('許可されたホスト名').fill('backup.example.test');
-    await dialog.getByLabel('SSH サーバーのホスト公開鍵').fill(`ssh-ed25519 ${'A'.repeat(44)}`);
+    await dialog.getByLabel('SSH サーバーのホスト公開鍵').fill(wireHostKey);
     await dialog.getByLabel('ユーザー名').fill('codexia');
+    await dialog.getByRole('radio', { name: '用意済みの専用秘密鍵を使う' }).check();
     await dialog.getByLabel('SSH 秘密鍵', { exact: true }).fill('fixture-private-key');
+    await dialog.getByRole('checkbox', { name: 'サーバー管理画面など独立した信頼経路でホスト鍵 fingerprint を照合しました' }).check();
     await next.click();
+    const stored = dialog.getByRole('checkbox', { name: '復旧パスワードを VM 外の安全な場所へ保存しました' });
+    const password = dialog.getByLabel('Restic 復旧パスワード（必須）');
+    // Every new value needs its own confirmation: typed, edited or generated again.
+    await password.fill('R'.repeat(43));
+    await stored.check();
+    await password.fill('S'.repeat(43));
+    await expect(stored).not.toBeChecked();
+    await stored.check();
     await dialog.getByRole('button', { name: '復旧パスワードを生成' }).click();
+    await expect(stored).not.toBeChecked();
+    await next.click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await stored.check();
     await next.click();
     await expect(dialog.getByText('backup.example.test/codexia', { exact: true })).toBeVisible();
     await dialog.getByRole('checkbox', { name: 'この保存先と認証情報の利用を承認する' }).check();
@@ -434,12 +455,14 @@ test('Backup setup dialog offers no new Google Drive destination and saves only 
       'credentialMode',
       'host',
       'hostKey',
+      'hostKeyConfirmed',
       'maintenanceWindow',
       'offVmPolicy',
       'port',
       'prefix',
       'provider',
       'resticPassword',
+      'resticPasswordStoredExternally',
       'schedule',
       'sftpPrivateKey',
       'username',
@@ -489,7 +512,11 @@ async function serveDesktop() {
 
 type BackupDatabase = ConstructorParameters<typeof BackupConsoleStore>[0];
 
+const loopbackSsh = async () => '127.0.0.1';
+
 const realBackupTest = test.extend<{
+  /** Lets the Owner choose the destination, with SSH names resolved to the isolated server. */
+  ownerManaged: boolean;
   backup: {
     origin: string;
     scope: string;
@@ -498,7 +525,8 @@ const realBackupTest = test.extend<{
     activateOwnerOidc: () => Promise<void>;
   };
 }>({
-  backup: async ({ context, page }, use) => {
+  ownerManaged: [false, { option: true }],
+  backup: async ({ context, page, ownerManaged }, use) => {
     const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
     if (!databaseUrl) throw new Error('The Backup Console browser test requires a disposable PostgreSQL database');
     assertDisposableAuthFixtureDatabaseUrl(databaseUrl);
@@ -516,7 +544,9 @@ const realBackupTest = test.extend<{
       bucket: 'codexia-fixture',
       prefix: 'install/backup',
     } as const;
-    const policy: BackupPolicy = { destinations: [{ ...destination, credentialModes: ['operator-role'] }], maintenanceWindows: [] };
+    const policy: BackupPolicy = ownerManaged
+      ? { ownerManagedDestinations: true, destinations: [], maintenanceWindows: [] }
+      : { destinations: [{ ...destination, credentialModes: ['operator-role'] }], maintenanceWindows: [] };
     const keys = generateKeyPairSync('rsa', {
       modulusLength: 2048,
       publicKeyEncoding: { type: 'spki', format: 'pem' },
@@ -542,7 +572,16 @@ const realBackupTest = test.extend<{
         databaseUrl,
         usePostgresPersistence: true,
         staticDirectory: resolve('app/dist'),
-        createApiServer: options => createApiServer({ ...options, backupConsole: { store, policy, publicKeyPem: keys.publicKey } }),
+        createApiServer: options =>
+          createApiServer({
+            ...options,
+            backupConsole: {
+              store,
+              policy,
+              publicKeyPem: keys.publicKey,
+              ...(ownerManaged ? { resolveSshAddress: loopbackSsh } : {}),
+            },
+          }),
         observeApiServer: server => {
           // Model the Workers Static Assets rewrite for direct and redirected Console navigation.
           server.prependListener('request', request => {
@@ -565,11 +604,19 @@ const realBackupTest = test.extend<{
             return { name: cookie.slice(0, equals), value: cookie.slice(equals + 1), url: origin };
           }),
       );
-      const draft = await page.request.put(`${origin + scope}/config/draft`, {
-        headers: { Origin: origin, 'If-Match': '"0"', 'X-Codexia-CSRF': '1' },
-        data: { ...destination, credentialMode: 'operator-role', offVmPolicy: 'secondary', resticPassword: 'R'.repeat(43) },
-      });
-      expect(draft.status(), await draft.text()).toBe(200);
+      if (!ownerManaged) {
+        const draft = await page.request.put(`${origin + scope}/config/draft`, {
+          headers: { Origin: origin, 'If-Match': '"0"', 'X-Codexia-CSRF': '1' },
+          data: {
+            ...destination,
+            credentialMode: 'operator-role',
+            offVmPolicy: 'secondary',
+            resticPassword: 'R'.repeat(43),
+            resticPasswordStoredExternally: true,
+          },
+        });
+        expect(draft.status(), await draft.text()).toBe(200);
+      }
 
       const activateOwnerOidc = fixture.activateOwnerOidc.bind(fixture);
       await use({ origin, scope, admin, executor, activateOwnerOidc });
@@ -740,3 +787,68 @@ realBackupTest(
     expect((await admin.query('SELECT id FROM codexia_backup.operations')).rows).toEqual([]);
   },
 );
+
+realBackupTest.describe('Owner-managed SFTP server', () => {
+  realBackupTest.use({ ownerManaged: true });
+
+  realBackupTest(
+    'Backup Console fetches the host key, registers a generated key on a real SSH server and saves the draft',
+    async ({ page, backup }, testInfo) => {
+      const { origin, admin } = backup;
+      const server = await startSshServer();
+      try {
+        await passkeyFixture(page);
+        // Only the Passkey ceremony is synthetic; the Owner session the API checks is the real, fresh one.
+        let signIns = 0;
+        await page.route(`${origin}/api/auth/**`, async route => {
+          const path = new URL(route.request().url()).pathname;
+          if (path === '/api/auth/get-session') await route.fulfill({ json: { session: { token: `fixture-${signIns}` }, user: {} } });
+          else if (path === '/api/auth/passkey/generate-authenticate-options')
+            await route.fulfill({ json: { challenge: 'AQID', rpId: '127.0.0.1', allowCredentials: [] } });
+          else if (path === '/api/auth/passkey/verify-authentication') {
+            signIns += 1;
+            await route.fulfill({ json: { session: { token: `fixture-${signIns}` }, user: {} } });
+          } else await route.fallback();
+        });
+        await page.setViewportSize({ width: 390, height: 780 });
+        await page.goto(`${origin}/console/backups/destination`);
+        const dialog = page.getByRole('dialog', { name: 'バックアップの設定' });
+        const next = dialog.getByRole('button', { name: '次へ' });
+        await dialog.getByRole('radio', { name: 'SFTP サーバー' }).check();
+        await next.click();
+        await dialog.getByLabel('許可されたホスト名').fill('sftp.example.test');
+        await dialog.getByLabel('ポート').fill(String(server.port));
+        await dialog.getByLabel('ユーザー名').fill(server.username);
+        await dialog.getByRole('button', { name: 'サーバーからホスト鍵を取得' }).click();
+        await expect(dialog.getByLabel('SSH サーバーのホスト公開鍵')).toHaveValue(server.hostKey);
+        const confirmed = dialog.getByRole('checkbox', {
+          name: 'サーバー管理画面など独立した信頼経路でホスト鍵 fingerprint を照合しました',
+        });
+        await expect(confirmed).not.toBeChecked();
+        await confirmed.check();
+        await dialog.getByRole('radio', { name: '既存の SSH 秘密鍵で専用鍵を自動登録する' }).check();
+        await dialog.getByLabel('既存の SSH 秘密鍵（鍵の登録にだけ使い、保存しません）').fill(server.existing.privateKey);
+        expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 2)).toBe(true);
+        await page.screenshot({ path: testInfo.outputPath('sftp-key-setup.png') });
+        await next.click();
+        await dialog.getByRole('button', { name: '復旧パスワードを生成' }).click();
+        await dialog.getByRole('checkbox', { name: '復旧パスワードを VM 外の安全な場所へ保存しました' }).check();
+        await next.click();
+        await dialog.getByRole('checkbox', { name: 'この保存先と認証情報の利用を承認する' }).check();
+        await dialog.getByRole('button', { name: 'パスキーで再認証して設定案を保存' }).click();
+        await expect(dialog.getByRole('button', { name: '公開鍵をコピー' })).toBeVisible();
+        await page.screenshot({ path: testInfo.outputPath('sftp-public-key.png') });
+
+        const { rows } = await admin.query('SELECT destination::text AS destination FROM codexia_backup.revisions');
+        const { destination } = rows[0] as { destination: string };
+        const { publicKey } = JSON.parse(destination) as { publicKey: string };
+        expect(await server.authorizedKeys()).toBe(`${server.existing.publicKey}\n${publicKey}\n`);
+        // Neither the initial credential nor the generated private key is stored in readable form.
+        const stored = await admin.query('SELECT envelope::text AS envelope FROM codexia_backup.credentials');
+        expect(`${destination}${JSON.stringify(stored.rows)}`).not.toContain('PRIVATE KEY');
+      } finally {
+        await server.stop();
+      }
+    },
+  );
+});
