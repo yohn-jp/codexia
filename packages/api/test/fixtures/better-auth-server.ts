@@ -607,7 +607,6 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
                 database: hostDatabase,
                 persistence: required(options.domain?.persistence ?? domainPersistence, 'domainPersistence'),
                 authSecret: 'codexia-fixture-auth-secret-at-least-32-bytes-long',
-                publicOrigin: apiOrigin,
               }),
             }
           : {}),

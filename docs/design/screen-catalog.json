@@ -313,6 +313,17 @@
       ]
     },
     {
+      "id": "CON-23",
+      "title": "/console/drive-sync",
+      "principal": "OWNER-SESSION＋fresh（接続・切断時）",
+      "purpose": "全作品共通のGoogleアカウント接続・再認可・切断と、OAuthクライアント準備の案内",
+      "adoption": "adopted",
+      "form": "page",
+      "platforms": [
+        "console"
+      ]
+    },
+    {
       "id": "CON-30",
       "title": "/console/backups",
       "principal": "OWNER-SESSION",
@@ -446,14 +457,14 @@
       "screen": "LIB-01",
       "label": "作品JSON・離脱用ZIPをインポート",
       "prerequisite": "OWNER-API、POST /api/v1/persistence/import、schema/hash検証。離脱用ZIPはブラウザーで照合して交換JSONに変換",
-      "success": "新project選択。既存projectは不変。離脱用ZIPは作品名・目次・現在稿のみと表示",
+      "success": "明示確認後に新projectを追加して結果と開く導線を表示。既存projectは不変。離脱用ZIPは作品名・目次・現在稿のみと表示",
       "recovery": "無効JSON・破損ZIP・上限超過は作品を作らず元画面。重複、partialは元画面"
     },
     {
       "id": "LIB-01.D",
       "screen": "LIB-01",
       "label": "作品JSONをエクスポート",
-      "prerequisite": "OWNER-API、GET …/archive、固定snapshot",
+      "prerequisite": "OWNER-API、GET …/archive、操作開始時の作品IDと固定snapshot",
       "success": "読取だけ、保存場所はブラウザー",
       "recovery": "データ不完全なら成功ファイルを装わない"
     },
@@ -766,6 +777,22 @@
       "prerequisite": "OWNER-SESSION＋fresh。対象は追加利用者だけ",
       "success": "対象と結果が一致する一覧を再取得",
       "recovery": "拒否・再認証の中止は入力を保持し、結果不明は確認なしで再送しない"
+    },
+    {
+      "id": "CON-23.A",
+      "screen": "CON-23",
+      "label": "Google接続・再認可",
+      "prerequisite": "OWNER-SESSION＋fresh。既存OAuthクライアントまたは案内で準備したクライアント",
+      "success": "Googleデバイス認可と接続状態の再取得",
+      "recovery": "失敗・中止は接続完了と表示せず再試行を案内"
+    },
+    {
+      "id": "CON-23.B",
+      "screen": "CON-23",
+      "label": "Google接続を切断",
+      "prerequisite": "OWNER-SESSION＋fresh。全作品への影響確認",
+      "success": "接続状態を再取得し、Drive上のファイルは保持",
+      "recovery": "結果不明や拒否は成功と表示しない"
     },
     {
       "id": "CON-00.B",

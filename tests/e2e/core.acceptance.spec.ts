@@ -225,7 +225,10 @@ test('document creation reveals and focuses Outline from the Review workspace', 
   await useLayoutControl(page, 'レビュー');
   await expect(outline).toHaveCount(0);
   await createDocument.click();
-  await expect(outline.getByLabel('文書名', { exact: true })).toBeFocused();
+  const creation = outline.getByRole('dialog', { name: '文書を追加' });
+  await expect(creation.getByLabel('文書名', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(creation).toHaveCount(0);
   await useLayoutControl(page, '執筆');
 });
 

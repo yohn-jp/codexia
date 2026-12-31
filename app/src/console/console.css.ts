@@ -212,3 +212,5 @@ export const setupForm = style({ display: 'grid', gap: '.6rem', marginBlockStart
 export const setupLabel = style({ marginBlockStart: '.35rem', fontWeight: '650' });
 export const setupHint = style({ color: themeVars.muted, lineHeight: '1.55' });
 export const setupSubmit = style({ justifySelf: 'start', marginBlockStart: '.6rem' });
+
+export const userCode = style({ fontSize: '1.5rem', letterSpacing: '0.1em', userSelect: 'all' });

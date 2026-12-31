@@ -23,10 +23,8 @@ export function useDriveSyncWorks(sessionBlocked: boolean): { owner: boolean; wo
 export function driveSummaryLabel({ paused, counts }: DriveWorkSummary): string {
   if (paused) return '停止中';
   const remaining = [
-    ['競合', counts.conflict],
-    ['承認待ち', counts.awaitingApproval],
-    ['要確認', counts.attention],
-    ['未送信', counts.pendingUpload],
+    ['失敗', counts.failed],
+    ['反映待ち', counts.pending],
   ] as const;
   const parts = remaining.filter(([, value]) => value > 0).map(([label, value]) => `${label}${value}`);
   return parts.length > 0 ? parts.join('・') : counts.synced === counts.total ? '同期済み' : '同期中';

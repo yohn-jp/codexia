@@ -27,7 +27,6 @@
     "@xstate/react": "6.1.0",
     "@zip.js/zip.js": "catalog:production",
     "better-auth": "catalog:production",
-    "node-diff3": "4.0.0",
     "react": "catalog:production",
     "react-dom": "catalog:production",
     "react-resizable-panels": "4.28.2",

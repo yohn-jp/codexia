@@ -1,13 +1,14 @@
-import { useEffect, useEffectEvent, useId, useState } from 'react';
-import { ApiError } from '../api-error';
+import { useCallback, useEffect, useEffectEvent, useId, useState } from 'react';
+import { ApiError, requestErrorMessage } from '../api-error';
+import { requireFreshOwnerPasskey } from '../settings/owner-reauthentication';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { formatDateTime } from '../ui/date-time';
 import { TextInput } from '../ui/Field';
-import { Modal, useShownModal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
-import * as styles from './drive-sync.css';
-import { type DriveAuthorization, type DriveConnection, driveSyncApi } from './drive-sync-client';
-import { CONNECTION_STATE_LABELS, failureText } from './drive-sync-labels';
+import * as styles from './console.css';
+import { CONNECTION_STATE_LABELS, type DriveAuthorization, type DriveConnection, driveConnectionApi } from './drive-connection-client';
+import { GoogleOAuthGuide } from './GoogleOAuthGuide';
 
 const ENDED_AUTHORIZATION = {
   denied: 'Googleで許可されませんでした。',
@@ -27,16 +28,14 @@ async function withFreshOwner<T>(action: () => Promise<T>, reauthenticate: () =>
 }
 
 /** The deployment's one Google account: device-flow authorization and disconnection. */
-export function DriveConnectionSection({
+function DriveConnectionSection({
   connection,
   disabled,
   onChanged,
-  reauthenticate,
 }: {
   connection: DriveConnection;
   disabled: boolean;
   onChanged: () => void;
-  reauthenticate: () => Promise<void>;
 }) {
   const id = useId();
   const [flow, setFlow] = useState<DriveAuthorization>();
@@ -56,7 +55,7 @@ export function DriveConnectionSection({
     };
     const poll = async () => {
       try {
-        const result = await driveSyncApi.pollAuthorization(flow.flowId, controller.signal);
+        const result = await driveConnectionApi.pollAuthorization(flow.flowId, controller.signal);
         if (controller.signal.aborted) return;
         if (result.state === 'pending') {
           schedule(result.retryAfterSeconds ?? flow.intervalSeconds);
@@ -68,7 +67,7 @@ export function DriveConnectionSection({
       } catch (failure) {
         if (controller.signal.aborted) return;
         setFlow(undefined);
-        setError(failureText(failure));
+        setError(requestErrorMessage(failure));
       }
     };
     schedule(flow.intervalSeconds);
@@ -84,7 +83,7 @@ export function DriveConnectionSection({
     try {
       await action();
     } catch (failure) {
-      setError(failureText(failure));
+      setError(requestErrorMessage(failure));
     }
     setBusy(false);
   };
@@ -92,23 +91,23 @@ export function DriveConnectionSection({
   const start = () =>
     run(async () => {
       const own = clientId.trim() && clientSecret.trim() ? { clientId: clientId.trim(), clientSecret: clientSecret.trim() } : {};
-      setFlow(await withFreshOwner(() => driveSyncApi.startAuthorization(own), reauthenticate));
+      setFlow(await withFreshOwner(() => driveConnectionApi.startAuthorization(own), requireFreshOwnerPasskey));
       setClientSecret('');
     });
 
   const cancel = (current: DriveAuthorization) =>
     run(async () => {
       setFlow(undefined);
-      await driveSyncApi.cancelAuthorization(current.flowId);
+      await driveConnectionApi.cancelAuthorization(current.flowId);
     });
 
   const clientFields = (
     <>
-      <label className={styles.field}>
+      <label className={styles.setupLabel}>
         OAuthクライアントID
         <TextInput value={clientId} onChange={event => setClientId(event.target.value)} maxCodePoints={512} autoComplete="off" />
       </label>
-      <label className={styles.field}>
+      <label className={styles.setupLabel}>
         OAuthクライアントシークレット
         <TextInput
           type="password"
@@ -123,32 +122,27 @@ export function DriveConnectionSection({
   const missingClient = !connection.clientConfigured && !(clientId.trim().length >= 8 && clientSecret.trim().length >= 8);
 
   return (
-    <section className={styles.section} aria-labelledby={`${id}-title`}>
+    <section className={styles.panel} aria-labelledby={`${id}-title`}>
       <h2 className={styles.heading} id={`${id}-title`}>
         Googleアカウントの接続
       </h2>
-      <p className={styles.hint}>
+      <p className={styles.setupHint}>この接続は全作品で共通です。公開する作品はマイライブラリで設定します。</p>
+      <p className={styles.setupHint}>
         状態: {CONNECTION_STATE_LABELS[connection.state]}
         {connection.lastSuccessAt ? `（最終成功 ${formatDateTime(connection.lastSuccessAt)}）` : ''}
       </p>
-      {connection.state === 'active' && (
-        <p className={styles.hint}>
-          {connection.notifications ? 'Driveの変更通知を受信します。' : 'Driveの変更は定期的な確認で取り込みます。'}
-          {connection.overwriteEnabled
-            ? ' 上書きの直前と直後に本文を確認しますが、その間のDrive側の編集は失われる可能性があります。'
-            : ' 実環境の受入確認が済むまで、既存のDriveファイルは上書きしません。'}
-        </p>
-      )}
       {connection.lastError ? <StatusMessage tone="error">{connection.lastError}</StatusMessage> : null}
-      {connection.retryAt ? <p className={styles.hint}>{formatDateTime(connection.retryAt)}まで、Googleへの要求を控えています。</p> : null}
+      {connection.retryAt ? (
+        <p className={styles.setupHint}>{formatDateTime(connection.retryAt)}まで、Googleへの要求を控えています。</p>
+      ) : null}
       {error ? (
         <StatusMessage tone="error" role="alert">
           {error}
         </StatusMessage>
       ) : null}
       {flow ? (
-        <div className={styles.form}>
-          <p className={styles.hint} role="status">
+        <div className={styles.setupForm}>
+          <p className={styles.setupHint} role="status">
             <a href={flow.verificationUrl} target="_blank" rel="noreferrer">
               {flow.verificationUrl}
             </a>{' '}
@@ -161,7 +155,7 @@ export function DriveConnectionSection({
         </div>
       ) : (
         <form
-          className={styles.form}
+          className={styles.setupForm}
           onSubmit={event => {
             event.preventDefault();
             void start();
@@ -171,14 +165,21 @@ export function DriveConnectionSection({
             (connection.clientConfigured ? (
               <details>
                 <summary>自分のOAuthクライアントを使う</summary>
-                <div className={styles.form}>{clientFields}</div>
+                <GoogleOAuthGuide />
+                <div className={styles.setupForm}>{clientFields}</div>
               </details>
             ) : (
               <>
-                <p className={styles.hint}>「テレビと入力が制限されたデバイス」型のOAuthクライアントを入力してください。</p>
+                <GoogleOAuthGuide />
                 {clientFields}
               </>
             ))}
+          {connection.state === 'active' && (
+            <details>
+              <summary>OAuthクライアントの準備手順</summary>
+              <GoogleOAuthGuide />
+            </details>
+          )}
           <div className={styles.actions}>
             {connection.state !== 'active' && (
               <Button type="submit" tone="outline" size="control" disabled={disabled || busy || missingClient}>
@@ -196,12 +197,12 @@ export function DriveConnectionSection({
       {confirming ? (
         <ConfirmDialog
           title="Googleアカウントを切断しますか"
-          description="すべての作品の同期が止まります。Drive上のファイルと共有設定はGoogle側に残ります。未解決の外部変更はCodexiaに残ります。"
+          description="すべての作品の同期が止まります。Drive上のファイルと共有設定はGoogle側に残ります。"
           confirmLabel="切断する"
           onClose={() => setConfirming(false)}
           onConfirm={() =>
             void run(async () => {
-              await withFreshOwner(() => driveSyncApi.disconnect(), reauthenticate);
+              await withFreshOwner(() => driveConnectionApi.disconnect(), requireFreshOwnerPasskey);
               onChanged();
             })
           }
@@ -211,47 +212,38 @@ export function DriveConnectionSection({
   );
 }
 
-export function ConfirmDialog({
-  title,
-  description,
-  confirmLabel,
-  onConfirm,
-  onClose,
-}: {
-  title: string;
-  description: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-  onClose: () => void;
-}) {
-  const ref = useShownModal();
+export function DriveConnectionPanel() {
+  const [connection, setConnection] = useState<DriveConnection>();
+  const [error, setError] = useState('');
+  const reload = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const result = await driveConnectionApi.connection(signal);
+      if (signal?.aborted) return;
+      setConnection(result);
+      setError('');
+    } catch (failure) {
+      if (!signal?.aborted) setError(requestErrorMessage(failure));
+    }
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void reload(controller.signal);
+    return () => controller.abort();
+  }, [reload]);
   return (
-    <Modal
-      ref={ref}
-      size="confirm"
-      title={title}
-      description={description}
-      onClose={onClose}
-      footer={
-        <>
-          <Button type="button" tone="outline" size="control" onClick={() => ref.current?.close()}>
-            キャンセル
-          </Button>
-          <Button
-            type="button"
-            tone="dangerOutline"
-            size="control"
-            onClick={() => {
-              onConfirm();
-              ref.current?.close();
-            }}
-          >
-            {confirmLabel}
-          </Button>
-        </>
-      }
-    >
-      {null}
-    </Modal>
+    <div className={styles.pageBody}>
+      {Boolean(error) && (
+        <StatusMessage tone="error" role="alert">
+          {error}
+        </StatusMessage>
+      )}
+      {Boolean(error) && (
+        <Button type="button" tone="outline" size="control" onClick={() => void reload()}>
+          再読み込み
+        </Button>
+      )}
+      {!connection && !error && <p role="status">接続状態を確認しています。</p>}
+      {connection ? <DriveConnectionSection connection={connection} disabled={Boolean(error)} onChanged={() => void reload()} /> : null}
+    </div>
   );
 }

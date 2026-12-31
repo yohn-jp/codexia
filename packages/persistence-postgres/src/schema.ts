@@ -35,8 +35,8 @@ const run = promisify(execFile);
 export class NonAdditiveSchemaChangeError extends Error {
   readonly code = 'schema_change_not_additive';
 }
-// Only creation of ordinary relational objects, and the non-destructive addition of a column to a declared table, is
-// ever approvable. A drop, a rewrite of an existing object or any other alter needs a new design decision.
+// Initialization only ever creates: ordinary relational objects and non-destructive columns. Approved maintenance of an
+// installed database may also apply the removals that the declarations call for; other alters stay refused.
 const approvableTypes: ReadonlySet<string> = new Set(['table', 'table.index', 'table.constraint', 'table.trigger', 'function']);
 const backupRoles = `DO $$
 BEGIN
@@ -407,17 +407,30 @@ function isAdditiveColumn(step: Step): boolean {
   );
 }
 
-/** A conservative allow-list: creation of known relational object types and additive columns. Never a drop or other alter. */
-function requireApprovableSteps(steps: readonly Step[], extraTypes: readonly string[] = []): void {
+const removableTypes: ReadonlySet<string> = new Set(['table', 'table.column', 'table.constraint', 'table.index']);
+
+/** A removal named by the plan: it reaches the database only through the digest the Owner approved, after a backup. */
+function isRemoval(step: Step): boolean {
+  if (step.operation === 'drop') return removableTypes.has(step.type);
+  return (
+    step.type === 'table.column' &&
+    step.operation === 'alter' &&
+    /^ALTER TABLE \S+ ALTER COLUMN \S+ DROP NOT NULL;?$/u.test(step.sql.trim())
+  );
+}
+
+/** A conservative allow-list: creation of known relational object types and additive columns, plus removals if asked. */
+function requireApprovableSteps(steps: readonly Step[], removals = false, extraTypes: readonly string[] = []): void {
   const unsafe = steps.find(
     step =>
       !step.wait &&
+      !(removals && isRemoval(step)) &&
       !isAdditiveColumn(step) &&
       (step.operation !== 'create' || !(approvableTypes.has(step.type) || extraTypes.includes(step.type))),
   );
   if (unsafe)
     throw new NonAdditiveSchemaChangeError(
-      `pgschema plan contains an operation outside the additive policy: ${(`${unsafe.operation} ${unsafe.type}`).trim()}`,
+      `pgschema plan contains an operation outside the approvable policy: ${(`${unsafe.operation} ${unsafe.type}`).trim()}`,
     );
 }
 
@@ -655,8 +668,8 @@ async function executeParts(client: PoolClient, parts: readonly MigrationPart[])
 }
 
 /** Offline writers are stopped. Convert only the planner's explicit concurrent index creation to its transactional form. */
-function ddlParts(plans: readonly SchemaStepPlan[], role?: string): MigrationPart[] {
-  requireApprovableSteps(stepsOf(plans));
+function ddlParts(plans: readonly SchemaStepPlan[], role: string | undefined, removals: boolean): MigrationPart[] {
+  requireApprovableSteps(stepsOf(plans), removals);
   return plans.flatMap(plan =>
     plan.steps
       .filter(step => !step.wait)
@@ -706,9 +719,9 @@ async function planMigration(
   const observations: unknown[] = [];
   const changed: string[] = [];
   const operations: PlannedMigration['operations'][number][] = [];
-  const record = (plans: readonly SchemaStepPlan[], role?: string) => {
+  const record = (plans: readonly SchemaStepPlan[], role?: string, removals = true) => {
     // The native planner describes the live catalog's direct difference from current declarations.
-    structural.push(...ddlParts(plans, role));
+    structural.push(...ddlParts(plans, role, removals));
     changed.push(...plans.filter(plan => plan.steps.length).map(plan => plan.schema));
     operations.push(
       ...stepsOf(plans)
@@ -774,7 +787,7 @@ async function planMigration(
       await writeFile(path.join(temporary, 'codexia_auth.sql'), authSql);
       const planAuth = async (target: string) => {
         const plan = await planSchema({ client, database: target, scratch: desired, directory: temporary }, 'codexia_auth', temporary);
-        record([plan], options.authRole);
+        record([plan], options.authRole, false);
         return plan.source;
       };
       const authParts = semanticParts.filter(part => part.schema === 'codexia_auth');
@@ -821,7 +834,10 @@ async function planMigration(
   const createsRelationOrColumn = operations.some(
     operation => operation.operation === 'create' && ['table', 'table.column'].includes(operation.type),
   );
-  const destructive = pending.some(step => step.destructive === true) || createsRelationOrColumn;
+  const destructive =
+    pending.some(step => step.destructive === true) ||
+    createsRelationOrColumn ||
+    operations.some(operation => operation.operation !== 'create');
   const catalog = await dataCatalog(client, options.materializeAuth ? 'full' : 'app');
   return {
     from,
@@ -1002,7 +1018,7 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
         throw new Error('Existing backup state lost objects of codexia_backup; stopped without change');
       }
       // The operational journal's grants converge with its tables; the application schemas' ACLs are separate.
-      requireApprovableSteps(plan.steps, ['privilege', 'column_privilege']);
+      requireApprovableSteps(plan.steps, false, ['privilege', 'column_privilege']);
       if (plan.steps.length > 0) {
         await pgschemaCommand(planner, 'apply', 'codexia_backup', plan.file);
         // An applied plan must be re-observed. A zero-step plan already proved physical convergence

@@ -10,6 +10,7 @@ import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import {
   appendManuscript,
   confirmRevisionRestore,
+  confirmWorkImport,
   createOAuthWritingFixture,
   manuscriptEditor as editor,
   expectDeviceDraft,
@@ -19,9 +20,11 @@ import {
   openManuscriptScene,
   openProtectionDetails,
   openRevisionHistory,
+  openWorkExport,
+  openWorkImport,
   readPersistenceDrafts,
   replaceManuscript,
-  workTransfer,
+  seedWritingProject,
   writingFixturePath,
 } from './postgres-fixture';
 import { preparedAuthorTest } from './prepared-author-session';
@@ -1069,12 +1072,13 @@ test('[TEST-DATA-006-004] desktop author can download a portable work and import
   tag: '@author-desktop',
 }, async ({ page, authorizeAuthor }) => {
   const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page);
+  const decoy = await seedWritingProject(author.fetch, author.origin, `別作品 ${randomUUID()}`, '別作品の本文。');
   await openLibrary(page);
-  const transfer = workTransfer(page);
-  await transfer.locator('summary').click();
+  await expect(page.locator(`a[href="/desktop/projects/${decoy.project.id}"]`)).toBeVisible();
+  const transfer = await openWorkExport(page, project.id);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    transfer.getByRole('button', { name: '選択中の作品をJSONでエクスポート' }).click(),
+    transfer.getByRole('button', { name: '作品JSONをダウンロード' }).click(),
   ]);
   expect(download.suggestedFilename()).toMatch(/^codexia-.*\.json$/u);
   const location = await download.path();
@@ -1092,19 +1096,22 @@ test('[TEST-DATA-006-004] desktop author can download a portable work and import
   const zipPath = await openExport.path();
   if (!zipPath) throw new Error('the ZIP download has no local path');
   expect((await readFile(zipPath)).subarray(0, 4).toString('hex')).toBe('504b0304');
-  await expect(transfer.getByText('ZIP の受信完了', { exact: true })).toBeVisible();
+  await expect(transfer.getByRole('status')).toBeVisible();
+  await transfer.getByRole('button', { name: '閉じる', exact: true }).click();
+  const importDialog = await openWorkImport(page);
 
   const importResponse = page.waitForResponse(
     response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/persistence/import',
   );
-  await transfer.locator('input[type="file"]').setInputFiles({
+  await importDialog.locator('input[type="file"]').setInputFiles({
     name: 'portable-work.json',
     mimeType: 'application/json',
     buffer: Buffer.from(json),
   });
-  await expect(page.getByText('新しい作品としてJSONを取り込みました。', { exact: false })).toBeVisible();
+  await confirmWorkImport(page);
   const currentProject = ((await (await importResponse).json()) as { project: { id: string } }).project.id;
   expect(currentProject).not.toBe(project.id);
+  await expect(importDialog.locator(`a[href="/desktop/projects/${currentProject}"]`)).toBeVisible();
   const imported = await author.fetch(`/api/v1/persistence/projects/${currentProject}/documents`);
   expect(imported.ok()).toBe(true);
   const body = (await imported.json()) as { documents: Array<{ id: string; title: string }> };
@@ -1120,8 +1127,7 @@ preparedAuthorTest(
   async ({ page, authorizeAuthor }) => {
     const { project } = await createOAuthWritingFixture(authorizeAuthor, page);
     await openLibrary(page);
-    const transfer = workTransfer(page);
-    await transfer.locator('summary').click();
+    const transfer = await openWorkExport(page, project.id);
     const path = `/api/v1/persistence/projects/${project.id}/open-export`;
     let releaseRequest!: () => void;
     const heldRequest = new Promise<void>(resolve => {
@@ -1143,13 +1149,14 @@ preparedAuthorTest(
       await transfer.getByRole('button', { name: '離脱用 ZIP をダウンロード' }).click();
       const request = await started;
       const cancelled = page.waitForEvent('requestfailed', candidate => candidate === request);
+      await transfer.getByRole('button', { name: '閉じる', exact: true }).click();
       await page.getByRole('link', { name: 'ヘルプ', exact: true }).click();
       await expect(transfer).toHaveCount(0);
       await cancelled;
       releaseRequest();
       await page.getByRole('link', { name: 'マイライブラリ', exact: true }).click();
-      await transfer.locator('summary').click();
-      await expect(transfer.getByRole('button', { name: '離脱用 ZIP をダウンロード' })).toBeEnabled();
+      const reopened = await openWorkExport(page, project.id);
+      await expect(reopened.getByRole('button', { name: '離脱用 ZIP をダウンロード' })).toBeEnabled();
       expect(downloads).toBe(0);
     } finally {
       releaseRequest();

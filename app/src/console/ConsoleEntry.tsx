@@ -16,16 +16,18 @@ import { ConsoleSetup } from './ConsoleSetup';
 import * as styles from './console.css';
 import { CONSOLE_RETURN_FALLBACK, consumeConsoleReturnLocation, resolveConsoleReturnLocation } from './console-return';
 import { checkOwnerSession, type OwnerSessionState } from './console-session';
+import { DriveConnectionPanel } from './DriveConnectionPanel';
 import { consoleLabels } from './labels';
 
 const SECTIONS = [
   { path: '/console/security', title: 'セキュリティ' },
   { path: '/console/members', title: '利用者' },
   { path: '/console/identity', title: '連携ID' },
+  { path: '/console/drive-sync', title: '原稿の外部公開' },
   { path: '/console/backups', title: 'バックアップ' },
 ] as const;
 
-type ConsoleRoute = 'home' | 'setup' | 'security' | 'members' | 'identity' | 'backups' | 'not-found';
+type ConsoleRoute = 'home' | 'setup' | 'security' | 'members' | 'identity' | 'drive-sync' | 'backups' | 'not-found';
 type ConsoleAccess = OwnerSessionState | 'checking';
 
 // The console path set is defined once by the edge static redirects the app is served through.
@@ -332,6 +334,8 @@ export function ConsoleEntry() {
                 <OwnerIdentityPanel headingLevel={2} />
                 <McpClientPanel />
               </div>
+            ) : route === 'drive-sync' ? (
+              <DriveConnectionPanel />
             ) : (
               <BackupConsole href={consoleHref} onReauthenticate={() => void inspect()} />
             )}

@@ -1,9 +1,9 @@
 import { type ComponentProps, useCallback, useEffect, useState } from 'react';
 import { LIBRARY_PATH, parseDesktopView } from '../application/navigation';
+import { requestConsoleNavigation } from '../console/console-navigation';
 import { DriveSyncPage } from '../drive-sync/DriveSyncPage';
 import { driveSummaryLabel, useDriveSyncWorks } from '../drive-sync/useDriveSyncWorks';
 import { HelpView } from '../help/HelpView';
-import { requireFreshOwnerPasskey } from '../settings/owner-reauthentication';
 import { DesktopPage } from '../shells/desktop/DesktopPage';
 import { DesktopLink } from '../ui/DesktopLink';
 import * as page from '../ui/desktop-page.css';
@@ -71,7 +71,7 @@ export function DesktopRouter({
           focusDocumentId={view.documentId}
           sessionBlocked={sessionBlocked}
           navigate={navigate}
-          reauthenticate={requireFreshOwnerPasskey}
+          onManageConnection={requestConsoleNavigation}
         />
       )}
       {view.view === 'help' && <HelpView article={view.article} navigate={navigate} returnPath={returnPath} />}

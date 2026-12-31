@@ -56,3 +56,15 @@ export const cardTitle = style({
 
 /** A link drawn as a button. */
 export const action = style({ display: 'inline-flex', alignItems: 'center', textDecoration: 'none' });
+
+export const sectionHeading = style({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  flexWrap: 'wrap',
+  gap: '8px',
+});
+export const cardActions = style({ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: '4px' });
+export const cardMenu = style({ maxWidth: '100%' });
+export const menuItems = style({ display: 'grid', gap: '4px', paddingBlock: '4px' });
+export const menuLink = style({ color: themeVars.accentStrong, padding: '4px', overflowWrap: 'anywhere' });

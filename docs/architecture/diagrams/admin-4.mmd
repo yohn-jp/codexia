@@ -17,6 +17,8 @@ flowchart TD
     HOME --> MEMBERS["/console/members<br/>招待/作品権限/停止"]
     MEMBERS --> HOME
     HOME --> IDENT["/console/identity<br/>IdP/OAuth設定"]
+    HOME --> DRIVE["/console/drive-sync<br/>Googleアカウント接続"]
+    DRIVE --> HOME
     HOME --> BACKUP["/console/backups<br/>保管先/検証/履歴"]
     SEC --> HOME
     IDENT --> HOME

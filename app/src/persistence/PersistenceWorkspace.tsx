@@ -958,7 +958,6 @@ export function PersistenceWorkspace({
           outlineTreeItems={outlineTreeItems}
           outlineFocusId={outlineFocusId}
           resume={resume}
-          active={active}
           canCreateDocument={canCreateDocument}
           creation={creation}
           handle={outlineHandle}

@@ -1,4 +1,3 @@
--- Held while writing on behalf of one connection: a replacement or disconnect waits, and later writes of it fail.
--- A manuscript commit ($2) additionally needs the connection to be usable.
+-- Held only while a write is initiated: a disconnect or reconnect that already happened refuses it.
 SELECT 1 FROM codexia_drive_sync.connection
-WHERE id = 'owner' AND connected_at::text = $1 AND (NOT $2 OR status = 'active') FOR SHARE
+WHERE id = 'owner' AND connected_at::text = $1 AND status = 'active' FOR SHARE
