@@ -8,7 +8,8 @@
     "publicPublishingContribution": "modules/publishing/src/http.ts",
     "betterAuthExternalBoundary": "packages/api/src/better-auth.ts",
     "ownerSetupRegistrations": "packages/api/src/owner-setup.ts",
-    "backupConsoleRegistrations": "packages/api/src/backup-console-routes.ts"
+    "backupConsoleRegistrations": "packages/api/src/backup-console-routes.ts",
+    "driveSyncRegistrations": "packages/api/src/drive-sync/routes.ts"
   },
   "current": [
     "DELETE /api/projects/{projectId}/modules/mcp/streamable",
@@ -150,7 +151,24 @@
     "PUT /api/console/backups/config/draft",
     "PUT /api/projects/{projectId}/recent-activity",
     "PUT /api/v1/persistence/projects/{projectId}/assertions/{assertionId}",
-    "PUT /api/v1/persistence/projects/{projectId}/nodes/{nodeId}"
+    "PUT /api/v1/persistence/projects/{projectId}/nodes/{nodeId}",
+    "DELETE /api/drive-sync/connection",
+    "DELETE /api/drive-sync/connection/device/{flowId}",
+    "DELETE /api/projects/{projectId}/drive-sync",
+    "GET /api/drive-sync/connection",
+    "GET /api/drive-sync/works",
+    "GET /api/projects/{projectId}/drive-sync",
+    "GET /api/projects/{projectId}/drive-sync/candidates/{candidateId}",
+    "PATCH /api/projects/{projectId}/drive-sync",
+    "POST /api/drive-sync/connection/device",
+    "POST /api/drive-sync/connection/device/{flowId}/poll",
+    "POST /api/drive-sync/google/notifications",
+    "POST /api/projects/{projectId}/drive-sync",
+    "POST /api/projects/{projectId}/drive-sync/candidates/{candidateId}/apply",
+    "POST /api/projects/{projectId}/drive-sync/candidates/{candidateId}/reject",
+    "POST /api/projects/{projectId}/drive-sync/run",
+    "POST /api/projects/{projectId}/drive-sync/files/{documentId}/resolve",
+    "POST /api/projects/{projectId}/drive-sync/incoming/{fileId}/resolve"
   ],
   "target": [],
   "betterAuthAdapters": [

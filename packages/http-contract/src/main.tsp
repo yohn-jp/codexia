@@ -5,6 +5,7 @@ import "./routes-core.tsp";
 import "./routes-persistence.tsp";
 import "./routes-auth.tsp";
 import "./routes-backup-console.tsp";
+import "./routes-drive-sync.tsp";
 
 using TypeSpec.Http;
 using TypeSpec.OpenAPI;
@@ -30,7 +31,8 @@ using TypeSpec.OpenAPI;
   #{ name: "public-reader", description: "公開済み作品を閲覧する操作。" },
   #{ name: "persistence", description: "作品の文書・履歴・知識に関する永続化操作。" },
   #{ name: "auth-adapter", description: "Codexiaが所有する認証、同意、作者設定の連携操作。" },
-  #{ name: "backup-console", description: "バックアップと復元の状態確認・運用操作。" }
+  #{ name: "backup-console", description: "バックアップと復元の状態確認・運用操作。" },
+  #{ name: "drive-sync", description: "Google DriveのMarkdownとの同期、承認、競合解決。" }
 ])
 @server("https://api.codexia.example", "Codexia API")
 @extension("x-codexia-contract-status", "complete")

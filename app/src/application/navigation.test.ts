@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applicationPath, parseApplicationLocation, parseDesktopView, readUiModePreference, rememberUiMode } from './navigation.js';
+import {
+  applicationPath,
+  driveSyncPath,
+  parseApplicationLocation,
+  parseDesktopView,
+  readUiModePreference,
+  rememberUiMode,
+} from './navigation.js';
 
 test('Desktop application paths retain exact resource identity and reject the retired route', () => {
   const resource = { projectId: 'owner/work one', volumeId: 'volume-1', chapterId: 'chapter-2', sceneId: 'scene/3' };
@@ -40,4 +47,14 @@ test('desktop views separate the library, a work, the guide and unknown addresse
     assert.deepEqual(parseDesktopView(path), { view: 'unknown' }, path);
   }
   assert.deepEqual(parseDesktopView('/desktop/help/unknown?project=p'), { view: 'help', article: 'unknown' });
+});
+
+test('the Drive sync screen is addressed per work and keeps the originating document', () => {
+  assert.deepEqual(parseDesktopView(driveSyncPath('work one', 'doc/1')), {
+    view: 'drive-sync',
+    projectId: 'work one',
+    documentId: 'doc/1',
+  });
+  assert.deepEqual(parseDesktopView(driveSyncPath('work')), { view: 'drive-sync', projectId: 'work', documentId: null });
+  assert.deepEqual(parseDesktopView('/desktop/projects/work/drive-sync/extra'), { view: 'unknown' });
 });

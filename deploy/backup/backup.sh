@@ -161,7 +161,7 @@ readonly AUTHORIZATION_CODE_PREDICATE="CASE WHEN value IS JSON OBJECT THEN (valu
 # With retained_only=1 the rows a restore revokes are left out; every other row stays covered.
 db_fingerprint(){
   local row_filter="''"
-  local schema_filter="n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state'" password
+  local schema_filter="n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state','codexia_drive_sync'" password
   local -a query
   [[ "${manifest_format:-}" == codexia-backup/v3 ]] || schema_filter+=",'codexia_backup'"
   schema_filter+=')'
@@ -184,6 +184,7 @@ db_fingerprint(){
   if [[ "${retained_only:-}" == 1 ]]; then
     # A member without a row is an active one without `create_projects`; only that grant is retained.
     row_filter="CASE WHEN (n.nspname, c.relname) = ('public', 'member') THEN 'WHERE t.create_projects'
+      WHEN (n.nspname, c.relname) = ('codexia_drive_sync', 'connection') THEN 'WHERE false'
       WHEN n.nspname <> 'codexia_auth' THEN ''
       WHEN c.relname IN ('session','oauthAccessToken','oauthRefreshToken','oauthConsent','mcp_client_grant',
         'member_invitation','member_mcp_grant') THEN 'WHERE false'
@@ -726,6 +727,10 @@ DELETE FROM codexia_auth.verification
   WHERE identifier = 'codexia:first-owner-passkey:v1'
      OR identifier LIKE 'codexia:owner-passkey-recovery:v1:%';
 DELETE FROM codexia_auth.session;
+-- A restored database is older than Drive may be: nothing is sent until the owner reconnects, and the first pass
+-- after that compares every file before sending.
+SELECT 'DELETE FROM codexia_drive_sync.connection' WHERE to_regclass('codexia_drive_sync.connection') IS NOT NULL
+\gexec
 SELECT to_regclass('codexia_auth.member') IS NOT NULL AS has_members
 \gset
 \if :has_members

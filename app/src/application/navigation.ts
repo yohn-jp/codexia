@@ -97,13 +97,24 @@ export function applicationPath(mode: UiMode, resource: ApplicationResource | nu
 export const LIBRARY_PATH = '/desktop/';
 
 /** Which Desktop screen an address shows. An address no screen owns is `unknown`, never the library. */
-export type DesktopView = { view: 'library' } | { view: 'work' } | { view: 'help'; article: string | null } | { view: 'unknown' };
+export type DesktopView =
+  | { view: 'library' }
+  | { view: 'work' }
+  | { view: 'help'; article: string | null }
+  | { view: 'drive-sync'; projectId: string; documentId: string | null }
+  | { view: 'unknown' };
 
 /** Entry addresses served since before the library existed. They name no work, so they show the library. */
 const LIBRARY_SEGMENTS = new Set(['library', 'writing', 'reading', 'inspection', 'review', 'tools', 'settings']);
 
 export function helpPath(article?: string): string {
   return article ? `/desktop/help/${article}` : '/desktop/help/';
+}
+
+/** The sync management screen of a work; `documentId` marks the document the author came from. */
+export function driveSyncPath(projectId: string, documentId?: string): string {
+  const path = `/desktop/projects/${encodeURIComponent(projectId)}/drive-sync`;
+  return documentId ? `${path}?document=${encodeURIComponent(documentId)}` : path;
 }
 
 export function parseDesktopView(href: string): DesktopView {
@@ -114,6 +125,10 @@ export function parseDesktopView(href: string): DesktopView {
   const [, screen, second, scenes, scene, ...rest] = segments;
   if (screen === 'help') return segments.length <= 3 ? { view: 'help', article: second ?? null } : { view: 'unknown' };
   if (screen === 'projects') {
+    if (scenes === 'drive-sync' && segments.length === 4 && location.resource?.projectId) {
+      const documentId = new URL(href, 'http://codexia.invalid').searchParams.get('document');
+      return { view: 'drive-sync', projectId: location.resource.projectId, documentId };
+    }
     const canonical = segments.length === 3 || (scenes === 'scenes' && scene !== undefined && rest.length === 0);
     return canonical && location.resource?.projectId ? { view: 'work' } : { view: 'unknown' };
   }
