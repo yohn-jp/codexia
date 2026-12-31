@@ -14,6 +14,8 @@ const serviceUser = 'codexia';
 const serviceUid = contract.serviceUid;
 const serviceGid = contract.serviceGid;
 const serviceHome = `/home/${serviceUser}`;
+const lifecycleFixtureUid = 22001;
+const lifecycleFixtureGid = 22001;
 const packageMinimums = Object.freeze({ podman: '5.7', nodejs: '22' });
 const hostPackages = Object.freeze([
   'podman', 'nodejs', 'uidmap', 'netavark', 'aardvark-dns', 'passt', 'slirp4netns', 'fuse-overlayfs',
@@ -72,7 +74,9 @@ async function getent(database, key) {
   return result.code === 0 ? result.stdout : null;
 }
 
-async function validateIdentity() {
+async function validateIdentity({ uid = serviceUid, gid = serviceGid, home: expectedHome = serviceHome } = {}) {
+  check(Number.isSafeInteger(uid) && uid >= 1000 && uid < 65534 && Number.isSafeInteger(gid) && gid >= 1000 && gid < 65534 && expectedHome === serviceHome,
+    'Service identity differs from the fixed host contract');
   step('Validate Ubuntu platform, identity and rootless mappings');
   const osRelease = await fs.readFile('/etc/os-release', 'utf8');
   const values = Object.fromEntries(osRelease.split('\n').map(line => /^([A-Z_]+)="?([^"\n]*)"?$/u.exec(line)).filter(Boolean).map(match => [match[1], match[2]]));
@@ -81,11 +85,11 @@ async function validateIdentity() {
   check((await fs.stat('/sys/fs/cgroup/cgroup.controllers').catch(() => null))?.isFile(), 'cgroup v2 is required');
 
   const [byName, byUid, groupByName, groupByGid, subuid, subgid] = await Promise.all([
-    getent('passwd', serviceUser), getent('passwd', serviceUid), getent('group', serviceUser), getent('group', serviceGid),
+    getent('passwd', serviceUser), getent('passwd', uid), getent('group', serviceUser), getent('group', gid),
     fs.readFile('/etc/subuid', 'utf8'), fs.readFile('/etc/subgid', 'utf8'),
   ]);
   check(groupByName !== null && groupByName === groupByGid, 'Service primary group name/GID is occupied or mismatched');
-  const { service, group } = validateServiceIdentityRecords({ byName, byUid, groupByGid });
+  const { service, group } = validateServiceIdentityRecords({ byName, byUid, groupByGid, uid, gid, home: expectedHome });
   const home = await fs.lstat(service.home).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));
   check(home?.isDirectory() && !home.isSymbolicLink() && home.uid === service.uid && home.gid === group.gid && (home.mode & 0o777) === 0o700,
     'Service home is missing, linked, not private or not owned by the declared identity');
@@ -248,13 +252,23 @@ async function authorizedKey(service, input) {
   }
 }
 
-export async function configureHost({ deployPublicKey } = {}) {
-  const { service } = await validateIdentity();
+async function convergeHost(identity, deployPublicKey) {
+  const { service } = await validateIdentity(identity);
   await guardBeforeLinger(service);
   await convergePackages();
   await authorizedKey(service, deployPublicKey);
   await convergeLinger(service);
   return { host: 'ready', service: { uid: service.uid, gid: service.gid, home: service.home } };
+}
+
+export async function configureHost({ deployPublicKey } = {}) {
+  return convergeHost({ uid: serviceUid, gid: serviceGid, home: serviceHome }, deployPublicKey);
+}
+
+/** The app lifecycle fixture uses isolated IDs because GitHub's runner owns product UID 1001. */
+export async function configureHostForLifecycleFixture({ deployPublicKey } = {}) {
+  check(process.env.CODEXIA_DISPOSABLE_HOST === 'push-app-lifecycle', 'Lifecycle host setup requires its disposable-runner marker');
+  return convergeHost({ uid: lifecycleFixtureUid, gid: lifecycleFixtureGid, home: serviceHome }, deployPublicKey);
 }
 
 async function protectedPath(file, kind) {

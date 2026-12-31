@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { connectorPin, validateServiceIdentityRecords, validateSubordinateRanges, withServiceStartsBlocked } from './configure.mjs';
+import { configureHostForLifecycleFixture, connectorPin, validateServiceIdentityRecords, validateSubordinateRanges, withServiceStartsBlocked } from './configure.mjs';
 
 const passwd = (name = 'codexia', uid = 1001, gid = 1001, home = '/home/codexia') => `${name}:x:${uid}:${gid}:service:${home}:/bin/bash`;
 const group = (name = 'codexia', gid = 1001) => `${name}:x:${gid}:`;
@@ -33,6 +33,17 @@ test('rootless subordinate ranges require nonoverlapping 65536-ID mappings away 
     'codexia:100000:0\n',
     'codexia:not-a-number:65536\n',
   ]) assert.throws(() => validateSubordinateRanges(value, 'codexia', 1001, 1001));
+});
+
+test('the alternate lifecycle fixture identity requires its disposable-runner marker', async () => {
+  const previous = process.env.CODEXIA_DISPOSABLE_HOST;
+  process.env.CODEXIA_DISPOSABLE_HOST = 'push-host';
+  try {
+    await assert.rejects(configureHostForLifecycleFixture({}), /disposable-runner marker/u);
+  } finally {
+    if (previous === undefined) delete process.env.CODEXIA_DISPOSABLE_HOST;
+    else process.env.CODEXIA_DISPOSABLE_HOST = previous;
+  }
 });
 
 test('connector admission uses the fixed official release digest and canonical systemd unit', async () => {

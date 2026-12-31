@@ -170,7 +170,10 @@ async function bootstrap(ctx) {
   ]);
   await sudo(ctx, ['/usr/bin/passwd', '--lock', user]);
   await sudo(ctx, ['/usr/bin/install', '-d', '-o', user, '-g', user, '-m', '0700', home]);
-  const nativeHost = await sudo(ctx, [process.execPath, join(ctx.repoRoot, 'scripts/deployment/host/main.mjs'), 'configure-host'], {
+  const nativeHost = await sudo(ctx, [
+    '/usr/bin/env', 'CODEXIA_DISPOSABLE_HOST=push-app-lifecycle', process.execPath,
+    join(ctx.repoRoot, 'scripts/deployment/lifecycle/fixture-native-host.mjs'),
+  ], {
     input: JSON.stringify({ deployPublicKey: s.deployPublicKey }),
     allowFailure: true,
   });
