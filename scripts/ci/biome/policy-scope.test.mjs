@@ -165,7 +165,9 @@ test('the committed policy rejects assignments in return statements and accepts 
   assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
 });
 
-test('all tracked Desktop production sources have an explicit import boundary and cannot be hidden from Biome', { skip: !available }, () => {
+test('all tracked Desktop production sources have an explicit import boundary and cannot be hidden from Biome', {
+  skip: !available,
+}, () => {
   const config = JSON.parse(readFileSync('biome.json', 'utf8'));
   const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean);
   const configs = tracked.filter(file => /(?:^|\/)biome\.jsonc?$/u.test(file));
@@ -181,7 +183,10 @@ test('all tracked Desktop production sources have an explicit import boundary an
   assert.ok(sources.length > 0, 'Desktop source inventory must not be empty');
   const includes = (file, patterns) => {
     const positive = patterns.some(pattern => !pattern.startsWith('!') && path.matchesGlob(file, pattern));
-    const parents = file.split('/').slice(0, -1).map((_, index, parts) => parts.slice(0, index + 1).join('/'));
+    const parents = file
+      .split('/')
+      .slice(0, -1)
+      .map((_, index, parts) => parts.slice(0, index + 1).join('/'));
     return (
       positive &&
       !patterns.some(pattern => pattern.startsWith('!') && [file, ...parents].some(input => path.matchesGlob(input, pattern.slice(1))))
@@ -207,5 +212,9 @@ test('all tracked Desktop production sources have an explicit import boundary an
     input: `${sources.join('\0')}\0`,
     encoding: 'utf8',
   });
-  assert.equal(ignored.status, 1, `Tracked Desktop source is ignored or Git could not check the policy: ${ignored.stdout} ${ignored.stderr}`);
+  assert.equal(
+    ignored.status,
+    1,
+    `Tracked Desktop source is ignored or Git could not check the policy: ${ignored.stdout} ${ignored.stderr}`,
+  );
 });

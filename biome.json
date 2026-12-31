@@ -237,12 +237,7 @@
               "options": {
                 "patterns": [
                   {
-                    "group": [
-                      "pg",
-                      "pg/**",
-                      "@codexia/persistence-postgres",
-                      "@codexia/persistence-postgres/**"
-                    ],
+                    "group": ["pg", "pg/**", "@codexia/persistence-postgres", "@codexia/persistence-postgres/**"],
                     "message": "Browser entry points and adapters must not import physical PostgreSQL implementations."
                   }
                 ]
@@ -582,10 +577,7 @@
       }
     },
     {
-      "includes": [
-        "app/src/console/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
-        "!app/src/console/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
-      ],
+      "includes": ["app/src/console/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}", "!app/src/console/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
       "linter": {
         "rules": {
           "style": {
@@ -642,10 +634,7 @@
       }
     },
     {
-      "includes": [
-        "app/src/settings/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
-        "!app/src/settings/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
-      ],
+      "includes": ["app/src/settings/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}", "!app/src/settings/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
       "linter": {
         "rules": {
           "style": {
@@ -807,10 +796,7 @@
       }
     },
     {
-      "includes": [
-        "app/src/editor/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
-        "!app/src/editor/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
-      ],
+      "includes": ["app/src/editor/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}", "!app/src/editor/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
       "linter": {
         "rules": {
           "style": {
@@ -931,10 +917,7 @@
       }
     },
     {
-      "includes": [
-        "app/src/shells/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
-        "!app/src/shells/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
-      ],
+      "includes": ["app/src/shells/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}", "!app/src/shells/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
       "linter": {
         "rules": {
           "style": {
@@ -1052,9 +1035,7 @@
       }
     },
     {
-      "includes": [
-        "app/src/ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
-      ],
+      "includes": ["app/src/ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
       "linter": {
         "rules": {
           "style": {
@@ -1099,10 +1080,7 @@
       }
     },
     {
-      "includes": [
-        "app/src/ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
-        "!app/src/ui/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
-      ],
+      "includes": ["app/src/ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}", "!app/src/ui/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
       "linter": {
         "rules": {
           "style": {
@@ -1138,10 +1116,7 @@
       }
     },
     {
-      "includes": [
-        "app/src/storage/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
-        "!app/src/storage/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
-      ],
+      "includes": ["app/src/storage/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}", "!app/src/storage/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
       "linter": {
         "rules": {
           "style": {
@@ -1223,10 +1198,7 @@
       }
     },
     {
-      "includes": [
-        "app/src/resume/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
-        "!app/src/resume/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
-      ],
+      "includes": ["app/src/resume/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}", "!app/src/resume/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
       "linter": {
         "rules": {
           "style": {
@@ -1283,10 +1255,7 @@
       }
     },
     {
-      "includes": [
-        "app/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
-        "!app/src/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
-      ],
+      "includes": ["app/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}", "!app/src/**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
       "linter": {
         "rules": {
           "suspicious": {
