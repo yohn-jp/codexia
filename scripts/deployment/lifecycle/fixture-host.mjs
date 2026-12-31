@@ -174,7 +174,10 @@ async function bootstrap(ctx) {
     input: JSON.stringify({ deployPublicKey: s.deployPublicKey }),
     allowFailure: true,
   });
-  must(nativeHost, 'native host setup');
+  if (nativeHost.code !== 0 || nativeHost.signal || nativeHost.error) {
+    const detail = nativeHost.stderr.trim().split(/\r?\n/u).slice(-12).join('\n');
+    fail(`native host setup failed: ${detail || nativeHost.signal || nativeHost.error?.code || nativeHost.code}`);
+  }
   s.runtimeReady = true;
   const vars = join(tmp, 'bootstrap.yml');
   await put(
