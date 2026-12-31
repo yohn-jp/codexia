@@ -158,7 +158,7 @@ export function VocabularyPanel({
                   onClick={() =>
                     onOpen(example.filePath, {
                       keepReference: true,
-                      range: example.manuscriptRange,
+                      range: example.manuscriptRange ?? null,
                       documentId: NATIVE_DOCUMENT_PATH.exec(example.filePath)?.[1],
                     })
                   }
@@ -215,7 +215,7 @@ export function VocabularyPanel({
                               quote: source.quote,
                             },
                           }
-                        : {}),
+                        : { range: null }),
                     });
                   }}
                 >

@@ -208,7 +208,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
               return;
             }
             try {
-              await context.navigateDocument(path, { range, keepReference: true, documentId, snapshot: result.snapshot });
+              await context.navigateDocument(path, { range: range ?? null, keepReference: true, documentId, snapshot: result.snapshot });
             } catch (error) {
               if (!context.signal.aborted && current === generation)
                 status.textContent = error instanceof Error ? error.message : String(error);

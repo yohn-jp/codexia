@@ -1114,7 +1114,8 @@ export interface DocumentReferenceOptions {
   /** Canonical document ID from the source snapshot, not a filename guess. */
   documentId?: string;
   snapshot?: SnapshotId;
-  range?: ManuscriptReferenceRange;
+  /** Null means a positional source could not establish a range; omission requests the whole document. */
+  range?: ManuscriptReferenceRange | null;
   /** Keep the originating temporary reference available while showing the manuscript. */
   keepReference?: boolean;
 }

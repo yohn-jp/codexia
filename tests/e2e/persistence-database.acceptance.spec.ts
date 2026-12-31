@@ -2668,11 +2668,11 @@ test('an assertion supported from another document can be confirmed and its open
   await expect(statements).toContainText(`支持 · ${second.title}`);
   await expect(statements).toContainText(`文脈 · ${scene.title}`);
 
-  await statements.getByText('項目と値を編集', { exact: true }).click();
   const preview = statements.getByRole('region', { name: '見直し候補' });
   const other = preview.locator('details').filter({ hasText: second.title });
   const first = preview.locator('details').filter({ hasText: scene.title });
   const fillDraft = async (value: string) => {
+    await statements.getByRole('button', { name: '項目と値を編集', exact: true }).click();
     await statements.getByRole('textbox', { name: '設定項目' }).fill('色');
     await statements.getByRole('textbox', { name: '設定値' }).fill(value);
     await statements.getByRole('button', { name: '変更の影響を確認' }).click();
@@ -2768,7 +2768,6 @@ test('an assertion supported from another document can be confirmed and its open
   await openResearchInspector(page);
   await page.getByLabel('本文の根拠の知識先').selectOption(nodeId);
   await showSubjectTab(page, '作中事実');
-  await statements.getByText('項目と値を編集', { exact: true }).click();
   await statements.getByRole('button', { name: '保存済みの設定を見直す' }).click();
   await other.locator('summary').first().click();
   await expect(other.getByLabel('見直しの判断')).toHaveValue('revise');
@@ -2783,7 +2782,6 @@ test('an assertion supported from another document can be confirmed and its open
   await expect(statements).toContainText(`支持 · ${second.title}`);
   await statements.getByRole('button', { name: '命題を確定' }).click();
   await expect(statements).toContainText('色：白 · 世界の事実 · 作者 · 作者確定');
-  await statements.getByText('項目と値を編集', { exact: true }).click();
   await fillDraft('黒');
   await first.locator('summary').first().click();
   await expect(first).toContainText('前回の判断は「意図的に維持」');
@@ -3151,7 +3149,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await expect(statements).toContainText(`支持 · ${documentTitle}`);
   await expect(statements.getByRole('button', { name: 'この命題に根拠を追加' })).toHaveCount(0);
   await expect(statements.getByRole('button', { name: /根拠を原稿で確認/u })).toContainText(firstDraft);
-  const editFact = statements.getByText('項目と値を編集', { exact: true });
+  const editFact = statements.getByRole('button', { name: '項目と値を編集', exact: true });
   await editFact.click();
   await statements.getByRole('textbox', { name: '設定項目' }).fill('色');
   const factValue = statements.getByRole('textbox', { name: '設定値' });
@@ -3161,10 +3159,11 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await expect(impact).toContainText('見直し候補 · 1文書');
   await impact.locator('summary').filter({ hasText: documentTitle }).click();
   await expect(impact.getByRole('button', { name: /原稿を開く/u })).toContainText(firstDraft);
+  await editFact.click();
   await factValue.fill('赤');
   await expect(impact).toHaveCount(0);
   await expect(statements.getByRole('button', { name: '変更を候補として保存' })).toHaveCount(0);
-  await editFact.click();
+  await page.getByRole('dialog', { name: '項目と値を編集' }).getByRole('button', { name: '閉じる（下書き保持）' }).click();
   await showSubjectTab(page, '登場・参照');
   const backlinks = page.getByRole('region', { name: persistenceLabels.nodeEvidence });
   await expect(backlinks).toContainText(documentTitle);
@@ -4328,6 +4327,10 @@ preparedAuthorTest(
       ...['char-aoi', 'char-other'].map(
         id => ['story.entities.create', { type: 'character', id, name: '蒼井', operationId: `seed-${id}` }] as const,
       ),
+      [
+        'story.entities.create',
+        { type: 'thread', id: 'thread-aoi', name: '蒼井の伏線', keywords: ['蒼井'], operationId: 'seed-thread-aoi' },
+      ] as const,
       // The manuscript term of a Knowledge node exists once the author links the node to a reference document.
       ['search.terms.linkKnowledge', { knowledgeId: aoi, targetPath: `documents/${fixture.scene.id}.md` }] as const,
     ];
@@ -4377,7 +4380,7 @@ preparedAuthorTest(
     await expect(detail.getByRole('heading', { name: '別名' })).toBeHidden();
     await expect(manuscriptEditor(page)).toBeVisible();
 
-    await storyList.getByRole('button', { name: /Storyのみ/u }).click();
+    await storyList.getByRole('button', { name: /^蒼井\s+人物.*Storyのみ$/u }).click();
     const storyOnly = page.getByRole('region', { name: 'Story「蒼井」' });
     await expect(storyOnly).toContainText('出所: Story');
     await expect(page.getByText('関連付けられた知識はありません（Storyのみ）。')).toBeVisible();
@@ -4389,5 +4392,14 @@ preparedAuthorTest(
     await inspector.getByRole('button', { name: '「蒼井」を知識と根拠で開く' }).click();
     await expect(inspector).toHaveCount(0);
     await expect(storyOnly).toBeVisible();
+
+    await storyList.getByRole('button', { name: /蒼井の伏線/u }).click();
+    await showSubjectTab(page, '登場・参照');
+    const thread = page.getByRole('region', { name: '伏線の経過' });
+    await thread.getByRole('button', { name: '経過を確認' }).click();
+    const sceneLink = thread.getByRole('button', { name: /^場面「.*」の原稿を開く$/u }).first();
+    await expect(sceneLink).toBeEnabled();
+    await sceneLink.click();
+    await expect(manuscriptEditor(page)).toBeVisible();
   },
 );

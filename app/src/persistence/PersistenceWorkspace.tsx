@@ -75,6 +75,7 @@ import { ProposalMarker, ProposalReadStatus, type SubjectMarkerMount, SubjectPro
 import { usePendingProposals } from './proposals/usePendingProposals';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage } from './saveMessages';
+import { type SubjectTab, sameSubject } from './subject/subject';
 import { useSubjectHub } from './subject/useSubjectHub';
 import { useWorkspaceJournal } from './use-workspace-journal';
 import { useWorkspaceSelection } from './use-workspace-selection';
@@ -137,7 +138,12 @@ export function PersistenceWorkspace({
     return route?.mode === mode ? (route.resource?.sceneId ?? '') : '';
   });
   const [projectId, setProjectId] = useState(() => coordinator.selection()?.projectId ?? '');
-  const [nativeReviewRequest, setNativeReviewRequest] = useState<{ projectId: string; changeSetId: string; sequence: number }>();
+  const [nativeReviewRequest, setNativeReviewRequest] = useState<{
+    projectId: string;
+    changeSetId: string;
+    sequence: number;
+    returnTo?: { subject: SubjectReference; tab: SubjectTab };
+  }>();
   const [markerMounts, setMarkerMounts] = useState<readonly SubjectMarkerMount[]>([]);
   const mountProposalMarker = useCallback((element: HTMLElement, target: { path: string; label: string }) => {
     const mount: SubjectMarkerMount = { element, subject: { kind: 'story-artifact', id: target.path }, label: target.label };
@@ -152,7 +158,11 @@ export function PersistenceWorkspace({
   }, [projectId]);
   const [documentId, setDocumentId] = useState('');
   const [evidenceJump, setEvidenceJump] = useState<EvidenceJump>();
-  const [searchOrigin, setSearchOrigin] = useState<{ projectId: string; documentId: string; position: WritingResumePosition | null }>();
+  const [referenceOrigin, setReferenceOrigin] = useState<{
+    projectId: string;
+    documentId: string;
+    position: WritingResumePosition | null;
+  }>();
   // Counts documents opened in place of another, so a scroll offset of an earlier visit is not reused.
   const [manuscriptVisit, setManuscriptVisit] = useState(0);
   // The open document as the coordinator projects it. The coordinator's session is the only writer; text typed
@@ -749,7 +759,7 @@ export function PersistenceWorkspace({
 
   // Only the loaded project's documents can name or open a default snapshot reference.
   useLayoutEffect(() => {
-    setSearchOrigin(undefined);
+    setReferenceOrigin(undefined);
   }, [projectId, sessionBlocked]);
   const documentsById = useMemo(
     () => new Map<string, ProjectDocument>(documents.filter(item => item.projectId === projectId).map(item => [item.id, item])),
@@ -805,14 +815,14 @@ export function PersistenceWorkspace({
       // Search and terminology may be shown in another workspace tab. Reveal the
       // selected manuscript through the existing guarded panel request path.
       if (options?.keepReference && origin?.document.projectId === projectId && origin.document.id !== target.id) {
-        setSearchOrigin(previous =>
+        setReferenceOrigin(previous =>
           previous?.projectId === projectId
             ? previous
             : { projectId, documentId: origin.document.id, position: savedPosition?.sceneId === origin.document.id ? savedPosition : null },
         );
       }
       requestPanel({ id: 'editor', keepReference: options?.keepReference });
-      if (options?.range || options?.keepReference) {
+      if (options?.range !== undefined) {
         const range = options.range;
         const projection = selectPersistenceSaveProjection(coordinator.getSnapshot());
         const revision = range?.revision;
@@ -831,7 +841,7 @@ export function PersistenceWorkspace({
           range.end > current.revision.markdown.length ||
           current.revision.markdown.slice(range.start, range.end) !== range.quote
         ) {
-          setNotice('検索時点の位置を確認できません。本文は開きましたが、位置は選択していません。必要なら再検索してください。');
+          setNotice('参照元の位置を確認できません。本文は開きましたが、位置は選択していません。必要なら参照元を再確認してください。');
           return;
         }
         setReading(false);
@@ -878,7 +888,7 @@ export function PersistenceWorkspace({
     if (!(await selectDocument(anchor.documentId))) return;
     if (coordinator.selection()?.projectId !== project.id || coordinator.selection()?.documentId !== anchor.documentId) return;
     setReading(false);
-    requestPanel({ id: 'editor' });
+    requestPanel({ id: 'editor', keepReference: true });
     // A position of another Revision, or of text that is not saved, is not offered as the current one.
     const projection = selectPersistenceSaveProjection(coordinator.getSnapshot());
     if (coordinator.readSession()?.revision.id !== anchor.revisionId || projection.dirty || projection.conflictRevisionId !== undefined) {
@@ -1177,7 +1187,7 @@ export function PersistenceWorkspace({
         sceneOpener: scene => {
           const manuscript = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
           const path = manuscript ?? (documentsById.has(scene.id) ? `documents/${scene.id}.md` : undefined);
-          return path ? () => handleTermNavigate(path) : null;
+          return path ? () => handleTermNavigate(path, { keepReference: true }) : null;
         },
         onEdit: entityId => {
           setEntityRequest({ projectId, entityId });
@@ -1206,7 +1216,9 @@ export function PersistenceWorkspace({
         hub={hub}
         story={storySurface}
         termReference={
-          termTarget?.projectId === projectId && termTarget.nodeId === knowledge.nodeId ? () => handleTermNavigate(termTarget.path) : null
+          termTarget?.projectId === projectId && termTarget.nodeId === knowledge.nodeId
+            ? () => handleTermNavigate(termTarget.path, { keepReference: true })
+            : null
         }
       />
       <EvidenceSection
@@ -1400,6 +1412,23 @@ export function PersistenceWorkspace({
               </Button>
             </div>
           )}
+          {nativeReviewRequest?.projectId === projectId &&
+            nativeReviewRequest.returnTo !== undefined &&
+            sameSubject(hub.subject, nativeReviewRequest.returnTo.subject) && (
+              <Button
+                type="button"
+                tone="quiet"
+                size="control"
+                onClick={() => {
+                  const destination = nativeReviewRequest.returnTo;
+                  if (!destination || !sameSubject(hub.subject, destination.subject)) return;
+                  hub.setTab(destination.tab);
+                  requestPanel({ id: 'inspector' });
+                }}
+              >
+                元の対象へ戻る
+              </Button>
+            )}
           {nativeReview !== null && (
             <NativeChangeSetReview
               key={projectId}
@@ -1410,7 +1439,7 @@ export function PersistenceWorkspace({
               requestedChangeSetId={nativeReviewRequest?.projectId === projectId ? nativeReviewRequest.changeSetId : undefined}
               requestSequence={nativeReviewRequest?.sequence ?? 0}
               onOpenSource={(anchor, quote) => openNodeEvidence({ anchor, quote })}
-              onOpenDocument={id => navigateReference(`documents/${id}.md`)}
+              onOpenDocument={id => navigateReference(`documents/${id}.md`, { documentId: id, keepReference: true })}
             />
           )}
         </>
@@ -1434,8 +1463,19 @@ export function PersistenceWorkspace({
       ? '提案の基準版が現在の原稿と異なります。適用できません。'
       : undefined;
   };
-  const openReview = (changeSetId: string) => {
-    setNativeReviewRequest(previous => ({ projectId, changeSetId, sequence: (previous?.sequence ?? 0) + 1 }));
+  const openReview = (changeSetId: string, invoker: HTMLElement) => {
+    const origin = invoker.parentElement?.closest<HTMLElement>('[data-subject-kind][data-subject-id]');
+    const subject = hub.subject;
+    const returnTo =
+      subject && origin?.dataset.subjectKind === subject.kind && origin.dataset.subjectId === subject.id
+        ? { subject, tab: hub.tab }
+        : undefined;
+    setNativeReviewRequest(previous => ({
+      projectId,
+      changeSetId,
+      sequence: (previous?.sequence ?? 0) + 1,
+      ...(returnTo ? { returnTo } : {}),
+    }));
     requestPanel({ id: 'review', getFocusTarget: panel => panel });
   };
   return (
@@ -1510,13 +1550,13 @@ export function PersistenceWorkspace({
           status={
             <>
               {loading ? <p role="status">作品の状態を読み込んでいます。</p> : null}
-              {searchOrigin?.projectId === projectId && !sessionBlocked && (
+              {referenceOrigin?.projectId === projectId && !sessionBlocked && (
                 <Button
                   type="button"
                   tone="quiet"
                   size="compact"
                   onClick={() => {
-                    const origin = searchOrigin;
+                    const origin = referenceOrigin;
                     void selectDocument(
                       origin.documentId,
                       origin.position
@@ -1526,13 +1566,13 @@ export function PersistenceWorkspace({
                       true,
                     ).then(opened => {
                       if (opened) {
-                        setSearchOrigin(current => (current === origin ? undefined : current));
+                        setReferenceOrigin(current => (current === origin ? undefined : current));
                         requestPanel({ id: 'editor', keepReference: true });
                       }
                     });
                   }}
                 >
-                  検索前の原稿へ戻る
+                  参照前の原稿へ戻る
                 </Button>
               )}
               {active && (

@@ -194,7 +194,7 @@ function mountSearch(
           const onOpen = async () => {
             try {
               await context.navigateDocument?.(path, {
-                range: hit.manuscriptRange,
+                range: hit.manuscriptRange ?? null,
                 keepReference: true,
                 documentId: hit.documentId,
                 snapshot: result.snapshot,
