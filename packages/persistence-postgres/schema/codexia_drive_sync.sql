@@ -45,6 +45,8 @@ CREATE TABLE file (
   upload jsonb CHECK (upload IS NULL OR jsonb_typeof(upload) = 'object'),
   -- Condition that needs more than the Revision comparison: missing remote file, moved file, or a failed request.
   attention text CHECK (attention IN ('remote_deleted', 'remote_moved', 'unsupported', 'permission_lost', 'failed')),
+  -- The Owner rejected external content while this Revision was the head: it is not sent over that content.
+  held_revision_id uuid,
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
   retry_at timestamptz,
   last_error text,

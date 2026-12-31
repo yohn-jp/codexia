@@ -83,6 +83,14 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     });
   }
 
+  /** Keep the external content out of the manuscript without overwriting it in Drive. */
+  async function reject(candidate: CandidateRow, actorId: string) {
+    const row = await store.file(candidate.projectId, candidate.documentId);
+    if (row?.headRevisionId) await store.holdUpload(row, row.headRevisionId);
+    await store.resolveCandidate(candidate.id, 'rejected', null, actorId);
+    await store.record(candidate.projectId, candidate.documentId, 'drive', 'rejected', null, actorId);
+  }
+
   async function supersede(row: FileRow) {
     if (!row.candidateId) return;
     const previous = await store.candidate(row.projectId, row.candidateId);
@@ -236,8 +244,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       const proposal = await persistence.read(reader =>
         reader.getChangeSet(candidate.projectId as ProjectId, candidate.changeSetId as ChangeSetId),
       );
-      if (proposal?.status === 'rejected')
-        await store.resolveCandidate(candidate.id, 'rejected', null, proposal.rejectedBy ?? DRIVE_SYNC_ACTOR);
+      if (proposal?.status === 'rejected' && candidate.kind === 'change') await reject(candidate, proposal.rejectedBy ?? DRIVE_SYNC_ACTOR);
       if (proposal?.status !== 'applied') continue;
       const row = await store.file(candidate.projectId, candidate.documentId);
       if (!row?.headRevisionId) continue;
@@ -267,8 +274,13 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
   }
 
   async function upload(connection: ConnectionRow, client: DriveClient, work: WorkRow, row: FileRow) {
-    if (row.deleted || !row.headRevisionId || row.candidateId || row.headRevisionId === row.baseRevisionId) return;
-    if (row.attention && !(row.attention === 'failed' && row.retryAt && row.retryAt.getTime() <= now())) return;
+    if (row.deleted || !row.headRevisionId || row.candidateId || row.headRevisionId === row.heldRevisionId) return;
+    if (row.attention) {
+      if (row.attention !== 'failed' || !row.retryAt || row.retryAt.getTime() > now()) return;
+      // A failed comparison is repeated first: the change feed does not report it again.
+      if (row.baseRevisionId) return observe(client, work, row, await client.getFile(row.fileId));
+    }
+    if (row.headRevisionId === row.baseRevisionId) return;
     // Saves arriving within the debounce are sent once; continuous writing is still sent periodically.
     const settled = now() - (row.headCreatedAt?.getTime() ?? 0) >= DEBOUNCE_MS;
     if (!settled && now() - (row.syncedAt?.getTime() ?? 0) < MAX_DEBOUNCE_MS) return;
@@ -332,6 +344,21 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     if (!failed) await store.workSucceeded(work.projectId);
   }
 
+  async function compareWork(client: DriveClient, work: WorkRow) {
+    for (const row of await store.files(work.projectId)) {
+      if (!row.baseRevisionId) continue;
+      try {
+        await observe(client, work, row, await client.getFile(row.fileId));
+      } catch (error) {
+        await fileFailed(row, error);
+      }
+    }
+  }
+
+  async function compareAll(client: DriveClient) {
+    for (const work of await store.works()) if (!work.paused) await compareWork(client, work);
+  }
+
   async function readChanges(connection: ConnectionRow, client: DriveClient) {
     const interval = connection.channel?.resourceId ? POLL_WITH_CHANNEL_MS : POLL_WITHOUT_CHANNEL_MS;
     const polledAt = connection.polledAt?.getTime() ?? 0;
@@ -343,7 +370,16 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       return;
     }
     for (;;) {
-      const page = await client.listChanges(cursor);
+      let page: Awaited<ReturnType<DriveClient['listChanges']>>;
+      try {
+        page = await client.listChanges(cursor);
+      } catch (error) {
+        if (!(error instanceof DriveError && error.kind === 'not_found')) throw error;
+        // An expired cursor loses changes: start over and compare every file instead.
+        await store.saveCursor(await client.getStartPageToken());
+        await compareAll(client);
+        break;
+      }
       for (const change of page.changes) {
         const row = await store.fileByRemoteId(change.fileId);
         if (!row) continue;
@@ -437,14 +473,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
         const work = await store.work(projectId);
         if (!work || work.paused) return;
         const { client } = await activeConnection();
-        for (const row of await store.files(projectId)) {
-          if (!row.baseRevisionId) continue;
-          try {
-            await observe(client, work, row, await client.getFile(row.fileId));
-          } catch (error) {
-            await fileFailed(row, error);
-          }
-        }
+        await compareWork(client, work);
       });
     },
 
@@ -473,8 +502,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       if (!candidate) throw new DriveSyncError(404, 'DRIVE_SYNC_CANDIDATE_NOT_FOUND', 'External change was not found');
       if (candidate.status !== 'pending') throw new DriveSyncError(409, 'DRIVE_SYNC_STALE', 'The external change is already resolved');
       await withdrawProposal(candidate, actorId);
-      await store.resolveCandidate(candidate.id, 'rejected', null, actorId);
-      await store.record(projectId, candidate.documentId, 'drive', 'rejected', null, actorId);
+      await reject(candidate, actorId);
     },
 
     async disconnect(): Promise<void> {

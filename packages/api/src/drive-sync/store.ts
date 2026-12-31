@@ -49,6 +49,7 @@ export interface FileRow {
   remoteSha256: string | null;
   remoteValidator: string | null;
   upload: PendingUpload | null;
+  heldRevisionId: string | null;
   attention: FileAttention | null;
   attempts: number;
   retryAt: Date | null;
@@ -122,6 +123,7 @@ const sql = Object.fromEntries(
       'file-synced',
       'file-observed',
       'file-upload',
+      'file-hold',
       'file-attention',
       'file-retry',
       'candidate-get',
@@ -189,6 +191,8 @@ export function createDriveSyncStore(pool: Pool) {
       changed('file-observed', [file.projectId, file.documentId, remote.version, remote.sha256, remote.validator ?? null]),
     saveUpload: (file: Pick<FileRow, 'projectId' | 'documentId'>, upload: PendingUpload | null) =>
       changed('file-upload', [file.projectId, file.documentId, upload && JSON.stringify(upload)]),
+    holdUpload: (file: Pick<FileRow, 'projectId' | 'documentId'>, revisionId: string) =>
+      changed('file-hold', [file.projectId, file.documentId, revisionId]),
     markAttention: (
       file: Pick<FileRow, 'projectId' | 'documentId'>,
       attention: FileAttention,

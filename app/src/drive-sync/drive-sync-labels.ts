@@ -16,7 +16,7 @@ export const FILE_STATE_LABELS: Record<DriveFileState, string> = {
 
 const FILE_STATE_HINTS: Partial<Record<DriveFileState, string>> = {
   upload_blocked:
-    'Drive側の同時更新を安全に防げることを確認できないため、既存ファイルは上書きしていません。Codexiaの版は保存されています。',
+    'Drive側の同時更新を安全に防げない場合と、外部の変更を却下した直後は、Driveのファイルを上書きしません。Codexiaの版は保存されています。',
   remote_deleted: 'Codexiaの原稿は削除していません。',
   remote_moved: 'Codexiaの原稿は変更していません。',
   unsupported: 'Codexiaの原稿は変更していません。',

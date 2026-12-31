@@ -22,6 +22,8 @@ export interface DriveSyncHandlerDependencies {
 
 type Context = Parameters<Handler>[0];
 
+const OPEN_REFRESH_MS = 15_000;
+
 export type DriveSyncFileState =
   | 'synced'
   | 'pending_upload'
@@ -34,6 +36,7 @@ export function fileState(row: FileRow, conditionalUpdate: ConnectionRow['condit
   if (row.attention) return row.attention;
   if (row.candidateKind) return row.candidateKind === 'conflict' ? 'conflict' : 'awaiting_approval';
   if (row.deleted || row.headRevisionId === row.baseRevisionId) return 'synced';
+  if (row.headRevisionId === row.heldRevisionId) return 'upload_blocked';
   return row.baseRevisionId && conditionalUpdate !== 'enforced' ? 'upload_blocked' : 'pending_upload';
 }
 
@@ -191,7 +194,15 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
       );
       context.json(200, { works });
     }),
-    drive_sync_work_get: handle(respond),
+    drive_sync_work_get: handle(async (service, context) => {
+      // Opening a work asks for a prompt read of the change feed, at most once per interval however often it reloads.
+      const connection = await service.store.connection();
+      if (connection && Date.now() - (connection.polledAt?.getTime() ?? 0) > OPEN_REFRESH_MS) {
+        await service.store.requestRun();
+        background(service.engine.run());
+      }
+      await respond(service, context);
+    }),
     drive_sync_work_post: handle(async (service, context) => {
       await service.engine.link(project(context), (context.parsedBody as { autoApply: boolean }).autoApply);
       background(service.engine.run());
