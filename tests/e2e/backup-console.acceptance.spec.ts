@@ -71,6 +71,8 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
       active: null,
     };
     let latestRevision = revision;
+    let activeFixture = false;
+    let runOrDisableWrites = 0;
     let draftWrites = 0;
     let authSequence = 0;
     const requestedDays = 14;
@@ -128,7 +130,14 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
         authSequence += 1;
         await route.fulfill({ json: { session: { token: `fixture-session-${authSequence}` }, user: { id: 'fixture' } } });
       } else if (path === '/api/console/backups/config') {
-        await route.fulfill({ json: { ...config, revision: latestRevision, draft: { ...config.draft, revision: latestRevision } } });
+        await route.fulfill({
+          json: {
+            ...config,
+            revision: latestRevision,
+            draft: { ...config.draft, revision: latestRevision },
+            active: activeFixture ? { ...config.draft, revision: latestRevision } : null,
+          },
+        });
       } else if (path === '/api/console/backups/config/draft' && request.method() === 'PUT') {
         expect(request.headers()['x-codexia-csrf']).toBe('1');
         const body = request.postDataJSON();
@@ -174,9 +183,9 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
         }
         await route.fulfill({
           json: {
-            enabled: false,
-            status: 'DISABLED',
-            activeRevision: null,
+            enabled: activeFixture,
+            status: activeFixture ? 'ACTIVE' : 'DISABLED',
+            activeRevision: activeFixture ? latestRevision : null,
             degraded: false,
             appliedAt: null,
             staging: 'unknown',
@@ -208,6 +217,9 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
             ...probe,
           },
         });
+      } else if (request.method() === 'POST' && (path === '/api/console/backups/runs' || path === '/api/console/backups/config/disable')) {
+        runOrDisableWrites += 1;
+        await route.abort();
       } else if (path === '/api/console/backups/runs') {
         await route.fulfill({ json: { runs: [run], nextCursor: null } });
       } else if (path === `/api/console/backups/runs/${runId}`) {
@@ -228,7 +240,7 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
 
     await page.goto(`${origin}/console/backups`);
     await expect(page.getByRole('heading', { name: '保全状況' })).toBeVisible();
-    await expect(page.locator('form[aria-labelledby$="-manual-backup-heading"]')).toHaveCount(0);
+    await expect(page.locator('form[action="/api/console/backups/runs"]')).toHaveCount(0);
     const dialog = page.getByRole('dialog', { name: 'バックアップの設定' });
     const next = dialog.getByRole('button', { name: '次へ' });
     await page.getByRole('button', { name: '保存先を設定' }).click();
@@ -308,6 +320,29 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
     await nav.getByRole('link', { name: '復旧の証拠' }).click();
     await expect(page.getByText('最新の保全点からの独立した復元試験')).toBeVisible();
     await expect(page.getByRole('button', { name: /本番の復元/u })).toHaveCount(0);
+
+    // The overview does not render a live mutation form until its action is invoked.
+    activeFixture = true;
+    await page.goto(`${origin}/console/backups`);
+    const manualAction = page.getByRole('button', { name: '手動バックアップ', exact: true });
+    await expect(manualAction).toBeEnabled();
+    const manualForm = page.locator('form[action="/api/console/backups/runs"]');
+    const disableForm = page.locator('form[action="/api/console/backups/config/disable"]');
+    await expect(manualForm).toHaveCount(0);
+    await expect(disableForm).toHaveCount(0);
+    await manualAction.click();
+    await expect(page.getByRole('dialog').locator('form[action="/api/console/backups/runs"]')).toBeVisible();
+    await expect(manualForm.locator('input[name="confirmed"]')).not.toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(manualForm).toHaveCount(0);
+    await expect(manualAction).toBeFocused();
+    await page.locator('details > summary').click();
+    await page.getByRole('button', { name: '保存先を無効化', exact: true }).click();
+    await expect(page.getByRole('dialog').locator('form[action="/api/console/backups/config/disable"]')).toBeVisible();
+    await expect(disableForm.locator('input[name="confirmed"]')).not.toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(disableForm).toHaveCount(0);
+    expect(runOrDisableWrites).toBe(0);
   } finally {
     try {
       await context.close();
