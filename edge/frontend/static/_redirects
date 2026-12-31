@@ -11,6 +11,8 @@
 /console/members/ /desktop/index.html 200
 /console/identity /desktop/index.html 200
 /console/identity/ /desktop/index.html 200
+/console/drive-sync /desktop/index.html 200
+/console/drive-sync/ /desktop/index.html 200
 /console/backups /desktop/index.html 200
 /console/backups/ /desktop/index.html 200
 /console/backups/destination /desktop/index.html 200

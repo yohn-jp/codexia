@@ -24,7 +24,6 @@ export const item = style({
   selectors: { '&[aria-current="true"]': { background: themeVars.surfaceSubtle, paddingInline: '12px' } },
 });
 export const itemMain = style({ display: 'grid', gap: '4px', flex: '1 1 16rem', minWidth: 0, overflowWrap: 'anywhere' });
-export const userCode = style({ fontSize: '1.5rem', letterSpacing: '0.1em', userSelect: 'all' });
 export const text = style({
   margin: 0,
   maxBlockSize: '16rem',

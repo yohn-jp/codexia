@@ -34,12 +34,6 @@ const FILE_STATE_HINTS: Partial<Record<DriveFileState, string>> = {
 
 export const fileStateHint = (state: DriveFileState): string | undefined => FILE_STATE_HINTS[state];
 
-export const CONNECTION_STATE_LABELS: Record<DriveConnection['state'], string> = {
-  disconnected: '未接続',
-  active: '接続中',
-  reauth_required: '再認可が必要',
-};
-
 /** The one state shown for a whole work, most urgent first. */
 export function workStateLabel(connection: DriveConnection, link: DriveLink | undefined): string {
   if (!link) return '未設定';

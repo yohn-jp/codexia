@@ -4,6 +4,7 @@ import { applicationPath } from '../application/navigation';
 import { useSessionPrincipal } from '../session-access';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { DesktopLink } from '../ui/DesktopLink';
 import { formatDateTime } from '../ui/date-time';
 import * as page from '../ui/desktop-page.css';
@@ -11,7 +12,6 @@ import { CheckInput, Select } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import { CandidateReview } from './CandidateReview';
 import { ConflictResolver } from './conflict/ConflictResolver';
-import { ConfirmDialog, DriveConnectionSection } from './DriveConnectionSection';
 import * as styles from './drive-sync.css';
 import { type DriveEventView, type DriveFileView, type DriveLink, type DriveWork, driveSyncApi } from './drive-sync-client';
 import { FILE_STATE_LABELS, failureText, fileStateHint, workStateLabel } from './drive-sync-labels';
@@ -30,14 +30,14 @@ export function DriveSyncPage({
   focusDocumentId,
   sessionBlocked,
   navigate,
-  reauthenticate,
+  onManageConnection,
 }: {
   projectId: string;
   /** The document the author came from. */
   focusDocumentId: string | null;
   sessionBlocked: boolean;
   navigate: (path: string) => void;
-  reauthenticate: () => Promise<void>;
+  onManageConnection: () => void;
 }) {
   const principal = useSessionPrincipal();
   const title = <h1 className={page.title}>Google Drive同期</h1>;
@@ -57,7 +57,7 @@ export function DriveSyncPage({
         focusDocumentId={focusDocumentId}
         sessionBlocked={sessionBlocked}
         navigate={navigate}
-        reauthenticate={reauthenticate}
+        onManageConnection={onManageConnection}
       />
     </>
   );
@@ -68,13 +68,13 @@ function OwnerDriveSync({
   focusDocumentId,
   sessionBlocked,
   navigate,
-  reauthenticate,
+  onManageConnection,
 }: {
   projectId: string;
   focusDocumentId: string | null;
   sessionBlocked: boolean;
   navigate: (path: string) => void;
-  reauthenticate: () => Promise<void>;
+  onManageConnection: () => void;
 }) {
   const [work, setWork] = useState<DriveWork>();
   const [workTitle, setWorkTitle] = useState('');
@@ -174,12 +174,12 @@ function OwnerDriveSync({
       )}
       {work ? (
         <>
-          <DriveConnectionSection
-            connection={work.connection}
-            disabled={disabled}
-            onChanged={() => void reload()}
-            reauthenticate={reauthenticate}
-          />
+          <section className={styles.section}>
+            <p className={styles.hint}>Googleアカウントの接続は管理コンソールで設定します。</p>
+            <Button type="button" tone="outline" size="control" onClick={onManageConnection}>
+              管理コンソールへ
+            </Button>
+          </section>
           {work.link ? (
             <LinkedWork
               work={work}

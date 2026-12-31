@@ -313,6 +313,17 @@
       ]
     },
     {
+      "id": "CON-23",
+      "title": "/console/drive-sync",
+      "principal": "OWNER-SESSION＋fresh（接続・切断時）",
+      "purpose": "全作品共通のGoogleアカウント接続・再認可・切断と、OAuthクライアント準備の案内",
+      "adoption": "adopted",
+      "form": "page",
+      "platforms": [
+        "console"
+      ]
+    },
+    {
       "id": "CON-30",
       "title": "/console/backups",
       "principal": "OWNER-SESSION",
@@ -766,6 +777,22 @@
       "prerequisite": "OWNER-SESSION＋fresh。対象は追加利用者だけ",
       "success": "対象と結果が一致する一覧を再取得",
       "recovery": "拒否・再認証の中止は入力を保持し、結果不明は確認なしで再送しない"
+    },
+    {
+      "id": "CON-23.A",
+      "screen": "CON-23",
+      "label": "Google接続・再認可",
+      "prerequisite": "OWNER-SESSION＋fresh。既存OAuthクライアントまたは案内で準備したクライアント",
+      "success": "Googleデバイス認可と接続状態の再取得",
+      "recovery": "失敗・中止は接続完了と表示せず再試行を案内"
+    },
+    {
+      "id": "CON-23.B",
+      "screen": "CON-23",
+      "label": "Google接続を切断",
+      "prerequisite": "OWNER-SESSION＋fresh。全作品への影響確認",
+      "success": "接続状態を再取得し、Drive上のファイルは保持",
+      "recovery": "結果不明や拒否は成功と表示しない"
     },
     {
       "id": "CON-00.B",
