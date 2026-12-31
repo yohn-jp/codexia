@@ -37,6 +37,8 @@ const hostPackages = Object.freeze([
   'curl',
   'openssl',
   'postgresql-client',
+  'bzip2',
+  'unzip',
 ]);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const serviceStartPolicy = Buffer.from('#!/bin/sh\nexit 101\n');

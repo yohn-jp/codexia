@@ -157,6 +157,8 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/deployment/recovery/restore-drill.mjs',
   'scripts/deployment/host/backup-release.mjs',
   'scripts/deployment/host/backup-release.test.mjs',
+  'scripts/deployment/host/backup-tools.mjs',
+  'scripts/deployment/host/backup-tools.test.mjs',
   'scripts/deployment/engine/backend-deployment.mjs',
   'scripts/deployment/lifecycle/fixture-deploy.mjs',
   'scripts/deployment/handoff/deploy-backend.mjs',

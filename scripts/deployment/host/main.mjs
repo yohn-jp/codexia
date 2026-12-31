@@ -4,6 +4,7 @@ import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { prepareAuthRuntime } from './auth-runtime.mjs';
 import { followBackupRelease } from './backup-release.mjs';
+import { installBackupTools } from './backup-tools.mjs';
 import { convergeBaseRuntime } from './base-runtime.mjs';
 import { account, HostFailure, run } from './common.mjs';
 import { configureHost, installConnector, verifyConnector } from './configure.mjs';
@@ -26,6 +27,7 @@ const operations = {
   connector: installConnector,
   'verify-connector': verifyConnector,
   'backup-release': followBackupRelease,
+  'backup-tools': installBackupTools,
   owner: runOwnerSetup,
 };
 
@@ -47,9 +49,16 @@ async function main() {
     return;
   }
   // An administrator observation reads an existing rootless runtime under its owning identity.
-  if (operation === 'observe' || operation === 'inspect' || operation === 'owner' || operation === 'backup-release') {
+  if (
+    operation === 'observe' ||
+    operation === 'inspect' ||
+    operation === 'owner' ||
+    operation === 'backup-release' ||
+    operation === 'backup-tools'
+  ) {
     const service = await account('codexia');
-    if (!service && operation === 'backup-release') throw new HostFailure('Backup release follow requires the deployment service account');
+    if (!service && ['backup-release', 'backup-tools'].includes(operation))
+      throw new HostFailure('Backup runtime operation requires the deployment service account');
     if (service && userInfo().username !== service.name) {
       const { stdout } = await run('sudo', ['-n', '-u', service.name, '--', process.execPath, fileURLToPath(import.meta.url), operation], {
         input,

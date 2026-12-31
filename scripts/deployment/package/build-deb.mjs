@@ -42,6 +42,7 @@ const runtimeEntries = [
   'scripts/deployment/host/configure.mjs', // Ubuntu標準機能によるR4ホスト・Connector収束
   'scripts/deployment/recovery/restore-drill.mjs',
   'scripts/deployment/host/backup-release.mjs',
+  'scripts/deployment/host/backup-tools.mjs',
   'scripts/deployment/host/base-runtime.mjs',
 ];
 const runtimeAssets = [
@@ -72,6 +73,7 @@ const runtimeAssets = [
     'backup-runner.sh',
     'backup.sh',
     'entrypoints.json',
+    'runtime-tools.json',
     'codexia-backup-executor.service',
     'codexia-backup-deploy@.service',
     'codexia-backup-probe@.service',

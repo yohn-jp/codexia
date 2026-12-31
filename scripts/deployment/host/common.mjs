@@ -15,7 +15,7 @@ export function check(condition, message) {
 export const step = name => process.stderr.write(`CODEXIA_STEP ${name}\n`);
 
 /** Fixed executable and argument array, no shell. `allow: null` returns every exit code to the caller. */
-export function run(file, args, { env = process.env, input, allow = [0], timeout = 0 } = {}) {
+export function run(file, args, { env = process.env, input, allow = [0], timeout = 0, binary = false } = {}) {
   const cwd = env.HOME ?? undefined;
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe'], timeout });
@@ -25,7 +25,8 @@ export function run(file, args, { env = process.env, input, allow = [0], timeout
     child.stderr.on('data', part => stderr.push(part));
     child.on('error', error => reject(new HostFailure(`${basename(file)} could not start (${error.code})`)));
     child.on('close', (code, signal) => {
-      const result = { code, stdout: Buffer.concat(stdout).toString('utf8').trim(), stderr: Buffer.concat(stderr).toString('utf8') };
+      const output = Buffer.concat(stdout);
+      const result = { code, stdout: binary ? output : output.toString('utf8').trim(), stderr: Buffer.concat(stderr).toString('utf8') };
       if (allow === null ? signal === null : allow.includes(code)) resolve(result);
       else reject(new HostFailure(`${basename(file)} ${args[0] ?? ''} failed (${signal ?? `exit ${code}`})`));
     });
@@ -217,6 +218,7 @@ export async function installProtectedFile(destination, content, mode, uid = pro
   try {
     descriptor = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
     await descriptor.writeFile(content);
+    await descriptor.chmod(mode);
     await descriptor.sync();
     await descriptor.close();
     descriptor = undefined;
