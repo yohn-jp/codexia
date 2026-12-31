@@ -7,14 +7,17 @@ export const testFilePattern = /(?:\.(?:test|spec|acceptance|integration|browser
 
 // The Biome configuration owns the source inventory. Positive patterns are
 // conservative candidates; Biome itself resolves exclusions at execution.
+/** @type {string[] | undefined} */
 let biomeCandidateGlobs;
+/** @param {string} file */
 export const matchesBiomeSource = file => {
-  biomeCandidateGlobs ??= JSON.parse(readFileSync(new URL('../../../biome.json', import.meta.url), 'utf8')).files.includes.filter(
-    pattern => !pattern.startsWith('!'),
-  );
+  biomeCandidateGlobs ??= /** @type {string[]} */ (
+    JSON.parse(readFileSync(new URL('../../../biome.json', import.meta.url), 'utf8')).files.includes
+  ).filter(pattern => !pattern.startsWith('!'));
   return biomeCandidateGlobs.some(pattern => path.matchesGlob(file, pattern));
 };
 
+/** @param {string} file */
 export function isBiomePolicyInput(file) {
   if (file.endsWith('/.gitignore')) {
     // A nested ignore only affects its subtree. Read the exact checked-out tree
