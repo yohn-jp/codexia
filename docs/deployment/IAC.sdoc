@@ -52,17 +52,14 @@ MID: 71e4bcc5159a9be55179565be85b9c9b
 STATEMENT: >>>
 | stage | 責務 |
 | --- | --- |
-| `inspect` | hostとPodmanの読取り専用観測 |
 | `bootstrap` | host、SSH配備鍵、保護された基本secretとruntimeの収束。承認済みの場合のみAuthも準備 |
 | `host` | rootlessサービスユーザーとhost前提条件 |
 | `secrets` | 初回の保護されたPodman資格 |
 | `base` | network、永続volume、PostgreSQL Quadlet、閉鎖された製品公開ゲート。Tunnel connectorを停止・再起動せず検証。OpenTofu State用の専用DB・Role・Schemaと所有者限定の資格ファイル（PGPASSFILE・暗号化passphrase）を収束（[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-iac, IaC実装契約]） |
 | `auth-runtime` | 正規の新規DBのアプリschema初期化、Better Auth role・schema・保護secret |
-| `deploy` | 承認済みの初回起動と認定imageの互換更新。更新時の暗号化backup、health検査、rollback |
-| `deploy-lifecycle-fixture` | GitHub Actionsの使い捨てhost専用検証。`localhost` inventoryとrunに紐付く証拠を用い、本番入場検査は`deploy`を使用 |
 | `restore-drill` | 隔離された暗号化backupの復元とchecksum検査 |
 
-宣言外stageは拒否する。使い捨てfixtureは `localhost` のみを対象とし、実行runと紐付く正確なimage証拠を要求する。本番配備入力として利用しない。実DBから最新宣言へのschema差分は別承認の保守操作で行い、image-only配備ではcandidate schema source identity、永続化形式、API epochの非互換を拒否する。
+宣言外stageは拒否する。読取り専用の観測、DB schema計画、承認済みの初回起動と認定imageの互換更新（更新時の暗号化backup、health検査、rollback）は、対象VM上のNode.jsプログラムが担う（[LINK: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT, 実行境界]）。使い捨てfixtureはGitHub Actionsの使い捨てhostのみを対象とし、実行runと紐付く正確なimage証拠を要求する。本番配備入力として利用しない。実DBから最新宣言へのschema差分は別承認の保守操作で行い、image-only配備ではcandidate schema source identity、永続化形式、API epochの非互換を拒否する。
 
 配備runtime状態は `~/.local/state/codexia-deploy` のhost lock、配備release記録と中断復旧intentに限定する。polling journal、独自経路選択器は設けない。
 

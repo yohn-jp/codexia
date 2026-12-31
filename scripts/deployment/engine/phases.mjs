@@ -8,17 +8,7 @@ export { targetEnvironment };
 // that the Frontend switches before `backend` publishes the new pair.
 export const PHASES = Object.freeze(['host-config', 'backend-hold', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
 /** Every `codexia_stage` the one `site.yml` accepts (its first assertion); the local inventory and the command builder share this list. */
-export const SITE_STAGES = Object.freeze([
-  'inspect',
-  'bootstrap',
-  'connector',
-  'host',
-  'secrets',
-  'base',
-  'auth-runtime',
-  'deploy',
-  'restore-drill',
-]);
+export const SITE_STAGES = Object.freeze(['bootstrap', 'connector', 'host', 'secrets', 'base', 'auth-runtime', 'restore-drill']);
 
 /** Select the phases one change needs. */
 export function selectPhases({ changes }) {

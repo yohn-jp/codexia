@@ -117,7 +117,13 @@
         (base_runtime_db_container_presence.rc == 1 and base_runtime_db_service.rc != 0)
     fail_msg: Existing database container and generated systemd unit disagree; operator recovery is required.
 - name: Verify the existing database container before any runtime mutation
-  ansible.builtin.include_tasks: verify-base-db-container.yml
+  ansible.builtin.command:
+    argv: [node, --input-type=module, '-']
+    stdin: "{{ lookup('ansible.builtin.file', repo_root + '/scripts/deployment/host/db-container.mjs', rstrip=false) }}"
+  environment:
+    HOME: "{{ home }}"
+    CODEXIA_DB_IMAGE: "{{ codexia_db_image }}"
+  changed_when: false
   when: base_runtime_db_container_presence.rc == 0
 - name: Require the existing database volume to contain an adoptable cluster or be empty
   ansible.builtin.command:
@@ -435,7 +441,13 @@
   changed_when: false
   check_mode: false
 - name: Verify the resulting database container before using its data
-  ansible.builtin.include_tasks: verify-base-db-container.yml
+  ansible.builtin.command:
+    argv: [node, --input-type=module, '-']
+    stdin: "{{ lookup('ansible.builtin.file', repo_root + '/scripts/deployment/host/db-container.mjs', rstrip=false) }}"
+  environment:
+    HOME: "{{ home }}"
+    CODEXIA_DB_IMAGE: "{{ codexia_db_image }}"
+  changed_when: false
 - name: Inspect the PostgreSQL volume after safe creation or adoption
   ansible.builtin.command:
     argv:

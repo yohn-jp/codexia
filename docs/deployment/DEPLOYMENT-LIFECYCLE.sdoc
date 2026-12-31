@@ -322,7 +322,7 @@ STATEMENT: >>>
 
 新規owner登録は通常 `codexia-frontend` Worker、認定Full Frontend archive、canonical UI/Access/Tunnel経路のみを使う。R4後、R5の条件（新規install・owner登録待ち・通常writer不在）を確認し、ローカルから認定済みFrontendを配備・version/route/identityを検証してからsetup-only APIを限定公開する。専用setup Worker・別Frontendビルド・別Environment・別edge経路は禁止する。通常業務/OAuth/MCP APIはsetup-onlyで拒否し、public protocol bypassは通常runtime受入まで無効。Access/TLS/RP ID・登録キー・拒否経路を検証し本人へ引き渡す。登録後はprepare-activationでowner/clientを確認し、setup-onlyと公開gateを停止してclean slotに戻す。FrontendとUI経路を維持しR6は同じFull Backendを通常起動する。
 
-初回BackendはVMローカルの共通Backend handoffとAnsible deploy transactionだけで起動する。host lock、実DBから最新宣言へのschema plan/Auth、単一writer、readiness、公開gateと外部経路を照合する。純新規には初回backup不要。既存採用は保全・同一性確認。失敗は共通復旧を使用しownerとデータを保持する。
+初回BackendはVMローカルの共通Backend handoffと対象VMのBackend配備プログラムと `lifecycle.mjs` のtransactionだけで起動する。host lock、実DBから最新宣言へのschema plan/Auth、単一writer、readiness、公開gateと外部経路を照合する。純新規には初回backup不要。既存採用は保全・同一性確認。失敗は共通復旧を使用しownerとデータを保持する。
 <<<
 
 [[SECTION]]

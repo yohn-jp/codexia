@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { runDeployment } from '../engine/run.mjs';
@@ -90,7 +91,7 @@ if (stage === 'bootstrap') {
     ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null } };
 }
 if (stage === 'deploy') {
-  const certificate = JSON.parse(fs.readFileSync(vars.codexia_deployment_certificate_file, 'utf8'));
+  const certificate = vars.codexia_deployment_certificate;
   if (world.host.database.schemaPlan && vars.codexia_database_schema_change_approved) {
     const change = vars.codexia_expected_schema_change;
     if (change.target !== certificate.identity.migrationFingerprint) process.exit(7);
@@ -303,6 +304,13 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     },
   };
   const revealed = [];
+  // The Backend deployment runs against the same world file as the fake playbooks and records the same call.
+  const ansible = ansibleRunner({ binary, repositoryRoot: dir, inventory: path.join(dir, 'inventory.yml'), baseEnvironment });
+  const deployBackend = async variables => {
+    const file = path.join(dir, 'deploy-variables.json');
+    fs.writeFileSync(file, JSON.stringify(variables), { mode: 0o600 });
+    await promisify(execFile)(binary, ['-e', 'codexia_stage=deploy', '--extra-vars', `@${file}`], { env: baseEnvironment });
+  };
   const deps = {
     revealed,
     canRevealSecret: () => true,
@@ -332,7 +340,8 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     engine: { runDeployment, withHostLock, changeInfrastructure, importObservedResources, withPrivateDirectory },
     ports: {
       observe: observeWorld,
-      ansible: ansibleRunner({ binary, repositoryRoot: dir, inventory: path.join(dir, 'inventory.yml'), baseEnvironment }),
+      ansible,
+      deployBackend,
       lifecycle: lifecyclePort({
         stateDirectory: state,
         quadletDirectory: path.join(dir, 'q'),

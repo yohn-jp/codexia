@@ -7,6 +7,8 @@ flowchart LR
     MANAGEMENT -.-> LOCAL
     LOCAL --> ANS["Ansible所望状態・host lock"]
     ANS --> POD["rootless方式のPodman Quadlet"]
+    LOCAL --> NODE["Node.js観測・DB計画・Backend配備"]
+    NODE --> POD
     POD --> PG[("PostgreSQL製品DB")]
     OP --> BOOT["一時Node.js初期設定・公式cfデバイス認証フロー"]
     BOOT --> TOFU["OpenTofu"]

@@ -1,7 +1,7 @@
 ---
 - name: Converge the Codexia push-deployment runtime
-  # Recovery is always local; host, bootstrap and deployment target the declared VM.
-  hosts: "{{ 'localhost' if (codexia_stage | default('')) in ['restore-drill', 'deploy-lifecycle-fixture'] else 'codexia' }}"
+  # Recovery is always local; host and bootstrap target the declared VM. The Backend deployment is scripts/deployment/host/deploy.mjs.
+  hosts: "{{ 'localhost' if (codexia_stage | default('')) == 'restore-drill' else 'codexia' }}"
   gather_facts: false
   serial: 1
   any_errors_fatal: true
@@ -27,12 +27,12 @@
       # Set only when the common engine already holds the host lock; nested tasks verify that holder instead of taking a second lock.
       CODEXIA_HOST_LOCK_HOLDER_PID: "{{ codexia_host_lock_holder_pid | default('') }}"
       CODEXIA_HOST_LOCK_VERIFIER: "{{ repo_root }}/deploy/ansible/host-lock-held.py"
-  environment: "{{ service_runtime_env if (codexia_stage | default('')) in ['secrets', 'base', 'auth-runtime', 'deploy', 'deploy-lifecycle-fixture'] and ansible_facts.user_uid is defined else {} }}"
+  environment: "{{ service_runtime_env if (codexia_stage | default('')) in ['secrets', 'base', 'auth-runtime'] and ansible_facts.user_uid is defined else {} }}"
   tasks:
     - name: Reject unsupported or obsolete deployment operations
       ansible.builtin.assert:
         that:
-          - codexia_stage in ['inspect', 'bootstrap', 'connector', 'host', 'secrets', 'base', 'auth-runtime', 'deploy', 'deploy-lifecycle-fixture', 'restore-drill']
+          - codexia_stage in ['bootstrap', 'connector', 'host', 'secrets', 'base', 'auth-runtime', 'restore-drill']
         fail_msg: Select a supported operation from the Ansible inventory example.
 
     - name: Require local execution for a restore drill
@@ -53,15 +53,8 @@
 
     - name: Gather target host facts
       ansible.builtin.setup:
-        # Host inspection needs platform/service facts. Convergence and deployment
-        # require the effective user only; avoid full discovery per rollout.
-        gather_subset: "{{ ['!all', '!min', 'user', 'distribution', 'architecture', 'service_mgr'] if codexia_stage in ['inspect', 'host', 'bootstrap'] else ['!all', '!min', 'user'] }}"
-      become: "{{ codexia_stage == 'deploy-lifecycle-fixture' }}"
-      become_user: "{{ codexia_service_user | default('codexia') }}"
-
-    - name: Inspect the current host without mutation
-      ansible.builtin.include_tasks: inspect.yml
-      when: codexia_stage == 'inspect'
+        # Host convergence needs platform/service facts; other stages require the effective user only.
+        gather_subset: "{{ ['!all', '!min', 'user', 'distribution', 'architecture', 'service_mgr'] if codexia_stage in ['host', 'bootstrap'] else ['!all', '!min', 'user'] }}"
 
     - name: Inspect the retired deployment journal before ordinary convergence
       ansible.builtin.stat:
@@ -174,51 +167,3 @@
         codexia_stage == 'auth-runtime' or (codexia_stage == 'bootstrap' and
         'auth-runtime' in (codexia_bootstrap_stages | default(['host', 'secrets', 'base', 'auth-runtime']))
         and codexia_auth_runtime_approved | default(false) | bool)
-
-    - name: Require a certified immutable release for the push deployment
-      ansible.builtin.assert:
-        that:
-          - ansible_facts.user_id == 'codexia'
-          - codexia_service_user == 'codexia'
-          - codexia_image_repository | length > 0
-          - codexia_image is match(codexia_image_pattern)
-          - codexia_source_sha is match('^[a-f0-9]{40}$')
-          - codexia_profile == 'full'
-          - codexia_verified_main_sha is match('^[a-f0-9]{40}$')
-          - codexia_deployed_ui_epoch is integer and codexia_deployed_ui_epoch > 0
-          - codexia_deployment_certificate_file is string and codexia_deployment_certificate_file is match('^/[^\\r\\n]+$')
-          - not ansible_check_mode
-        fail_msg: Push deployment requires the rootless service identity, certified image, and exact-main provenance.
-      when: codexia_stage == 'deploy'
-
-    - name: Deploy the certified image under a serialized host lock
-      ansible.builtin.include_tasks:
-        file: deploy.yml
-        apply:
-          environment: "{{ service_runtime_env }}"
-      when: codexia_stage == 'deploy'
-
-    - name: Allow the disposable app lifecycle fixture stage
-      ansible.builtin.assert:
-        that:
-          - codexia_stage == 'deploy-lifecycle-fixture'
-          - inventory_hostname == 'localhost'
-          - ansible_connection == 'local'
-          - lookup('ansible.builtin.env', 'GITHUB_ACTIONS') == 'true'
-          - codexia_actions_repository is match('^[A-Za-z0-9-]+/codexia$')
-          - codexia_target_repository_id is match('^[1-9][0-9]*$')
-          - codexia_target_owner_id is match('^[1-9][0-9]*$')
-          - lookup('ansible.builtin.env', 'GITHUB_EVENT_NAME') in ['pull_request', 'workflow_dispatch']
-          - lookup('ansible.builtin.env', 'GITHUB_RUN_ID') is match('^[1-9][0-9]*$')
-          - lookup('ansible.builtin.env', 'GITHUB_SHA') is match('^[a-f0-9]{40}$')
-        fail_msg: The verification-only deployment stage is restricted to its run-bound disposable GitHub Actions fixture.
-      when: codexia_stage == 'deploy-lifecycle-fixture'
-
-    - name: Run the shared deployment transaction for verified disposable OCI images
-      ansible.builtin.include_tasks:
-        file: deploy-lifecycle-fixture.yml
-        apply:
-          become: true
-          become_user: "{{ codexia_service_user }}"
-          environment: "{{ service_runtime_env | combine({'PATH': codexia_lifecycle_fault_path ~ ':' ~ lookup('ansible.builtin.env', 'PATH')}) if codexia_lifecycle_fault_path is defined else service_runtime_env }}"
-      when: codexia_stage == 'deploy-lifecycle-fixture'
