@@ -129,7 +129,7 @@ MID: 662dcb86ea0f88c75e168c2620c2fdf6
 STATEMENT: >>>
 **採用済み設計:** VMローカルBootstrapで `host → secrets → base`、State DB、OpenTofu、Tunnel、認定済み通常Frontend配備、`auth-runtime`/`owner-setup` を収束する。初回キーは安全に生成・配送するがAnsibleはownerを作らない。本人が `/console/setup` でPasskeyを登録し、prepare-activation後に公開gateを閉鎖する。別承認のR6を同じFull Backendと共通配備処理でローカル実行する。
 
-**運用受入:** `bootstrap` は `host`、`secrets`、`base`、承認済みの `auth-runtime` を順に実行する。新規導入で承認を明示すると、同一オリジンの setup-only API と暗号化した一回限りのキー配送を構成できる。[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, 認証運用手順]に従い、Cloudflare 経路、使い捨て VM と実ブラウザーで受入を確認する。個別ステージと `restore-drill` は引き続き利用できる。`inspect` 相当の読取り専用観測は対象VMのプログラム（`host/main.mjs inspect`）が行う。
+**運用受入:** `bootstrap` は `host`、`secrets`、`base`、承認済みの `auth-runtime` を順に実行する。新規導入で承認を明示すると、同一オリジンの setup-only API と暗号化した一回限りのキー配送を構成できる。[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, 認証運用手順]に従い、Cloudflare 経路、使い捨て VM と実ブラウザーで受入を確認する。独立Restic復元は `scripts/deployment/recovery/restore-drill.mjs` で実行する。`inspect` 相当の読取り専用観測は対象VMのプログラム（`host/main.mjs inspect`）が行う。
 
 初回 API container が存在しない `deploy` では、保護環境の `CODEXIA_INITIAL_INSTALL_APPROVED=true` と `CODEXIA_DATABASE_INITIALIZATION_APPROVED=true` が必要で、いずれもデフォルト false。承認しても実DB・所有者の検証を迂回しない。成功後は false に戻す。再試行時は既存 transaction とデータを観測してから行う。Bootstrap中断の再開条件、証明済みFull artifact、保護されたowner引き渡しと独立activation起動は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, Deployment lifecycle] に従う。
 <<<

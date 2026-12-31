@@ -831,7 +831,9 @@ async function entry() {
   lockFd = fs.openSync(lock, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
   try {
     const descriptors = ['ignore', 'ignore', 'pipe', ...Array(6).fill('ignore'), lockFd];
-    const acquired = spawnSync('flock', ['--exclusive', '--nonblock', '-E', '75', '9'], { stdio: descriptors, encoding: 'utf8' });
+    // The enabled backup executor takes this lock for a moment on every idle recovery check. Outlast that check;
+    // a backup or deployment that keeps the lock still stops this one.
+    const acquired = spawnSync('flock', ['--exclusive', '--timeout', '5', '-E', '75', '9'], { stdio: descriptors, encoding: 'utf8' });
     requireState(acquired.status === 0, 'Another Codexia deployment or backup holds the host lock', 'host lock admission');
     assertPackageManagerIdle();
     if (recovery)

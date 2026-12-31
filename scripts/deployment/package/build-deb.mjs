@@ -40,13 +40,14 @@ const runtimeEntries = [
   'deploy/ansible/require-clean-api-target.mjs',
   'scripts/deployment/engine/schema-fingerprint.mjs',
   'scripts/deployment/host/main.mjs', // 対象VM上の観測・DB計画・配備。子プロセスとして起動する
+  'scripts/deployment/recovery/restore-drill.mjs',
+  'scripts/deployment/host/backup-release.mjs',
 ];
 const runtimeAssets = [
   ...[
     'auth-runtime.env.j2',
     'auth-runtime.yml',
     'backup-database.yml',
-    'backup-extract-runtime.sh',
     'backup-helpers.yml',
     'backup-follow.yml',
     'backup-release.yml',
@@ -80,7 +81,6 @@ const runtimeAssets = [
     'recreate-missing-app-database.yml',
     'repository-vars.yml',
     'requirements.txt',
-    'restore-drill.yml',
     'reset-absent-app-database.py',
     'site.yml',
     'state-backend-files.py',
@@ -92,6 +92,8 @@ const runtimeAssets = [
   ].map(name => `deploy/ansible/${name}`),
   ...[
     'backup-control.sh',
+    'backup-extract-runtime.sh',
+    'follow-release.sh',
     'backup-runner.sh',
     'backup.sh',
     'entrypoints.json',

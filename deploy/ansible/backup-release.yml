@@ -11,156 +11,25 @@
     that:
       - deployed.format == 'codexia-push-deployment/v1'
       - deployed.image is match(codexia_image_pattern)
-      - >-
-        (deployed.repository is not defined and deployed.repositoryId is not defined and deployed.ownerId is not defined) or
-        (deployed.repository == codexia_target_repository and deployed.repositoryId == (codexia_target_repository_id | int)
-         and deployed.ownerId == (codexia_target_owner_id | int))
+      - (deployed.repository is not defined and deployed.repositoryId is not defined and deployed.ownerId is not defined) or (deployed.repository == codexia_target_repository and deployed.repositoryId == (codexia_target_repository_id | int) and deployed.ownerId == (codexia_target_owner_id | int))
       - deployed.identity.format == 'codexia-backend-identity/v1'
       - deployed.identity.profile == 'full'
       - deployed.identity.sourceSha is match('^[a-f0-9]{40}$')
 
-- name: Bind host release selection to the same image as the API refresh
+- name: Bind host release selection to the committed Backend image
   ansible.builtin.set_fact:
     codexia_backup_release_image: "{{ (codexia_backup_deployed_release.content | b64decode | from_json).image }}"
 
-- name: Create the private rootless release directory
-  ansible.builtin.file:
-    path: "{{ home }}/.local/share/codexia-backup/releases"
-    state: directory
-    mode: '0700'
-
-- name: Install and atomically select the verified Node runtime from the admitted image
-  ansible.builtin.shell: |
-    set -euo pipefail
-    umask 077
-    state="$HOME/.local/state/codexia-deploy"
-    record="$state/deployed-release.json"
-    root="$HOME/.local/share/codexia-backup"
-    release="$root/releases/${BACKUP_IMAGE##*:}"
-    [[ -f "$state/host.lock" && ! -L "$state/host.lock" ]]
-    exec 9<"$state/host.lock"
-    flock -xn 9
-    [[ ! -e /var/lib/codexia-bootstrap/uninstall.started ]] # an interrupted removal
-    [[ -f "$record" && -O "$record" && ! -L "$record" && "$(stat -c %a "$record")" == 600 ]]
-    [[ "$(sha256sum < "$record")" == "$BACKUP_RECORD_SHA  -" ]]
-    for pending in deploy-transaction.json cutover-transaction.json backup-transaction; do
-      [[ ! -e "$state/$pending" && ! -L "$state/$pending" ]]
-    done
-    image_id="$(podman image inspect --format '{% raw %}{{.Id}}{% endraw %}' "$BACKUP_IMAGE")"
-    running="$(podman inspect --type container --format '{% raw %}{{.State.Running}} {{.State.Health.Status}} {{.Image}}{% endraw %}' codexia-api)"
-    running_id="${running##* }"
-    [[ "$running" == "true healthy $running_id" && "${image_id#sha256:}" =~ ^[a-f0-9]{64}$ &&
-       "${running_id#sha256:}" == "${image_id#sha256:}" ]]
-
-    unit=codexia-backup-executor.service
-    resume_worker=false
-    if [[ "$BACKUP_RESUME_ENABLED" == true ]]; then
-      case "$(systemctl --user show "$unit" --property=UnitFileState --value)" in
-        enabled) resume_worker=true ;;
-        disabled|masked) exit 0 ;;
-        *) echo 'Unrecognized backup executor enablement' >&2; exit 1 ;;
-      esac
-    fi
-    timed() {
-      local phase=$1
-      shift
-      if [[ "${BACKUP_PROFILE:-false}" == true ]]; then
-        local LC_NUMERIC=C TIMEFORMAT="$phase %3R" status=0
-        # Keep command stderr separate from the Bash timing record.
-        { time "$@" 2>&7; } 7>&2 2>>"$state/backup-release.timings" || status=$?
-        return "$status"
-      else
-        "$@"
-      fi
-    }
-    backup_query() {
-      local password
-      password="$(podman secret inspect --showsecret --format '{% raw %}{{.SecretData}}{% endraw %}' codexia-postgres-admin-password)" || return 1
-      [[ "$password" =~ ^[a-fA-F0-9]{64}$ ]] || return 1
-      PGPASSWORD="$password" psql -X -qAtw -v ON_ERROR_STOP=1 \
-        -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia -c "$1"
-    }
-    ensure_restore_reconciled() {
-      [[ "$(backup_query "SELECT NOT EXISTS (SELECT 1 FROM codexia_backup.runs
-              WHERE state = 'UNKNOWN' AND reason_code = 'restored_outcome_unknown')")" == t ]] ||
-        { echo 'Backup executor requires operator reconciliation before resuming' >&2; return 1; }
-    }
-    start_worker() {
-      ensure_restore_reconciled &&
-        timed recover_worker "$HOME/.local/bin/codexia-backup-control" recover &&
-        timed start_worker systemctl --user start "$unit" && systemctl --user is-active --quiet "$unit"
-    }
-    extract_release() {
-      bash -s -- "$BACKUP_IMAGE" "$1" <<'RUNTIME_EXTRACTOR'
-    {{ lookup('ansible.builtin.file', playbook_dir + '/backup-extract-runtime.sh') }}
-    RUNTIME_EXTRACTOR
-    }
-    verify_release() {
-      (cd "$1" && ./bin/node --input-type=module -e '
-        import { readFileSync } from "node:fs";
-        import { isDeepStrictEqual } from "node:util";
-        const json = file => JSON.parse(readFileSync(file, "utf8"));
-        if (!isDeepStrictEqual(json("app/update-identity.json"), json(process.argv[1]).identity)) process.exit(1);
-        await import("./app/node_modules/@codexia/api/dist/backup-console-control.js");
-        await import("./app/node_modules/@codexia/api/dist/backup-console-executor.js");
-      ' "$record")
-    }
-
-    if [[ -L "$root/current" && "$(realpath -e -- "$root/current")" == "$release" ]]; then
-      timed validate_release verify_release "$release"
-      if [[ "$resume_worker" == true ]]; then
-        case "$(systemctl --user show "$unit" --property=ActiveState --value)" in
-          active) ;;
-          inactive|failed) start_worker; echo BACKUP_EXECUTOR_RESUMED ;;
-          *) echo 'Backup executor is transitioning; retry after it settles' >&2; exit 1 ;;
-        esac
-      fi
-      exit 0
-    fi
-    [[ ! -e "$root/current" || -L "$root/current" ]]
-    stage="$(mktemp -d "$root/.install.XXXXXXXX")"
-    trap 'rm -rf -- "$stage"' EXIT
-    if [[ ! -e "$release" && ! -L "$release" ]]; then
-      mkdir "$stage/package"
-      timed extract_release extract_release "$stage/package"
-      timed validate_release verify_release "$stage/package"
-      mv -T -- "$stage/package" "$release"
-    else
-      [[ -d "$release" && ! -L "$release" ]]
-      timed validate_release verify_release "$release"
-    fi
-    worker="$(systemctl --user show "$unit" --property=ActiveState --value)"
-    [[ "$worker" == active || "$worker" == inactive || "$worker" == failed ]]
-    ln -s -- "$release" "$stage/current"
-    if [[ "$worker" == active || "$resume_worker" == true ]]; then
-      ensure_restore_reconciled
-      [[ -L "$root/current" ]]
-      ln -s -- "$(readlink -e -- "$root/current")" "$stage/previous"
-      rollback() {
-        timed stop_worker systemctl --user stop "$unit" &&
-          mv -Tf -- "$stage/previous" "$root/current" && start_worker
-      }
-      # If any following admission or activation step fails, resume the previously selected release.
-      trap 'result=$?; if (( result != 0 )); then rollback || echo "Prior backup executor needs operator recovery" >&2; fi; rm -rf -- "$stage"; exit "$result"' EXIT
-      # Allow the old worker to finish a probe before replacing its code.
-      if [[ "$worker" == active ]]; then timed stop_worker systemctl --user stop "$unit"; fi
-      idle="$(backup_query "SELECT NOT EXISTS (SELECT 1 FROM codexia_backup.operations WHERE state IN ('QUEUED', 'RUNNING'))
-               AND NOT EXISTS (SELECT 1 FROM codexia_backup.runs WHERE state IN ('QUEUED', 'RUNNING')
-                                OR (state = 'UNKNOWN' AND reason_code = 'restored_outcome_unknown'))")"
-      [[ "$idle" == t ]]
-    fi
-    mv -Tf -- "$stage/current" "$root/current"
-    if [[ "$worker" == active || "$resume_worker" == true ]]; then
-      start_worker
-    fi
-    echo BACKUP_RELEASE_SELECTED
-  args:
-    executable: /bin/bash
+- name: Select or resume the executor with the shared rootless backup release helper
+  ansible.builtin.command:
+    argv: [bash, -s]
+    stdin: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/backup/follow-release.sh', rstrip=false) }}"
   environment:
-    BACKUP_PROFILE: "{{ (codexia_lifecycle_profile_backup | default(false) | bool) | ternary('true', 'false') }}"
     BACKUP_IMAGE: "{{ codexia_backup_release_image }}"
     BACKUP_RECORD_SHA: "{{ codexia_backup_deployed_release.content | b64decode | hash('sha256') }}"
     BACKUP_RESUME_ENABLED: "{{ (codexia_backup_release_resume_enabled | default(false)) | ternary('true', 'false') }}"
+    BACKUP_PROFILE: "{{ (codexia_lifecycle_profile_backup | default(false) | bool) | ternary('true', 'false') }}"
+    BACKUP_EXTRACTOR: "{{ backup_root }}/backup-extract-runtime.sh"
   register: codexia_backup_release_install
   changed_when: >-
     'BACKUP_RELEASE_SELECTED' in codexia_backup_release_install.stdout_lines or
