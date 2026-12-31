@@ -1,6 +1,8 @@
 import type { Project } from '@codexia/persistence-contracts';
 import { useCallback, useId, useRef, useState } from 'react';
-import { applicationPath } from '../application/navigation';
+import { applicationPath, driveSyncPath } from '../application/navigation';
+import type { DriveWorkSummary } from '../drive-sync/drive-sync-client';
+import { driveSummaryLabel, useDriveSyncWorks } from '../drive-sync/useDriveSyncWorks';
 import type { WorkspaceAuthoringCoordinator } from '../persistence/authoring-composition';
 import { persistenceLabels } from '../persistence/labels';
 import { useWorkspaceJournal } from '../persistence/use-workspace-journal';
@@ -13,6 +15,7 @@ import * as page from '../shells/desktop/DesktopPage.css';
 import { Button } from '../ui/Button';
 import { Select, TextInput } from '../ui/Field';
 import { fieldStyle } from '../ui/field.css';
+import { visuallyHidden } from '../ui/visually-hidden.css';
 import * as styles from './library.css';
 import { ResumeCard } from './ResumeCard';
 
@@ -28,6 +31,8 @@ function arrange(projects: readonly Project[], query: string, order: Order): Pro
       order === 'title' ? left.title.localeCompare(right.title, 'ja') : right.updatedAt.localeCompare(left.updatedAt),
     );
 }
+
+const driveSummary = (work: DriveWorkSummary | undefined) => (work ? `: ${driveSummaryLabel(work)}` : '');
 
 const nothing = () => {};
 
@@ -52,6 +57,7 @@ export function LibraryHome({
   const importInput = useRef<HTMLInputElement>(null);
   const noProject = useRef('');
   const canCreateWork = useCanCreateWork();
+  const drive = useDriveSyncWorks(sessionBlocked);
   const { journal, journalError } = useWorkspaceJournal(coordinator);
   const library = useProjectLibrary(coordinator, { projectId: '', sessionBlocked }, { onSuggested: nothing });
   const { projects } = library;
@@ -148,11 +154,17 @@ export function LibraryHome({
         {projects.length > 0 && shown.length === 0 && <p role="status">一致する作品はありません。</p>}
         <ul className={styles.shelf}>
           {shown.map(project => (
-            <li key={project.id}>
+            <li className={styles.shelfItem} key={project.id}>
               <DesktopLink className={styles.card} href={applicationPath('desktop', { projectId: project.id })} onNavigate={navigate}>
                 <span className={styles.cardTitle}>{project.title}</span>
                 <span className={styles.hint}>更新: {new Date(project.updatedAt).toLocaleDateString('ja-JP')}</span>
               </DesktopLink>
+              {drive.owner ? (
+                <DesktopLink className={styles.hint} href={driveSyncPath(project.id)} onNavigate={navigate}>
+                  Drive同期{driveSummary(drive.works.get(project.id))}
+                  <span className={visuallyHidden}>（{project.title}）</span>
+                </DesktopLink>
+              ) : null}
             </li>
           ))}
         </ul>
