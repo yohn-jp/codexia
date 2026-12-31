@@ -1769,10 +1769,31 @@ test('full profile exposes optional lexical search and terminology without chang
   expect(sourceBefore).not.toMatch(/\[Beacon Quay\]\(/u);
 
   const toolbar = workspaceToolbar(page);
+  const manuscript = manuscriptEditor(page);
+  await manuscript.press('Control+End');
+  await manuscript.press('Control+Home');
+  const caret = () =>
+    page.evaluate(() => {
+      const selection = window.getSelection();
+      return {
+        line: selection?.anchorNode?.parentElement?.closest('.cm-line')?.textContent,
+        offset: selection?.anchorOffset,
+        collapsed: selection?.isCollapsed,
+      };
+    });
+  const beforeSameDocument = await caret();
   await toolbar.getByRole('button', { name: '原稿検索', exact: true }).click();
   const searchPanel = page.locator('[data-reference-panel="module:search.panel"]');
   await expect(searchPanel).toBeVisible();
   const query = searchPanel.getByLabel('検索語');
+  await query.fill('Beacon Quay');
+  await query.press('Enter');
+  const sameDocument = searchPanel.getByRole('listitem').filter({ has: page.locator('strong').filter({ hasText: 'Scene One' }) });
+  await sameDocument.getByTestId('search-result-open').click();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('Beacon Quay');
+  await page.getByRole('button', { name: '検索前の原稿へ戻る', exact: true }).click();
+  await expect.poll(caret).toEqual(beforeSameDocument);
+  await toolbar.getByRole('button', { name: '検索結果へ戻る', exact: true }).click();
   await query.fill('submerged brass archive');
   await query.press('Enter');
   const hit = searchPanel.getByRole('listitem').filter({ hasText: 'submerged brass archive' });

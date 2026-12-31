@@ -804,7 +804,11 @@ export function PersistenceWorkspace({
         return;
       // Search and terminology may be shown in another workspace tab. Reveal the
       // selected manuscript through the existing guarded panel request path.
-      if (options?.keepReference && origin?.document.projectId === projectId && origin.document.id !== target.id) {
+      if (
+        options?.keepReference &&
+        origin?.document.projectId === projectId &&
+        (origin.document.id !== target.id || savedPosition?.sceneId === origin.document.id)
+      ) {
         setSearchOrigin(previous =>
           previous?.projectId === projectId
             ? previous
