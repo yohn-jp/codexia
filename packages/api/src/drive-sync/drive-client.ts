@@ -76,6 +76,8 @@ export interface DriveClient {
     appProperties: Record<string, string>;
   }): Promise<DriveFile>;
   getFile(fileId: string): Promise<DriveFile | undefined>;
+  /** Files directly inside a folder that are not in the trash. */
+  listFolder(folderId: string): Promise<readonly DriveFile[]>;
   readFile(fileId: string): Promise<DriveContent>;
   /**
    * Replace the content. `validator` is sent as an auxiliary condition; Drive is not proven to enforce it, so the
@@ -113,6 +115,8 @@ export interface DriveProvider {
   /** `authorized` is returned once; the flow is consumed by it. */
   pollAuthorization(ownerBinding: string, flowId: string): Promise<DriveAuthorizationPoll>;
   cancelAuthorization(ownerBinding: string, flowId: string): void;
+  /** Forget every unfinished authorization, so that none of them can grant access later. */
+  cancelAuthorizations(): void;
   /** `persist` receives the credential again whenever the adapter rotates it. */
   client(credential: SealedDriveCredential, persist: (next: SealedDriveCredential) => Promise<void>): DriveClient;
   /**

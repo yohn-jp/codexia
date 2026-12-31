@@ -21,7 +21,8 @@ export const FILE_STATE_LABELS: Record<DriveFileState, string> = {
 const FILE_STATE_HINTS: Partial<Record<DriveFileState, string>> = {
   upload_blocked:
     '上書きの受入確認前と、却下した外部の変更がDriveに残っている場合は、Driveのファイルを上書きしません。Codexiaの版は保存されています。',
-  send_unknown: '送信がDriveに反映されていません。遅れて反映される可能性があるため、この文書の送信を止めています。',
+  send_unknown:
+    '送信がDriveに反映されていません。遅れて反映される可能性があるため、この文書の送信を止めています。反映を確認できるか、新しいファイルへ作り直すまで再開しません。',
   unexplained: '本文は確認しましたが、送信では説明できない変化がありました。Driveの版の履歴を確認してください。',
   permission_lost: 'ファイルを参照できません。Codexiaの原稿は削除していません。',
   remote_deleted: 'Codexiaの原稿は削除していません。',

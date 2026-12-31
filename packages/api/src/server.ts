@@ -565,6 +565,7 @@ function createApiServer(
     persistence: options.persistence,
     access,
     admit: requestAdmission.admit,
+    driveSync: options.driveSync?.engine,
   });
   for (const route of httpContract.routes) {
     const policy = route.admission.kind;

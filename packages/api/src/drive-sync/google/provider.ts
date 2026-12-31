@@ -34,6 +34,8 @@ export class GoogleDriveProvider implements DriveProvider {
   readonly clientConfigured: boolean;
   private readonly flow: DriveSyncDeviceFlow;
   private readonly http: GoogleHttp;
+  /** Only the latest started flow may still grant access. */
+  private latestFlow: string | undefined;
   /** Keyed by refresh token, so that every client of a connection shares one refresh. */
   private readonly grants = new Map<string, Grant>();
 
@@ -43,19 +45,28 @@ export class GoogleDriveProvider implements DriveProvider {
     this.http = new GoogleHttp(options);
   }
 
-  startAuthorization(ownerBinding: string, client?: { clientId: string; clientSecret: string }) {
-    return this.flow.start(ownerBinding, flowRevision, { folderName: `codexia-${randomUUID()}` }, client);
+  async startAuthorization(ownerBinding: string, client?: { clientId: string; clientSecret: string }) {
+    const started = await this.flow.start(ownerBinding, flowRevision, { folderName: `codexia-${randomUUID()}` }, client);
+    this.latestFlow = started.flowId;
+    return started;
   }
 
   async pollAuthorization(ownerBinding: string, flowId: string): Promise<DriveAuthorizationPoll> {
+    if (flowId !== this.latestFlow) return { state: 'expired' };
     const poll = await this.flow.poll(ownerBinding, flowRevision, flowId);
     if (poll.state !== 'authorized') return poll;
+    // Disconnected or replaced while Google was answering.
+    if (flowId !== this.latestFlow) return { state: 'expired' };
     const { folderId: _folderId, folderName: _folderName, ...credential } = this.flow.consume(ownerBinding, flowRevision, flowId);
     return { state: 'authorized', credential: this.seal(credential) };
   }
 
   cancelAuthorization(ownerBinding: string, flowId: string): void {
     this.flow.cancel(ownerBinding, flowRevision, flowId);
+  }
+
+  cancelAuthorizations(): void {
+    this.latestFlow = undefined;
   }
 
   client(sealed: SealedDriveCredential, persist: (next: SealedDriveCredential) => Promise<void>): GoogleDriveClient {

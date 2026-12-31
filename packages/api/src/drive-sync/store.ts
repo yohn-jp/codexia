@@ -1,4 +1,6 @@
-import type { Pool } from 'pg';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { runClientTransaction } from '@codexia/persistence-postgres';
+import type { Pool, PoolClient } from 'pg';
 import { readQueryAsset } from '../query-assets.js';
 import type { ConditionalUpdateSupport, DriveChannel, SealedDriveCredential } from './drive-client.js';
 
@@ -92,6 +94,14 @@ export interface CandidateRow {
   detectedAt: Date;
 }
 
+/** The connection a sync task started with was replaced or removed; nothing more is written for it. */
+export class DriveSyncSupersededError extends Error {
+  constructor() {
+    super('The Google Drive connection changed');
+    this.name = 'DriveSyncSupersededError';
+  }
+}
+
 export interface EventRow {
   documentId: string | null;
   source: 'codexia' | 'drive';
@@ -113,6 +123,7 @@ const sql = Object.fromEntries(
       'lock',
       'unlock',
       'connection-get',
+      'connection-guard',
       'connection-put',
       'connection-credential',
       'connection-capability',
@@ -141,9 +152,6 @@ const sql = Object.fromEntries(
       'file-check-mark',
       'file-check-mark-all',
       'file-checked',
-      'begin',
-      'commit',
-      'rollback',
       'file-clear-stop',
       'file-remote-name',
       'file-accept-name',
@@ -170,52 +178,66 @@ const sql = Object.fromEntries(
 );
 
 export function createDriveSyncStore(pool: Pool) {
+  /** Generation of the connection the current sync task works for. */
+  const bound = new AsyncLocalStorage<string>();
+
+  /** Run `work` in a transaction while the connection of `generation` cannot be replaced. */
+  async function whileGeneration<T>(generation: string, work: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await pool.connect();
+    return runClientTransaction(client, async () => {
+      if (!(await client.query(sql['connection-guard'] as string, [generation])).rowCount) throw new DriveSyncSupersededError();
+      return work(client);
+    });
+  }
+
   const rows = async <T>(name: string, values: unknown[] = []): Promise<T[]> => (await pool.query(sql[name] as string, values)).rows as T[];
-  const changed = async (name: string, values: unknown[] = []): Promise<boolean> =>
-    ((await pool.query(sql[name] as string, values)).rowCount ?? 0) > 0;
+  const changed = async (name: string, values: unknown[] = []): Promise<boolean> => {
+    const generation = bound.getStore();
+    const result =
+      generation === undefined
+        ? await pool.query(sql[name] as string, values)
+        : await whileGeneration(generation, client => client.query(sql[name] as string, values));
+    return (result.rowCount ?? 0) > 0;
+  };
   const one = async <T>(name: string, values: unknown[] = []): Promise<T | undefined> => (await rows<T>(name, values))[0];
 
   /** Move the change-feed cursor only together with what must still be done about the changes before it. */
-  async function advance(
-    cursor: string,
-    generation: string,
-    apply: (query: (name: string, values?: unknown[]) => Promise<unknown>) => Promise<void>,
-  ) {
-    const client = await pool.connect();
-    const query = (name: string, values: unknown[] = []) => client.query(sql[name] as string, values);
-    try {
-      await query('begin');
+  async function advance(cursor: string, apply: (query: (name: string, values?: unknown[]) => Promise<unknown>) => Promise<void>) {
+    const generation = bound.getStore();
+    if (generation === undefined) throw new DriveSyncSupersededError();
+    await whileGeneration(generation, async client => {
+      const query = (name: string, values: unknown[] = []) => client.query(sql[name] as string, values);
       await apply(query);
-      // A replaced credential has its own feed: nothing read for the earlier one is kept.
-      if ((await query('connection-cursor', [cursor, generation])).rowCount) await query('commit');
-      else await query('rollback');
-    } catch (error) {
-      await query('rollback').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+      await query('connection-cursor', [cursor]);
+    });
   }
 
   return {
+    /** Every write inside `task` applies only while the connection of `generation` is still the current one. */
+    boundTo: <T>(generation: string, task: () => Promise<T>): Promise<T> => bound.run(generation, task),
+    /** Keep that connection from being replaced while `task` writes manuscript state for it. */
+    async whileCurrent<T>(task: () => Promise<T>): Promise<T> {
+      const generation = bound.getStore();
+      return generation === undefined ? task() : whileGeneration(generation, () => task());
+    },
     advanceFeed: (
       cursor: string,
-      generation: string,
       changes: {
         fileIds: readonly string[];
         incoming: readonly { projectId: string; fileId: string; name: string }[];
         gone: readonly string[];
       },
     ) =>
-      advance(cursor, generation, async query => {
+      advance(cursor, async query => {
         await query('file-check-mark', [changes.fileIds]);
         for (const file of changes.incoming) await query('incoming-insert', [file.projectId, file.fileId, file.name]);
         for (const fileId of changes.gone) await query('incoming-delete', [fileId]);
       }),
-    /** The feed was lost: every file that was ever shared is compared again. */
-    restartFeed: (cursor: string, generation: string) =>
-      advance(cursor, generation, async query => {
+    /** The feed was lost: every shared file is compared again and the folders' unknown files are listed again. */
+    restartFeed: (cursor: string, incoming: readonly { projectId: string; fileId: string; name: string }[]) =>
+      advance(cursor, async query => {
         await query('file-check-mark-all');
+        for (const file of incoming) await query('incoming-insert', [file.projectId, file.fileId, file.name]);
       }),
     markChecked: (file: Pick<FileRow, 'projectId' | 'documentId'>) => changed('file-checked', [file.projectId, file.documentId]),
     /** Run `task` only if no other process is syncing. The session lock is held on one dedicated client. */
@@ -234,8 +256,8 @@ export function createDriveSyncStore(pool: Pool) {
     putConnection: (credential: SealedDriveCredential) => changed('connection-put', [JSON.stringify(credential)]),
     saveCredential: (credential: SealedDriveCredential) => changed('connection-credential', [JSON.stringify(credential)]),
     saveCapability: (support: ConditionalUpdateSupport) => changed('connection-capability', [support]),
-    saveCursor: (cursor: string, generation: string) => changed('connection-cursor', [cursor, generation]),
-    markPolled: (at: Date, generation: string) => changed('connection-polled', [at, generation]),
+    saveCursor: (cursor: string) => changed('connection-cursor', [cursor]),
+    markPolled: (at: Date) => changed('connection-polled', [at]),
     markFailed: (status: ConnectionRow['status'], retryAt: Date | null, error: string) =>
       changed('connection-failed', [status, retryAt, error]),
     saveChannel: (channel: StoredChannel | null) => changed('connection-channel', [channel && JSON.stringify(channel)]),

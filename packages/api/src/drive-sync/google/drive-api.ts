@@ -92,6 +92,23 @@ export class GoogleDriveClient implements DriveClient {
     }
   }
 
+  async listFolder(folderId: string): Promise<DriveFile[]> {
+    const files: DriveFile[] = [];
+    let pageToken: string | undefined;
+    do {
+      const query = new URLSearchParams({
+        q: `'${folderId.replace(/['\\]/gu, '\\$&')}' in parents and trashed = false`,
+        pageSize: '100',
+        fields: `nextPageToken,files(${fileFields})`,
+        ...(pageToken ? { pageToken } : {}),
+      });
+      const body = await this.readJson<{ files?: (GoogleFile & { id: string })[]; nextPageToken?: string }>(`${apiBase}/files?${query}`);
+      files.push(...(body.files ?? []).map(file => toDriveFile(file)));
+      pageToken = body.nextPageToken;
+    } while (pageToken);
+    return files;
+  }
+
   private async download(fileId: string): Promise<Uint8Array> {
     const response = await this.read(fileUrl(apiBase, fileId, { alt: 'media' }));
     const chunks: Uint8Array[] = [];

@@ -2294,7 +2294,7 @@ model DriveSyncChapter {
 }
 
 model DriveSyncFileResolveRequest {
-  action: "recreate" | "detach" | "delete_document" | "rename_document" | "keep_title" | "retry_send" | "acknowledge" | "overwrite_external";
+  action: "recreate" | "detach" | "delete_document" | "rename_document" | "keep_title" | "acknowledge" | "overwrite_external";
   expectedRevisionId: PersistenceId;
 }
 

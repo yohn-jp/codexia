@@ -3,7 +3,7 @@ import type { createBetterAuthRuntime } from '../better-auth.js';
 import type { Handler } from '../server/handler-context.js';
 import { DriveError, type DriveProvider } from './drive-client.js';
 import { type DriveSyncEngine, DriveSyncError } from './engine.js';
-import type { DriveSyncStore, FileRow } from './store.js';
+import { type DriveSyncStore, DriveSyncSupersededError, type FileRow } from './store.js';
 import { mergeMarkdown } from './text.js';
 
 /** HTTP operations of the Drive sync. Admission (Owner only, except the notification receiver) already ran. */
@@ -147,6 +147,7 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
         await operation(service, context);
       } catch (error) {
         if (error instanceof DriveSyncError) return context.reject(error.status, error.code, error.message);
+        if (error instanceof DriveSyncSupersededError) return context.reject(409, 'DRIVE_SYNC_STALE', error.message);
         if (error instanceof DriveError) return context.reject(503, 'DRIVE_UNAVAILABLE', 'Google Drive could not complete the request');
         throw error;
       }
@@ -181,6 +182,8 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
     }),
     drive_sync_device_poll_post: handle(async (service, context) => {
       const actorId = await context.requireAuthorSession();
+      // This call stores the credential, so it needs the same fresh Passkey session as starting the flow.
+      if (!(await requireFreshOwner(context))) return;
       const result = await service.provider.pollAuthorization(actorId, context.params.flowId as string);
       if (result.state === 'authorized') {
         await service.store.putConnection(result.credential);
@@ -194,6 +197,7 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
     }),
     drive_sync_connection_delete: handle(async (service, context) => {
       if (!(await requireFreshOwner(context))) return;
+      service.provider.cancelAuthorizations();
       await service.engine.disconnect();
       context.json(204, undefined);
     }),

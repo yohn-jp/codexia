@@ -45,6 +45,8 @@ function memoryDrive() {
     generateFileId: async () => randomUUID(),
     createMarkdownFile: async input => put(input.id, input.markdown, [input.parentId], input.name),
     getFile: async id => files.get(id)?.file,
+    listFolder: async folderId =>
+      [...files.values()].map(found => found.file).filter(file => !file.trashed && file.parents.includes(folderId)),
     readFile: async id => {
       const found = files.get(id);
       assert.ok(found);
@@ -276,6 +278,7 @@ test('never resends an update of unknown outcome and keeps the proposal to the O
   await store.saveUpload(uploaded, {
     revisionId: saved.revision.id,
     sha256: sha256Hex('届かなかった'),
+    expectedVersion: uploaded.remoteVersion as string,
     startedAt: new Date(clock).toISOString(),
   });
   await run();
@@ -286,18 +289,44 @@ test('never resends an update of unknown outcome and keeps the proposal to the O
   assert.equal(drive.files.get(uploaded.fileId)?.text, '初稿');
   assert.equal((await store.connection())?.conditionalUpdate, 'enforced');
 
-  await engine.resolveFile(project.id, created.document.id, 'retry_send', saved.revision.id, 'owner');
-  await run();
-  assert.equal(drive.files.get(uploaded.fileId)?.text, next);
-  assert.equal((await store.file(project.id, created.document.id))?.upload, null);
-
+  // Other content does not end the earlier request either.
   drive.edit(uploaded.fileId, '外で直した');
+  await run();
+  const unsettled = await store.file(project.id, created.document.id);
+  assert.ok(unsettled?.upload, 'the recorded update stays');
+  assert.equal(unsettled.attention, 'send_unknown');
+  await assert.rejects(engine.resolveFile(project.id, created.document.id, 'acknowledge', saved.revision.id, 'owner'));
+
+  // Recreating moves to a new File ID, so a late request cannot reach the document.
+  await engine.rejectCandidate(project.id, unsettled.candidateId as string, 'owner');
+  await engine.resolveFile(project.id, created.document.id, 'recreate', saved.revision.id, 'owner');
+  await run();
+  const recreated = await store.file(project.id, created.document.id);
+  assert.ok(recreated);
+  assert.notEqual(recreated.fileId, uploaded.fileId);
+  assert.equal(drive.files.get(recreated.fileId)?.text, next);
+
+  drive.edit(recreated.fileId, '作り直した先を直した');
   await run();
   const changeSets = (owner: boolean) => listNativeChangeSets(persistence, project.id, 10, true, 0, owner);
   const [proposal] = await changeSets(true);
   assert.ok(proposal);
   assert.deepEqual(await changeSets(false), []);
   assert.equal(await getNativeChangeSet(persistence, project.id, proposal.id, true), undefined);
+
+  // Ordinary review checks Drive again before it approves the proposed text.
+  await engine.verifyProposal(project.id, proposal.id);
+  drive.edit(recreated.fileId, 'さらに直した');
+  await assert.rejects(engine.verifyProposal(project.id, proposal.id), /review it again/u);
+
+  // Work started for a replaced credential writes nothing.
+  const previous = (await store.connection())?.generation as string;
+  await store.putConnection({ sealed: true });
+  await assert.rejects(
+    store.boundTo(previous, () => store.saveCredential({ sealed: 'old' })),
+    /connection changed/u,
+  );
+  assert.deepEqual((await store.connection())?.credential, { sealed: true });
 });
 
 test('keeps rejected external content and never writes without acceptance of the update protocol', async () => {

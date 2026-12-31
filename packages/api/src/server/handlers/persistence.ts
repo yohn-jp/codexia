@@ -4,6 +4,8 @@ import type { Persistence } from '@codexia/persistence-contracts';
 import type { httpContract } from '../../http-contract.js';
 import { httpContractAdmission } from '../../http-contract.js';
 import { generateOpenWorkZip, OPEN_WORK_EXPORT_GENERATE_MS, OPEN_WORK_EXPORT_SEND_MS, WorkArchiveError } from '../../open-work-export.js';
+import { DriveError } from '../../drive-sync/drive-client.js';
+import { type DriveSyncEngine, DriveSyncError } from '../../drive-sync/engine.js';
 import { handlePersistenceOperation } from '../../persistence-routes.js';
 import type { AdmitRequest, Handler } from '../handler-context.js';
 import type { ProjectAccess } from '../project-access.js';
@@ -15,7 +17,10 @@ export interface PersistenceHandlerDependencies {
   persistence: Persistence;
   access: Pick<ProjectAccess, 'findAuthorizedProject'>;
   admit: AdmitRequest;
+  driveSync?: Pick<DriveSyncEngine, 'verifyProposal'>;
 }
+
+const changeSetDecisions = new Set(['persistence_changeset_approve_post', 'persistence_changeset_apply_post']);
 
 export function createPersistenceHandlers(deps: PersistenceHandlerDependencies) {
   const { persistence, admit } = deps;
@@ -24,6 +29,17 @@ export function createPersistenceHandlers(deps: PersistenceHandlerDependencies) 
     (route: (typeof httpContract.routes)[number]): Handler =>
     async context => {
       const { limit: queryLimit } = context.reply.request.query as { limit?: number };
+      // Drive proposals are Owner-only, so another principal is left to the ordinary not-found answer.
+      if (deps.driveSync && !context.member && changeSetDecisions.has(route.operationId)) {
+        await context.requireAuthorSession();
+        try {
+          await deps.driveSync.verifyProposal(context.projectId, context.params.changeSetId as string);
+        } catch (error) {
+          if (error instanceof DriveSyncError) return context.reject(error.status, error.code, error.message);
+          if (error instanceof DriveError) return context.reject(503, 'DRIVE_UNAVAILABLE', 'Google Drive could not complete the request');
+          throw error;
+        }
+      }
       const result = await handlePersistenceOperation(route.operationId, {
         persistence,
         params: context.params,
