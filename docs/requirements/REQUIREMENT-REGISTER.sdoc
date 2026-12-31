@@ -1239,8 +1239,8 @@ MID: b1a5dc144cb722c750aeea9c4cb2f85f
 UID: OBL-REQ-OPS-001-O01
 TITLE: REQ-OPS-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml
-SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/auth-runtime.yml; ansibleSource=deploy/ansible/base-runtime.yml; ansibleSource=deploy/ansible/base-secrets.yml; ansibleSource=deploy/ansible/deploy-ssh-key.yml; ansibleSource=deploy/ansible/host-validate.yml; ansibleSource=deploy/ansible/host.yml; ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/managed-bootstrap-secrets.yml; ansibleSource=deploy/ansible/owner-setup.yml; ansibleSource=deploy/ansible/recreate-missing-app-database.yml; ansibleSource=deploy/ansible/site.yml; ansibleSource=deploy/ansible/prepare-api-gate.yml
+IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; scripts/deployment/local/bootstrap.mjs; scripts/deployment/engine/host-program.mjs; scripts/deployment/host/main.mjs; scripts/deployment/host/base-runtime.mjs; scripts/deployment/host/db-container.mjs; deploy/ansible/host-lock-held.py; deploy/ansible/repository-vars.yml; deploy/product-contract.json; deploy/postgres/010-create-app-role.sh; deploy/postgres/provision-state-database.sql; deploy/postgres/state-backend-files.py; deploy/postgres/check-volume.py; deploy/postgres/reset-absent-app-database.py; deploy/postgres/verify-roles.sql; deploy/postgres/recover-app-role.sql; deploy/quadlet/codexia.network; deploy/quadlet/codexia-data.network; deploy/quadlet/codexia-postgres.volume; deploy/quadlet/codexia-data.volume; deploy/quadlet/codexia-db.container; deploy/systemd/codexia-api-gate; deploy/systemd/codexia-api.socket; deploy/systemd/codexia-api-gate.service; deploy/systemd/codexia-cloudflared.service
+SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/auth-runtime.yml; ansibleSource=deploy/ansible/base-secrets.yml; ansibleSource=deploy/ansible/deploy-ssh-key.yml; ansibleSource=deploy/ansible/host-validate.yml; ansibleSource=deploy/ansible/host.yml; ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/managed-bootstrap-secrets.yml; ansibleSource=deploy/ansible/owner-setup.yml; ansibleSource=deploy/ansible/site.yml
 TEST_IDS: TEST-OPS-001-001
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う
 RELATIONS:
@@ -1250,8 +1250,6 @@ RELATIONS:
   PATH: deploy/ansible/site.yml
 - TYPE: File
   PATH: deploy/ansible/auth-runtime.yml
-- TYPE: File
-  PATH: deploy/ansible/base-runtime.yml
 - TYPE: File
   PATH: deploy/ansible/base-secrets.yml
 - TYPE: File
@@ -1265,15 +1263,57 @@ RELATIONS:
 - TYPE: File
   PATH: deploy/ansible/owner-setup.yml
 - TYPE: File
-  PATH: deploy/ansible/recreate-missing-app-database.yml
-- TYPE: File
-  PATH: deploy/ansible/prepare-api-gate.yml
-- TYPE: File
   PATH: deploy/ansible/managed-bootstrap-secrets.yml
 - TYPE: File
   PATH: scripts/deployment/host/observe.mjs
 - TYPE: File
   PATH: scripts/deployment/host/db-container.mjs
+- TYPE: File
+  PATH: deploy/ansible/host-lock-held.py
+- TYPE: File
+  PATH: deploy/ansible/repository-vars.yml
+- TYPE: File
+  PATH: deploy/product-contract.json
+- TYPE: File
+  PATH: scripts/deployment/host/base-runtime.mjs
+- TYPE: File
+  PATH: scripts/deployment/local/bootstrap.mjs
+- TYPE: File
+  PATH: scripts/deployment/engine/host-program.mjs
+- TYPE: File
+  PATH: scripts/deployment/host/main.mjs
+- TYPE: File
+  PATH: deploy/postgres/check-volume.py
+- TYPE: File
+  PATH: deploy/postgres/010-create-app-role.sh
+- TYPE: File
+  PATH: deploy/postgres/provision-state-database.sql
+- TYPE: File
+  PATH: deploy/postgres/recover-app-role.sql
+- TYPE: File
+  PATH: deploy/postgres/reset-absent-app-database.py
+- TYPE: File
+  PATH: deploy/postgres/state-backend-files.py
+- TYPE: File
+  PATH: deploy/postgres/verify-roles.sql
+- TYPE: File
+  PATH: deploy/quadlet/codexia.network
+- TYPE: File
+  PATH: deploy/quadlet/codexia-data.network
+- TYPE: File
+  PATH: deploy/quadlet/codexia-postgres.volume
+- TYPE: File
+  PATH: deploy/quadlet/codexia-data.volume
+- TYPE: File
+  PATH: deploy/quadlet/codexia-db.container
+- TYPE: File
+  PATH: deploy/systemd/codexia-api-gate
+- TYPE: File
+  PATH: deploy/systemd/codexia-api.socket
+- TYPE: File
+  PATH: deploy/systemd/codexia-api-gate.service
+- TYPE: File
+  PATH: deploy/systemd/codexia-cloudflared.service
 
 [OBLIGATION]
 MID: cb27b407c7973bbd49d24c26765176d7

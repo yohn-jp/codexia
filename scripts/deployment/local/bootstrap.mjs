@@ -10,9 +10,11 @@ import { createDeploymentEdge } from '../../release/frontend/initial-publication
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { deployBackendRelease } from '../engine/backend-deployment.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
+import { runHostProgram } from '../engine/host-program.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { runDeployment } from '../engine/run.mjs';
+import { databaseImage } from '../host/db-container.mjs';
 import {
   assertStateCredentials,
   changeInfrastructure,
@@ -234,6 +236,7 @@ export const defaultSeams = Object.freeze({
   createTerminalApprover,
   createTerminalSelector,
   runDeployment,
+  runHostProgram,
   createCloudflareSession,
   createCloudflareObserver,
   localHostObserver,
@@ -1027,9 +1030,50 @@ export async function buildDeps(
           variables: inputs.variables,
           name: `inventory-${stage}-${stageRuns}.yml`,
         });
+        const runAnsible = (runStage, variables, lock) =>
+          withPrivateDirectory('codexia-ansible-', async directory => {
+            const extraVarsFile = path.join(directory, 'vars.json');
+            fs.writeFileSync(extraVarsFile, JSON.stringify(variables), { mode: 0o600, flag: 'wx' });
+            return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(runStage, { target, extraVarsFile }, lock);
+          });
         return withStagePrivilege(
           stage,
-          () => ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest),
+          async () => {
+            const [{ target: stageTarget, extraVarsFile }, lock] = rest;
+            if (stage === 'base') {
+              const variables = JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
+              if (variables.codexia_backup_runtime_approved === true)
+                return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest);
+              throw new Error('PostgreSQL base convergence runs only inside the already approved bootstrap lease');
+            }
+            if (stage !== 'bootstrap') return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest);
+            const variables = JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
+            const admittedStages = variables.codexia_bootstrap_stages ?? [];
+            if (!admittedStages.includes('base')) return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(stage, ...rest);
+            const before = admittedStages.filter(value => value === 'host' || value === 'secrets');
+            if (before.length) await runAnsible(stage, { ...variables, codexia_bootstrap_stages: before }, lock);
+            const quadlet = fs.readFileSync(path.join(repositoryRoot, 'deploy/quadlet/codexia-db.container'), 'utf8');
+            await seam.runHostProgram({
+              operation: 'base-runtime',
+              request: {
+                baseRuntimeApproved: inputs.approvals.codexia_base_approved === true,
+                databaseImage: databaseImage(quadlet),
+                databaseInitializationApproved: variables.codexia_database_initialization_approved === true,
+                hostLockHolderPid: lock ? process.pid : null,
+                expectedAbsentDatabase: variables.codexia_expected_absent_database ?? null,
+                authRuntimeApproved: inputs.approvals.codexia_auth_runtime_approved === true,
+                ownerSetupInstallIntent: variables.codexia_owner_setup_install_intent === true,
+                connectorDeferred: variables.codexia_connector_deferred === true,
+                target: stageTarget,
+              },
+              env: baseEnvironment,
+              timeoutMs: 600_000,
+              onProgress,
+            });
+            const after = admittedStages.filter(value => value === 'auth-runtime');
+            if (after.length)
+              await runAnsible(stage, { ...variables, codexia_bootstrap_stages: after, codexia_managed_bootstrap_secrets: false }, lock);
+          },
           { assertRunning: () => lifecycle.assertRunning() },
         );
       },
@@ -1195,7 +1239,7 @@ export async function buildDeps(
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
     resumeCommand: ({ privileged = true, stateRecovery = false } = {}) => {
       const quote = value => (/^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`);
-      // R4（host/connector の特権 Ansible）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
+      // R4（Ansible host/secrets、Node.js PostgreSQL base、connector）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
       const parts = [`${privileged ? 'sudo' : 'sudo -u codexia -H'} /usr/bin/codexia-bootstrap run`];
       // 導入時に確認した対象identityを失わない。インストール済みセットは再開時も指定不要。
       if (target.repository) parts.push('--repository', quote(target.repository));

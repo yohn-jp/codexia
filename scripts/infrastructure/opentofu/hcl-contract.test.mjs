@@ -49,25 +49,20 @@ test('State and Plan are encrypted with the standard PBKDF2/AES-GCM from the fir
   assert.match(text, /backend "pg" \{\s*schema_name = "tofu"\s*\}/);
 });
 
-test('the Ansible State backend never places a secret in argv, a fact or a log', () => {
-  const tasks = readFileSync('deploy/ansible/state-backend.yml', 'utf8');
-  const sql = readFileSync('deploy/ansible/provision-state-database.sql', 'utf8');
+test('the Node host adapter delegates State DDL and credential files to the canonical SQL and helper', () => {
+  const runtime = readFileSync('scripts/deployment/host/base-runtime.mjs', 'utf8');
+  const helper = readFileSync('deploy/postgres/state-backend-files.py', 'utf8');
+  const sql = readFileSync('deploy/postgres/provision-state-database.sql', 'utf8');
   assert.match(sql, /\\getenv state_password PG_STATE_PASSWORD/);
   assert.doesNotMatch(sql, /PASSWORD\s+'[^']/);
-  for (const needle of ['Read the State role password', 'Converge the State database', 'Verify the application role cannot reach']) {
-    const at = tasks.indexOf(needle);
-    assert.ok(at >= 0, needle);
-    assert.match(
-      tasks.slice(at, tasks.indexOf('\n- name:', at + 1) === -1 ? undefined : tasks.indexOf('\n- name:', at + 1)),
-      /no_log: true/,
-      needle,
-    );
-  }
-  assert.doesNotMatch(tasks, /PGPASSWORD:\s*"\{\{\s*state_backend/);
-  assert.match(tasks, /has_database_privilege\(current_user, 'codexia', 'CONNECT'\)/u);
-  assert.match(tasks, /state_backend_login\.stdout != 'codexia_state:false'/u);
-  assert.match(tasks, /'permission denied for database' not in state_backend_application_denial\.stderr/u);
-  assert.match(readFileSync('deploy/ansible/base-runtime.yml', 'utf8'), /include_tasks: state-backend\.yml/);
+  assert.match(runtime, /state-backend-files\.py/u);
+  assert.match(runtime, /provision-state-database\.sql/u);
+  assert.match(runtime, /PG_STATE_PASSWORD: password\.stdout/u);
+  assert.match(runtime, /has_database_privilege\(current_user, 'codexia', 'CONNECT'\)/u);
+  assert.match(runtime, /codexia_state:false/u);
+  assert.match(runtime, /permission denied for database/u);
+  assert.match(helper, /os\.O_NOFOLLOW/u);
+  assert.match(helper, /os\.O_EXCL/u);
 });
 
 test('Cloudflare Access covers only first-owner setup and management SSH', () => {

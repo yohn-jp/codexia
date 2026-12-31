@@ -120,29 +120,9 @@
         codexia_stage == 'secrets' or
         (codexia_stage == 'bootstrap' and not (codexia_managed_bootstrap_secrets | default(false)) and 'secrets' in (codexia_bootstrap_stages | default(['host', 'secrets', 'base', 'auth-runtime'])))
 
-    - name: Converge an observed absent Codexia database before base and auth initialization
-      ansible.builtin.include_tasks:
-        file: recreate-missing-app-database.yml
-        apply:
-          become: true
-          become_user: "{{ codexia_service_user }}"
-          environment: "{{ service_runtime_env }}"
-      when: codexia_stage == 'bootstrap' and codexia_expected_absent_database is defined
-
     - name: Install the management Tunnel connector from the approved IaC credential
       ansible.builtin.include_tasks: connector.yml
       when: codexia_stage == 'connector'
-
-    - name: Converge canonical database, networks, volumes and the closed publication gate
-      ansible.builtin.include_tasks:
-        file: base-runtime.yml
-        apply:
-          become: true
-          become_user: "{{ codexia_service_user }}"
-          environment: "{{ service_runtime_env }}"
-      when: >-
-        (codexia_stage == 'base' and not (codexia_backup_runtime_approved | default(false) is sameas true)) or
-        (codexia_stage == 'bootstrap' and 'base' in (codexia_bootstrap_stages | default(['host', 'secrets', 'base', 'auth-runtime'])))
 
     - name: Provision the backup runtime on an explicitly approved ACTIVE installation
       ansible.builtin.include_tasks:

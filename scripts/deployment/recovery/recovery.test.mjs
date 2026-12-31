@@ -68,7 +68,7 @@ test ! -L "$FIXTURE_ROOT/run/systemd/system/sockets.target.wants/$FIXTURE_SOCKET
 touch "$FIXTURE_ROOT/synced"
 `,
   );
-  const source = readFileSync(new URL('../../../deploy/ansible/codexia-api-gate', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../../../deploy/systemd/codexia-api-gate', import.meta.url), 'utf8');
   const gate = source.replace('readonly systemctl=/usr/bin/systemctl', 'readonly systemctl=systemctl');
   const invoke = (failedUnit = '') =>
     spawnSync('bash', ['-c', gate, 'codexia-api-gate', 'close'], {

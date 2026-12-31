@@ -39,7 +39,8 @@ const runtimeEntries = [
   'deploy/ansible/lifecycle.mjs',
   'deploy/ansible/require-clean-api-target.mjs',
   'scripts/deployment/engine/schema-fingerprint.mjs',
-  'scripts/deployment/host/main.mjs', // 対象VM上の観測・DB計画・配備。子プロセスとして起動する
+  'scripts/deployment/host/main.mjs', // 対象VM上の観測・基盤・DB計画・配備。子プロセスとして起動する
+  'scripts/deployment/host/base-runtime.mjs',
 ];
 const runtimeAssets = [
   ...[
@@ -51,11 +52,7 @@ const runtimeAssets = [
     'backup-follow.yml',
     'backup-release.yml',
     'backup-runtime.yml',
-    'base-runtime.yml',
     'base-secrets.yml',
-    'check_postgres_volume.py',
-    'codexia-api-gate',
-    'codexia-api-gate.sudoers.j2',
     'connector.yml',
     'deploy-ssh-key.yml',
     'follow-backup-release.yml',
@@ -71,22 +68,15 @@ const runtimeAssets = [
     'observe-postgres-cluster.sql',
     'preflight-observe.py',
     'preflight-writer-observe.sh',
-    'prepare-api-gate.yml',
     'prepare-deploy-ssh.sh',
     'prepare-owner-activation.yml',
     'provision-auth-database.sh',
-    'provision-state-database.sql',
     'recover-passkey-owner.sh',
-    'recreate-missing-app-database.yml',
     'repository-vars.yml',
     'requirements.txt',
     'restore-drill.yml',
-    'reset-absent-app-database.py',
     'site.yml',
-    'state-backend-files.py',
-    'state-backend.yml',
     'verify-api-connector.yml',
-    'verify-postgres-roles.sql',
     'verify-service-runtime.yml',
     'with-host-lock.sh',
   ].map(name => `deploy/ansible/${name}`),
@@ -124,8 +114,14 @@ const runtimeAssets = [
   'deploy/cloudflare/public-protocol-paths.json',
   'deploy/cloudflare/ui-routes.json',
   'deploy/postgres/010-create-app-role.sh',
+  'deploy/postgres/check-volume.py',
+  'deploy/postgres/provision-state-database.sql',
+  'deploy/postgres/recover-app-role.sql',
+  'deploy/postgres/reset-absent-app-database.py',
+  'deploy/postgres/state-backend-files.py',
+  'deploy/postgres/verify-roles.sql',
   'deploy/product-contract.json',
-  // base-runtime.yml などが標準入力で実行する共通の DB コンテナ検証。
+  'deploy/systemd/codexia-api-gate',
   'scripts/deployment/host/db-container.mjs',
   'deploy/release-impact-paths.json',
   'deploy/quadlet/codexia-api.container',
@@ -150,7 +146,7 @@ const runtimeAssets = [
   'packages/persistence-postgres/schema/codexia_speaker_state.sql',
   'packages/persistence-postgres/schema/public.sql',
   'packages/persistence-postgres/schema/auth-catalog.json',
-  // base-runtime.yml derives the release identity from the declarations and the migration steps.
+  // The release identity is derived from the declarations and migration steps.
   'packages/persistence-postgres/schema/migrations/steps.json',
   ...JSON.parse(readFileSync(path.join(root, 'packages/persistence-postgres/schema/migrations/steps.json'), 'utf8'))
     .map(step => (typeof step === 'string' ? step : step.id))

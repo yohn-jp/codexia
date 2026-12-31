@@ -303,7 +303,7 @@ export async function checkEnvironment({
     unknownError('repository.contract', error, PREPARE_HOST_REMEDY);
   }
 
-  // 6. State credentials (owner-only files written by Ansible secrets/base). Missing means host -> secrets -> base is not converged.
+  // 6. State credentials (owner-only files written by the PostgreSQL base operation). Missing means R4 has not converged.
   try {
     assertStateCredentials(serviceHome);
     add('state.credentials', 'OK', 'State 資格ファイルは所有者限定で存在します。');
@@ -315,9 +315,9 @@ export async function checkEnvironment({
       unknown
         ? `State 資格を確認できませんでした: ${error.message}`
         : `State 資格が未準備、または所有者・modeが不正です（host→secrets→base 未収束の可能性）。`,
-      unknown ? 'サービスホームの権限を確認してください。' : 'Ansible の host → secrets → base を承認のもとで順に収束させてください。',
+      unknown ? 'サービスホームの権限を確認してください。' : '承認済みR4でAnsible host/secretsとPostgreSQL base operationを順に収束させてください。',
     );
-    // Only positively absent files mark the initial run; an unreadable or unsafe one is not evidence of it. Ansible writes the
+    // Only positively absent files mark the initial run; an unreadable or unsafe one is not evidence of it. The base operation writes the
     // passphrase before the PGPASSFILE, so a PGPASSFILE alone is a lost passphrase and is never completed with a new one.
     try {
       const directory = path.join(serviceHome, '.config/codexia-opentofu');
@@ -460,7 +460,7 @@ export async function checkEnvironment({
 
   // A brand-new VM, or one whose first R4 run was interrupted before the base stage, has no State credentials and no PostgreSQL
   // socket, and a State directory that is absent or holds only the engine's initial preparation records. That is PENDING (resumable; the
-  // approved host/secrets/base stages create the rest). Any other State content (a transaction journal, release records) with
+  // approved host/secrets and PostgreSQL base operation create the rest). Any other State content (a transaction journal, release records) with
   // the credentials or socket gone is lost or anomalous State and stays MISSING/UNKNOWN: nothing is recreated silently.
   const byId = id => checks.find(check => check.id === id);
   const credentials = byId('state.credentials');
@@ -496,7 +496,7 @@ export async function checkEnvironment({
       ? 'PGPASSFILE だけがあり State passphrase がありません。作成途中とは判断せず停止します（State 喪失の疑い）。'
       : 'PostgreSQL は稼働していますが State（資格・host.lock の証拠）がありません。新規配備とは判断せず停止します（State 喪失の疑い）。';
     const remedy =
-      '既存 State の消失・移動・権限変更を調査し、バックアップからの復旧手順で復旧してください。host → secrets → base を新規に収束させて State を作り直さないでください（既存 DB の資格を失います）。';
+      '既存 State の消失・移動・権限変更を調査し、バックアップからの復旧手順で復旧してください。Ansible host/secretsとPostgreSQL base operationを新規に収束させてStateを作り直さないでください（既存 DB の資格を失います）。';
     for (const check of [credentials, ...(directory?.status === 'MISSING' ? [directory] : [])]) {
       check.detail = `${check.detail} ${note}`;
       check.remedy = remedy;

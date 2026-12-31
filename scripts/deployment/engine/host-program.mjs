@@ -11,7 +11,7 @@ const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** Everything the target programs read; `host-program.test.mjs` runs them from exactly this set. */
 export const HOST_PROGRAM_FILES = Object.freeze([
-  ...['candidate-identity', 'common', 'db-container', 'deploy', 'main', 'observe', 'schema-plan'].map(
+  ...['base-runtime', 'candidate-identity', 'common', 'db-container', 'deploy', 'main', 'observe', 'schema-plan'].map(
     name => `scripts/deployment/host/${name}.mjs`,
   ),
   'scripts/deployment/admission/validate.mjs',
@@ -22,7 +22,6 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   'scripts/release/components/version.mjs',
   'scripts/shared/api-epoch.mjs',
   ...[
-    'check_postgres_volume.py',
     'host-lock-held.py',
     'lifecycle.mjs',
     'observe-postgres-cluster.sql',
@@ -30,6 +29,17 @@ export const HOST_PROGRAM_FILES = Object.freeze([
     'preflight-writer-observe.sh',
     'provision-auth-database.sh',
   ].map(name => `deploy/ansible/${name}`),
+  'deploy/ansible/repository-vars.yml',
+  'deploy/product-contract.json',
+  ...[
+    '010-create-app-role.sh',
+    'check-volume.py',
+    'provision-state-database.sql',
+    'recover-app-role.sql',
+    'reset-absent-app-database.py',
+    'state-backend-files.py',
+    'verify-roles.sql',
+  ].map(name => `deploy/postgres/${name}`),
   ...['backup-control.sh', 'backup-runner.sh', 'backup.sh', 'entrypoints.json'].map(name => `deploy/backup/${name}`),
   ...[
     'codexia-backup-deploy@.service',
@@ -47,10 +57,18 @@ export const HOST_PROGRAM_FILES = Object.freeze([
     'codexia-postgres.volume',
     'codexia.network',
   ].map(name => `deploy/quadlet/${name}`),
-  ...['codexia-api-gate.service', 'codexia-api.socket', 'codexia-cloudflared.service'].map(name => `deploy/systemd/${name}`),
+  ...['codexia-api-gate', 'codexia-api-gate.service', 'codexia-api.socket', 'codexia-cloudflared.service'].map(
+    name => `deploy/systemd/${name}`,
+  ),
 ]);
 
-const labels = { observe: 'observation', inspect: 'observation', 'schema-plan': 'schema plan', deploy: 'stage deploy' };
+const labels = {
+  observe: 'observation',
+  inspect: 'observation',
+  'schema-plan': 'schema plan',
+  deploy: 'stage deploy',
+  'base-runtime': 'base runtime',
+};
 const readOnlyOperations = ['observe', 'inspect'];
 // The staged run needs Node on the target; a host that has none yet is retried once with the controller's own binary.
 const NEEDS_NODE = 86;

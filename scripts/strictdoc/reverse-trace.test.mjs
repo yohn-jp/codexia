@@ -228,8 +228,8 @@ test('derivable Ansible source groups remain navigation metadata, not semantic o
     discovered: [
       {
         kind: 'ansibleSource',
-        id: 'deploy/ansible/base-runtime.yml',
-        source: { path: 'deploy/ansible/base-runtime.yml' },
+        id: 'deploy/ansible/auth-runtime.yml',
+        source: { path: 'deploy/ansible/auth-runtime.yml' },
         provenance: 'Ansible task include',
         inventoryGroups: ['ansible-site'],
         inventoryClassification: 'Candidate REQ-OPS-001 / REQ-OPS-002; derived from the site playbook include graph.',

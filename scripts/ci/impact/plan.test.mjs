@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { matchesGlob, posix } from 'node:path';
 import { test } from 'node:test';
 import { componentReleaseAffected } from '../../release/components/impact.mjs';
-import { isTaskInputDocument } from '../evidence/task-inputs.mjs';
+import { isRequirementsTraceInput, isTaskInputDocument } from '../evidence/task-inputs.mjs';
 import { VERIFICATION_TASKS } from './contract.mjs';
 import { synchronizeReleasePaths } from './sync-release-paths.mjs';
 
@@ -345,7 +345,7 @@ test('changes to trace inputs select the existing trace task without dropping do
     ['docs/design/SCREEN-CONTROL-CATALOG.sdoc', null],
     ['docs/design/INTERACTION-CONTRACT.sdoc', null],
     ['app/src/entries/desktop.tsx', 'unit-app'],
-    ['deploy/ansible/base-runtime.yml', 'unit-root'],
+    ['scripts/deployment/host/base-runtime.mjs', 'unit-root'],
     ['deploy/ansible/site.yml', 'unit-root'],
     ['deploy/cloudflare/ui-routes.json', 'unit-root'],
     ['deploy/cloudflare/public-protocol-paths.json', 'unit-root'],
@@ -569,7 +569,7 @@ test('DB contract source authorities select DB proof while retaining trace and a
     'docs/architecture/DATA-MODEL.sdoc',
     'docs/requirements/REQUIREMENT-REGISTER.sdoc',
     'docs/verification/SPECIFICATION-TOOLING-ACCEPTANCE.sdoc',
-    'deploy/ansible/verify-postgres-roles.sql',
+    'deploy/postgres/verify-roles.sql',
     'packages/api/src/auth-schema.ts',
     'packages/api/queries/auth-schema/auth-schema-fingerprint-with-pg-class.sql',
     'packages/api/src/migrate-auth.ts',
@@ -735,11 +735,14 @@ test('known operational inputs retain root proof and trace evidence for register
     'deploy/systemd/codexia-api.socket',
     'deploy/systemd/codexia-api-gate.service',
     'deploy/systemd/codexia-cloudflared.service',
+    'deploy/ansible/repository-vars.yml',
+    'deploy/product-contract.json',
+    'deploy/postgres/recover-app-role.sql',
     'scripts/deployment/ssh/cloudflared-proxy.sh',
     'scripts/deployment/ssh/install-cloudflared.sh',
   ])
     assert.ok(OPERATIONAL_ROOT_PATHS.includes(file), file);
-  assert.ok(OPERATIONAL_ROOT_PATHS.includes('deploy/ansible/prepare-api-gate.yml'));
+  assert.ok(OPERATIONAL_ROOT_PATHS.includes('scripts/deployment/host/base-runtime.mjs'));
   for (const file of OPERATIONAL_ROOT_PATHS) {
     const selected = await plan([file]);
     const expected =
@@ -767,15 +770,15 @@ test('known operational inputs retain root proof and trace evidence for register
     if (file === 'scripts/pages-ui/navigation.mjs') expected.push('requirements-trace');
     if (file === 'deploy/ansible/lifecycle.mjs' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (file === 'scripts/ci/ansible/strategy_env.py' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
-    if (file.startsWith('deploy/cloudflare/') && file.endsWith('.json') && !expected.includes('requirements-trace'))
-      expected.push('requirements-trace');
+    if (isRequirementsTraceInput(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (isRegisteredTestFile(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
+    if (file === 'deploy/postgres/verify-roles.sql') expected.splice(1, 0, 'db-contract');
     if (file === 'deploy/quadlet/codexia-db.container') {
       // A pin-only change must exercise its new consumers, including browser lanes and real DB conformance.
       const required = VERIFICATION_TASKS.filter(
         task =>
           /^(unit-|browser-)/u.test(task) ||
-          ['db-contract', 'http-conformance', 'mcp-conformance', 'build-full', 'oci-full', 'coverage'].includes(task),
+          ['db-contract', 'http-conformance', 'mcp-conformance', 'build-full', 'oci-full', 'coverage', 'requirements-trace'].includes(task),
       );
       assert.deepEqual(selected.tasks, required, file);
       assert.equal(selected.full_model_oci, true, file);

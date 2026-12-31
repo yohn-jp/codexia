@@ -166,24 +166,32 @@ systemctl --user show-environment | grep -Fxq "XDG_CONFIG_HOME=$service_home/.co
 systemctl --user show-environment | grep -Fxq "XDG_RUNTIME_DIR=/run/user/$service_uid"
 printf '%s\n' 'Base fixture manager XDG environment verified after systemd environment generation.'
 
-cat > "$tmp/base-inventory.yml" <<YAML
-all:
-  children:
-    codexia:
-      hosts:
-        localhost:
-          ansible_connection: local
-          ansible_python_interpreter: /usr/bin/python3
-      vars:
-        codexia_stage: base
-        codexia_base_approved: true
-        codexia_database_initialization_approved: true
-        codexia_service_user: $service_user
-        codexia_service_uid: $service_uid
-        codexia_service_home: "$service_home"
-YAML
+as_service install -d -m 0700 "$service_home/.local/state/codexia-deploy"
+as_service install -m 0600 /dev/null "$service_home/.local/state/codexia-deploy/host.lock"
+base_database_approval=true
 apply_base() {
-  ANSIBLE_LOCAL_TEMP="$tmp/ansible-local" "${ANSIBLE_PLAYBOOK:-ansible-playbook}" -i "$tmp/base-inventory.yml" deploy/ansible/site.yml "$@"
+  as_service env CODEXIA_TEST_REPO_ROOT="$repo_root" CODEXIA_TEST_DATABASE_APPROVAL="$base_database_approval" /usr/bin/flock --exclusive --nonblock \
+    "$service_home/.local/state/codexia-deploy/host.lock" /usr/bin/node --input-type=module -e '
+      import { readFileSync } from "node:fs";
+      import { join } from "node:path";
+      import { pathToFileURL } from "node:url";
+      const root = process.env.CODEXIA_TEST_REPO_ROOT;
+      const { databaseImage } = await import(pathToFileURL(join(root, "scripts/deployment/host/db-container.mjs")));
+      const repository = "yohn-jp/codexia";
+      const request = {
+        baseRuntimeApproved: true,
+        databaseImage: databaseImage(readFileSync(join(root, "deploy/quadlet/codexia-db.container"), "utf8")),
+        databaseInitializationApproved: process.env.CODEXIA_TEST_DATABASE_APPROVAL === "true",
+        hostLockHolderPid: process.ppid,
+        connectorDeferred: false,
+        target: { repository, repositoryId: 1, ownerId: 1 },
+      };
+      const { spawnSync } = await import("node:child_process");
+      const result = spawnSync(process.execPath, [join(root, "scripts/deployment/host/main.mjs"), "base-runtime"], {
+        input: JSON.stringify(request), encoding: "utf8", stdio: ["pipe", "inherit", "inherit"],
+      });
+      process.exitCode = result.status ?? 1;
+    '
 }
 diagnose_missing_database_unit() {
   local generator=/usr/lib/systemd/user-generators/podman-user-generator
@@ -344,8 +352,8 @@ if (( quadlet_drift_status == 0 )); then
   echo 'Base convergence accepted an existing noncanonical Quadlet' >&2
   exit 1
 fi
-if ! grep -Fq 'Existing Codexia Quadlet differs from the reviewed source' "$tmp/quadlet-drift.log"; then
-  printf 'Quadlet drift was rejected with unexpected output (Ansible status %s); captured output follows:\n' "$quadlet_drift_status" >&2
+if ! grep -Fq 'An existing base Quadlet has drifted' "$tmp/quadlet-drift.log"; then
+  printf 'Quadlet drift was rejected with unexpected status %s; captured output follows:\n' "$quadlet_drift_status" >&2
   cat "$tmp/quadlet-drift.log" >&2
   exit 1
 fi
@@ -364,18 +372,18 @@ test "$rc" = 1
 as_service rm "$quadlet_dir/codexia-data.network"
 
 # A fresh or empty PostgreSQL volume requires its own explicit approval.
-sed -i 's/codexia_database_initialization_approved: true/codexia_database_initialization_approved: false/' "$tmp/base-inventory.yml"
+base_database_approval=false
 if apply_base > "$tmp/database-init-denied.log" 2>&1; then
   echo 'Fresh PostgreSQL initialization did not require explicit approval' >&2
   exit 1
 fi
-grep -q 'Explicit approval is required before initializing an empty PostgreSQL volume' "$tmp/database-init-denied.log"
+grep -q 'Explicit approval is required before PostgreSQL initializes a volume' "$tmp/database-init-denied.log"
 test ! -e /etc/codexia
 for network in codexia codexia-data; do
   rc=0; podman network exists "$network" || rc=$?
   test "$rc" = 1
 done
-sed -i 's/codexia_database_initialization_approved: false/codexia_database_initialization_approved: true/' "$tmp/base-inventory.yml"
+base_database_approval=true
 
 if apply_base > "$tmp/management-missing.log" 2>&1; then
   echo 'Base convergence accepted a host without its canonical management connector' >&2
@@ -389,9 +397,9 @@ if ! apply_base > "$tmp/first.log" 2>&1; then
   diagnose_missing_database_unit
   exit 1
 fi
-grep -Eq 'changed=[1-9]' "$tmp/first.log"
+grep -q 'BASE_RUNTIME_VERIFIED' "$tmp/first.log"
 apply_base > "$tmp/second.log" || { cat "$tmp/second.log"; exit 1; }
-grep -q 'changed=0' "$tmp/second.log"
+grep -q 'BASE_RUNTIME_VERIFIED' "$tmp/second.log"
 verify_fixture_publication_gate "$service_user"
 # A process interrupted after masking only the listener can recover on rerun.
 sudo systemctl unmask codexia-api-gate.service
@@ -521,7 +529,7 @@ schema_directory="$repo_root/packages/persistence-postgres/schema"
   printf 'COMMIT;\n'
 } | fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia >/dev/null
 apply_base > "$tmp/schema-adoption.log" || { cat "$tmp/schema-adoption.log"; exit 1; }
-grep -q 'changed=0' "$tmp/schema-adoption.log"
+grep -q 'BASE_RUNTIME_VERIFIED' "$tmp/schema-adoption.log"
 
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "SET ROLE codexia_owner; INSERT INTO public.project(id, title) VALUES ('00000000-0000-4000-8000-000000002441', 'preserved-data'); GRANT USAGE ON SCHEMA public TO codexia; GRANT SELECT ON public.project TO codexia;" >/dev/null
 

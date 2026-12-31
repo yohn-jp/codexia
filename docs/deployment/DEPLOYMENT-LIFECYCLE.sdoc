@@ -86,7 +86,7 @@ STATEMENT: >>>
 | --- | --- | --- | --- |
 | 外部基盤準備・VM交換 | インフラ管理者／VM提供元・Cloudflare管理面 | 対応OS、SSH管理者/sudo、独立確認済みhost pin、対象Account/Zone。S3・Actions資格は初回不要 | 管理接続と公開経路の観測。失敗はR0 |
 | 新規installの判断 | 配備運用者／VMローカルPreflight | 検証済み配備先identity、認定済みFull成果物、DBの真の不在とinstall意図・初期化承認 | R4またはR0/R2。到達不能を空と見なさない |
-| Bootstrap (R4) | 配備運用者／VMローカルBootstrap | Ansible host/secrets/base、State専用DB/Role、OpenTofu、Tunnel、閉鎖gateを収束 | BOOTSTRAPPED。既存秘密・DBを勝手に再生成しない。S3/復号鍵/バックアップreceipt/Actions資格を要求しない |
+| Bootstrap (R4) | 配備運用者／VMローカルBootstrap | Ansible host/secrets、固定Node.js base-runtime、State専用DB/Role、OpenTofu、Tunnel、閉鎖gateを収束 | BOOTSTRAPPED。既存秘密・DBを勝手に再生成しない。S3/復号鍵/バックアップreceipt/Actions資格を要求しない |
 | 初回Frontend、登録キー、本人登録 (R5) | VMローカル配備／Owner本人のブラウザー操作 | 同じ認定済みFull pair。通常Frontendと登録専用APIを公開し、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う | Owner登録を観測後、activation準備へ |
 | 初回Backend (R6) | 配備運用者／VMローカル共通Backend handoff | 認定済みFull、互換Frontend、DB/Auth/owner、clean API slot、承認、host lock、readiness・公開検証 | ACTIVE。純新規に事前backup/restore receipt不要。既存データ採用は保全・同一性確認。失敗はR1/R3 |
 | バックアップ機能の配備 | 配備運用者／既存Ansible・通常認定成果物 | 既存のbackup実行主体、権限分離、運用schema、保護されたVM内設定。必要なローカル公開鍵・実行秘密はVM/独立秘密保管で管理 | OWNERがConsoleで設定できる。設定未完了は未保護、R4〜R6の失敗にしない。追加の手製bundle/常設GitHub secret不要 |
@@ -188,7 +188,7 @@ STATEMENT: >>>
 | R1 RESUME / RECOVER | Tに既知の未完了操作あり（承認済みschema/epochのheldを除く） | 同一操作の記録・現状態を照合して再開または切戻し。未知記録はR0 |
 | R2 RESTORE | 既存環境の復旧意図があり必要な保存状態が欠落・故障 | 独立backup・外部秘密管理から復元。必要なら先に基盤構築するが初回owner発行は禁止 |
 | R3 MAINTENANCE | H drift、A回復必要、B/F障害、または R2 後の検証済み復元先（既存データ・認証の非互換はR0） | 明示的な基盤修復、通常deploy復旧、既存owner回復、または[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, Preflightで再照合した復元先の公開] |
-| R4 BOOTSTRAP | H未構築/部分構築、D未作成/新規空またはA未構成で、新規・既存採用・復旧の意図が確定。承認済みinstallでDの欠落を確認した場合は旧B/Aの残存より優先 | 必要なhost/secrets/base/auth-runtimeを収束。新規初期化を別承認。既存identity・実DB schema・資格情報を保持 |
+| R4 BOOTSTRAP | H未構築/部分構築、D未作成/新規空またはA未構成で、新規・既存採用・復旧の意図が確定。承認済みinstallでDの欠落を確認した場合は旧B/Aの残存より優先 | Ansible host/secrets、Node.js PostgreSQL base operation、必要なauth-runtimeを収束。新規初期化を別承認。既存identity・実DB schema・資格情報を保持 |
 | R5 OWNER_SETUP | 承認済み新規installでA登録待ちまたはactivation未準備、あるいはB setup-only | 通常Frontendの認定済みFullアーカイブを必要時に先行配備。同じFull Backendのsetup-only APIと一回限りgrantで本人登録、client検証、保護されたactivation preparation。既存ownerを再発行しない |
 | R6 ACTIVATE | H/D/A検証済み、B clean未配備、F互換、復旧意図なし | VMローカルの共通Backend-only初回deploy。初回・DB使用・公開承認。純新規にbackup/restore不要。既存データ採用は `intent=adopt` と独立保全・同一性確認、`database-adoption`/`publication`承認、`ADOPT_EXISTING_CODEXIA_BACKEND`。DB初期化禁止 |
 | R7 廃止 | 選択禁止 | 旧番号を再利用しない。非互換または未配備Frontendで通常Admissionが成立しない場合はR0 |
@@ -294,7 +294,7 @@ Workflowファイル数は固定しない。論理モードと権限・承認・
 | 実行経路 | 実行者・入力 | 完了と引き渡し |
 | --- | --- | --- |
 | Production Preflight | 保護された読取専用運用者、対象pin、読取権限 | 状態・経路判定。VM接続/syntaxだけでは完了しない |
-| Production Bootstrap | 独立管理者・sudo、認定済みFull、承認済み配備先identity、stage別承認 | VMローカルhost/secrets/base/OpenTofu/auth-runtime。通常APIを起動しない |
+| Production Bootstrap | 独立管理者・sudo、認定済みFull、承認済み配備先identity、stage別承認 | VMローカルAnsible host/secrets、Node.js PostgreSQL base operation、OpenTofu/auth-runtime。通常APIを起動しない |
 | Production Activation | 保護運用者、rootless配備identity、初回・DB使用・公開の別承認、owner本人 | setup-onlyを閉じ、互換な通常Frontendを維持し、認定済みBackendを通常deployで有効化 |
 | Production Update | 認定済みmainのcomponent release、保護された有効化承認 | 互換Backend/Frontend更新、no-op、rollback |
 | Production Maintenance / Recovery | 明示保守/復旧承認、Cloudflare管理権限、復旧証拠 | 基盤修復、DB/Auth復元、通常deployの切戻し。非互換移行は実行しない |

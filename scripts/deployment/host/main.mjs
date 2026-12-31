@@ -4,10 +4,11 @@ import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { account, HostFailure, run } from './common.mjs';
 import { deployBackend } from './deploy.mjs';
+import { convergeBaseRuntime } from './base-runtime.mjs';
 import { inspectHost, observeHost } from './observe.mjs';
 import { planSchema } from './schema-plan.mjs';
 
-const operations = { inspect: () => inspectHost(), observe: observeHost, 'schema-plan': planSchema, deploy: deployBackend };
+const operations = { inspect: () => inspectHost(), observe: observeHost, 'schema-plan': planSchema, deploy: deployBackend, 'base-runtime': convergeBaseRuntime };
 
 async function readStdin() {
   const parts = [];
@@ -30,7 +31,13 @@ async function main() {
       return;
     }
   }
-  const result = await operations[operation](input ? JSON.parse(input) : {});
+  const request = input ? JSON.parse(input) : {};
+  if (operation === 'base-runtime' && process.getuid?.() !== 0) {
+    const { stdout } = await run('/usr/bin/sudo', ['-n', '-H', '--', process.execPath, fileURLToPath(import.meta.url), operation], { input });
+    process.stdout.write(`${stdout}\n`);
+    return;
+  }
+  const result = await operations[operation](request);
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 

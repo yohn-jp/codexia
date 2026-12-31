@@ -809,7 +809,6 @@
         "deploy/ansible/backup-runtime.yml",
         "deploy/ansible/connector.yml",
         "deploy/ansible/repository-vars.yml",
-        "deploy/ansible/state-backend.yml",
         "deploy/ansible/verify-api-connector.yml"
       ]
     }

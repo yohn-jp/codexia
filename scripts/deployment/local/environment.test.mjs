@@ -420,7 +420,7 @@ describe('checkEnvironment', () => {
     const credentials = byId(checks, 'state.credentials');
     assert.equal(credentials.status, 'MISSING');
     assert.match(credentials.detail, /host→secrets→base/u);
-    assert.match(credentials.remedy, /host → secrets → base/u);
+    assert.match(credentials.remedy, /PostgreSQL base operation/u);
   });
 
   test('a missing Unix socket and a non-socket in its place are MISSING', async () => {
