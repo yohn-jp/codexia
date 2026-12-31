@@ -78,6 +78,8 @@ printf '%s\n' 'Base initial runtime resource checks passed.'
 
 tmp=$(mktemp -d /tmp/codexia-base-runtime.XXXXXX)
 repo_root=$(pwd)
+node_executable=$(command -v node)
+test -x "$node_executable"
 source "$repo_root/deploy/ansible/test-publication-gate-fixture.sh"
 generator_probe_dir=/run/systemd/user-generators
 generator_probe_path="$generator_probe_dir/podman-user-generator"
@@ -171,7 +173,7 @@ as_service install -m 0600 /dev/null "$service_home/.local/state/codexia-deploy/
 base_database_approval=true
 apply_base() {
   as_service env CODEXIA_TEST_REPO_ROOT="$repo_root" CODEXIA_TEST_DATABASE_APPROVAL="$base_database_approval" /usr/bin/flock --exclusive --nonblock \
-    "$service_home/.local/state/codexia-deploy/host.lock" /usr/bin/node --input-type=module -e '
+    "$service_home/.local/state/codexia-deploy/host.lock" "$node_executable" --input-type=module -e '
       import { readFileSync } from "node:fs";
       import { join } from "node:path";
       import { pathToFileURL } from "node:url";
