@@ -242,7 +242,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
       worldValue.host.backend = { state: 'absent' };
       worldValue.host.topology = { ...worldValue.host.topology, systemUnits: { gateState: 'closed' } };
     }
-    if (operation === 'backup-release') return { selected: false, changed: false };
+    if (operation === 'backup-release') return { selected: false, provisioningPending: false, changed: false, fenced: false };
     fs.writeFileSync(world, JSON.stringify(worldValue));
     return { completed: true };
   };

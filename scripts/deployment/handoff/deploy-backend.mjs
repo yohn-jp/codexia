@@ -16,7 +16,7 @@ const result = await deployBackendRelease({
   connection: { kind: 'ssh', config: join(process.env.RUNNER_TEMP, 'codexia-ssh/config'), host: 'codexia-target' },
   env: process.env,
   onProgress: ({ task }) => console.log(`STEP [${task}]`),
-  provisionAbsentBackupRuntime: async () => {
+  provisionBackupRuntime: async () => {
     const { spawn } = await import('node:child_process');
     await new Promise((resolve, reject) => {
       const child = spawn('ansible-playbook', ['-i', inventory, 'deploy/ansible/prepare-dormant-backup.yml'], { stdio: 'inherit' });

@@ -1055,7 +1055,7 @@ export async function buildDeps(
         variables,
         env: baseEnvironment,
         onProgress,
-        provisionAbsentBackupRuntime: () => ports.ansible.playbook('prepare-dormant-backup.yml', { target: deploymentTarget }),
+        provisionBackupRuntime: () => ports.ansible.playbook('prepare-dormant-backup.yml', { target: deploymentTarget }),
       }),
     lifecycle: lifecyclePort({
       stateDirectory,
@@ -1101,7 +1101,7 @@ export async function buildDeps(
     async followBackupRelease({ onStart }) {
       onStart();
       const followed = await runHostProgram({ operation: 'backup-release', request: { target }, env: baseEnvironment });
-      if (!followed.selected && !followed.fenced) await ports.ansible.playbook('prepare-dormant-backup.yml', { target });
+      if (followed.provisioningPending && !followed.fenced) await ports.ansible.playbook('prepare-dormant-backup.yml', { target });
       return true;
     },
     enableBackup: () =>

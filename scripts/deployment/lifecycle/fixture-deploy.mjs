@@ -80,7 +80,7 @@ async function main() {
     // sudo's own secure PATH applies unless a fault binary is injected for this run.
     targetEnvironment: { CODEXIA_DISPOSABLE_HOST: 'push-app-lifecycle', ...(fault && { PATH: `${fault}:${process.env.PATH}` }) },
     onProgress: ({ task }) => console.log(`STEP [${task}]`),
-    provisionAbsentBackupRuntime: async () => {
+    provisionBackupRuntime: async () => {
       assert.ok(inventory, 'Initial backup runtime provisioning requires the disposable fixture inventory');
       const { spawn } = await import('node:child_process');
       await new Promise((resolve, reject) => {

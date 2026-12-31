@@ -19,7 +19,8 @@ root="$HOME/.local/share/codexia-backup"
 release="$root/releases/${BACKUP_IMAGE##*:}"
 [[ -f "$state/host.lock" && ! -L "$state/host.lock" ]]
 exec 9<"$state/host.lock"
-flock -xn 9
+# The running executor's idle recovery check holds the lock for a moment; a real holder still stops this switch.
+flock -x -w 5 9
 [[ ! -e /var/lib/codexia-bootstrap/uninstall.started ]]
 [[ -f "$record" && -O "$record" && ! -L "$record" && "$(stat -c %a "$record")" == 600 ]]
 [[ "$(sha256sum < "$record")" == "$BACKUP_RECORD_SHA  -" ]]
