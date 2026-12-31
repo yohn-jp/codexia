@@ -2235,6 +2235,7 @@ alias DriveSyncFileState =
   | "conflict"
   | "upload_blocked"
   | "remote_renamed"
+  | "check_pending"
   | "detached"
   | "remote_deleted"
   | "remote_moved"

@@ -13,7 +13,14 @@ export interface DriveFile {
   validator?: string;
   trashed: boolean;
   parents: readonly string[];
+  /** The content revision Drive currently serves; absent for items without one. */
+  headRevisionId?: string;
   appProperties: Readonly<Record<string, string>>;
+}
+
+export interface DriveRevision {
+  id: string;
+  md5Checksum?: string;
 }
 
 export interface DriveContent {
@@ -99,6 +106,13 @@ export interface DriveClient {
     operationId: string,
     admitWrite?: DriveWriteAdmission,
   ): Promise<DriveUpdateResult>;
+  /** Change the file name only. */
+  renameFile(fileId: string, name: string, admitWrite?: DriveWriteAdmission): Promise<DriveFile>;
+  /** Content revisions of a file, oldest first. Drive may have discarded older ones. */
+  listRevisions(fileId: string): Promise<readonly DriveRevision[]>;
+  readRevision(fileId: string, revisionId: string): Promise<Uint8Array>;
+  /** Ask Drive not to discard one revision. Drive allows 200 per file, and Codexia never removes the mark. */
+  keepRevision(fileId: string, revisionId: string): Promise<void>;
   getStartPageToken(): Promise<string>;
   listChanges(pageToken: string): Promise<DriveChangePage>;
   watchChanges(input: { pageToken: string; channelId: string; token: string; address: string }): Promise<DriveChannel>;

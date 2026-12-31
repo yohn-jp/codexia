@@ -61,6 +61,13 @@ function memoryDrive() {
       Object.assign(file.appProperties, { codexiaOperation: operationId });
       return { updated: true, file };
     },
+    renameFile: async (id, name) => {
+      change(id, { name });
+      return files.get(id)?.file as DriveFile;
+    },
+    listRevisions: async () => [],
+    readRevision: async () => new Uint8Array(),
+    keepRevision: async () => {},
     getStartPageToken: async () => String(changes.length),
     listChanges: async token => ({
       changes: changes.slice(Number(token)).map(fileId => ({ fileId, removed: false, file: files.get(fileId)?.file as DriveFile })),
@@ -88,7 +95,7 @@ function memoryDrive() {
   const rename = (id: string, name: string) => change(id, { name });
   const trash = (id: string) => change(id, { trashed: true });
   const add = (id: string, text: string, folderId: string, name: string) => void put(id, text, [folderId], name);
-  return { files, provider, edit, rename, trash, add };
+  return { files, client, provider, edit, rename, trash, add };
 }
 
 test('uploads saved Revisions, holds external edits for approval and keeps both sides of a conflict', async () => {
@@ -138,6 +145,15 @@ test('uploads saved Revisions, holds external edits for approval and keeps both 
   assert.equal(fileState(await row(), true), 'awaiting_approval');
   assert.equal((await head()).markdown, '一行目\n二行目\n', 'an unapproved change is not part of the manuscript');
   const offered = (await row()).candidateId as string;
+  // A candidate that had to wait stays waiting, even if the run stopped before it was offered and the policy changed.
+  await pool.query('UPDATE codexia_drive_sync.candidate SET change_set_id = NULL WHERE id = $1', [offered]);
+  const settings = async (autoApply: boolean) =>
+    store.updateWork(project.id, (await store.work(project.id))?.version as number, autoApply, undefined);
+  await settings(true);
+  await run();
+  assert.equal(fileState(await row(), true), 'awaiting_approval');
+  assert.equal((await head()).markdown, '一行目\n二行目\n', 'enabling automatic application leaves it waiting');
+  await settings(false);
   await engine.applyCandidate(project.id, offered, (await head()).id, '一行目（Drive）\n二行目\n', 'owner');
   assert.equal((await head()).sha256, sha256Hex('一行目（Drive）\n二行目\n'));
   assert.equal(fileState(await row(), true), 'synced');
@@ -210,6 +226,17 @@ test('keeps a renamed or deleted file for an explicit decision and imports a new
   assert.equal(fileState(await current(), true), 'remote_renamed');
   await engine.resolveFile(project.id, scene.document.id, 'rename_document', head, 'owner');
   assert.equal((await persistence.read(reader => reader.getDocument(project.id, scene.document.id)))?.title, '改題');
+
+  // A title changed in Codexia is followed by the file name.
+  const retitled = await persistence.read(reader => reader.getDocument(project.id, scene.document.id));
+  assert.ok(retitled);
+  await persistence.transaction(tx =>
+    tx.updateDocument({ projectId: project.id, documentId: retitled.id, expectedVersion: retitled.version, title: '新しい題' }),
+  );
+  await run();
+  await run();
+  assert.equal(drive.files.get(uploaded.fileId)?.file.name, `新しい題 (${scene.document.id.slice(0, 8)}).md`);
+  assert.equal(fileState(await current(), true), 'synced');
 
   drive.trash(uploaded.fileId);
   await run();
@@ -472,4 +499,45 @@ test('stores a credential only for the latest authorization and settles an updat
   drive.edit(uploaded.fileId, '送った後の編集');
   await run();
   assert.equal((await store.file(project.id, created.document.id))?.upload, null, 'the request is seen on the file');
+
+  // Text read back after an update is kept, although Drive has moved on again by the time anything else reads it.
+  const current = await store.file(project.id, created.document.id);
+  assert.ok(current?.candidateId);
+  await engine.rejectCandidate(project.id, current.candidateId, 'owner');
+  await engine.resolveFile(project.id, created.document.id, 'detach', current.headRevisionId as string, 'owner');
+  await engine.resolveFile(project.id, created.document.id, 'recreate', current.headRevisionId as string, 'owner');
+  await run();
+  const fresh = await store.file(project.id, created.document.id);
+  assert.ok(fresh);
+  await persistence.transaction(tx =>
+    tx.saveDocument({
+      projectId: project.id,
+      documentId: created.document.id,
+      baseRevisionId: created.revision.id,
+      changes: replacementChanges('初稿', '第二稿'),
+      resultingSha256: sha256Hex('第二稿'),
+      authorId: 'author',
+      clientId: 'test',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const { readFile, updateMarkdownFile } = drive.client;
+  let sent = false;
+  drive.client.updateMarkdownFile = async (...input) => {
+    const result = await updateMarkdownFile(...input);
+    sent = true;
+    drive.edit(fresh.fileId, '送信直後の割込み');
+    return result;
+  };
+  drive.client.readFile = async id => {
+    const content = await readFile(id);
+    if (sent) {
+      sent = false;
+      drive.edit(id, 'さらに後の編集');
+    }
+    return content;
+  };
+  await run();
+  const kept = await pool.query('SELECT markdown FROM codexia_drive_sync.candidate WHERE project_id = $1', [project.id]);
+  assert.ok(kept.rows.some(found => found.markdown === '送信直後の割込み'));
 });

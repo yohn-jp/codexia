@@ -6,6 +6,7 @@ import {
   type DriveClient,
   type DriveContent,
   type DriveFile,
+  type DriveRevision,
   type DriveUpdateResult,
   type DriveWriteAdmission,
   operationProperty,
@@ -15,7 +16,7 @@ import type { GoogleHttp, GoogleRequest } from './http.js';
 
 const apiBase = 'https://www.googleapis.com/drive/v3';
 const uploadBase = 'https://www.googleapis.com/upload/drive/v3';
-const fileFields = 'id,name,mimeType,parents,trashed,version,md5Checksum,appProperties';
+const fileFields = 'id,name,mimeType,parents,trashed,version,md5Checksum,headRevisionId,appProperties';
 const markdownMimeType = 'text/markdown';
 const folderMimeType = 'application/vnd.google-apps.folder';
 const defaultMaxContentBytes = 8 * 1024 * 1024;
@@ -29,6 +30,7 @@ interface GoogleFile {
   trashed?: boolean;
   version?: string;
   md5Checksum?: string;
+  headRevisionId?: string;
   appProperties?: Record<string, string>;
 }
 
@@ -41,6 +43,7 @@ function toDriveFile(file: GoogleFile & { id: string }, validator?: string | nul
     ...(validator ? { validator } : {}),
     trashed: file.trashed === true,
     parents: file.parents ?? [],
+    ...(file.headRevisionId ? { headRevisionId: file.headRevisionId } : {}),
     appProperties: file.appProperties ?? {},
   };
 }
@@ -131,8 +134,8 @@ export class GoogleDriveClient implements DriveClient {
     return files;
   }
 
-  private async download(fileId: string): Promise<Uint8Array> {
-    const response = await this.read(fileUrl(apiBase, fileId, { alt: 'media' }));
+  private async download(url: string): Promise<Uint8Array> {
+    const response = await this.read(url);
     const chunks: Uint8Array[] = [];
     let length = 0;
     try {
@@ -151,7 +154,7 @@ export class GoogleDriveClient implements DriveClient {
   /** The returned metadata, including the validator, describes exactly the returned bytes. */
   async readFile(fileId: string): Promise<DriveContent> {
     for (let attempt = 0; attempt < readAttempts; attempt += 1) {
-      const bytes = await this.download(fileId);
+      const bytes = await this.download(fileUrl(apiBase, fileId, { alt: 'media' }));
       const { file, md5Checksum } = await this.fetchFile(fileId);
       if (md5Checksum === createHash('md5').update(bytes).digest('hex')) return { file, bytes };
     }
@@ -227,6 +230,44 @@ export class GoogleDriveClient implements DriveClient {
       if (error instanceof GoogleDriveError && error.status === 412) return refused;
       throw error;
     }
+  }
+
+  async renameFile(fileId: string, name: string, admitWrite?: DriveWriteAdmission): Promise<DriveFile> {
+    const response = await this.write(
+      fileUrl(apiBase, fileId, { fields: fileFields }),
+      { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) },
+      admitWrite,
+    );
+    return (await readFileResponse(response)).file;
+  }
+
+  private revisionUrl(fileId: string, revisionId: string, query: Record<string, string>) {
+    if (!/^[A-Za-z0-9_-]{1,256}$/u.test(revisionId)) throw new GoogleDriveError('not_found', 'Google Drive revision ID is invalid');
+    return fileUrl(apiBase, fileId, query).replace('?', `/revisions/${revisionId}?`);
+  }
+
+  async listRevisions(fileId: string): Promise<DriveRevision[]> {
+    const revisions: DriveRevision[] = [];
+    let pageToken: string | undefined;
+    do {
+      const url = fileUrl(apiBase, fileId, {
+        pageSize: '200',
+        fields: 'nextPageToken,revisions(id,md5Checksum)',
+        ...(pageToken ? { pageToken } : {}),
+      }).replace('?', '/revisions?');
+      const body = await this.readJson<{ revisions?: DriveRevision[]; nextPageToken?: string }>(url);
+      revisions.push(...(body.revisions ?? []));
+      pageToken = body.nextPageToken;
+    } while (pageToken);
+    return revisions;
+  }
+
+  async readRevision(fileId: string, revisionId: string): Promise<Uint8Array> {
+    return this.download(this.revisionUrl(fileId, revisionId, { alt: 'media' }));
+  }
+
+  async keepRevision(fileId: string, revisionId: string): Promise<void> {
+    await this.writeJson(this.revisionUrl(fileId, revisionId, { fields: 'id' }), { keepForever: true }, 'PATCH');
   }
 
   async trashFile(fileId: string): Promise<void> {

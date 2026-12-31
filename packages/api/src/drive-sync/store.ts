@@ -50,6 +50,8 @@ export interface PendingUpload {
   startedAt: string;
   operationId?: string;
   expectedVersion?: string;
+  /** The content revision the update expected to replace. */
+  expectedHeadRevisionId?: string;
 }
 
 export interface FileRow {
@@ -72,6 +74,8 @@ export interface FileRow {
   lastError: string | null;
   syncedAt: Date | null;
   title: string;
+  /** The title the current file name was last settled against. */
+  syncedTitle: string;
   headRevisionId: string | null;
   headCreatedAt: Date | null;
   deleted: boolean;
@@ -91,6 +95,8 @@ export interface CandidateRow {
   sha256: string;
   remoteVersion: string;
   changeSetId: string | null;
+  /** True once the candidate has had to wait for the Owner; it is then never applied automatically. */
+  approvalRequired: boolean;
   detectedAt: Date;
 }
 
@@ -150,6 +156,7 @@ const sql = Object.fromEntries(
       'file-synced',
       'file-observed',
       'file-upload',
+      'file-renamed',
       'file-hold',
       'file-check-mark',
       'file-check-mark-all',
@@ -301,6 +308,9 @@ export function createDriveSyncStore(pool: Pool) {
       changed('file-synced', [file.projectId, file.documentId, revisionId, remote.version, remote.sha256, remote.validator ?? null]),
     markObserved: (file: Pick<FileRow, 'projectId' | 'documentId'>, remote: RemoteState) =>
       changed('file-observed', [file.projectId, file.documentId, remote.version, remote.sha256, remote.validator ?? null]),
+    /** The file name now matches the current title. */
+    saveName: (file: Pick<FileRow, 'projectId' | 'documentId'>, name: string) =>
+      changed('file-renamed', [file.projectId, file.documentId, name]),
     saveUpload: (file: Pick<FileRow, 'projectId' | 'documentId'>, upload: PendingUpload | null) =>
       changed('file-upload', [file.projectId, file.documentId, upload && JSON.stringify(upload)]),
     holdUpload: (file: Pick<FileRow, 'projectId' | 'documentId'>, revisionId: string | null) =>
@@ -339,6 +349,7 @@ export function createDriveSyncStore(pool: Pool) {
         candidate.markdown,
         candidate.sha256,
         candidate.remoteVersion,
+        candidate.approvalRequired,
       ]),
     preserveContent: (
       file: Pick<FileRow, 'projectId' | 'documentId' | 'baseRevisionId'>,

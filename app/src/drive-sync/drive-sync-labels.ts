@@ -8,6 +8,7 @@ export const FILE_STATE_LABELS: Record<DriveFileState, string> = {
   conflict: '競合',
   upload_blocked: '上書きを停止中',
   remote_renamed: 'Drive側で名前変更',
+  check_pending: 'Drive側の確認待ち',
   detached: '同期対象外',
   remote_deleted: 'Drive側で削除',
   remote_moved: 'Drive側で移動',
@@ -19,6 +20,7 @@ export const FILE_STATE_LABELS: Record<DriveFileState, string> = {
 };
 
 const FILE_STATE_HINTS: Partial<Record<DriveFileState, string>> = {
+  check_pending: 'Drive側の変更を検出しました。本文の比較が終わるまで送信しません。',
   upload_blocked:
     '上書きの受入確認前と、却下した外部の変更がDriveに残っている場合は、Driveのファイルを上書きしません。Codexiaの版は保存されています。',
   send_unknown:

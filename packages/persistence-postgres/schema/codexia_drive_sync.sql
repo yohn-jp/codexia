@@ -36,6 +36,7 @@ CREATE TABLE file (
   document_id uuid NOT NULL,
   file_id text NOT NULL UNIQUE,
   name text NOT NULL,
+  synced_title text NOT NULL,
   -- Last Revision known to be identical on both sides; NULL until the first upload is confirmed.
   base_revision_id uuid,
   remote_version text,
@@ -78,6 +79,7 @@ CREATE TABLE candidate (
   sha256 char(64) NOT NULL,
   remote_version text NOT NULL,
   change_set_id uuid,
+  approval_required boolean NOT NULL DEFAULT false,
   applied_revision_id uuid,
   detected_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   resolved_at timestamptz,

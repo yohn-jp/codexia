@@ -33,6 +33,7 @@ export type DriveSyncFileState =
   | 'conflict'
   | 'upload_blocked'
   | 'remote_renamed'
+  | 'check_pending'
   | 'detached'
   | NonNullable<FileRow['attention']>;
 
@@ -45,6 +46,8 @@ export function fileState(row: FileRow, overwriteEnabled: boolean): DriveSyncFil
   if (row.attention) return row.attention;
   if (row.remoteName) return 'remote_renamed';
   if (row.deleted) return 'synced';
+  // Drive reported a change that has not been compared yet.
+  if (row.checkPending) return 'check_pending';
   // Rejected external content stays in Drive, whether or not the manuscript has moved since.
   if (row.heldRevisionId) return 'upload_blocked';
   if (row.headRevisionId === row.baseRevisionId) return 'synced';
