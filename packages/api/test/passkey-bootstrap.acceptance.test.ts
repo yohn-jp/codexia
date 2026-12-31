@@ -777,16 +777,16 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
       runPackageCli('verify-auth-clients', expected, { ...admittedEnvironment, CODEXIA_OAUTH_OWNER_SUBJECT: 'wrong-owner' }).status,
       0,
     );
-    assert.notEqual(
-      runPackageCli('verify-auth-clients', expected, {
-        ...admittedEnvironment,
-        CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET: 'wrong-introspection-secret-over-32-bytes',
-      }).status,
-      0,
-    );
   } finally {
     await adminPool.query('DROP INDEX codexia_auth.candidate_auth_source_fixture_idx');
   }
+  assert.notEqual(
+    runPackageCli('verify-auth-clients', [], {
+      ...admittedEnvironment,
+      CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET: 'wrong-introspection-secret-over-32-bytes',
+    }).status,
+    0,
+  );
 
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');

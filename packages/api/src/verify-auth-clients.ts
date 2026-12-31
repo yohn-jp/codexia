@@ -28,8 +28,12 @@ export async function verifyBetterAuthClientRegistrations(expectedAuthCatalogSha
       [config.oauthIntrospectionClientId]: [new URL('/oauth/introspection', runtime.audience).href],
     };
     await runtime.assertRegisteredClients(config.ownerSubject, redirects);
-    await runtime.verifyIntrospectionCredentials();
-    process.stdout.write('Better Auth schema, public clients and introspection client verified.\n');
+    if (expectedAuthCatalogSha256 === undefined) {
+      await runtime.verifyIntrospectionCredentials();
+      process.stdout.write('Current Better Auth schema, Owner, client registrations and introspection credentials verified.\n');
+    } else {
+      process.stdout.write('Source Auth catalog, Owner and client registrations verified; introspection not checked.\n');
+    }
   } finally {
     await runtime.pool.end();
   }
