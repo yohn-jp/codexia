@@ -1,4 +1,4 @@
-import type { DriveErrorKind } from '../drive-client.js';
+import type { DriveErrorKind, DriveWriteAdmission } from '../drive-client.js';
 import { GoogleDriveError } from './errors.js';
 
 export interface GoogleRetryPolicy {
@@ -26,6 +26,7 @@ export interface GoogleRequest {
   accessToken: (forceRefresh: boolean) => Promise<string>;
   /** `read` is safe to repeat. `write` is repeated only after Google has definitely rejected it. */
   effect: 'read' | 'write';
+  admitWrite?: DriveWriteAdmission;
 }
 
 function retryAfterMs(value: string | null, now: number): number | undefined {
@@ -85,21 +86,29 @@ export class GoogleHttp {
     for (let attempt = 1; ; ) {
       const token = await request.accessToken(forceRefresh);
       forceRefresh = false;
+      const transmit = async () => {
+        try {
+          const headers = new Headers(request.init.headers);
+          headers.set('authorization', `Bearer ${token}`);
+          return await this.fetchImpl(request.url, {
+            ...request.init,
+            headers,
+            redirect: 'error',
+            signal: AbortSignal.timeout(this.retry.timeoutMs),
+          });
+        } catch {
+          const read = request.effect === 'read';
+          throw new GoogleDriveError(read ? 'unavailable' : 'ambiguous', 'Google Drive did not respond', undefined, undefined, read);
+        }
+      };
       let failure: GoogleDriveError;
       try {
-        const headers = new Headers(request.init.headers);
-        headers.set('authorization', `Bearer ${token}`);
-        const response = await this.fetchImpl(request.url, {
-          ...request.init,
-          headers,
-          redirect: 'error',
-          signal: AbortSignal.timeout(this.retry.timeoutMs),
-        });
+        const response = await (request.admitWrite ? request.admitWrite(transmit) : transmit());
         if (response.ok) return response;
         failure = await classify(response, request.effect, this.now());
-      } catch {
-        const read = request.effect === 'read';
-        failure = new GoogleDriveError(read ? 'unavailable' : 'ambiguous', 'Google Drive did not respond', undefined, undefined, read);
+      } catch (error) {
+        if (!(error instanceof GoogleDriveError)) throw error;
+        failure = error;
       }
       if (failure.status === 401 && !refreshed) {
         refreshed = true;

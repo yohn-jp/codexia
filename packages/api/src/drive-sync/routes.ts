@@ -162,7 +162,7 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
 
   /** Granting or revoking access to the Google account needs a fresh Passkey session. */
   const requireFreshOwner = async (context: Context): Promise<boolean> => {
-    const session = await betterAuth.checkOwnerSession(betterAuth.toHeaders(context.request.headers), { write: true, fresh: true });
+    const session = await betterAuth.checkOwnerSession(betterAuth.toHeaders(context.request.headers), { write: true, fresh: 'passkey' });
     if (session.status === 200) return true;
     context.reject(session.status, 'DRIVE_SYNC_REAUTHENTICATION_REQUIRED', 'Sign in again with a Passkey to change the connection');
     return false;
@@ -199,7 +199,9 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
       context.json(200, result);
     }),
     drive_sync_device_delete: handle(async (service, context) => {
-      service.provider.cancelAuthorization(await context.requireAuthorSession(), context.params.flowId as string);
+      const actorId = await context.requireAuthorSession();
+      const flowId = context.params.flowId as string;
+      await service.engine.cancelAuthorization(flowId, () => service.provider.cancelAuthorization(actorId, flowId));
       context.json(204, undefined);
     }),
     drive_sync_connection_delete: handle(async (service, context) => {

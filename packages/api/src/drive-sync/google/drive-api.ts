@@ -7,6 +7,7 @@ import {
   type DriveContent,
   type DriveFile,
   type DriveUpdateResult,
+  type DriveWriteAdmission,
   operationProperty,
 } from '../drive-client.js';
 import { GoogleDriveError } from './errors.js';
@@ -80,8 +81,8 @@ export class GoogleDriveClient implements DriveClient {
     return this.http.send({ url, init: {}, accessToken: this.accessToken, effect: 'read' });
   }
 
-  private write(url: string, init: RequestInit) {
-    return this.http.send({ url, init, accessToken: this.accessToken, effect: 'write' });
+  private write(url: string, init: RequestInit, admitWrite?: DriveWriteAdmission) {
+    return this.http.send({ url, init, accessToken: this.accessToken, effect: 'write', ...(admitWrite ? { admitWrite } : {}) });
   }
 
   private writeJson(url: string, body: unknown, method = 'POST') {
@@ -168,13 +169,16 @@ export class GoogleDriveClient implements DriveClient {
     return (await readFileResponse(response)).file;
   }
 
-  async createMarkdownFile(input: {
-    id: string;
-    name: string;
-    parentId: string;
-    markdown: string;
-    appProperties: Record<string, string>;
-  }): Promise<DriveFile> {
+  async createMarkdownFile(
+    input: {
+      id: string;
+      name: string;
+      parentId: string;
+      markdown: string;
+      appProperties: Record<string, string>;
+    },
+    admitWrite?: DriveWriteAdmission,
+  ): Promise<DriveFile> {
     const { headers, body } = multipart(
       {
         id: input.id,
@@ -186,11 +190,11 @@ export class GoogleDriveClient implements DriveClient {
       input.markdown,
     );
     try {
-      const response = await this.write(`${uploadBase}/files?uploadType=multipart&fields=${fileFields}`, {
-        method: 'POST',
-        headers,
-        body,
-      });
+      const response = await this.write(
+        `${uploadBase}/files?uploadType=multipart&fields=${fileFields}`,
+        { method: 'POST', headers, body },
+        admitWrite,
+      );
       return (await readFileResponse(response)).file;
     } catch (error) {
       // The ID already exists: an earlier attempt with this generated ID was applied.
@@ -208,15 +212,16 @@ export class GoogleDriveClient implements DriveClient {
     markdown: string,
     validator: string | undefined,
     operationId: string,
+    admitWrite?: DriveWriteAdmission,
   ): Promise<DriveUpdateResult> {
     const refused = { updated: false, reason: 'precondition_failed' } as const;
     const { headers, body } = multipart({ appProperties: { [operationProperty]: operationId } }, markdown);
     try {
-      const response = await this.write(fileUrl(uploadBase, fileId, { uploadType: 'multipart', fields: fileFields }), {
-        method: 'PATCH',
-        headers: { ...headers, ...(validator && validator !== '*' ? { 'if-match': validator } : {}) },
-        body,
-      });
+      const response = await this.write(
+        fileUrl(uploadBase, fileId, { uploadType: 'multipart', fields: fileFields }),
+        { method: 'PATCH', headers: { ...headers, ...(validator && validator !== '*' ? { 'if-match': validator } : {}) }, body },
+        admitWrite,
+      );
       return { updated: true, file: (await readFileResponse(response)).file };
     } catch (error) {
       if (error instanceof GoogleDriveError && error.status === 412) return refused;

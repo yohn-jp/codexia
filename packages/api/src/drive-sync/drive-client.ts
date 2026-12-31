@@ -66,17 +66,23 @@ export class DriveError extends Error {
   }
 }
 
+/** Revalidate permission immediately before initiating each external write attempt. */
+export type DriveWriteAdmission = (send: () => Promise<Response>) => Promise<Response>;
+
 export interface DriveClient {
   createFolder(name: string, appProperties: Record<string, string>): Promise<DriveFile>;
   /** A server-generated ID, so that a create whose response was lost can be found again instead of repeated. */
   generateFileId(): Promise<string>;
-  createMarkdownFile(input: {
-    id: string;
-    name: string;
-    parentId: string;
-    markdown: string;
-    appProperties: Record<string, string>;
-  }): Promise<DriveFile>;
+  createMarkdownFile(
+    input: {
+      id: string;
+      name: string;
+      parentId: string;
+      markdown: string;
+      appProperties: Record<string, string>;
+    },
+    admitWrite?: DriveWriteAdmission,
+  ): Promise<DriveFile>;
   getFile(fileId: string): Promise<DriveFile | undefined>;
   /** Files directly inside a folder that are not in the trash. */
   listFolder(folderId: string): Promise<readonly DriveFile[]>;
@@ -86,7 +92,13 @@ export interface DriveClient {
    * caller verifies the result by reading the file. `operationId` is stored on the file by the same request, under
    * `appProperties[operationProperty]`, so that a later read shows whether this request was applied.
    */
-  updateMarkdownFile(fileId: string, markdown: string, validator: string | undefined, operationId: string): Promise<DriveUpdateResult>;
+  updateMarkdownFile(
+    fileId: string,
+    markdown: string,
+    validator: string | undefined,
+    operationId: string,
+    admitWrite?: DriveWriteAdmission,
+  ): Promise<DriveUpdateResult>;
   getStartPageToken(): Promise<string>;
   listChanges(pageToken: string): Promise<DriveChangePage>;
   watchChanges(input: { pageToken: string; channelId: string; token: string; address: string }): Promise<DriveChannel>;

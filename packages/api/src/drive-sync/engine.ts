@@ -155,6 +155,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     expected: DocumentRevision,
     actorId: string,
   ): Promise<boolean> {
+    if (actorId === DRIVE_SYNC_ACTOR && candidate.localRevisionId !== expected.id) return false;
     const file = await unchanged(client, work, row.fileId, candidate.remoteVersion);
     if (!file) {
       await store.recheck(row.fileId);
@@ -338,6 +339,8 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     head: DocumentRevision,
     automatic: boolean,
   ) {
+    // The candidate may have been classified before a concurrent local save. Never offer against a different base.
+    if (candidate.localRevisionId !== head.id) return;
     // Read the policy again: it may have been switched off while the file was downloading.
     const current = await store.work(row.projectId);
     if (automatic && current?.autoApply && !current.paused) {
@@ -419,6 +422,22 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     return Boolean(linked && !linked.paused && linked.folderId === work.folderId);
   }
 
+  /** Admit a send while connection and work settings are locked; release before waiting for Google.
+   * The promise is nested so the transaction does not wait for the external response.
+   */
+  function writeAdmission(connection: ConnectionRow, work: WorkRow) {
+    return async (send: () => Promise<Response>): Promise<Response> => {
+      const admitted = await store.commit(work.projectId, false, async () => {
+        if (!(await stillAllowed(connection, work))) return undefined;
+        const response = send();
+        void response.catch(() => undefined);
+        return { response };
+      });
+      if (!admitted) throw new DriveSyncSupersededError();
+      return admitted.response;
+    };
+  }
+
   /**
    * Replace an existing file: keep what it holds, record the intent, write, then read it back. Drive has no verified
    * compare-and-swap, so an edit between the first read and the write can be lost on the Drive side.
@@ -460,10 +479,17 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     });
     let result: Awaited<ReturnType<DriveClient['updateMarkdownFile']>>;
     try {
-      result = await client.updateMarkdownFile(row.fileId, head.markdown, before.file.validator, operationId);
+      result = await client.updateMarkdownFile(
+        row.fileId,
+        head.markdown,
+        before.file.validator,
+        operationId,
+        writeAdmission(connection, work),
+      );
     } catch (error) {
       // Only an 'ambiguous' failure can have been applied; every other kind was refused without effect.
-      if (error instanceof DriveError && error.kind !== 'ambiguous') await store.saveUpload(row, null);
+      if (error instanceof DriveSyncSupersededError || (error instanceof DriveError && error.kind !== 'ambiguous'))
+        await store.saveUpload(row, null);
       throw error;
     }
     if (!result.updated) {
@@ -518,13 +544,21 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       if (!(await stillAllowed(connection, work))) return;
       // A create carries its own file ID, so repeating it cannot make a second file.
       await store.saveUpload(row, { revisionId: head.id, sha256: head.sha256, startedAt: new Date(now()).toISOString() });
-      const created = await client.createMarkdownFile({
-        id: row.fileId,
-        name: row.name,
-        parentId: work.folderId,
-        markdown: head.markdown,
-        appProperties: { codexiaProjectId: row.projectId, codexiaDocumentId: row.documentId },
-      });
+      const created = await client
+        .createMarkdownFile(
+          {
+            id: row.fileId,
+            name: row.name,
+            parentId: work.folderId,
+            markdown: head.markdown,
+            appProperties: { codexiaProjectId: row.projectId, codexiaDocumentId: row.documentId },
+          },
+          writeAdmission(connection, work),
+        )
+        .catch(async error => {
+          if (error instanceof DriveSyncSupersededError) await store.saveUpload(row, null);
+          throw error;
+        });
       // An existing ID answers with metadata only, so the content is read before it counts as shared.
       const content = await client.readFile(created.id);
       const text = decodeMarkdown(content.bytes);
@@ -814,6 +848,16 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
         flow = undefined;
         await store.putConnection(credential);
         return true;
+      });
+    },
+
+    async cancelAuthorization(flowId: string, cancel: () => void): Promise<void> {
+      await store.changingConnection(async () => {
+        if (flow?.flowId === flowId) {
+          flowEpoch += 1;
+          flow = undefined;
+        }
+        cancel();
       });
     },
 
