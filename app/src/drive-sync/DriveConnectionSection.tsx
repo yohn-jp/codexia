@@ -1,4 +1,6 @@
 import { useEffect, useEffectEvent, useId, useState } from 'react';
+import { ApiError } from '../api-error';
+import { requireFreshOwnerPasskey } from '../settings/owner-reauthentication';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
 import { TextInput } from '../ui/Field';
@@ -13,6 +15,17 @@ const ENDED_AUTHORIZATION = {
   failed: '認可を完了できませんでした。',
   expired: '認可コードの有効期限が切れました。',
 } as const;
+
+/** Connecting and disconnecting need a fresh Passkey session; sign in again only when the server asks for it. */
+async function withFreshOwner<T>(action: () => Promise<T>): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    if (!(error instanceof ApiError && error.code === 'DRIVE_SYNC_REAUTHENTICATION_REQUIRED')) throw error;
+    await requireFreshOwnerPasskey();
+    return action();
+  }
+}
 
 /** The deployment's one Google account: device-flow authorization and disconnection. */
 export function DriveConnectionSection({
@@ -78,7 +91,7 @@ export function DriveConnectionSection({
   const start = () =>
     run(async () => {
       const own = clientId.trim() && clientSecret.trim() ? { clientId: clientId.trim(), clientSecret: clientSecret.trim() } : {};
-      setFlow(await driveSyncApi.startAuthorization(own));
+      setFlow(await withFreshOwner(() => driveSyncApi.startAuthorization(own)));
       setClientSecret('');
     });
 
@@ -186,7 +199,7 @@ export function DriveConnectionSection({
           onClose={() => setConfirming(false)}
           onConfirm={() =>
             void run(async () => {
-              await driveSyncApi.disconnect();
+              await withFreshOwner(() => driveSyncApi.disconnect());
               onChanged();
             })
           }
