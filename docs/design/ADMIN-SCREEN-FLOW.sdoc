@@ -146,6 +146,7 @@ STATEMENT: >>>
 | `/console/backups/verification` | draftのS3接続probeと適用結果の照合 | owner session。202は要求の受付を示す |
 | `/console/backups/history` | 各実行、遠隔保全receipt、復旧演習結果への導線 | owner session。復元ボタンは提供しない |
 | `/console/backups/recovery` | 隔離復元の証拠と保護された運用復旧手順の表示 | owner session。実本番の復元はOPERATORだけが行う |
+| `/console`内のGoogle Drive接続 | Googleアカウントの接続・切断と接続状態。作品ごとの同期操作は作品の同期管理画面が持つ | owner session。接続はfresh reauthenticationが必要 |
 | `/oauth/consent` | OAuthの同意。管理コンソールから**独立**した認可画面 | 既存のBetter Auth/OAuthプロトコル |
 
 静的UIは既存の**Cloudflare Workers Static Assets**で提供し、`/console/*` は同一のWeb UIのルートとして管理する。登録状態、初期キー検証、owner確定、Passkey ceremonyはCloudflare Workersでなく、Cloudflare Tunnel経由の**VM上のFastify + Better Auth / `codexia_auth`**が権威を持つ。**セットアップキーはインフラ権限でも通常のAPI bearerでもない**。Cloudflare AccessはUI入口の保護策として別途承認・検証し、owner権限の根拠としない。

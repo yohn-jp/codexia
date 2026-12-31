@@ -28,6 +28,7 @@ const PROJECT_MCP_PATH = `${PROJECT_BOUNDARY}/modules/mcp/streamable`;
 const PROTECTED_UI_PATH = '/desktop';
 const AUTH_METHODS_PATH = '/api/auth/codexia/auth-methods';
 const AUTH_SESSION_PATH = PUBLIC_PATHS.auth_session.path;
+const DRIVE_NOTIFICATION_PATH = PUBLIC_PATHS.drive_sync_notifications.path;
 const OAUTH_LOGIN_PATH = '/oauth/login';
 const OAUTH_CONSENT_PATH = '/oauth/consent';
 
@@ -211,6 +212,14 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
   ]);
   if (version?.name !== 'codexia' || typeof version.version !== 'string' || !version.version)
     throw new Error(`${VERSION_PATH} did not return the Codexia version identity.`);
+
+  // A notification without a channel must be rejected by Codexia itself, not stopped at Access.
+  const notification = await request(DRIVE_NOTIFICATION_PATH, { method: 'POST' });
+  if (![404, 503].includes(notification.status) || notification.headers.has('location') || notification.headers.has('cf-mitigated')) {
+    await notification.body?.cancel().catch(() => undefined);
+    throw new Error(`${DRIVE_NOTIFICATION_PATH} did not reject an unknown notification channel (${evidence(notification)}).`);
+  }
+  await readJson(notification, DRIVE_NOTIFICATION_PATH);
 
   async function requireAccessBoundary(path, { method = 'GET', label = 'Access boundary' } = {}) {
     const response = await request(path, { method, accept: 'text/html' });
