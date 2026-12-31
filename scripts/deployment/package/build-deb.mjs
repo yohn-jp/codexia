@@ -330,7 +330,7 @@ writeFileSync(
     'Priority: optional',
     `Architecture: ${APT_IDENTITY.architecture}`,
     'Maintainer: Codexia <noreply@codexia.invalid>',
-    'Depends: ca-certificates, curl, util-linux, python3, git, libatomic1',
+    'Depends: ca-certificates, curl, util-linux, python3, git, libatomic1, bzip2, unzip',
     'Description: Codexia Bootstrap CLI',
     ' Ubuntu 26.04 amd64 専用の初回配備CLI。固定版Node.jsを同梱する。',
     '',

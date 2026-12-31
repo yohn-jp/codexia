@@ -1,15 +1,23 @@
 // Install the approved Linux amd64 Restic and rclone releases for the rootless backup runtime.
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { open, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { check, HostFailure, installProtectedFile, privateDirectory, readProtectedFile, run, statOf } from './common.mjs';
+import {
+  check,
+  downloadPinnedAsset,
+  HostFailure,
+  installProtectedFile,
+  privateDirectory,
+  readProtectedFile,
+  run,
+  sha256Matches,
+  statOf,
+} from './common.mjs';
 
 const declarationPath = fileURLToPath(new URL('../../../deploy/backup/runtime-tools.json', import.meta.url));
 const backupDirectory = home => `${home}/.local/share/codexia-backup`;
 const executableDirectory = home => `${home}/.local/bin`;
-const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const maxArchiveSize = 200 * 1024 * 1024;
-const allowedDownloadHosts = new Set(['github.com', 'release-assets.githubusercontent.com']);
 
 async function declarations() {
   let config;
@@ -47,25 +55,12 @@ async function declarations() {
   return config.tools;
 }
 
-async function fetchArchive(url, fetchAsset) {
-  let response;
+async function fetchArchive(tool, fetchAsset) {
   try {
-    response = await fetchAsset(url, { redirect: 'follow', signal: AbortSignal.timeout(120_000) });
+    return await downloadPinnedAsset(tool.url, tool.sha256, { fetchAsset, maxBytes: maxArchiveSize });
   } catch {
     throw new HostFailure('Pinned backup tool download failed');
   }
-  check(
-    response.ok && response.url.startsWith('https://') && allowedDownloadHosts.has(new URL(response.url).hostname),
-    'Pinned backup tool download failed',
-  );
-  let bytes;
-  try {
-    bytes = Buffer.from(await response.arrayBuffer());
-  } catch {
-    throw new HostFailure('Pinned backup tool download failed');
-  }
-  check(bytes.length > 0 && bytes.length <= maxArchiveSize, 'Pinned backup tool archive has an invalid size');
-  return bytes;
 }
 
 async function archiveBytes(tool, archivePath, uid, fetchAsset) {
@@ -73,10 +68,9 @@ async function archiveBytes(tool, archivePath, uid, fetchAsset) {
   if (present) {
     check(present.isFile() && present.uid === uid && (present.mode & 0o777) === 0o600, 'A cached backup tool archive is not protected');
     const cached = await readProtectedFile(archivePath, uid, 0o600);
-    if (hash(cached) === tool.sha256) return cached;
+    if (sha256Matches(cached, tool.sha256)) return cached;
   }
-  const downloaded = await fetchArchive(tool.url, fetchAsset);
-  check(hash(downloaded) === tool.sha256, 'Pinned backup tool checksum differs');
+  const downloaded = await fetchArchive(tool, fetchAsset);
   await installProtectedFile(archivePath, downloaded, 0o600, uid);
   return downloaded;
 }

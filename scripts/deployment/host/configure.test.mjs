@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { HostFailure } from './common.mjs';
 import {
   configureHostForLifecycleFixture,
+  convergeBackupPackages,
   validateServiceIdentityRecords,
   validateSubordinateRanges,
   withServiceStartsBlocked,
@@ -52,6 +53,26 @@ test('the alternate lifecycle fixture identity requires its disposable-runner ma
     if (previous === undefined) delete process.env.CODEXIA_DISPOSABLE_HOST;
     else process.env.CODEXIA_DISPOSABLE_HOST = previous;
   }
+});
+
+test('backup package convergence installs only missing archive tools on an existing host', async () => {
+  const packages = new Set(['unzip']);
+  const calls = [];
+  const execute = async (program, args) => {
+    calls.push({ program, args });
+    if (program === '/usr/bin/apt-get' && args.includes('install')) packages.add('bzip2');
+    return { stdout: '', code: 0 };
+  };
+  const getPackages = async () => new Map([...packages].map(name => [name, '1.0']));
+  const blockServices = async (_file, operation) => operation();
+
+  assert.deepEqual(await convergeBackupPackages({ execute, getPackages, blockServices, uid: 0 }), { backupPackages: 'ready' });
+  assert.deepEqual(
+    calls.filter(call => call.program === '/usr/bin/apt-get' && call.args.includes('install')).map(call => call.args.slice(-1)),
+    [['bzip2']],
+  );
+  assert.deepEqual([...packages].sort(), ['bzip2', 'unzip']);
+  await assert.rejects(convergeBackupPackages({ execute, getPackages, blockServices, uid: 1001 }), HostFailure);
 });
 
 test('package convergence blocks implicit service starts and removes only its temporary policy', async () => {

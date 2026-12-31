@@ -1,15 +1,59 @@
 // Shared primitives of the programs that run on the deployment target (locally, or staged over the pinned SSH).
 // Command output never leaves through an error: only the fixed messages authored here are reported.
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, lstat, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 
 export class HostFailure extends Error {}
 
+const pinnedAssetHosts = new Set(['github.com', 'release-assets.githubusercontent.com']);
+const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex');
+
 export function check(condition, message) {
   if (!condition) throw new HostFailure(message);
+}
+
+export function sha256Matches(bytes, expected) {
+  return /^[a-f0-9]{64}$/u.test(expected ?? '') && sha256Hex(bytes) === expected;
+}
+
+/** Fetch one fixed HTTPS asset, bound its size and verify its declared digest before returning any bytes. */
+export async function downloadPinnedAsset(url, expectedSha256, { fetchAsset = fetch, maxBytes } = {}) {
+  let declared;
+  try {
+    declared = new URL(url);
+  } catch {
+    throw new HostFailure('Pinned asset declaration is invalid');
+  }
+  check(
+    declared.protocol === 'https:' && pinnedAssetHosts.has(declared.hostname) && Number.isSafeInteger(maxBytes) && maxBytes > 0,
+    'Pinned asset declaration is invalid',
+  );
+  check(/^[a-f0-9]{64}$/u.test(expectedSha256 ?? ''), 'Pinned asset checksum declaration is invalid');
+  let response;
+  try {
+    response = await fetchAsset(url, { redirect: 'follow', signal: AbortSignal.timeout(120_000) });
+  } catch {
+    throw new HostFailure('Pinned asset download failed');
+  }
+  let finalUrl;
+  try {
+    finalUrl = new URL(response.url);
+  } catch {
+    throw new HostFailure('Pinned asset download failed');
+  }
+  check(response.ok && finalUrl.protocol === 'https:' && pinnedAssetHosts.has(finalUrl.hostname), 'Pinned asset download failed');
+  let bytes;
+  try {
+    bytes = Buffer.from(await response.arrayBuffer());
+  } catch {
+    throw new HostFailure('Pinned asset download failed');
+  }
+  check(bytes.length > 0 && bytes.length <= maxBytes, 'Pinned asset has an invalid size');
+  check(sha256Matches(bytes, expectedSha256), 'Pinned asset checksum differs');
+  return bytes;
 }
 
 export const step = name => process.stderr.write(`CODEXIA_STEP ${name}\n`);

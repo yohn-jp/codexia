@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { check, HostFailure, hostDirectory, installNewFile, run, step, userEnvironment } from './common.mjs';
+import { check, downloadPinnedAsset, HostFailure, hostDirectory, installNewFile, run, step, userEnvironment } from './common.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const contract = JSON.parse(await fs.readFile(path.join(root, 'deploy/product-contract.json'), 'utf8'));
@@ -174,8 +174,8 @@ async function validateIdentity({ uid = serviceUid, gid = serviceGid, home: expe
   return { service, group };
 }
 
-async function installedPackages() {
-  const result = await run('/usr/bin/dpkg-query', ['-W', `-f=\${binary:Package}\t\${Version}\t\${db:Status-Abbrev}\n`]);
+async function installedPackages(execute = run) {
+  const result = await execute('/usr/bin/dpkg-query', ['-W', `-f=\${binary:Package}\t\${Version}\t\${db:Status-Abbrev}\n`]);
   const packages = new Map();
   for (const line of result.stdout.split('\n')) {
     const [name, version, status] = line.split('\t');
@@ -227,22 +227,18 @@ async function requireVersion(binary, minimum, prefix) {
   );
 }
 
-async function convergePackages() {
-  step('Inspect and install only missing host packages');
-  let packages = await installedPackages();
-  for (const [name, minimum] of Object.entries(packageMinimums)) {
-    const version = packages.get(name);
-    if (version)
-      check(
-        (await run('/usr/bin/dpkg', ['--compare-versions', version, 'ge', minimum], { allow: [0, 1] })).code === 0,
-        `Installed ${name} is below the supported version`,
-      );
-  }
-  const missing = hostPackages.filter(name => !packages.has(name));
+async function convergePackageSet(
+  requiredPackages,
+  description,
+  { execute = run, getPackages = installedPackages, blockServices = withServiceStartsBlocked } = {},
+) {
+  step(description);
+  let packages = await getPackages(execute);
+  const missing = requiredPackages.filter(name => !packages.has(name));
   if (missing.length) {
-    await run('/usr/bin/apt-get', ['-o', 'DPkg::Lock::Timeout=60', 'update'], { timeout: 600_000 });
-    await withServiceStartsBlocked('/usr/sbin/policy-rc.d', () =>
-      run(
+    await execute('/usr/bin/apt-get', ['-o', 'DPkg::Lock::Timeout=60', 'update'], { timeout: 600_000 });
+    await blockServices('/usr/sbin/policy-rc.d', () =>
+      execute(
         '/usr/bin/apt-get',
         ['-o', 'DPkg::Lock::Timeout=60', 'install', '--yes', '--no-install-recommends', '--no-remove', '--no-upgrade', '--', ...missing],
         {
@@ -251,16 +247,45 @@ async function convergePackages() {
         },
       ),
     );
-    packages = await installedPackages();
+    packages = await getPackages(execute);
   }
   check(
-    hostPackages.every(name => packages.has(name)),
+    requiredPackages.every(name => packages.has(name)),
     'Required host packages remain missing after APT installation',
   );
+}
+
+async function convergePackages() {
+  await convergePackageSet(hostPackages, 'Inspect and install only missing host packages');
+  const packages = await installedPackages();
+  for (const [name, minimum] of Object.entries(packageMinimums)) {
+    const version = packages.get(name);
+    if (version)
+      check(
+        (await run('/usr/bin/dpkg', ['--compare-versions', version, 'ge', minimum], { allow: [0, 1] })).code === 0,
+        `Installed ${name} is below the supported version`,
+      );
+  }
   await requireVersion('/usr/bin/podman', '5.7.0', /^podman version ([0-9]+\.[0-9]+\.[0-9]+)/u);
   await requireVersion('/usr/bin/node', '22.0.0', /^v([0-9]+\.[0-9]+\.[0-9]+)/u);
   const quadlet = await fs.stat('/usr/lib/systemd/user-generators/podman-user-generator').catch(() => null);
   check(quadlet?.isFile() && (quadlet.mode & 0o111) !== 0, 'Rootless Quadlet generator is unavailable');
+}
+
+/** Converge only the archive tools required by an approved backup-runtime install on an existing host. */
+export async function convergeBackupPackages({
+  execute = run,
+  getPackages = installedPackages,
+  blockServices = withServiceStartsBlocked,
+  uid = process.getuid?.(),
+} = {}) {
+  check(uid === 0, 'Backup package convergence requires root');
+  await convergePackageSet(['bzip2', 'unzip'], 'Inspect and install only missing backup archive tools', {
+    execute,
+    getPackages,
+    blockServices,
+  });
+  return { backupPackages: 'ready' };
 }
 
 async function guardBeforeLinger(service) {
@@ -406,16 +431,11 @@ async function downloadConnector() {
       /^[a-f0-9]{64}$/u.test(connector.sha256),
     'Pinned connector declaration is invalid',
   );
-  const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(120_000) });
-  check(
-    response.ok &&
-      response.url.startsWith('https://') &&
-      ['github.com', 'release-assets.githubusercontent.com'].includes(new URL(response.url).hostname),
-    'Pinned connector download failed',
-  );
-  const bytes = Buffer.from(await response.arrayBuffer());
-  check(bytes.length > 0 && bytes.length <= 150 * 1024 * 1024 && sha256(bytes) === connector.sha256, 'Pinned connector checksum differs');
-  return bytes;
+  try {
+    return await downloadPinnedAsset(connector.url, connector.sha256, { maxBytes: 150 * 1024 * 1024 });
+  } catch {
+    throw new HostFailure('Pinned connector download or checksum failed');
+  }
 }
 
 async function readyConnector() {

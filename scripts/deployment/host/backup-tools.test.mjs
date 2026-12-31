@@ -5,9 +5,34 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { installBackupTools } from './backup-tools.mjs';
-import { HostFailure } from './common.mjs';
+import { downloadPinnedAsset, HostFailure } from './common.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
+
+test('shared pinned-asset download rejects network failures, unsafe redirects, and oversized responses', async () => {
+  const bytes = Buffer.from('pinned asset');
+  const url = 'https://github.com/example/tool/releases/download/v1.2.3/tool.zip';
+  const expected = hash(bytes);
+  await assert.rejects(
+    downloadPinnedAsset(url, expected, { maxBytes: 100, fetchAsset: async () => Promise.reject(new Error('network unavailable')) }),
+    HostFailure,
+  );
+  await assert.rejects(
+    downloadPinnedAsset(url, expected, {
+      maxBytes: 100,
+      fetchAsset: async () => ({ ok: true, url: 'https://untrusted.invalid/tool.zip', arrayBuffer: async () => bytes }),
+    }),
+    HostFailure,
+  );
+  await assert.rejects(
+    downloadPinnedAsset(url, expected, {
+      maxBytes: 5,
+      fetchAsset: async () => ({ ok: true, url, arrayBuffer: async () => bytes }),
+    }),
+    HostFailure,
+  );
+});
+
 const declaration = (versionRestic = '0.20.0', versionRclone = '1.76.1', archives = {}) => ({
   restic: {
     version: versionRestic,
