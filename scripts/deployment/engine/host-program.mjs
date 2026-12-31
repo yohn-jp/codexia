@@ -219,7 +219,7 @@ export function remoteScript(operation) {
   // Stage as the identity that must read the bundle. The directory stays private even for SSH from an administrator.
   if (!['observe', 'inspect', 'auth-runtime', 'base-secrets', 'managed-secrets', 'owner', 'backup-release'].includes(operation))
     return script;
-  const quoted = "'" + script.replaceAll("'", "'\\''") + "'";
+  const quoted = `'${script.replaceAll("'", "'\\''")}'`;
   return `s=${quoted}; if id -u codexia >/dev/null 2>&1 && [ "$(id -un)" != codexia ]; then exec sudo -n -H -u codexia -- sh -c "$s"; fi; exec sh -c "$s"`;
 }
 

@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
-import { withHostLock } from '../engine/lock.mjs';
+import { hostLockHeldHere, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import { changeInfrastructure, importObservedResources, withPrivateDirectory } from '../engine/tofu.mjs';
@@ -13,8 +12,8 @@ import { zipOf } from '../engine/zip-fixture.mjs';
 import { planFromObservations } from '../preflight/observe.mjs';
 
 // The guided session driven end to end: the real Local Bootstrap session, the real engine (Admission, Preflight,
-// host lock, phases), the real Ansible/lifecycle/Frontend adapters. The only substitutes are executables at the
-// process boundary (`ansible-playbook` mutating a world file) and the Cloudflare edge client that records uploads.
+// host lock, phases), and lifecycle/Frontend adapters. Substitutions are limited to the
+// host/Backend operation boundaries, the remaining Backup playbook, and the Cloudflare edge client.
 export const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
 export const h = c => c.repeat(64);
 export const digest = c => `sha256:${c.repeat(64)}`;
@@ -47,34 +46,11 @@ export const identity = (sourceSha, extra = {}) => ({
 const fakeAnsible = `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-const stage = (/codexia_stage=([\\w-]+)/.exec(args.join(' ')) ?? [])[1] ?? args.find(arg => arg.startsWith('deploy/ansible/')).split('/').pop();
+const stage = args[args.indexOf('-e') + 1].slice('codexia_stage='.length);
 const vars = JSON.parse(fs.readFileSync(args[args.indexOf('--extra-vars') + 1].slice(1), 'utf8'));
 process.stdout.write('TASK [fixture: ' + stage + ']\\n');
 fs.appendFileSync(process.env.WORLD + '.calls', JSON.stringify({ stage, locked: fs.existsSync('/proc/self/fd/9'), vars }) + '\\n');
-const world = JSON.parse(fs.readFileSync(process.env.WORLD, 'utf8'));
-const schemaFingerprint = ${JSON.stringify(schemaFingerprint)};
-const apiRuntime = running => {
-  const topology = world.host.topology ??= {};
-  topology.containers = { ...topology.containers, 'codexia-api': running };
-  topology.containerHashes ??= {};
-  if (running) topology.containerHashes['codexia-api'] = 'e'.repeat(64);
-  else delete topology.containerHashes['codexia-api'];
-  topology.systemUnits = { ...topology.systemUnits, gateState: running ? 'open' : 'closed' };
-};
-if (stage === 'deploy') {
-  const certificate = vars.codexia_deployment_certificate;
-  if (world.host.database.schemaPlan && vars.codexia_database_schema_change_approved) {
-    const change = vars.codexia_expected_schema_change;
-    if (change.target !== certificate.identity.migrationFingerprint) process.exit(7);
-    world.host.database.schemaPlan = { ...world.host.database.schemaPlan,
-      from: change.target, target: change.target, steps: 0, destructive: false, auth: false };
-  }
-  world.host.backend = { state: 'running', writer: { image: certificate.image, identity: certificate.identity, authMode: 'better-auth' } };
-  apiRuntime(true);
-  world.edge.backend = { name: 'codexia', version: certificate.identity.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true };
-  fs.writeFileSync(process.env.STATE + '/deployed-release.json', JSON.stringify({ image: certificate.image }));
-}
-fs.writeFileSync(process.env.WORLD, JSON.stringify(world));
+
 `;
 
 export function scenario(kind, { frontendConfiguration = {} } = {}) {
@@ -227,7 +203,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
   };
   edge.deployForOwnerEnrollment = edge.deployNormalVersion;
   edge.observeLifecycle = async () => (await observeWorld()).edge;
-  const baseEnvironment = { PATH: process.env.PATH, WORLD: world, STATE: state };
+  const baseEnvironment = { PATH: process.env.PATH, WORLD: world };
   const observeWorld = async () => {
     const value = readWorld();
     const at = deps.clock().toISOString();
@@ -276,7 +252,6 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     },
   };
   const revealed = [];
-  // The Backend deployment runs against the same world file as the fake playbooks and records the same call.
   // The fixed target operations (secrets, base, Auth) are substituted at the same process boundary. On a resume without
   // the host stage, the Auth operation is what consumes the retained bootstrap checkpoint in the world.
   const hostProgram = async ({ operation, request }) => {
@@ -336,10 +311,24 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     baseEnvironment,
     hostProgram,
   });
-  const deployBackend = async variables => {
-    const file = path.join(dir, 'deploy-variables.json');
-    fs.writeFileSync(file, JSON.stringify(variables), { mode: 0o600 });
-    await promisify(execFile)(binary, ['-e', 'codexia_stage=deploy', '--extra-vars', `@${file}`], { env: baseEnvironment });
+  const deployBackend = async vars => {
+    const current = readWorld();
+    const { image, identity } = vars.codexia_deployment_certificate;
+    if (current.host.database.schemaPlan && vars.codexia_database_schema_change_approved) {
+      const { target } = vars.codexia_expected_schema_change;
+      assert.equal(target, identity.migrationFingerprint);
+      Object.assign(current.host.database.schemaPlan, { from: target, target, steps: 0, destructive: false, auth: false });
+    }
+    current.host.backend = { state: 'running', writer: { image, identity, authMode: 'better-auth' } };
+    current.host.topology ??= {};
+    const { topology } = current.host;
+    topology.containers = { ...topology.containers, 'codexia-api': true };
+    topology.containerHashes = { ...topology.containerHashes, 'codexia-api': h('e') };
+    topology.systemUnits = { ...topology.systemUnits, gateState: 'open' };
+    current.edge.backend = { name: 'codexia', version: identity.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true };
+    fs.appendFileSync(`${world}.calls`, `${JSON.stringify({ stage: 'deploy', locked: hostLockHeldHere(), vars })}\n`);
+    fs.writeFileSync(path.join(state, 'deployed-release.json'), JSON.stringify({ image }));
+    fs.writeFileSync(world, JSON.stringify(current));
   };
   const deps = {
     revealed,

@@ -24,7 +24,7 @@
 - name: Require the admitted backup policy
   ansible.builtin.assert:
     that:
-      - codexia_stage | default('') == 'base' or (codexia_stage | default('') == 'deploy' and codexia_initial_install_approved | default(false) | bool) or codexia_backup_dormant_provision | default(false) | bool
+      - codexia_stage | default('') == 'base' or codexia_backup_dormant_provision | default(false) | bool
       - backup_policy_file.stat.isreg | default(false) and not (backup_policy_file.stat.islnk | default(false)) and backup_policy_file.stat.pw_name == codexia_service_user
       - not ansible_check_mode
     fail_msg: The declared backup policy is absent or not owned by the runtime identity.

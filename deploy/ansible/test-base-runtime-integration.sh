@@ -518,7 +518,7 @@ apply_base > "$tmp/schema-adoption.log" || { cat "$tmp/schema-adoption.log"; exi
 
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "SET ROLE codexia_owner; INSERT INTO public.project(id, title) VALUES ('00000000-0000-4000-8000-000000002441', 'preserved-data'); GRANT USAGE ON SCHEMA public TO codexia; GRANT SELECT ON public.project TO codexia;" >/dev/null
 
-CODEXIA_SERVICE_USER="$service_user" ANSIBLE_PLAYBOOK="${ANSIBLE_PLAYBOOK:-ansible-playbook}" GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration bash "$repo_root/deploy/ansible/test-auth-runtime-integration.sh"
+CODEXIA_SERVICE_USER="$service_user" GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration bash "$repo_root/deploy/ansible/test-auth-runtime-integration.sh"
 
 assert_observed_roles true
 

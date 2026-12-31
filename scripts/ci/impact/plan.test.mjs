@@ -831,16 +831,6 @@ test('privileged repository audit and deployment config workflows keep their tri
     assert.equal(Object.hasOwn(audit.on, event), false, event);
 });
 
-test('Mitogen launcher changes select the rootless contract on PR and main', async () => {
-  const launcher = 'deploy/ansible/ci-mitogen-playbook.sh';
-  assert.deepEqual((await plan([launcher])).tasks, ['unit-root', 'coverage']);
-  const shared = 'app/src/api-transport.ts';
-  assert.deepEqual((await plan([launcher, shared])).tasks, (await plan([shared])).tasks);
-  for (const event of ['push', 'workflow_dispatch']) {
-    assert.equal((await plan([launcher], event)).mode, 'full');
-  }
-});
-
 test('Orval manifest and transport changes verify the deployment API route assertion', async () => {
   for (const file of [
     'app/src/api-transport.ts',

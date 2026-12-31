@@ -160,7 +160,6 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/postgres/reset-absent-app-database.py',
   'deploy/postgres/state-backend-files.py',
   'deploy/postgres/verify-roles.sql',
-  'deploy/ansible/ci-mitogen-playbook.sh',
   'deploy/ansible/preflight-writer-observe.sh',
   'deploy/ansible/test-preflight-writer-observe.sh',
   'scripts/deployment/host/configure.mjs',
