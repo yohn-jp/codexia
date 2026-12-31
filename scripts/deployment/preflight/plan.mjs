@@ -212,9 +212,15 @@ export function createDeploymentPlan({
   const restored = intent === 'restore' && observation.recoveryOperationId !== undefined;
   const frontendDeferralBlockedAxes = ['api-epoch', 'auth-settings', 'oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
   const incompatibleOrdinaryUpdateAxes = ['oauth-contract', 'persistence-format', 'auth-schema', 'auth-mode'];
+  // This is a scoped Backend prerequisite only if the installed pair and candidate Frontend agree on the API epoch.
+  // selectRoute still owns the common host, transaction and Owner requirements.
+  const { binding, state } = observation;
   const deferBackendForFrontend =
     intent === 'update' &&
-    evidenceBlockers.includes('database-schema-plan-unverified') &&
+    state.B === 'compatible' &&
+    state.F === 'compatible' &&
+    observation.frontendAdmission === 'allowed' &&
+    evidenceBlockers.some(mustDeferBackend) &&
     observation.changeAxes.includes('frontend') &&
     !observation.changeAxes.some(axis => frontendDeferralBlockedAxes.includes(axis));
   const candidateRoute = selectRoute(
@@ -228,18 +234,10 @@ export function createDeploymentPlan({
     observation.bootstrapEdgeRepair !== undefined && intent === 'install',
     deferBackendForFrontend,
   );
-  const { binding, state } = observation;
   const epochUpgrade = candidateRoute === 'R8' && observation.changeAxes.includes('api-epoch');
   // Same-epoch Frontend publication needs a known running Backend, not an actionable DB maintenance plan.
   // Keep the DB blocker in the evidence so the final result cannot claim complete convergence.
-  const frontendOnly =
-    candidateRoute === 'R8' &&
-    state.B === 'compatible' &&
-    state.F === 'compatible' &&
-    !epochUpgrade &&
-    observation.changeAxes.includes('frontend') &&
-    !observation.changeAxes.some(axis => frontendDeferralBlockedAxes.includes(axis)) &&
-    evidenceBlockers.some(mustDeferBackend);
+  const frontendOnly = candidateRoute === 'R8' && deferBackendForFrontend;
   const backupOmission = candidateRoute === 'R8' && !frontendOnly && evidenceBlockers.includes('missing-backup-destination');
   const blockers = evidenceBlockers
     .filter(reason => !(backupOmission && reason === 'missing-backup-destination') && !(frontendOnly && backendOnlyBlockers.has(reason)))

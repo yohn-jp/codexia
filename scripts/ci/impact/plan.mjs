@@ -185,6 +185,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/ansible/test_host_contract.py',
   'deploy/ansible/test_postgres_volume_layout.py',
   'deploy/ansible/verify-base-db-container.yml',
+  'deploy/ansible/verify-service-runtime.yml',
   'deploy/systemd/codexia-api-gate.service',
   'deploy/systemd/codexia-api.socket',
   'deploy/backup/backup.sh',

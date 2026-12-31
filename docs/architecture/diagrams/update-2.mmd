@@ -1,21 +1,22 @@
 stateDiagram-v2
-    state "正常な旧版" as HealthyOld
-    state "検証済み" as Validated
-    state "書き込み停止済み" as Quiesced
-    state "バックアップ済み" as BackedUp
-    state "候補版" as Candidate
-    state "正常な新版" as HealthyNew
-    state "復元中" as Restoring
-    state "隔離中" as Isolated
-    [*] --> HealthyOld
-    HealthyOld --> Validated : 新版の証明と互換性
-    Validated --> HealthyOld : 同一digest / 更新不要
-    Validated --> Quiesced : host lockを取得しwriter停止
-    Quiesced --> BackedUp : backupとchecksum成功
-    Quiesced --> HealthyOld : backup不成立・旧版復帰
-    BackedUp --> Candidate : digest固定Unitを適用
-    Candidate --> HealthyNew : readiness成功・製品公開ゲート開放
-    Candidate --> Restoring : 不健康・接続喪失・途中中断
-    Restoring --> HealthyOld : 旧digestとreadiness確認
-    Restoring --> Isolated : 安全な復帰を確認できない
-    Isolated --> HealthyOld : 運用者の承認済み復旧
+    state "正常な旧版" as Old
+    state "差分・承認確定" as Planned
+    state "writer停止・gate閉鎖" as Closed
+    state "保全条件充足" as Preserved
+    state "候補Backend公開保留" as Held
+    state "整合した新版" as Active
+    state "既知の中断・残差" as Residual
+    state "不明・安全停止" as Blocked
+    [*] --> Old
+    Old --> Planned : R8 / 実状態・候補・承認照合
+    Planned --> Old : 同一 / applyなし・health/identity
+    Planned --> Closed : Backend/DB更新の必要な公開遮断
+    Closed --> Preserved : 検証済み保全または許容された明示省略
+    Preserved --> Held : 必要なDB収束と候補検証
+    Held --> Active : 互換組合せを検証 / epoch更新はFrontend切替後
+    Closed --> Old : DB確定前の安全な切戻し確認
+    Preserved --> Old : DB確定前の失敗・旧identityとhealthを確認
+    Held --> Residual : DB確定後または新版Frontend切替後の失敗
+    Residual --> Planned : 閉gateでR8残差再計画・承認
+    Residual --> Blocked : 証拠が不明
+    Active --> Planned : 次の変更

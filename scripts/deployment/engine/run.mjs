@@ -192,12 +192,11 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
   let checkpoint = null;
   let first = null;
   let approvedAuthSettings = null;
-  const completed = new Set();
   // Phases whose change was started: an unverified one of these may already be applied.
   const applied = new Set();
 
-  const observeState = async ({ skipSchemaPlan = false } = {}) => {
-    const observation = await ports.observe({ skipSchemaPlan });
+  const observeState = async () => {
+    const observation = await ports.observe();
     const now = clock();
     const result = planFromObservations({
       ...observation,
@@ -220,7 +219,8 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     const { approved, flags = {} } = input;
     if (checkpoint !== null) {
       assertDeploymentPlanBinding({ plan: approved.plan, planSha256: approved.planSha256, approval: approved.approval, now: fresh.now });
-      if (JSON.stringify({ ...fresh.observation, observedAt: null }) !== checkpoint) throw new ExternalChange();
+      if (!isDeepStrictEqual({ ...fresh.observation, observedAt: null }, { ...checkpoint.observation, observedAt: null }))
+        throw new ExternalChange();
       return { ...fresh, evidence: first.evidence, admission: first.admission };
     }
     if (mode === 'update') {
@@ -396,16 +396,6 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     return 'pending';
   };
 
-  // Read-only look before a transaction: skips converged work and stops on unknown or externally changed state.
-  const look = async phase => {
-    // The initial reviewed plan is already recorded. An unlocked read-only look must not re-plan it;
-    // the locked preflight always regenerates the native plan and verifies the exact approval.
-    // Once a phase commits, preserve the full checkpoint comparison for subsequent phases.
-    const fresh = await observeState({ skipSchemaPlan: checkpoint === null });
-    if (checkpoint !== null && JSON.stringify({ ...fresh.observation, observedAt: null }) !== checkpoint) return 'unknown';
-    return phaseState(phase, fresh);
-  };
-
   // After a change: the expected change is verified, and only then does the observation become the checkpoint.
   const settle = async (phase, before) => {
     const after = await observeUntil(observeState, observed => phase !== 'frontend' || phaseState(phase, observed) === 'converged', wait);
@@ -455,8 +445,7 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
       const unmet = phase === 'frontend' ? frontendUnmet(after) : [];
       throw new StateUnknown(`${phase} did not reach its expected state${unmet.length ? ` (${unmet.join('、')})` : ''}`);
     }
-    checkpoint = JSON.stringify({ ...after.observation, observedAt: null });
-    completed.add(phase);
+    checkpoint = after;
   };
 
   const runAnsible = (stage, vars, lock) =>
@@ -547,15 +536,14 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
 
   const errors = {};
   const failures = {};
-  // settle() has already re-observed and verified convergence under the host lock; the
-  // phase runner's "after" query consumes that proof without executing another native plan.
-  const observedPhase = (phase, kind, read) =>
-    kind === 'after' ? Promise.resolve(completed.has(phase) ? 'converged' : 'unknown') : read();
+  // The first preflight and every successful settle already observed the state. Reuse them for read-only phase
+  // selection and acknowledgement; every mutation still performs a fresh admission at its own lock boundary.
+  const observedPhase = phase => () => phaseState(phase, checkpoint ?? first);
   const results = await runPhases(
     phases,
     {
       'host-config': {
-        observe: kind => observedPhase('host-config', kind, () => look('host-config')),
+        observe: observedPhase('host-config'),
         apply: transaction('host-config', ({ lock, fresh }) =>
           runAnsible(
             'bootstrap',
@@ -583,13 +571,13 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
             return false;
           }
         },
-        observe: kind => observedPhase('frontend', kind, () => look('frontend')),
+        observe: observedPhase('frontend'),
         apply: transaction('frontend', ({ lock, fresh }) =>
           ports.publishFrontend({ admitted, lock, unpublished: fresh.host.backend?.state === 'held' }),
         ),
       },
       'owner-setup': {
-        observe: kind => observedPhase('owner-setup', kind, () => look('owner-setup')),
+        observe: observedPhase('owner-setup'),
         apply: transaction('owner-setup', ({ lock, fresh }) =>
           withPrivateDirectory('codexia-owner-setup-', async directory => {
             const extraVarsFile = path.join(directory, 'vars.json');
@@ -635,7 +623,7 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
         ),
       },
       'prepare-activation': {
-        observe: kind => observedPhase('prepare-activation', kind, () => look('prepare-activation')),
+        observe: observedPhase('prepare-activation'),
         // The existing canonical `--prepare-activation` operation (the same playbook the protected Actions mode runs). It never
         // issues a grant: the enrolled owner and the approved OAuth clients are verified, the setup-only writer is closed and the
         // owner subject is fixed. The exact-plan checkpoint and secret identities bind it to the state the operator reviewed.
@@ -664,11 +652,11 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
         ),
       },
       'backend-hold': {
-        observe: kind => observedPhase('backend-hold', kind, () => look('backend-hold')),
+        observe: observedPhase('backend-hold'),
         apply: deployBackend('backend-hold'),
       },
       backend: {
-        observe: kind => observedPhase('backend', kind, () => look('backend')),
+        observe: observedPhase('backend'),
         apply: deployBackend('backend'),
       },
     },
@@ -682,10 +670,10 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
       };
     },
   );
-  const verified = phases.every(phase => results[phase] === 'VERIFIED');
+  const verified = !frontendOnly && phases.every(phase => results[phase] === 'VERIFIED');
   return {
     verdict: verified ? 'VERIFIED' : phases.some(phase => results[phase] === 'FAILED') ? 'FAILED' : 'UNKNOWN',
-    ...(phases.includes('owner-setup') ? { ownerGrantIssued: completed.has('owner-setup') } : {}),
+    ...(phases.includes('owner-setup') ? { ownerGrantIssued: applied.has('owner-setup') && results['owner-setup'] === 'VERIFIED' } : {}),
     selected: phases,
     applied: [...applied],
     phases: results,

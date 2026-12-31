@@ -584,7 +584,8 @@ export async function convergeCloudflareWith({
   const config = infrastructure.config(token);
   const refuse = what => new NeedsAction('NOT_APPROVED', `${what}が承認されなかった。変更なし`, '変更内容を確認し、承認して再実行');
   const underLock = heldLock ? body => body(heldLock) : body => engine.withHostLock(deps.stateDirectory, body);
-  return underLock(async lock => {
+  const converge = async (lock, directory) => {
+    const dataDirectory = path.join(directory, 'data');
     await assertHost?.();
     // 1. Adopt observed resources into the State: the approval is bound to exactly the pending (address, import id) list.
     const seen = await observer.observe(target);
@@ -615,6 +616,7 @@ export async function convergeCloudflareWith({
     assertApproved(seen.existing);
     if (adoption) await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     const imported = await engine.importObservedResources(lock, config, {
+      dataDirectory,
       variables: {
         ...infrastructure.variables,
         ...(retired.length ? retiredImportVariables(retired) : {}),
@@ -686,6 +688,7 @@ export async function convergeCloudflareWith({
           ...(limitUpdates ? { attributes: limitUpdates } : {}),
         };
     const applied = await engine.changeInfrastructure(lock, config, {
+      initializedDataDirectory: dataDirectory,
       variables: infrastructure.variables,
       approvedTarget: target,
       observe: () => observer.observe(target),
@@ -747,7 +750,8 @@ export async function convergeCloudflareWith({
     await assertHost?.();
     ui.notice(`Cloudflare: import=${imported.status} apply=${applied.status}`);
     return applied.status;
-  });
+  };
+  return underLock(lock => engine.withPrivateDirectory('codexia-tofu-', directory => converge(lock, directory)));
 }
 
 /**
@@ -825,7 +829,7 @@ export async function installConnector({ deps, target, adoption, expected, asser
           ? '取込み記録を保持し、同じ取込みを再観測して表示された保護再開の手順に従ってください'
           : probeRepairGuide(deps.probeTokenAddress),
       );
-    const verified = await deps.observeWorld().catch(error => {
+    const verified = await deps.observeWorld({ inspectAdoption: !adoption && !deps.recoverRestored }).catch(error => {
       if (probeMissing && ['PROBE_CREDENTIAL', 'PROBE_REPAIR_REQUIRED'].includes(error?.code)) throw probeUnavailable('観測資格の欠損');
       throw unverified(`観測に失敗: ${error instanceof Error ? error.message : String(error)}`);
     });
@@ -835,7 +839,7 @@ export async function installConnector({ deps, target, adoption, expected, asser
     if (unmet.length) throw unverified(unmet.join('、'));
     deps.resumePrivileged = false;
     ui.notice('connector: 配置・起動・readiness と保護された公開経路を確認済み');
-    return 'INSTALLED';
+    return verified;
   });
 }
 
@@ -1142,11 +1146,15 @@ export async function runLocalBootstrap({ command, deps }) {
         return registered;
       };
       let nextStages = null;
+      let nextObservation = null;
       do {
         running(deps);
-        let observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update =>
-          withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: !deps.recoverRestored, assertResumable })),
-        );
+        let observed =
+          nextObservation ??
+          (await runTask(ui, 'VM・Cloudflare・公開経路を観測', update =>
+            withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: !deps.recoverRestored, assertResumable })),
+          ));
+        nextObservation = null;
         if (deps.recoverRestored && (observed.retired || observed.adoption || Object.hasOwn(observed, 'probeRepair')))
           throw new NeedsAction('RECOVERY_NOT_READY', '復旧専用入口で基盤や State の変更は行いません', RECOVERY_HANDOFF.R3);
         if (Object.hasOwn(observed, 'probeRepair')) {
@@ -1645,6 +1653,14 @@ export async function runLocalBootstrap({ command, deps }) {
             result = await runTask(ui, `${shape.label}（実行後に結果を観測して確認）`, update => withProgress(deps, update, deploy));
           }
           const status = reportVerdict(ui, result, diagnostics);
+          if (deferredBackend(plan) && result.phases.frontend === 'VERIFIED' && result.phases.backend === 'NOT_RUN') {
+            completedStages.push('frontend');
+            unfinishedStages.push(`${PHASE_NAME.backend}（${UNFINISHED_WORD.NOT_RUN}）`);
+            ui.notice(
+              `部分完了: Frontendを更新しました。DB・Backendは未更新です: ${describeBlockers(deferredBackendReasons(plan)).join('、')}`,
+            );
+            return EXIT.NEEDS_ACTION;
+          }
           if (status !== EXIT.OK) {
             // A partly finished stage keeps what it verified, and names what was started or never ran.
             for (const phase of result.selected ?? []) {
@@ -1662,7 +1678,7 @@ export async function runLocalBootstrap({ command, deps }) {
           // A completed stage consumes its approval window; the next stage is planned, approved and bounded on its own.
           if (WINDOW_FILES[planRoute] && deps.stateDirectory)
             fs.rmSync(path.join(deps.stateDirectory, WINDOW_FILES[planRoute]), { force: true });
-          completedStages.push(planRoute === 'R4' ? 'host-config' : deferredBackend(plan) ? 'frontend' : shapeId);
+          completedStages.push(planRoute === 'R4' ? 'host-config' : shapeId);
         }
         if (planRoute === 'R4') {
           // The deployment transaction above ran to its safe end; nothing further starts after a stop request.
@@ -1677,7 +1693,7 @@ export async function runLocalBootstrap({ command, deps }) {
             reason: 'PHASE_VERIFIED',
             detail: `Cloudflare収束: ${cloudflareResult}`,
           });
-          await installConnector({
+          nextObservation = await installConnector({
             deps,
             target,
             expected: {
@@ -1733,12 +1749,6 @@ export async function runLocalBootstrap({ command, deps }) {
             outcome = 'ACTIVATED';
             ui.notice('復元済み Backend の保護公開を確認しました');
           } else if (planRoute === 'R8') {
-            if (deferredBackend(plan)) {
-              ui.notice(
-                `部分完了: Frontendを更新しました。DB・Backendは未更新です: ${describeBlockers(deferredBackendReasons(plan)).join('、')}`,
-              );
-              return EXIT.NEEDS_ACTION;
-            }
             await followBackupRelease();
             outcome = 'ACTIVATED';
             ui.notice('通常更新を確認しました');

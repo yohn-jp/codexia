@@ -1,13 +1,10 @@
 flowchart TD
-    REBUILD["VM再構築: Ansible SSH接続可能"] --> INTENT{"運用者の宣言したモード"}
-    INTENT -->|完全新規・データなし承認| EMPTY["DB・認証が空であると検証"]
-    EMPTY -->|確定| NEW["セットアップキーを発行<br/>/console/setupへ"]
-    EMPTY -->|矛盾/旧環境の兆候| HALT["停止・独立バックアップを調査"]
-    INTENT -->|既存環境の復旧| RESTORE["暗号化DB/履歴を独立ホストから復旧<br/>roleとPodman Secretを復元"]
-    RESTORE --> CHECK{"原稿DB・Better Auth・owner ID<br/>Passkey/client・schema整合を確認"}
-    CHECK -->|不正/不足| HALT
-    CHECK -->|合致| LOGIN["既存Passkeyで本人認証<br/>新規キーを発行しない"]
-    LOGIN -->|成功| GO["証明済みdigestを保護されたdeployで有効化"]
-    LOGIN -->|端末喪失| RECOVER["管理権限による本人回復承認<br/>同じowner IDにPasskey追加"]
-    RECOVER --> GO
-    GO --> ACCEPT["公開経路・復旧試験・同一性を実測"]
+    REBUILD["VM交換・独立SSH"] --> INTENT{"明示された意図と実DB"}
+    INTENT -->|新規 / 真のDB不在・承認| NEW["R4 → R5: 初回登録"]
+    INTENT -->|既存復元| RESTORE["R2: 独立保管先・秘密管理から復元"]
+    INTENT -->|不明・矛盾| HOLD["R0: 既存状態を破棄しない"]
+    RESTORE --> CHECK{"元writer遮断・DB/Auth/Owner/候補の検証"}
+    CHECK -->|不足| HOLD
+    CHECK -->|一致・明示承認| R3["R3: 保護引渡しから通常公開 / 新規grant禁止"]
+    R3 --> ACTIVE["同一Owner・公開/health検証 / ACTIVE"]
+    ACTIVE --> ACCEPT["独立保全・復元と運用受入"]
