@@ -49,6 +49,7 @@ import * as styles from './Workspace.css';
 
 interface WorkspaceProps {
   scope: string;
+  referenceScope?: string;
   mode: UiMode;
   panels: readonly WorkspacePanel[];
   onActivePanelChange?: (panelId: string) => void;
@@ -105,8 +106,10 @@ function firstActivePanel(node: WorkspaceNode): string {
   return firstActivePanel(first);
 }
 
-/** Only active docked tabs and existing floating frames can receive focus without a layout change. */
+/** Only displayed reference, docked and floating frames can receive focus without a layout change. */
 function displayedFrame(root: HTMLElement | null, id: string): HTMLElement | undefined {
+  const reference = root?.querySelector<HTMLElement>('[data-reference-panel]');
+  if (reference?.dataset.referencePanel === id) return reference;
   return Array.from(root?.querySelectorAll<HTMLElement>('[data-workspace-panel], [data-floating-panel]') ?? []).find(
     frame => (frame.dataset.workspacePanel ?? frame.dataset.floatingPanel) === id,
   );
@@ -661,12 +664,22 @@ function groupPanels(panels: readonly WorkspacePanel[], search: string, recent: 
   return [...groups].filter(([, list]) => list.length > 0);
 }
 
-export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayoutChange, commands }: WorkspaceProps): ReactNode {
+export function Workspace({
+  scope,
+  referenceScope,
+  mode,
+  panels,
+  onActivePanelChange,
+  beforeLayoutChange,
+  commands,
+}: WorkspaceProps): ReactNode {
   const panelIds = useMemo(() => [...new Set(panels.map(panel => panel.id))], [panels]);
   const [initial] = useState(() => loadFor(scope, mode, panelIds));
   const [layout, setLayout] = useState<WorkspaceLayout>(initial.layout);
   const [floating, setFloating] = useState<FloatingPanelLayout[]>(initial.floating);
   const [maximizedPanelId, setMaximizedPanelId] = useState<string | null>(null);
+  const [referenceId, setReferenceId] = useState<string | null>(null);
+  const referenceOrigin = useRef<HTMLElement | null>(null);
   const [persistenceState, setPersistenceState] = useState<WorkspacePersistenceState>(initial.state);
 
   const [layoutEditing, setLayoutEditing] = useState(false);
@@ -700,6 +713,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   const displayed = (node: WorkspaceNode): string[] =>
     node.type === 'split' ? node.children.flatMap(displayed) : [firstActivePanel(node)];
   const mountedIds = new Set([...displayed(docked.root), ...floating.map(panel => panel.panelId)]);
+  if (referenceId) mountedIds.add(referenceId);
   const retainedPanels = new Map(
     panels
       .filter(
@@ -724,6 +738,12 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       ),
     [panels, retainedContainers],
   );
+  // The same portal moves to the reference slot; never mount a second instance.
+  const referencePanel = referenceId ? catalog.get(referenceId) : undefined;
+  const dockCatalog = useMemo(() => {
+    if (!referencePanel) return catalog;
+    return new Map(catalog).set(referencePanel.id, { ...referencePanel, preserveContainer: undefined });
+  }, [catalog, referencePanel]);
   const [recentPanelIds, setRecentPanelIds] = useState(() => loadRecentPanelIds(browserStorage(), scope, mode));
   const recentPanelIdsRef = useRef(recentPanelIds);
   const panelGroups = useMemo(() => groupPanels(panels, panelQuery, recentPanelIds), [panels, panelQuery, recentPanelIds]);
@@ -737,6 +757,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     setLayout(loaded.layout);
     setFloating(loaded.floating);
     setMaximizedPanelId(null);
+    setReferenceId(null);
     setPersistenceState(loaded.state);
 
     setLayoutEditing(false);
@@ -785,10 +806,23 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   // A request from the host is a call. A newer one replaces the older, and one that arrives while a layout change is
   // running waits for it, as the layout change itself is serialized.
   const revealTokenRef = useRef(0);
+  useLayoutEffect(() => {
+    revealTokenRef.current += 1;
+    referenceOrigin.current = null;
+    setReferenceId(null);
+  }, [scope, mode, referenceScope]);
+  useLayoutEffect(() => {
+    if (referenceId && !referencePanel) {
+      revealTokenRef.current += 1;
+      referenceOrigin.current = null;
+      setReferenceId(null);
+    }
+  }, [referenceId, referencePanel]);
   const revealPanel = useCallback(
-    ({ id: panelId, getFocusTarget }: WorkspacePanelRequest, source: 'host' | 'menu' | 'destination' = 'host'): void => {
+    ({ id: panelId, getFocusTarget }: WorkspacePanelRequest, source: 'host' | 'menu' | 'destination' | 'reference' = 'host'): void => {
       const inPlace = source === 'destination';
       const fromMenu = source === 'menu';
+      const temporary = !fromMenu && panelId !== 'editor' && panelId !== 'outline';
       const token = ++revealTokenRef.current;
       const isCurrent = () =>
         workspaceIdentityRef.current.scope === scope && workspaceIdentityRef.current.mode === mode && revealTokenRef.current === token;
@@ -799,7 +833,30 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       const reveal = async (): Promise<void> => {
         while (layoutChangeRef.current) await layoutChangeRef.current.catch(() => undefined);
         if (!isCurrent()) return;
-        const placed = inPlace ? displayedFrame(workspaceRef.current, panelId) : undefined;
+        const frame = displayedFrame(workspaceRef.current, panelId);
+        const placed = !fromMenu && !frame?.dataset.referencePanel && !frame?.inert ? frame : undefined;
+        if (temporary) {
+          // A visible panel is already a suitable reference. Hidden, inactive and
+          // maximization-covered panels use the nonpersistent side surface instead.
+          const usable = frame && !frame.inert && !frame.dataset.referencePanel;
+          if ((!usable || !inPlace) && !(await changeLayout(current => current, isCurrent))) return;
+          if (!isCurrent()) return;
+          if (!usable && !frame?.dataset.referencePanel && !referenceOrigin.current) {
+            const focused = document.activeElement;
+            referenceOrigin.current = focused instanceof HTMLElement ? focused : null;
+          }
+          if (usable) referenceOrigin.current = null;
+          setReferenceId(usable ? null : panelId);
+          if (panelMenuRef.current) panelMenuRef.current.open = false;
+          setPanelQuery('');
+          if (source === 'reference') {
+            recentPanelIdsRef.current = recordRecentPanel(browserStorage(), scope, mode, recentPanelIdsRef.current, panelId);
+            setRecentPanelIds(recentPanelIdsRef.current);
+          }
+          onActivePanelChange?.(panelId);
+          setPanelFocus({ panelId, getFocusTarget, preventScroll: false, isCurrent });
+          return;
+        }
         // Focusing an already mounted surface cannot unmount the editor or write the journal.
         // A hidden panel or an inactive tab still goes through the guarded layout transaction.
         if (!placed) {
@@ -810,14 +867,9 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           const allowed = await changeLayout(change, isCurrent);
           if (!allowed || !isCurrent()) return;
         }
-        const floatingTarget = placed?.dataset.floatingPanel === panelId;
-        setFloating(current => {
-          if (!isCurrent()) return current;
-          const target = current.find(item => item.panelId === panelId);
-          if (!target || (floatingTarget && current.at(-1) === target)) return current;
-          const others = current.filter(item => item !== target);
-          return floatingTarget ? [...others, target] : others;
-        });
+        referenceOrigin.current = null;
+        setReferenceId(null);
+        if (fromMenu) setFloating(current => (isCurrent() ? current.filter(item => item.panelId !== panelId) : current));
         setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
         if (fromMenu) {
           recentPanelIdsRef.current = recordRecentPanel(browserStorage(), scope, mode, recentPanelIdsRef.current, panelId);
@@ -832,7 +884,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       };
       void reveal();
     },
-    [catalog, changeLayout, mode, onActivePanelChange, scope, visibleIds],
+    [catalog, changeLayout, mode, onActivePanelChange, scope],
   );
   const focusDestination = useCallback(
     (id: string) => {
@@ -842,6 +894,27 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     [catalog, revealPanel],
   );
   useImperativeHandle(commands, () => ({ revealPanel, focusDestination }), [revealPanel, focusDestination]);
+
+  const closeReference = (restoreFocus = true): void => {
+    const identity = workspaceIdentityRef.current;
+    const token = ++revealTokenRef.current;
+    setReferenceId(null);
+    const origin = referenceOrigin.current;
+    referenceOrigin.current = null;
+    const editor = displayedFrame(workspaceRef.current, 'editor');
+    if (restoreFocus && editor && !editor.inert) {
+      onActivePanelChange?.('editor');
+      setPanelFocus({
+        panelId: 'editor',
+        getFocusTarget: catalog.get('editor')?.destination?.focusTarget,
+        preventScroll: true,
+        isCurrent: () => workspaceIdentityRef.current === identity && revealTokenRef.current === token,
+      });
+    } else if (restoreFocus) {
+      const target = origin?.isConnected && origin.getClientRects().length ? origin : panelMenuTriggerRef.current;
+      target?.focus({ preventScroll: true });
+    }
+  };
 
   useLayoutEffect(() => {
     if (!panelFocus?.isCurrent()) return;
@@ -897,6 +970,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       if (allowed) {
         setFloating([]);
         setMaximizedPanelId(null);
+        setReferenceId(null);
         setPresetRevision(revision => revision + 1);
         onActivePanelChange?.('editor');
       }
@@ -952,6 +1026,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   const hidePanel = (panelId: string): void => {
     void changeLayout(current => hideWorkspacePanel(current, panelId)).then(allowed => {
       if (allowed) {
+        setReferenceId(current => (current === panelId ? null : current));
         setFloating(items => items.filter(f => f.panelId !== panelId));
         setMaximizedPanelId(current => (current === panelId ? null : current));
       }
@@ -1015,7 +1090,11 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       current => activateWorkspacePanel(current, panelId),
       () => workspaceIdentityRef.current.scope === scope && workspaceIdentityRef.current.mode === mode,
     ).then(allowed => {
-      if (allowed) onActivePanelChange?.(panelId);
+      if (allowed) {
+        setReferenceId(null);
+        referenceOrigin.current = null;
+        onActivePanelChange?.(panelId);
+      }
       return allowed;
     });
   };
@@ -1063,6 +1142,8 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     // This is a view-only maximize, not a layout transaction. Restore the model caret after the geometry changes.
     const identity = workspaceIdentityRef.current;
     const token = ++revealTokenRef.current;
+    referenceOrigin.current = null;
+    setReferenceId(null);
     toggleMaximize('editor');
     setPanelFocus({
       panelId: 'editor',
@@ -1115,8 +1196,11 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         className={`${styles.panelMenu} st-workspace-panel-menu`}
         ref={panelMenuRef}
         onToggle={event => {
-          if (event.currentTarget.open) setLayoutEditing(false);
-          if (!event.currentTarget.open) setPanelQuery('');
+          if (event.currentTarget.open) {
+            setLayoutEditing(false);
+            // A filtered or scrolled list is a new visit when reopened.
+            event.currentTarget.querySelector<HTMLElement>('.st-workspace-panel-menu-list')?.scrollTo({ top: 0 });
+          } else setPanelQuery('');
         }}
         onKeyDown={event => {
           if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.open) return;
@@ -1136,7 +1220,10 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
               className={styles.panelMenuSearchInput}
               type="search"
               value={panelQuery}
-              onChange={event => setPanelQuery(event.target.value)}
+              onChange={event => {
+                setPanelQuery(event.target.value);
+                event.currentTarget.closest<HTMLElement>('.st-workspace-panel-menu-list')?.scrollTo({ top: 0 });
+              }}
             />
           </label>
           {panelGroups.length === 0 && <p role="status">一致するパネルはありません。</p>}
@@ -1154,6 +1241,18 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
                       <span className={styles.panelMenuState}>{isFloating ? '浮動表示中' : visible ? '配置中' : '非表示'}</span>
                     </div>
                     <div className={styles.panelMenuActions}>
+                      {panel.id !== 'editor' && panel.id !== 'outline' ? (
+                        <Button
+                          tone="outline"
+                          size="inline"
+                          type="button"
+                          disabled={changing}
+                          aria-label={`${panel.title}を一時参照`}
+                          onClick={() => revealPanel({ id: panel.id }, 'reference')}
+                        >
+                          参照
+                        </Button>
+                      ) : null}
                       <Button
                         tone="outline"
                         size="inline"
@@ -1162,7 +1261,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
                         disabled={changing}
                         onClick={() => revealPanel({ id: panel.id }, 'menu')}
                       >
-                        {isFloating ? 'ドックに戻す' : visible ? '開く' : '表示'}
+                        {isFloating ? 'ドックに戻す' : visible ? '配置を開く' : '配置'}
                       </Button>
                       {visible && (
                         <Button
@@ -1219,6 +1318,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           aria-expanded={layoutEditing}
           onClick={() => {
             if (!layoutEditing && panelMenuRef.current?.open) panelMenuRef.current.open = false;
+            if (!layoutEditing && referenceId) closeReference(false);
             setLayoutEditing(!layoutEditing);
           }}
         >
@@ -1342,6 +1442,20 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         if (el instanceof HTMLElement && el.closest('.st-workspace-more')) {
           const rect = el.getBoundingClientRect();
           openMenu(el, rect.left, rect.bottom);
+        }
+      }}
+      onKeyDown={event => {
+        // Portaled panel content bubbles to the Workspace, not to its DOM slot.
+        if (
+          event.key === 'Escape' &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing &&
+          event.target instanceof HTMLElement &&
+          event.target.closest('[data-reference-panel]')
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeReference();
         }
       }}
       onKeyDownCapture={event => {
@@ -1479,7 +1593,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           mode={mode}
           layoutEditing={layoutEditing}
           depth={0}
-          catalog={catalog}
+          catalog={dockCatalog}
           visibleCount={visibleIds.length}
           onActivate={activateTab}
           onHide={hidePanel}
@@ -1490,11 +1604,33 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           presetRevision={presetRevision}
         />
       </div>
+      {referencePanel ? (
+        <section className={styles.referenceFrame} data-reference-panel={referencePanel.id} tabIndex={-1} aria-label={referencePanel.title}>
+          <header className={styles.referenceHeader}>
+            <h2 className={styles.panelTitle}>{referencePanel.title}</h2>
+            <Button
+              type="button"
+              tone="outline"
+              size="compact"
+              disabled={changing}
+              onClick={() => revealPanel({ id: referencePanel.id }, 'menu')}
+            >
+              配置に固定
+            </Button>
+            <Button type="button" tone="quiet" size="compact" onClick={() => closeReference()}>
+              閉じる
+            </Button>
+          </header>
+          <div className={`${styles.floatContent} st-workspace-float-content`}>
+            <PanelContent panel={referencePanel} />
+          </div>
+        </section>
+      ) : null}
       {floating.map(item => (
         <FloatingFrame
           key={item.panelId}
           record={item}
-          panel={catalog.get(item.panelId)}
+          panel={dockCatalog.get(item.panelId)}
           onMove={moveFloatingPanel}
           onResize={resizeFloatingPanel}
           onDock={(id, button) => placeFromButton(id, button, dockFloatingPanel)}

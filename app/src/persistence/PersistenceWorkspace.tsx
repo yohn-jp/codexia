@@ -1295,7 +1295,9 @@ export function PersistenceWorkspace({
                 size="control"
                 onClick={event => {
                   // A successful read removes this button, so focus moves to the panel that stays.
-                  event.currentTarget.closest<HTMLElement>('[data-workspace-panel], [data-floating-panel]')?.focus();
+                  event.currentTarget
+                    .closest<HTMLElement>('[data-workspace-panel], [data-floating-panel], [data-reference-panel]')
+                    ?.focus();
                   moduleFeature.retry();
                 }}
               >
@@ -1425,6 +1427,7 @@ export function PersistenceWorkspace({
             </>
           }
           workspaceScope={`postgres:${authorScope}`}
+          referenceScope={sessionBlocked ? undefined : projectId}
           panels={panels}
           commands={workspaceCommands}
           beforeLayoutChange={protectTransition}

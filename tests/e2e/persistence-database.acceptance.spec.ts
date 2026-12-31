@@ -361,8 +361,8 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   await page.getByRole('button', { name: persistenceLabels.anchorSelection }).click();
   await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました: Last.A');
   // Creating an anchor is a host request to the Inspector without a destination focus callback.
-  await expect(focusWriting).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('[data-workspace-panel="inspector"]')).toBeFocused();
+  await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-reference-panel="inspector"]')).toBeFocused();
   await expect(editor.locator('.cm-text-anchor-current')).toHaveText('Last.A');
   const anchorReads = () => revisionsRead.filter(id => id === revision.id).length;
   expect(anchorReads()).toBe(1); // Editor-only save adds no read; creating the 本文の根拠 does.
@@ -4439,9 +4439,10 @@ preparedAuthorTest(
     await expect(detail).toHaveCount(0);
 
     await storyOnly.getByRole('button', { name: '作品の設定で編集' }).click();
-    const inspector = page.locator('[data-workspace-panel="module:story.inspector"]');
+    const inspector = page.locator('[data-reference-panel="module:story.inspector"]');
     await expect(inspector.getByRole('region', { name: '選択した項目' })).toBeVisible();
     await inspector.getByRole('button', { name: '「蒼井」を知識と根拠で開く' }).click();
+    await expect(inspector).toHaveCount(0);
     await expect(storyOnly).toBeVisible();
   },
 );

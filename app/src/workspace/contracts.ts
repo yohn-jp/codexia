@@ -30,7 +30,7 @@ export interface WorkspacePanelRequest {
 
 /** What the Workspace layout lets its host do. A request is a call, not state that the layout has to notice. */
 export interface WorkspaceCommands {
-  /** Reveals a panel and moves focus into it once its layout is committed. A newer request replaces an older one. */
+  /** Reveals a panel without persisting reference placement. A newer request replaces an older one. */
   revealPanel(request: WorkspacePanelRequest): void;
   /** Uses the host-declared writing destination without changing an existing floating placement. */
   focusDestination(id: string): void;
@@ -44,6 +44,8 @@ export interface ApplicationShellProps {
   status: ReactNode;
   /** Stable author and device scope for the Desktop layout. */
   workspaceScope: string;
+  /** Transient reference scope only; never used for persisted layout identity. */
+  referenceScope?: string;
   /** Host-approved core and activated module panels available in this workspace. */
   panels: readonly WorkspacePanel[];
   /** Flush and validate the active editor before a panel switch can unmount it. */
