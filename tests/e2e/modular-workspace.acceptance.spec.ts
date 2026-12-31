@@ -1775,22 +1775,49 @@ test('full profile exposes optional lexical search and terminology without chang
   expect(sourceBefore).not.toMatch(/\[Beacon Quay\]\(/u);
 
   const toolbar = workspaceToolbar(page);
-  await openPanelMenu(page);
-  await toolbar.getByRole('button', { name: '全文検索を表示', exact: true }).click();
-  const searchPanel = page.locator('[data-workspace-panel="module:search.panel"]');
+  const manuscript = manuscriptEditor(page);
+  await manuscript.press('Control+End');
+  await manuscript.press('Control+Home');
+  const caret = () =>
+    page.evaluate(() => {
+      const selection = window.getSelection();
+      return {
+        line: selection?.anchorNode?.parentElement?.closest('.cm-line')?.textContent,
+        offset: selection?.anchorOffset,
+        collapsed: selection?.isCollapsed,
+      };
+    });
+  const beforeSameDocument = await caret();
+  await toolbar.getByRole('button', { name: '原稿検索', exact: true }).click();
+  const searchPanel = page.locator('[data-reference-panel="module:search.panel"]');
   await expect(searchPanel).toBeVisible();
-  await closePanelMenu(page);
   const query = searchPanel.getByLabel('検索語');
+  await query.fill('Beacon Quay');
+  await query.press('Enter');
+  const sameDocument = searchPanel.getByRole('listitem').filter({ has: page.locator('strong').filter({ hasText: 'Scene One' }) });
+  await sameDocument.getByTestId('search-result-open').click();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('Beacon Quay');
+  await page.getByRole('button', { name: '参照前の原稿へ戻る', exact: true }).click();
+  await expect.poll(caret).toEqual(beforeSameDocument);
+  await toolbar.getByRole('button', { name: '参照へ戻る', exact: true }).click();
   await query.fill('submerged brass archive');
   await query.press('Enter');
   const hit = searchPanel.getByRole('listitem').filter({ hasText: 'submerged brass archive' });
   await expect(hit.locator('strong')).toHaveText('Scene Two');
   await expect(hit).not.toContainText(fixture.scenes[1].document.id);
-  await hit.getByRole('button', { name: 'この文書を開く: Scene Two', exact: true }).click();
+  await hit.getByTestId('search-result-open').click();
   await expect(page.getByRole('heading', { name: 'Scene Two' })).toBeVisible();
-  // Moving to the hit keeps what was searched for and what was found.
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('submerged brass archive');
+  // The one temporary reference is suspended while editing; reopening restores its real form and results.
+  await expect(searchPanel).toBeHidden();
+  await toolbar.getByRole('button', { name: '参照へ戻る', exact: true }).click();
+  await expect(searchPanel).toBeVisible();
   await expect(query).toHaveValue('submerged brass archive');
   await expect(hit.locator('strong')).toHaveText('Scene Two');
+  await hit.getByTestId('search-result-open').click();
+  await expect(searchPanel).toBeHidden();
+  await page.getByRole('button', { name: '参照前の原稿へ戻る', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Scene One' })).toBeVisible();
 
   const savedLayout = (await workspaceStorage(page)).raw;
   await openPanelMenu(page);

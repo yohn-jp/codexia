@@ -1,4 +1,9 @@
-import { type BrowserModuleContext, type BrowserModuleDefinition, codePointLimitMessage } from '@codexia/contracts';
+import {
+  type BrowserModuleContext,
+  type BrowserModuleDefinition,
+  codePointLimitMessage,
+  type ManuscriptReferenceRange,
+} from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 import type { ContradictionCandidate, ContradictionEvidence } from './contradictions.js';
 import { MAX_QUERY_LENGTH } from './limits.js';
@@ -153,13 +158,16 @@ function mountSearch(
     const stopProgress = startProgress(context, taskId, status, cleanup);
     try {
       const searchMode = expressionOnly ? 'expression' : mode.value;
-      const data = await invoke(context, expressionOnly ? 'semantic.expressions.search' : 'semantic.search', {
+      const result = await context.invoke(expressionOnly ? 'semantic.expressions.search' : 'semantic.search', {
         query: query.value,
         mode: searchMode,
         limit: 20,
         ...(!expressionOnly ? { rerank: rerank.checked } : {}),
         taskId,
       });
+      if (!result.ok) throw new Error(result.error.message);
+      if (context.signal.aborted) return;
+      const data = result.data as Data;
       const hits = data.results as Array<{
         sceneId: string;
         sentenceIndex?: number;
@@ -168,6 +176,8 @@ function mountSearch(
         name?: string;
         type?: string;
         filePath?: string;
+        manuscriptRange?: ManuscriptReferenceRange;
+        documentId?: string;
       }>;
       for (const hit of hits) {
         const item = form.el('li', undefined, 'item');
@@ -178,10 +188,17 @@ function mountSearch(
         item.append(form.el('small', `関連度 ${hit.score.toFixed(3)}`, 'help'));
         const path = hit.filePath;
         if (path && context.navigateDocument) {
-          const open = form.button(`この文書を開く: ${hit.name ?? '名称のない場面'}`);
+          const open = form.button(
+            `${hit.manuscriptRange ? '該当箇所を開く' : 'この文書を開く（位置未確認）'}: ${hit.name ?? '名称のない場面'}`,
+          );
           const onOpen = async () => {
             try {
-              await context.navigateDocument?.(path);
+              await context.navigateDocument?.(path, {
+                range: hit.manuscriptRange ?? null,
+                keepReference: true,
+                documentId: hit.documentId,
+                snapshot: result.snapshot,
+              });
             } catch (error) {
               status.textContent = message(error);
             }
