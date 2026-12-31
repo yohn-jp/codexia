@@ -123,8 +123,7 @@ STATEMENT: >>>
 | `POST /api/console/backups/config/{probes,activate,disable}` | OWNER-SESSION。activate/disableはfresh再認証、probeとrevision一致、必要な確認。全operationはbounded requestとdurable receipt | 未検証設定のactive化、required off-VM不成立で無承認disable、S3 object削除・IAM管理 |
 | `POST /api/console/backups/config/sftp/host-key` | OWNER-SESSION、CSRF。Owner 管理 policy に限り、公開 address の SSH server から host key だけを取得 | 認証の試行、内部 address への接続、取得した鍵の自動信頼 |
 | `POST /api/console/backups/runs` | OWNER-SESSION＋fresh・writer停止の影響確認。202はdurable request受付のみ | MCP/外部OAuth bearerからのbackup要求、実行未確認の成功、任意コマンドや本番restore |
-| `/api/drive-sync/*`、`/api/projects/:p/drive-sync/*`(通知の受信を除く) | **Owner限定**。追加利用者とMCP-CLIENTは不可。上位の`GET /api/projects/:id/*`より優先する。[LINK: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-認可と資格情報, Drive同期の認可] | MCP・追加利用者・SHARE-READERからの接続、設定、承認、候補本文の参照 |
-| `POST /api/drive-sync/google/notifications` | ANONで到達し、channel ID・token・resource ID・接続の対応を検証。変更確認要求の登録だけ。[LINK: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-通知と公開経路, 通知経路] | 通知からの本文書込、任意URL取得、作品選択、秘密の応答 |
+| `/api/drive-sync/*`、`/api/projects/:p/drive-sync/*` | **Owner限定**。追加利用者とMCP-CLIENTは不可。上位の`GET /api/projects/:id/*`より優先する。[LINK: DOC-ARCHITECTURE-DRIVE-SYNC-CONTRACT-認可と資格情報, Google Docs公開の認可] | MCP・追加利用者・SHARE-READERからの接続、設定、状態参照、手動同期 |
 | `OPTIONS /api/*` | 明示したCORS origin/method/headerのみ | preflight 204を認証成功と解釈。cross-origin Cookie |
 
 `POST /api/auth/codexia/setup/profile` は正当な短命setup transactionをプロフィールに拘束する。`POST /api/auth/codexia/setup/complete` は確定したownerと一致する登録transactionだけで、事前承認済みOAuth clientの確認を再試行する。いずれも通常のBetter Auth認可には使わない。MCPのallowlistとproject assignmentはOwnerが管理する保存済みの許可が正本であり（[LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, 管理契約]）、認証clientの表示・登録だけを更新しても有効権限を変更したことにしてはならない。
@@ -172,11 +171,9 @@ STATEMENT: >>>
 | `GET /api/jobs`・`GET /api/jobs/:id`・`GET /api/jobs/events` | **Oだけ** | job history/streamをMCPに漏らさない |
 | `GET /api/inbox`・`POST /api/inbox/:id/read`・`POST /api/inbox/read-all` | **Oだけ** | 通知閲覧・既読は本人のみ |
 | `GET /api/projects/events` | **Oだけ** | owner全作品stream。MCPは403 |
-| `GET /api/drive-sync/connection`、`GET /api/drive-sync/works` | **Oだけ** | 接続状態と作品ごとの同期状態。資格情報は返さない |
+| `GET /api/drive-sync/connection`、`GET /api/drive-sync/works` | **Oだけ** | 接続状態と作品ごとの公開状態。資格情報は返さない |
 | `POST /api/drive-sync/connection/device`、`.../device/:flow/poll`、`DELETE .../device/:flow`、`DELETE /api/drive-sync/connection` | **Oだけ** | Googleアカウントの接続と切断。開始と切断はfreshなPasskeyのownerセッションを要求。MCPは403 |
-| `GET/POST/PATCH/DELETE /api/projects/:p/drive-sync`、`POST .../drive-sync/run` | **Oだけ** | 作品の連携、受入方針、手動同期。MCPは403 |
-| `GET .../drive-sync/candidates/:id`、`POST .../candidates/:id/{apply,reject}` | **Oだけ** | 外部本文の参照と判断。適用は版の再検証が必要。MCPは403 |
-| `POST /api/drive-sync/google/notifications` | ANON。channelの検証 | 変更確認要求の登録だけ。本文を受け取らない |
+| `GET/POST/PATCH/DELETE /api/projects/:p/drive-sync`、`POST .../drive-sync/run` | **Oだけ** | 作品の連携、停止・再開、解除、手動同期。MCPは403 |
 | `GET /api/public/projects/:p/modules/:module/*` | SHARE-READER | そのcontributionがpublic/readかつ正しいshare capabilityのGET。private APIの権限は付与しない |
 <<<
 

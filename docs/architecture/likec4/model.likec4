@@ -162,7 +162,7 @@ model {
       metadata { trustBoundary 'offsite-storage' }
     }
   }
-  googleDrive = externalSystem 'Google Drive（外部編集面のMarkdown）' {
+  googleDrive = externalSystem 'Google Drive（原稿を公開するGoogle Docs）' {
     #storage
     metadata { trustBoundary 'external-provider' }
   }
@@ -190,8 +190,7 @@ model {
   codexia.fastify.persistence -> codexia.postgres '正規のprojectデータを読取り・確定。目標にはユーザー・運用状態も含む'
   codexia.fastify.betterAuth -> codexia.postgres '認証状態を保管'
 
-  codexia.fastify.core <-> googleDrive 'Owner接続の資格でMarkdownを照合しながら同期'
-  googleDrive -> edge.tunnel '変更通知（ヒントのみ）'
+  codexia.fastify.core -> googleDrive 'Owner接続の資格で現行原稿を一方向に公開'
 
   github -> operations.workflow.verify 'mainのsourceを検証へ提供'
   operations.workflow.verify -> operations.workflow.release 'exact-source認定証拠を提供'

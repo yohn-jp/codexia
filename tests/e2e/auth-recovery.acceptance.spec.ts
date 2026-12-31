@@ -160,7 +160,7 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   }
   await page.route(`${origin}/api/drive-sync/connection`, route =>
     route.fulfill({
-      json: { state: 'disconnected', clientConfigured: false, overwriteEnabled: false, notifications: false },
+      json: { state: 'disconnected', clientConfigured: false },
     }),
   );
   await groups.locator('a[href^="/console/drive-sync?return="]').click();

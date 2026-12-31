@@ -8,21 +8,13 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { DesktopLink } from '../ui/DesktopLink';
 import { formatDateTime } from '../ui/date-time';
 import * as page from '../ui/desktop-page.css';
-import { CheckInput, Select } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
-import { CandidateReview } from './CandidateReview';
-import { ConflictResolver } from './conflict/ConflictResolver';
 import * as styles from './drive-sync.css';
-import { type DriveEventView, type DriveFileView, type DriveLink, type DriveWork, driveSyncApi } from './drive-sync-client';
-import { FILE_STATE_LABELS, failureText, fileStateHint, workStateLabel } from './drive-sync-labels';
+import { type DriveFileView, type DriveLink, type DriveWork, driveSyncApi } from './drive-sync-client';
+import { FILE_STATE_LABELS, failureText, workStateLabel } from './drive-sync-labels';
 
 /** While the screen is visible and the work syncs, its state is read again at this interval (#2508 §5). */
 const REFRESH_MS = 15_000;
-
-interface Open {
-  readonly kind: 'review' | 'conflict';
-  readonly candidateId: string;
-}
 
 /** The sync management screen of one work. Every operation is Owner-only; the server checks it again. */
 export function DriveSyncPage({
@@ -82,7 +74,6 @@ function OwnerDriveSync({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<Open>();
   // A response that was requested before a newer read or write is not shown.
   const sequence = useRef(0);
 
@@ -137,11 +128,6 @@ function OwnerDriveSync({
     }
     setBusy(false);
   };
-  const openConflict = useCallback(() => setOpen(current => current && { ...current, kind: 'conflict' }), []);
-  const closeCandidate = () => {
-    setOpen(undefined);
-    void reload();
-  };
   const disabled = busy || sessionBlocked;
 
   return (
@@ -153,8 +139,9 @@ function OwnerDriveSync({
         </DesktopLink>
       </p>
       <p className={styles.hint}>
-        原稿の確定正本はCodexiaに保存されます。Driveは外部の編集先で、バックアップではありません。同期が止まっていても執筆できます。
+        原稿の確定正本はCodexiaに保存されます。現在の原稿をGoogleドキュメントとして公開します。バックアップではありません。同期が止まっていても執筆できます。
       </p>
+      <StatusMessage frame="notice">Google側での直接編集はCodexiaへ反映されず、同期により上書きされます</StatusMessage>
       {loadError ? (
         <StatusMessage tone="error" role="alert">
           {loadError}
@@ -176,7 +163,7 @@ function OwnerDriveSync({
         <>
           <section className={styles.section}>
             <p className={styles.hint}>Googleアカウントの接続は管理コンソールで設定します。</p>
-            <Button type="button" tone="outline" size="control" onClick={onManageConnection}>
+            <Button type="button" tone="outline" size="control" disabled={sessionBlocked} onClick={onManageConnection}>
               管理コンソールへ
             </Button>
           </section>
@@ -195,53 +182,47 @@ function OwnerDriveSync({
                   return undefined;
                 }, '連携を解除しました。')
               }
-              onOpen={setOpen}
-              onResolveFile={(documentId, body) => void run(() => driveSyncApi.resolveFile(projectId, documentId, body))}
-              onResolveIncoming={(fileId, body) => void run(() => driveSyncApi.resolveIncoming(projectId, fileId, body))}
             />
           ) : (
             <LinkForm
               disabled={disabled || work.connection.state !== 'active'}
-              onLink={autoApply => void run(() => driveSyncApi.link(projectId, autoApply), '連携しました。原稿を順にDriveへ送ります。')}
+              onLink={() => void run(() => driveSyncApi.link(projectId), '連携しました。原稿を順にGoogleドキュメントとして公開します。')}
             />
           )}
         </>
       ) : null}
-      {open?.kind === 'review' && (
-        <CandidateReview
-          projectId={projectId}
-          candidateId={open.candidateId}
-          disabled={sessionBlocked}
-          onConflict={openConflict}
-          onClose={closeCandidate}
-        />
-      )}
-      {open?.kind === 'conflict' && <ConflictResolver projectId={projectId} candidateId={open.candidateId} onClose={closeCandidate} />}
+      <NotebookGuide />
     </>
   );
 }
 
-function AutoApplyInput({ checked, disabled, onChange }: { checked: boolean; disabled: boolean; onChange: (next: boolean) => void }) {
+function NotebookGuide() {
+  const id = useId();
   return (
-    <label className={styles.check}>
-      <CheckInput type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
-      競合のない外部変更を自動で反映する（オフの場合は1件ずつ承認）
-    </label>
+    <section className={styles.section} aria-labelledby={`${id}-title`}>
+      <h2 className={styles.heading} id={`${id}-title`}>
+        NotebookLMで参照する
+      </h2>
+      <p className={styles.hint}>
+        公開されたGoogleドキュメントを、NotebookLMのソース追加でGoogleドライブから追加します（複数選択できます）。新しい原稿は自動では追加されないため、手動で追加してください。
+      </p>
+      <p className={styles.hint}>
+        追加済みのソースの更新はNotebookLM側の自動更新に任されます。反映されない場合は、NotebookLMでソースを手動で再同期してください。
+      </p>
+    </section>
   );
 }
 
-function LinkForm({ disabled, onLink }: { disabled: boolean; onLink: (autoApply: boolean) => void }) {
+function LinkForm({ disabled, onLink }: { disabled: boolean; onLink: () => void }) {
   const id = useId();
-  const [autoApply, setAutoApply] = useState(false);
   return (
     <section className={styles.section} aria-labelledby={`${id}-title`}>
       <h2 className={styles.heading} id={`${id}-title`}>
         この作品を連携する
       </h2>
-      <p className={styles.hint}>Driveに作品用のフォルダを新しく作り、原稿をMarkdownファイルとして送ります。</p>
-      <AutoApplyInput checked={autoApply} disabled={disabled} onChange={setAutoApply} />
+      <p className={styles.hint}>Driveに作品用のフォルダを新しく作り、原稿をGoogleドキュメントとして公開します。</p>
       <div className={styles.actions}>
-        <Button type="button" tone="outline" size="control" disabled={disabled} onClick={() => onLink(autoApply)}>
+        <Button type="button" tone="outline" size="control" disabled={disabled} onClick={onLink}>
           フォルダを作成して同期を開始
         </Button>
       </div>
@@ -258,34 +239,25 @@ function LinkedWork({
   onUpdate,
   onRun,
   onUnlink,
-  onOpen,
-  onResolveFile,
-  onResolveIncoming,
 }: {
   work: DriveWork;
   link: DriveLink;
   disabled: boolean;
   focusDocumentId: string | null;
   navigate: (path: string) => void;
-  onUpdate: (change: { autoApply?: boolean; paused?: boolean }) => void;
+  onUpdate: (change: { paused: boolean }) => void;
   onRun: () => void;
   onUnlink: () => void;
-  onOpen: (open: Open) => void;
-  onResolveFile: ResolveFile;
-  onResolveIncoming: ResolveIncoming;
 }) {
   const id = useId();
-  const [confirming, setConfirming] = useState(false);
   const counts: [string, number][] = [
     ['対象', link.counts.total],
     ['同期済み', link.counts.synced],
-    ['未送信', link.counts.pendingUpload],
-    ['承認待ち', link.counts.awaitingApproval],
-    ['競合', link.counts.conflict],
-    ['要確認', link.counts.attention],
+    ['反映待ち', link.counts.pending],
+    ['失敗', link.counts.failed],
   ];
-  const titles = new Map(link.files.map(file => [file.documentId, file.title]));
 
+  const [confirming, setConfirming] = useState(false);
   return (
     <>
       <section className={styles.section} aria-labelledby={`${id}-state`}>
@@ -307,7 +279,6 @@ function LinkedWork({
             </div>
           ))}
         </dl>
-        <AutoApplyInput checked={link.autoApply} disabled={disabled} onChange={autoApply => onUpdate({ autoApply })} />
         <div className={styles.actions}>
           <Button
             type="button"
@@ -326,17 +297,7 @@ function LinkedWork({
           </Button>
         </div>
       </section>
-      <IncomingList files={link.incoming} chapters={link.chapters} disabled={disabled} onResolve={onResolveIncoming} />
-      <FileList
-        files={link.files}
-        focusDocumentId={focusDocumentId}
-        projectId={work.projectId}
-        navigate={navigate}
-        onOpen={onOpen}
-        disabled={disabled}
-        onResolve={onResolveFile}
-      />
-      <History events={link.events} titles={titles} />
+      <FileList files={link.files} focusDocumentId={focusDocumentId} projectId={work.projectId} navigate={navigate} />
       {confirming ? (
         <ConfirmDialog
           title="この作品の連携を解除しますか"
@@ -355,17 +316,11 @@ function FileList({
   focusDocumentId,
   projectId,
   navigate,
-  onOpen,
-  disabled,
-  onResolve,
 }: {
   files: readonly DriveFileView[];
   focusDocumentId: string | null;
   projectId: string;
   navigate: (path: string) => void;
-  onOpen: (open: Open) => void;
-  disabled: boolean;
-  onResolve: ResolveFile;
 }) {
   const id = useId();
   const reveal = useCallback((element: HTMLLIElement | null) => element?.scrollIntoView({ block: 'nearest' }), []);
@@ -378,33 +333,22 @@ function FileList({
       <ul className={styles.list}>
         {files.map(file => {
           const focused = file.documentId === focusDocumentId;
-          const { candidateId } = file;
           return (
             <li className={styles.item} key={file.documentId} aria-current={focused || undefined} ref={focused ? reveal : undefined}>
               <div className={styles.itemMain}>
                 <strong>{file.title}</strong>
                 <span className={styles.hint}>
-                  <a href={file.fileUrl} target="_blank" rel="noreferrer">
-                    {file.name}
-                  </a>
+                  {file.fileUrl ? (
+                    <a href={file.fileUrl} target="_blank" rel="noreferrer">
+                      Googleドキュメントを開く
+                    </a>
+                  ) : null}
                   {file.syncedAt ? `　最終同期 ${formatDateTime(file.syncedAt)}` : ''}
                 </span>
-                {fileStateHint(file.state) && <span className={styles.hint}>{fileStateHint(file.state)}</span>}
                 {file.error ? <StatusMessage tone="error">{file.error}</StatusMessage> : null}
               </div>
               <div className={styles.actions}>
                 <Badge tone={file.state === 'synced' ? 'neutral' : 'current'}>{FILE_STATE_LABELS[file.state]}</Badge>
-                {candidateId ? (
-                  <Button
-                    type="button"
-                    tone="outline"
-                    size="control"
-                    onClick={() => onOpen({ kind: file.candidateKind === 'conflict' ? 'conflict' : 'review', candidateId })}
-                  >
-                    {file.candidateKind === 'conflict' ? '競合を解決' : '外部変更を確認'}
-                  </Button>
-                ) : null}
-                <FileDecisions file={file} disabled={disabled} onResolve={onResolve} />
                 <DesktopLink href={applicationPath('desktop', { projectId, sceneId: file.documentId })} onNavigate={navigate}>
                   原稿を開く
                 </DesktopLink>
@@ -412,156 +356,6 @@ function FileList({
             </li>
           );
         })}
-      </ul>
-    </section>
-  );
-}
-
-type ResolveFile = (documentId: string, body: Parameters<typeof driveSyncApi.resolveFile>[2]) => void;
-type ResolveIncoming = (fileId: string, body: Parameters<typeof driveSyncApi.resolveIncoming>[2]) => void;
-
-/** The explicit choices for a file that was renamed, moved, deleted or taken out of the sync. */
-function FileDecisions({ file, disabled, onResolve }: { file: DriveFileView; disabled: boolean; onResolve: ResolveFile }) {
-  const [confirming, setConfirming] = useState(false);
-  const { revisionId, state } = file;
-  // Waiting external content is decided first; the server refuses a file decision until then.
-  if (!revisionId || file.candidateId) return null;
-  const choose = (action: Parameters<ResolveFile>[1]['action']) => onResolve(file.documentId, { action, expectedRevisionId: revisionId });
-  const choice = (label: string, action: Parameters<ResolveFile>[1]['action']) => (
-    <Button type="button" tone="outline" size="control" disabled={disabled} onClick={() => choose(action)}>
-      {label}
-    </Button>
-  );
-  if (state === 'remote_renamed')
-    return (
-      <>
-        <span className={styles.hint}>Driveでの名前: {file.remoteName}</span>
-        {choice('原稿の題名に反映', 'rename_document')}
-        {choice('題名は変えない', 'keep_title')}
-      </>
-    );
-  if (state === 'detached') return choice('同期を再開', 'recreate');
-  if (state === 'unexplained') return choice('確認済みにする', 'acknowledge');
-  if (state === 'send_unknown')
-    return (
-      <>
-        {choice('新しいファイルとして作り直す', 'recreate')}
-        {choice('この原稿の同期をやめる', 'detach')}
-      </>
-    );
-  if (state === 'upload_blocked' && file.externalRejected) return choice('却下した内容を上書きする', 'overwrite_external');
-  if (state !== 'remote_deleted' && state !== 'remote_moved' && state !== 'permission_lost') return null;
-  return (
-    <>
-      {choice('Driveに作り直す', 'recreate')}
-      {choice('この原稿の同期をやめる', 'detach')}
-      {state === 'remote_deleted' && (
-        <Button type="button" tone="dangerOutline" size="control" disabled={disabled} onClick={() => setConfirming(true)}>
-          Codexiaの原稿も削除
-        </Button>
-      )}
-      {confirming ? (
-        <ConfirmDialog
-          title="Codexiaの原稿も削除しますか"
-          description={`「${file.title}」を作品から削除します。`}
-          confirmLabel="削除する"
-          onConfirm={() => choose('delete_document')}
-          onClose={() => setConfirming(false)}
-        />
-      ) : null}
-    </>
-  );
-}
-
-function IncomingList({
-  files,
-  chapters,
-  disabled,
-  onResolve,
-}: {
-  files: DriveLink['incoming'];
-  chapters: DriveLink['chapters'];
-  disabled: boolean;
-  onResolve: ResolveIncoming;
-}) {
-  const id = useId();
-  const [chosen, setChosen] = useState('');
-  if (files.length === 0) return null;
-  const parentDocumentId = chosen || chapters[0]?.documentId;
-  return (
-    <section className={styles.section} aria-labelledby={`${id}-incoming`}>
-      <h2 className={styles.heading} id={`${id}-incoming`}>
-        Driveで追加されたファイル
-      </h2>
-      <label className={styles.field}>
-        取込先の章
-        <Select value={parentDocumentId ?? ''} disabled={disabled} onChange={event => setChosen(event.target.value)}>
-          {chapters.map(chapter => (
-            <option key={chapter.documentId} value={chapter.documentId}>
-              {chapter.title}
-            </option>
-          ))}
-        </Select>
-      </label>
-      {chapters.length === 0 && <p className={styles.hint}>取り込むには、先に章を作成してください。</p>}
-      <ul className={styles.list}>
-        {files.map(file => (
-          <li className={styles.item} key={file.fileId}>
-            <div className={styles.itemMain}>
-              <a href={file.fileUrl} target="_blank" rel="noreferrer">
-                {file.name}
-              </a>
-            </div>
-            <div className={styles.actions}>
-              <Button
-                type="button"
-                tone="outline"
-                size="control"
-                disabled={disabled || !parentDocumentId}
-                onClick={() => onResolve(file.fileId, { action: 'import', parentDocumentId })}
-              >
-                場面として取り込む
-              </Button>
-              <Button
-                type="button"
-                tone="outline"
-                size="control"
-                disabled={disabled}
-                onClick={() => onResolve(file.fileId, { action: 'ignore' })}
-              >
-                無視する
-              </Button>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function History({ events, titles }: { events: readonly DriveEventView[]; titles: ReadonlyMap<string, string> }) {
-  const id = useId();
-  return (
-    <section className={styles.section} aria-labelledby={`${id}-history`}>
-      <h2 className={styles.heading} id={`${id}-history`}>
-        最近の同期履歴
-      </h2>
-      {events.length === 0 && <p className={styles.hint}>履歴はまだありません。</p>}
-      <ul className={styles.list}>
-        {events.map(event => (
-          <li className={styles.item} key={`${event.occurredAt}/${event.documentId}/${event.source}/${event.result}`}>
-            <div className={styles.itemMain}>
-              <span>
-                {event.source === 'drive' ? 'Driveから' : 'Codexiaから'}: {event.result}
-                {event.documentId ? `（${titles.get(event.documentId) ?? '削除された原稿'}）` : ''}
-              </span>
-              <span className={styles.hint}>
-                {formatDateTime(event.occurredAt)}　実行: {event.actorId}
-                {event.revisionId ? `　Revision ${event.revisionId}` : ''}
-              </span>
-            </div>
-          </li>
-        ))}
       </ul>
     </section>
   );

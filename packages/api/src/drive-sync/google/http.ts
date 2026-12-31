@@ -36,26 +36,27 @@ function retryAfterMs(value: string | null, now: number): number | undefined {
   return Number.isFinite(date) ? Math.max(0, date - now) : undefined;
 }
 
+/** Drive reports the reason in `errors`; newer APIs such as Docs report it in an ErrorInfo entry of `details`. */
 async function errorReason(response: Response): Promise<string | undefined> {
-  const body = (await response.json().catch(() => undefined)) as { error?: { errors?: { reason?: unknown }[] } } | undefined;
-  const reason = body?.error?.errors?.[0]?.reason;
+  const body = (await response.json().catch(() => undefined)) as
+    | { error?: { errors?: { reason?: unknown }[]; details?: { reason?: unknown }[] } }
+    | undefined;
+  const reason = body?.error?.errors?.[0]?.reason ?? body?.error?.details?.find(detail => detail.reason !== undefined)?.reason;
   return typeof reason === 'string' ? reason : undefined;
 }
 
 async function classify(response: Response, effect: GoogleRequest['effect'], now: number): Promise<GoogleDriveError> {
   const { status } = response;
   const after = retryAfterMs(response.headers.get('retry-after'), now);
-  const fail = (kind: DriveErrorKind, retryable = false) =>
-    new GoogleDriveError(
-      kind,
-      `Google Drive request failed with status ${status}`,
-      status,
-      after === undefined ? undefined : Math.ceil(after / 1_000),
-      retryable,
-    );
+  const fail = (kind: DriveErrorKind, retryable = false, message = `Google request failed with status ${status}`) =>
+    new GoogleDriveError(kind, message, status, after === undefined ? undefined : Math.ceil(after / 1_000), retryable);
   if (status === 429) return fail('rate_limited', true);
   if (status === 403) {
     const reason = await errorReason(response);
+    if (reason === 'SERVICE_DISABLED' || reason === 'accessNotConfigured') {
+      const message = 'Enable the Google Drive API and the Google Docs API in the Google Cloud project of the OAuth client';
+      return fail('forbidden', false, message);
+    }
     return reason && rateLimitReasons.has(reason) ? fail('rate_limited', reason !== 'dailyLimitExceeded') : fail('forbidden');
   }
   if (status === 401) return fail('unauthorized');
@@ -98,7 +99,7 @@ export class GoogleHttp {
           });
         } catch {
           const read = request.effect === 'read';
-          throw new GoogleDriveError(read ? 'unavailable' : 'ambiguous', 'Google Drive did not respond', undefined, undefined, read);
+          throw new GoogleDriveError(read ? 'unavailable' : 'ambiguous', 'Google did not respond', undefined, undefined, read);
         }
       };
       let failure: GoogleDriveError;

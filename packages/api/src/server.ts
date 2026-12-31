@@ -356,7 +356,7 @@ function createApiServer(
     void reply.code(failure.status).send({ error: failure.message, code: failure.code });
   });
   const driveSync = options.driveSync;
-  // Pending uploads and missed notifications are found again by each pass, so a restart needs no replay.
+  // What has to be published is found again by each pass, so a restart needs no replay.
   const driveSyncTimer =
     driveSync &&
     setInterval(() => {
@@ -565,7 +565,6 @@ function createApiServer(
     persistence: options.persistence,
     access,
     admit: requestAdmission.admit,
-    driveSync: options.driveSync?.engine,
   });
   for (const route of httpContract.routes) {
     const policy = route.admission.kind;
@@ -879,7 +878,6 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
           database: persistenceOptions.hostDatabase,
           persistence: persistenceOptions.persistence,
           authSecret,
-          publicOrigin,
         }),
         oauthOwner,
         oauthMcp,
