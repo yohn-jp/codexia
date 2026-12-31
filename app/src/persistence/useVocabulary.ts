@@ -234,7 +234,7 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
     }
   }
 
-  async function save(): Promise<void> {
+  async function save(): Promise<boolean> {
     const sent = draft;
     const { expression, rating, memo, source } = sent;
     const report = await change(
@@ -257,9 +257,10 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
       },
       sent,
     );
-    if (!report) return;
+    if (!report) return false;
     setDraft(current => draftAfterSave(current, sent));
     setMessage('語彙庫に保存しました。');
+    return true;
   }
 
   async function remove(entryId: string): Promise<void> {
@@ -270,7 +271,6 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
     setDraft(next);
     setMessage('');
     setWriteError('');
-    void search(next.expression);
   }
 
   return {
@@ -285,6 +285,7 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
     remove,
     message,
     error: [listError, searchError, writeError].filter(Boolean).join(' '),
+    writeError,
     busy,
   };
 }

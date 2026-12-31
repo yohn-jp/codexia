@@ -1,6 +1,7 @@
 import type {
   BrowserEditorDocument,
   BrowserModuleContext,
+  BrowserSelectionRevisionRequest,
   ModuleStatus,
   SnapshotId,
   SubjectReference,
@@ -29,6 +30,8 @@ export function availableModulePanels({
   mountProposalMarker,
   openSubject,
   entityRequest,
+  selectionRevision,
+  consumeSelectionRevision,
 }: {
   items: UiContribution[];
   contributions: UiContribution[];
@@ -49,6 +52,8 @@ export function availableModulePanels({
   mountProposalMarker?: BrowserModuleContext['mountProposalMarker'];
   openSubject?: (subject: SubjectReference) => void;
   entityRequest?: { readonly entityId: string };
+  selectionRevision?: BrowserSelectionRevisionRequest;
+  consumeSelectionRevision?: (request: BrowserSelectionRevisionRequest) => void;
 }): WorkspacePanel[] {
   return items.map(item => {
     // Local inference belongs to the placed project panel, not to the active manuscript revision.
@@ -93,6 +98,8 @@ export function availableModulePanels({
             mountProposalMarker={mountProposalMarker}
             openSubject={openSubject}
             entityRequest={item.id === 'story.inspector' ? entityRequest : undefined}
+            selectionRevision={item.id === 'assistant.context' ? selectionRevision : undefined}
+            consumeSelectionRevision={consumeSelectionRevision}
           />
         ) : (
           <p>作品を選択してください。</p>

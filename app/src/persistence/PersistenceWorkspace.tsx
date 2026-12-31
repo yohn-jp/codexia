@@ -1,4 +1,4 @@
-import type { BrowserEditorDocument, BrowserModuleContext, SubjectReference } from '@codexia/contracts';
+import type { BrowserEditorDocument, BrowserModuleContext, BrowserSelectionRevisionRequest, SubjectReference } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
 import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
 import type { ChangeSet, DocumentRevisionSummary, Document as ProjectDocument } from '@codexia/persistence-contracts';
@@ -27,6 +27,7 @@ import { ThemeControl, useThemeSetting } from '../components/ThemeControl';
 import { workspaceContributions } from '../contributions/catalog';
 import { DriveSyncDocumentStatus } from '../drive-sync/DriveSyncDocumentStatus';
 import type { EvidenceRangeRequest, ManuscriptInputHandle } from '../editor/ManuscriptInput';
+import type { SelectionAction } from '../editor/MarkupCommands';
 import { loadTypographySettings } from '../editor/typography';
 import { useSessionPrincipal, useWorkAccess } from '../session-access';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
@@ -67,7 +68,7 @@ import { type EvidenceJump, ManuscriptView } from './panels/ManuscriptView';
 import { type OutlinePanelHandle, OutlinePanelSection } from './panels/OutlinePanelSection';
 import { RevisionConfirmationDialog } from './panels/RevisionConfirmationDialog';
 import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
-import { VocabularyPanel } from './panels/VocabularyPanel';
+import { VocabularyPanel, VocabularySaveDialog } from './panels/VocabularyPanel';
 import { PROFILE_DESCRIPTION, profileLabel } from './profile-label';
 import { operationSubjects } from './proposals/change-set-subjects';
 import { ProposalMarker, ProposalReadStatus, type SubjectMarkerMount, SubjectProposalsProvider } from './proposals/SubjectProposals';
@@ -303,6 +304,7 @@ export function PersistenceWorkspace({
     sessionBlocked,
   });
   const { modules, contributions, refresh: refreshModules, snapshot: moduleSnapshot } = moduleFeature;
+  const availableContributions = workspaceContributions(contributions, modules);
   const moduleProfileLabel = profileLabel(modules);
   const readingDictionary = useReadingDictionary({
     projectId,
@@ -324,6 +326,10 @@ export function PersistenceWorkspace({
   const hub = useSubjectHub(projectId, knowledge);
   // The Story entity the author asked to edit; a new object is a new request.
   const [entityRequest, setEntityRequest] = useState<{ projectId: string; entityId: string }>();
+  const [selectionRevision, setSelectionRevision] = useState<{ projectId: string; request: BrowserSelectionRevisionRequest }>();
+  const consumeSelectionRevision = useCallback((request: BrowserSelectionRevisionRequest) => {
+    setSelectionRevision(current => (current?.request === request ? undefined : current));
+  }, []);
   // The reference document of the manuscript term that opened the subject, kept for that subject only.
   const [termTarget, setTermTarget] = useState<{ projectId: string; nodeId: string; path: string }>();
   const selectedNodeEvidence =
@@ -338,7 +344,7 @@ export function PersistenceWorkspace({
   );
   const missingExplicitRouteDocument = Boolean(project && explicitRouteDocumentUnavailable);
   const openDocumentMissingFromOutline = active?.document.projectId === projectId && outlineReadyProject === projectId && !selectedDocument;
-  const { canWrite, canApprove } = useWorkAccess(projectId);
+  const { canWrite, canPropose, canApprove } = useWorkAccess(projectId);
   const isOwner = useSessionPrincipal()?.role === 'owner';
   const drivePath = projectId ? driveSyncPath(projectId, documentId || undefined) : '';
   const openDriveSync = () => void navigateAway(drivePath);
@@ -636,20 +642,47 @@ export function PersistenceWorkspace({
   });
   const vocabulary = useVocabulary(projectId, refreshAfterNativeApply);
 
-  function openVocabulary(): void {
+  const [vocabularyDialog, setVocabularyDialog] = useState<{ projectId: string; documentId?: string; returnToEditor: boolean }>();
+  const canRegisterExpression = canPropose && canApprove && !sessionBlocked;
+  useLayoutEffect(() => {
+    setVocabularyDialog(undefined);
+    setSelectionRevision(undefined);
+  }, [projectId, active?.document.id, sessionBlocked, canRegisterExpression]);
+
+  function openVocabulary(rating: 'like' | 'avoid' | '' = '', fromSelection = true): void {
+    if (!projectId || !canRegisterExpression || vocabulary.busy || coordinator.isSessionBlocked()) return;
     const current = coordinator.readSession();
     const selection = editorRef.current?.getSelection();
-    if (!current || !selection?.text.trim()) return;
-    vocabulary.start(
-      vocabularyDraft(selection, {
-        documentId: current.document.id,
-        revisionId: current.revision.id,
-        title: current.document.title,
-        kind: current.document.kind,
-        unsaved: saveProjection.dirty || hasConflict || current.markdown !== current.revision.markdown,
-      }),
-    );
-    requestPanel({ id: 'vocabulary' });
+    if (fromSelection) {
+      if (!current || current.document.projectId !== projectId || !selection?.text.trim() || editorRef.current?.isComposing()) return;
+      vocabulary.start({
+        ...vocabularyDraft(selection, {
+          documentId: current.document.id,
+          revisionId: current.revision.id,
+          title: current.document.title,
+          kind: current.document.kind,
+          unsaved: saveProjection.dirty || hasConflict || current.markdown !== current.revision.markdown,
+        }),
+        rating,
+      });
+    } else vocabulary.start({ expression: '', rating: '', memo: '' });
+    setVocabularyDialog({ projectId, documentId: current?.document.id, returnToEditor: fromSelection });
+  }
+  function requestSelectedRevision(): void {
+    const current = readCurrentEditor();
+    if (coordinator.isSessionBlocked() || editorRef.current?.isComposing()) return;
+    if (!current?.selectedText?.trim()) {
+      setNotice('現在の原稿と選択範囲を確認できません。場面を開き直すか、もう一度本文を選択してください。');
+      return;
+    }
+    const request = { sceneId: current.sceneId, documentRevision: current.documentRevision, selectedText: current.selectedText };
+    requestPanel({
+      id: 'module:assistant.context',
+      getFocusTarget: panel => {
+        if (projectIdRef.current === projectId && !coordinator.isSessionBlocked()) setSelectionRevision({ projectId, request });
+        return panel;
+      },
+    });
   }
 
   async function linkKnowledge(anchorId: string, status: 'proposed' | 'confirmed'): Promise<void> {
@@ -947,6 +980,42 @@ export function PersistenceWorkspace({
     restoring ||
     sessionBlocked ||
     saveProjection.protection === 'other-tab';
+  const selectionActions: SelectionAction[] = [
+    {
+      label: persistenceLabels.anchorSelection,
+      compactLabel: '根拠にする',
+      control: 'WRT-01.C',
+      disabled:
+        saveProjection.dirty ||
+        hasConflict ||
+        saveProjection.save !== 'saved' ||
+        documentEvidence.loading ||
+        Boolean(documentEvidence.issue),
+      run: () => void createAnchor(),
+    },
+    {
+      label: '用語登録',
+      run: () => {
+        const selected = editorRef.current?.getSelection();
+        if (selected) openTermCandidate(selected.text);
+      },
+    },
+    ...(canRegisterExpression ? [{ label: '語彙登録', run: () => openVocabulary() }] : []),
+    ...(availableContributions.some(item => item.id === 'assistant.context')
+      ? [
+          {
+            label: 'AI推敲',
+            disabled: !moduleSnapshot || !projectId,
+            run: requestSelectedRevision,
+          },
+        ]
+      : []),
+  ];
+  const reviewTools = sessionBlocked
+    ? []
+    : availableContributions
+        .filter(item => ['diagnostics.analysis', 'diagnostics.scene', 'diagnostics.lint', 'speaker.attribution'].includes(item.id))
+        .map(item => ({ label: item.title, run: () => requestPanel({ id: `module:${item.id}` }) }));
   const editor = (
     <EditorColumn>
       {active && !hasWriter && !sessionBlocked && (
@@ -991,10 +1060,10 @@ export function PersistenceWorkspace({
             editorRef={editorRef}
             saveDocument={saveDocument}
             requestPrint={requestPrint}
-            createAnchor={createAnchor}
+            selectionActions={selectionActions}
+            reviewTools={reviewTools}
             saveProjection={saveProjection}
             hasConflict={hasConflict}
-            documentEvidence={documentEvidence}
             revisionHistory={revisionHistory}
             typography={typography}
             setTypography={setTypography}
@@ -1017,8 +1086,7 @@ export function PersistenceWorkspace({
             resolveTerms={moduleFeature.resolveTerms}
             moduleSnapshot={moduleSnapshot}
             onTermNavigate={openManuscriptTerm}
-            onRegisterTerm={openTermCandidate}
-            onSaveExpression={openVocabulary}
+            selectionActions={selectionActions}
             onCursorPositionChange={reportCursorPosition}
             writingContinue={writingContinue}
             consumeWritingContinue={consumeWritingContinue}
@@ -1081,7 +1149,7 @@ export function PersistenceWorkspace({
           focusTarget: () => (reading ? readingRef.current : editorRef.current) ?? undefined,
         }
       : undefined;
-  const storyAvailable = workspaceContributions(contributions, modules).some(item => item.id === 'story.inspector');
+  const storyAvailable = availableContributions.some(item => item.id === 'story.inspector');
   const storySurface: StorySurface | null = storyAvailable
     ? {
         snapshot: moduleSnapshot,
@@ -1232,7 +1300,7 @@ export function PersistenceWorkspace({
     return true;
   };
   const modulePanels = availableModulePanels({
-    items: workspaceContributions(contributions, modules),
+    items: availableContributions,
     contributions,
     modules,
     projectId,
@@ -1256,6 +1324,8 @@ export function PersistenceWorkspace({
     navigateDocument: navigateReference,
     openSubject,
     entityRequest: entityRequest?.projectId === projectId ? entityRequest : undefined,
+    selectionRevision: selectionRevision?.projectId === projectId && !sessionBlocked ? selectionRevision.request : undefined,
+    consumeSelectionRevision,
     listDocuments: () => documentScopeOptions([...documentsById.values()]),
     resolveDocumentPath: async documentId => {
       if (!documentsById.has(documentId) || !moduleSnapshot) throw new Error('この作品の文書が見つかりません。');
@@ -1269,10 +1339,12 @@ export function PersistenceWorkspace({
     summary: '作品で使う表現を残して探す',
     render: () => (
       <VocabularyPanel
+        key={projectId}
         idPrefix={uniqueElementId}
         projectId={project ? projectId : ''}
         manuscriptRevision={active?.revision.id ?? ''}
         vocabulary={vocabulary}
+        onRegister={() => openVocabulary('', false)}
         onOpen={handleTermNavigate}
       />
     ),
@@ -1356,6 +1428,16 @@ export function PersistenceWorkspace({
       <div className={workspaceRoot}>
         <div className="pg-preserved-editor-parking" hidden inert aria-hidden="true" ref={attachEditorPortalParking} />
         {editorPortalContainer ? createPortal(editor, editorPortalContainer) : null}
+        {vocabularyDialog?.projectId === projectId && vocabularyDialog.documentId === active?.document.id && canRegisterExpression && (
+          <VocabularySaveDialog
+            vocabulary={vocabulary}
+            onClose={saved => {
+              if (saved) setNotice('語彙庫に保存しました。');
+              setVocabularyDialog(undefined);
+              if (vocabularyDialog.returnToEditor) editorRef.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
         {active &&
           !sessionBlocked &&
           printSnapshot?.documentId === active.document.id &&
