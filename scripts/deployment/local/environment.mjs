@@ -303,7 +303,7 @@ export async function checkEnvironment({
     unknownError('repository.contract', error, PREPARE_HOST_REMEDY);
   }
 
-  // 6. State credentials (owner-only files written by Ansible secrets/base). Missing means host -> secrets -> base is not converged.
+  // 6. State credentials (owner-only files written by the Node.js State backend operation). Missing means base -> State backend is not converged.
   try {
     assertStateCredentials(serviceHome);
     add('state.credentials', 'OK', 'State 資格ファイルは所有者限定で存在します。');
@@ -314,10 +314,10 @@ export async function checkEnvironment({
       unknown ? 'UNKNOWN' : 'MISSING',
       unknown
         ? `State 資格を確認できませんでした: ${error.message}`
-        : `State 資格が未準備、または所有者・modeが不正です（host→secrets→base 未収束の可能性）。`,
-      unknown ? 'サービスホームの権限を確認してください。' : 'Ansible の host → secrets → base を承認のもとで順に収束させてください。',
+        : `State 資格が未準備、または所有者・modeが不正です（host→secrets→base→State backend 未収束の可能性）。`,
+      unknown ? 'サービスホームの権限を確認してください。' : 'Node.js secrets・State backendとAnsible host/baseを承認のもとで収束させてください。',
     );
-    // Only positively absent files mark the initial run; an unreadable or unsafe one is not evidence of it. Ansible writes the
+    // Only positively absent files mark the initial run; an unreadable or unsafe one is not evidence of it. The existing State helper writes the
     // passphrase before the PGPASSFILE, so a PGPASSFILE alone is a lost passphrase and is never completed with a new one.
     try {
       const directory = path.join(serviceHome, '.config/codexia-opentofu');

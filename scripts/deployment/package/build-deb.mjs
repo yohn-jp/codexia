@@ -37,14 +37,11 @@ const prefix = 'usr/lib/codexia-bootstrap';
 const runtimeEntries = [
   'scripts/deployment/local/bootstrap.mjs',
   'deploy/ansible/lifecycle.mjs',
-  'deploy/ansible/require-clean-api-target.mjs',
   'scripts/deployment/engine/schema-fingerprint.mjs',
-  'scripts/deployment/host/main.mjs', // 対象VM上の観測・DB計画・配備。子プロセスとして起動する
+  'scripts/deployment/host/main.mjs', // 対象VM上の秘密、Auth、観測、DB計画、配備。固定操作として起動する
 ];
 const runtimeAssets = [
   ...[
-    'auth-runtime.env.j2',
-    'auth-runtime.yml',
     'backup-database.yml',
     'backup-extract-runtime.sh',
     'backup-helpers.yml',
@@ -52,7 +49,6 @@ const runtimeAssets = [
     'backup-release.yml',
     'backup-runtime.yml',
     'base-runtime.yml',
-    'base-secrets.yml',
     'check_postgres_volume.py',
     'codexia-api-gate',
     'codexia-api-gate.sudoers.j2',
@@ -64,7 +60,6 @@ const runtimeAssets = [
     'host-validate.yml',
     'host.yml',
     'managed-bootstrap-secrets.py',
-    'managed-bootstrap-secrets.yml',
     'owner-setup.container.j2',
     'owner-setup.sh',
     'owner-setup.yml',
@@ -78,13 +73,13 @@ const runtimeAssets = [
     'provision-state-database.sql',
     'recover-passkey-owner.sh',
     'recreate-missing-app-database.yml',
+    'require-clean-api-target.mjs',
     'repository-vars.yml',
     'requirements.txt',
     'restore-drill.yml',
     'reset-absent-app-database.py',
     'site.yml',
     'state-backend-files.py',
-    'state-backend.yml',
     'verify-api-connector.yml',
     'verify-postgres-roles.sql',
     'verify-service-runtime.yml',

@@ -22,7 +22,10 @@ on:
       - deploy/ansible/prepare-owner-activation.yml
       - deploy/ansible/owner-setup*
       - deploy/ansible/test_owner_setup.py
-      - deploy/ansible/auth-runtime*
+      - scripts/deployment/host/auth-runtime.mjs
+      - scripts/deployment/host/secrets.mjs
+      - scripts/deployment/engine/host-program.mjs
+      - scripts/deployment/engine/ports.mjs
       - deploy/ansible/preflight-observe.py
       - deploy/ansible/test_preflight_observe.py
       - scripts/deployment/host/**
@@ -108,7 +111,7 @@ jobs:
           grep -Fq 'included: ' "$fixture/result"
           grep -Fq '/backup-runtime.yml for localhost' "$fixture/result"
           grep -Eq 'changed=0 .*failed=1' "$fixture/result"
-          if grep -Eq 'included: .*/(host|base-secrets|base-runtime|auth-runtime|deploy|owner-setup)\.yml ' "$fixture/result"; then
+          if grep -Eq 'included: .*/(host|base-runtime|deploy|owner-setup)\.yml ' "$fixture/result"; then
             echo 'Backup maintenance entered an unrelated convergence stage.' >&2; exit 1
           fi
 

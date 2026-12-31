@@ -16,13 +16,13 @@ STATEMENT: >>>
 
 owner登録は、setup-onlyのFastifyランタイムを経由する同一Originのブラウザー操作とする。秘密値の引渡し前に運用者がVMとCloudflareの信頼境界を検証する。新規構築は承認済みR5の登録操作を使用する。[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備] が登録と配備の状態、[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, owner管理画面] がownerに公開する資格情報・session管理を所有する。
 
-`codexia_stage=auth-runtime` は通常APIの初回activation前に独立して承認する。非公開の制御入力を確認後、`codexia_auth_runtime_approved: true` を指定する。このstageは正規PostgreSQLコンテナを検証する。未初期化DBでは、別承認を得て `codexia_database_initialization_approved: true` を指定し、`codexia_auth_bootstrap_image` に確認済み不変Full digestを設定する。必要なimageがなければrootless Podmanが正確なdigestをpullする。共通host lock下でアプリschemaを先に初期化し、続いて制限付き `codexia_auth_runtime` role、独立 `codexia_auth` schema、保護されたsecretを用意する。隔離登録LauncherはBetter Auth migrationを適用する。通常APIはR6まで停止する。
+`auth-runtime` は通常APIの初回activation前に独立して承認する。承認済みBootstrap実行は、対象VM上の固定Node.js host operationで非公開の制御入力と正規PostgreSQLコンテナを検証する。未初期化DBでは、別承認を得て `codexia_database_initialization_approved: true` を指定し、`codexia_auth_bootstrap_image` に確認済み不変Full digestを設定する。既存の `provision-auth-database.sh` helper がアプリschemaの初期化・検証とAuth role/schemaのDB契約を所有し、Node.jsは順序と承認を強制する。必要なimageがなければrootless Podmanが正確なdigestをpullする。通常APIはR6まで停止する。
 
 `codexia_auth_runtime` はLOGINのみを許可し、superuser、role/database作成、replication、RLS bypass権限、他roleへのmembershipやgrantを与えない。非system schema・table・sequenceに対する実効権限を検査し、Coreとpublicアプリテーブルへのアクセスを拒否する。schema ownerは同roleとする。PostgreSQLの組込み `PUBLIC` defaultは変更せず、他roleからpublic schema使用権限や一時object作成権限を剥奪しない。ランタイムmigrationはschema作成後、同roleとして別途実行する。
 
-ファイル方式で実行する場合、`codexia_auth_database_url_file`、`codexia_auth_secret_file`、`codexia_oauth_introspection_client_secret_file` は実行者所有の通常ファイル（mode `0400` または `0600`）として提供する。外部IdPは `/console/identity` でOwnerが管理し、このstageはproviderの資格情報を受け取らない。DB URLはquery/fragmentのない `codexia-db:5432/codexia` の `codexia_auth_runtime` を指す。以降のapplyでは同じsecret bytesを用いる。既存Podman secretの暗黙rotation/置換はせず、不一致を拒否する。認証schemaが存在しない場合だけ部分的な初期secretを再開可能とし、schema作成後は宣言された全secretの存在・一致を必須とする。
+ファイル方式で実行する場合、`codexia_auth_database_url_file`、`codexia_auth_secret_file`、`codexia_oauth_introspection_client_secret_file` は実行者所有の通常ファイル（mode `0400` または `0600`）として提供する。Node.js controllerはno-followで同じdescriptorから検査・読取りを行い、保護されたhost-program requestの標準入力経由で対象VMへ渡す。秘密はargvやログへ出さない。外部IdPは `/console/identity` でOwnerが管理し、このstageはproviderの資格情報を受け取らない。DB URLはquery/fragmentのない `codexia-db:5432/codexia` の `codexia_auth_runtime` を指す。以降のapplyでは同じsecret bytesを用いる。Podman secretの既存identityと値をNode.jsが検証し、暗黙rotation/置換は拒否する。認証schemaが存在しない場合だけ部分的な初期secretを再開可能とし、schema作成後は宣言された全secretの存在・一致を必須とする。
 
-secret bytesは `no_log` で読み、標準入力からrootless Podman secretsへ格納する。非公開の `~/.config/codexia-auth/runtime.env` には非秘密設定だけを置く。既存稼働APIと資格は停止・変更しない。DBバックアップはschemaと行を含むが、PostgreSQL roleとPodman secretは別途復旧が必要であり、承認済み外部秘密管理境界で保護する。
+rootless service identity上の既存credential helperが新規導入資格を生成・保全し、Podman secretsが秘密値を保管する。手入力credentialは標準入力でPodmanへ渡す。非公開の `~/.config/codexia-auth/runtime.env` には非秘密設定だけを置き、配置は同一内容なら変更せず、許可された場合だけowner/mode検証後に原子的に置換する。既存稼働APIと資格は停止・変更しない。DBバックアップはschemaと行を含むが、PostgreSQL roleとPodman secretは別途復旧が必要であり、承認済み外部秘密管理境界で保護する。
 
 operator設定の上流OIDC（`CODEXIA_OIDC_ISSUER`、`CODEXIA_OIDC_CLIENT_ID`、`CODEXIA_OIDC_CLIENT_SECRET`）は廃止した。inventoryに `codexia_oidc_issuer`、`codexia_oidc_client_id`、`codexia_oidc_client_secret_file` が残る適用と、稼働中または準備済みの `runtime.env` に `CODEXIA_OIDC_ISSUER` が残る更新は、変更と公開ゲート閉鎖の前に停止する。移行は導入済みの版で行う。
 
@@ -45,11 +45,11 @@ MID: a4c1ebf90318bab84b6e7acb5aea889f
 STATEMENT: >>>
 R4はVM内で承認・観測した配備先identityとexact-source製品契約からpublic origin、iOS client ID、introspection IDを照合する。純新規構築ではVM内で内省用secretを生成する。R5の登録公開前にブラウザーOrigin/RP IDを照合する。iOSのcallbackは `jp.yohn.codexia:/oauth2redirect` とする。Desktop OAuth client/callbackおよびJWT署名・失効台帳の保守は採用目標から除外する。
 
-`codexia_owner_setup_edge_approved: true` を設定する前に、`/console/setup`、`/api/auth/codexia/setup/*`、Better Authの登録options/verification経路がAccessに保護されていることを確認する。ブラウザーとTunnelで同じ本番HTTPS OriginとRP IDを使用し、edge rate controlを検証する。登録専用APIの待受は公開ゲート背後のUnix socketに限定する。静的routeとAPI requestの双方が同じ登録者向けAccess審査を通ることを確認する。通常Full Frontendの `codexia-frontend` から `/console/setup` を提供し、専用setup Workerや別UI routeは作成しない。これらのAnsible変数の設定自体はCloudflare資源を変更しない。
+`codexia_owner_setup_edge_approved: true` を設定する前に、`/console/setup`、`/api/auth/codexia/setup/*`、Better Authの登録options/verification経路がAccessに保護されていることを確認する。ブラウザーとTunnelで同じ本番HTTPS OriginとRP IDを使用し、edge rate controlを検証する。登録専用APIの待受は公開ゲート背後のUnix socketに限定する。静的routeとAPI requestの双方が同じ登録者向けAccess審査を通ることを確認する。通常Full Frontendの `codexia-frontend` から `/console/setup` を提供し、専用setup Workerや別UI routeは作成しない。Owner登録・grant発行はAuth runtime operationとは別の承認境界で行う。
 
 [LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, 初回本番導入]に従って新規構築を準備し、Owner登録を個別承認する。Bootstrapはrepository名と不変repository/owner ID、PostgreSQL cluster、論理DB、認定Full imageを照合して初期化意図を記録し、初期アプリschema、制限付きAuth schema、setup設定を準備する。登録専用APIのreadiness、Access経路、業務APIの拒否を確認し、公開ゲートを限定して開く。管理SSH経路は製品公開から独立させる。
 
-発行・引渡し・再発行は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。Ansibleは秘密を含まない操作結果だけを受け取り、setup状態とgrant IDを観測する。
+発行・引渡し・再発行は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。Owner setup用Ansible operationは秘密を含まない操作結果だけを受け取り、setup状態とgrant IDを観測する。
 
 再発行の実行入力は、認定Full image、配備先、対象grantを承認内容に拘束する。登録キーの期限切れは、Bootstrapが他の不明状態と区別して停止し、識別情報を含む確認・再発行コマンドを案内する。通常の再実行では再発行しない。
 
@@ -80,7 +80,7 @@ TITLE: 独立MCP OAuth clientの設定
 [TEXT]
 MID: 670f2498a80963ea1cb04bd1df6ad2c6
 STATEMENT: >>>
-owner登録後、MCPクライアントの許可と作品割当は `/console/identity` で追加、変更、解除する。契約は [LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, MCPクライアントと作品割当の管理] が所有する。Ansible変数とruntime snapshotは許可を持たない。クライアントには承認済みのHTTPS metadata document URL（例: `https://chatgpt.com/oauth/client.json`）を指定し、初回認可時に公式Providerが登録する。事前のDB登録・Client Secret配布は不要である。許可の変更にBackendの再有効化は要らず、許可の追加だけで外部プロトコルを公開しない。
+owner登録後、MCPクライアントの許可と作品割当は `/console/identity` で追加、変更、解除する。契約は [LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, MCPクライアントと作品割当の管理] が所有する。Bootstrap入力とruntime snapshotは許可を持たない。クライアントには承認済みのHTTPS metadata document URL（例: `https://chatgpt.com/oauth/client.json`）を指定し、初回認可時に公式Providerが登録する。事前のDB登録・Client Secret配布は不要である。許可の変更にBackendの再有効化は要らず、許可の追加だけで外部プロトコルを公開しない。
 
 公開後の観測は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, Bootstrap] に従う。外部AIには、作品のURLに含まれるUUIDを用いて `https://<公開ホスト>/mcp?projectId=<作品UUID>` を登録する。単一の作品を割り当てた場合は `/mcp` だけでも接続できる。承認済みクライアントでOAuth同意後、`mcp:read` で `list_knowledge_nodes` に `{"limit":1}` を渡して実行する。空の結果も正常とする。匿名の401応答やメタデータの公開は、認可された読み取りの成功とは区別する。
 <<<

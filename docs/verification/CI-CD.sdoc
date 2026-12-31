@@ -251,7 +251,7 @@ flowchart TD
 | CodeQL / security scan | JS/TS解析、dependency/container/IaC policy、secret | 独立した入力閉包を持ち、製品buildを前提としない |
 | Impeccable | Desktop design policy | 認定から独立した、自身のdesign入力 |
 | Product Site | static site build、動作、公開identity | 保護main公開前に独自検証し、application release権限は持たない |
-| 配備設定 / Ansible host / base secret / push host / push backup | 設定、host role、rootless secret、bootstrap、backup契約 | 選択された運用閉包と隔離証明を持ち、無関係な製品jobには依存しない |
+| 配備設定 / Ansible host/base / Node secrets・Auth・State / push host / push backup | 設定、host role、rootless secret、bootstrap、backup契約 | 選択された運用閉包と隔離証明を持ち、無関係な製品jobには依存しない |
 | Push app lifecycle | 使い捨てappとauthのlifecycle | 独立scenario consumerより先にexact fixture archive producerを完了する |
 | Frontend / Backend release | PR artifact証明、またはexact-main componentのpackage化と公開 | PR buildはVerify完了から独立する。変更を伴う公開にはexact-main認定とlane固有gateを要求する |
 | Backend handoff / 再検証 | 認定済み候補、保護された有効化、読み取り専用再検証 | 有効化には受付済み不変handoffが必要。再検証は変更を認可しない |

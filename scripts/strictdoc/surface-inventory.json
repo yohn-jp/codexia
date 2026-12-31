@@ -651,12 +651,6 @@
       "path": "deploy/ansible/inventory.example.yml",
       "mappingBasis": "semantic",
       "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; example inventory only, not evidence of a production target or host execution."
-    },
-    {
-      "id": "source-managed-bootstrap-secrets",
-      "path": "deploy/ansible/managed-bootstrap-secrets.yml",
-      "mappingBasis": "semantic",
-      "classification": "Candidate REQ-OPS-001; managed bootstrap secret source role remains unverified."
     }
   ],
   "dispositions": [
@@ -809,7 +803,6 @@
         "deploy/ansible/backup-runtime.yml",
         "deploy/ansible/connector.yml",
         "deploy/ansible/repository-vars.yml",
-        "deploy/ansible/state-backend.yml",
         "deploy/ansible/verify-api-connector.yml"
       ]
     }

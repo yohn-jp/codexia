@@ -11,7 +11,7 @@ const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** Everything the target programs read; `host-program.test.mjs` runs them from exactly this set. */
 export const HOST_PROGRAM_FILES = Object.freeze([
-  ...['candidate-identity', 'common', 'db-container', 'deploy', 'main', 'observe', 'schema-plan'].map(
+  ...['auth-runtime', 'candidate-identity', 'common', 'db-container', 'deploy', 'main', 'observe', 'schema-plan', 'secrets', 'state-backend'].map(
     name => `scripts/deployment/host/${name}.mjs`,
   ),
   'scripts/deployment/admission/validate.mjs',
@@ -25,10 +25,15 @@ export const HOST_PROGRAM_FILES = Object.freeze([
     'check_postgres_volume.py',
     'host-lock-held.py',
     'lifecycle.mjs',
+    'managed-bootstrap-secrets.py',
     'observe-postgres-cluster.sql',
     'preflight-observe.py',
     'preflight-writer-observe.sh',
     'provision-auth-database.sh',
+    'provision-state-database.sql',
+    'recover-passkey-owner.sh',
+    'require-clean-api-target.mjs',
+    'state-backend-files.py',
   ].map(name => `deploy/ansible/${name}`),
   ...['backup-control.sh', 'backup-runner.sh', 'backup.sh', 'entrypoints.json'].map(name => `deploy/backup/${name}`),
   ...[
@@ -50,7 +55,10 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   ...['codexia-api-gate.service', 'codexia-api.socket', 'codexia-cloudflared.service'].map(name => `deploy/systemd/${name}`),
 ]);
 
-const labels = { observe: 'observation', inspect: 'observation', 'schema-plan': 'schema plan', deploy: 'stage deploy' };
+const labels = {
+  observe: 'observation', inspect: 'observation', 'schema-plan': 'schema plan', deploy: 'stage deploy',
+  'base-secrets': 'base secrets', 'managed-secrets': 'managed secrets', 'state-backend': 'OpenTofu State backend', 'auth-runtime': 'Auth runtime',
+};
 const readOnlyOperations = ['observe', 'inspect'];
 // The staged run needs Node on the target; a host that has none yet is retried once with the controller's own binary.
 const NEEDS_NODE = 86;
@@ -217,7 +225,9 @@ export async function runHostProgram({
   } else {
     const directory = await mkdtemp(join(tmpdir(), 'codexia-program-'));
     try {
-      await writeFile(join(directory, 'request.json'), JSON.stringify(request), { mode: 0o644, flag: 'wx' });
+      // Requests may carry protected credential material. The archive is streamed only to the pinned target; the
+      // controller-side staging copy is private and removed even when the remote call fails.
+      await writeFile(join(directory, 'request.json'), JSON.stringify(request), { mode: 0o600, flag: 'wx' });
       const { program, args } = await remoteCommand({ connection, operation, env: targetEnvironment });
       const attempt = async extra =>
         run({

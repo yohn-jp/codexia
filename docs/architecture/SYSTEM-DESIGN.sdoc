@@ -18,7 +18,7 @@ TITLE: Desktop frontendツールチェーン — 独立した受入ゲート
 MID: 766558a20337d9ceb2152b0b49e9c02f
 STATEMENT: >>>
 
-**初回配備IaCの採用済み目標:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC]。専用 VM 上の一時 Node.js Bootstrap が公式cfから短寿命Account API Tokenを受け取り、OpenTofu Cloudflare Providerを利用する。OpenTofuのpg Backendは同じPostgreSQL 18クラスタのアプリから分離したDB/Roleに置き、State消失は実資源を同定したimportで復旧し、初回の独立Stateバックアップを必須化しない。VM初回構築は同一Ansible Roleをローカル実行する。R4〜R6はVMローカルのみ、R8も共通ローカル配備を先行し、後続のGitHub Actions → Tunnel → SSHは同一入口の起動adapterとする。GitHub Actions認定・Owner Passkey・公開ゲート/host lock・製品データの独立復旧は変更しない。設計決定は実環境受入ではない。
+**初回配備IaCの採用済み目標:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC]。専用 VM 上の一時 Node.js Bootstrap が公式cfから短寿命Account API Tokenを受け取り、OpenTofu Cloudflare Providerを利用する。OpenTofuのpg Backendは同じPostgreSQL 18クラスタのアプリから分離したDB/Roleに置き、State消失は実資源を同定したimportで復旧し、初回の独立Stateバックアップを必須化しない。VM初回構築は同じNode.js secret/Auth/State operationsと未移管Ansible rolesをローカル実行する。R4〜R6はVMローカルのみ、R8も共通ローカル配備を先行し、後続のGitHub Actions → Tunnel → SSHは同一入口の起動adapterとする。GitHub Actions認定・Owner Passkey・公開ゲート/host lock・製品データの独立復旧は変更しない。設計決定は実環境受入ではない。
 
 Desktop Webでは**TypeScript 7（native compiler／型検査）、Vite 8、vanilla-extract**を採用する。`@vanilla-extract/css`、`@vanilla-extract/vite-plugin`、`@vanilla-extract/recipes`を用いて、型付きdesign token、Light／Dark／Paperのtheme契約、component variantを扱う。React 19、Headless Tree、CodeMirrorは既存の責務を維持する。Desktop workspaceのpanelにはreact-resizable-panelsを使う。bundlerはViteとし、Rsbuildなどへの置き換えは本判断に含めない。iOS clientはnative SwiftUIとし、Web UI／CSS実装を共有しない。
 
@@ -152,7 +152,7 @@ STATEMENT: >>>
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/system-2.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=system-2)
 
 - **本番アプリ更新の単一配備制御プレーン:** VM内共通配備入口 → Ansible → rootless Podman Quadlet（採用済み目標）。後続ActionsはCloudflare Access Service Auth → Tunnel → pinned SSHから同一入口を起動する。初回専用VM/bootstrapとCloudflare資源の管理は別責務としてローカルNode/OpenTofu/Ansibleが所有する。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 管理通信と製品公開の分離] に従い、Tailscale を廃止する。VM 上の polling updater、pull timer、別のリリース選択器、MCP によるデプロイは設けない。
-- VMの最小前提はAnsibleからのSSH到達と権限付きの構成変更。OSの適合性は読取り専用の観測（`inspect`）と`bootstrap`で検証する。初期導入では新規DBと既存DBの復旧を分け、Ansibleは256-bitの登録キー発行を管理するがownerを作成しない。本人はWorkersの`/console/setup`でPasskey登録を行い、保護された本番`deploy`の承認は別操作とする。`bootstrap`の構成収束、setup-only API、本人登録と本番activationは個別の段階であり、全経路の実装・受入を一括して完了扱いしない。
+- VMの最小前提はAnsibleからのSSH到達と権限付きの構成変更。OSの適合性は読取り専用の観測（`inspect`）と`bootstrap`で検証する。初期導入では新規DBと既存DBの復旧を分け、Ansibleのowner-setup operationは256-bit登録キーの発行を管理するがownerを作成しない。本人はWorkersの`/console/setup`でPasskey登録を行い、保護された本番`deploy`の承認は別操作とする。`bootstrap`の構成収束、setup-only API、本人登録と本番activationは個別の段階であり、全経路の実装・受入を一括して完了扱いしない。
 - 通常更新は **候補schema source identity、実DBから最新宣言へのplan、persistence format、API epoch、Full profile、認証スキーマ互換性** を検証する。schema差分がある場合は既存の明示承認・データ保全・排他の経路で適用する。
 - 変更前バックアップ、host lock、停止、適用、health、失敗時の既知良好イメージへの復帰を一つのトランザクションとして扱う。コンテナーだけを戻してデータ変更が巻き戻ったと主張しない。
 

@@ -75,7 +75,7 @@ jobs:
           "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i deploy/ansible/inventory.example.yml deploy/ansible/site.yml --syntax-check
           "$RUNNER_TEMP/codexia-ansible/bin/python" -B -m unittest discover -s deploy/ansible -p 'test_profile_callback.py'
           python3 -B -m unittest discover -s deploy/ansible -p 'test_preflight_observe.py'
-          ANSIBLE_PLAYBOOK="$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" bash deploy/ansible/test-base-secrets.sh
+          node --test scripts/deployment/host/{secrets,auth-runtime,state-backend}.test.mjs
           python3 -m unittest discover -s deploy/ansible -p 'test_host_contract.py'
           python3 -B -m unittest discover -s deploy/ansible -p 'test_state_backend_files.py'
           ANSIBLE_PLAYBOOK="$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" bash deploy/ansible/test-host-validation.sh

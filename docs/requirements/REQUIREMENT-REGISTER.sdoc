@@ -1226,7 +1226,7 @@ UID: REQ-OPS-001
 TITLE: 初回セットアップと所有者登録の段階化
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; auth-runtime.yml
+IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; scripts/deployment/engine/ports.mjs; scripts/deployment/host/auth-runtime.mjs; scripts/deployment/host/secrets.mjs; scripts/deployment/host/state-backend.mjs
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う。R4〜R6は専用VMローカルのみ。
 RELATIONS:
 - TYPE: File
@@ -1240,7 +1240,7 @@ UID: OBL-REQ-OPS-001-O01
 TITLE: REQ-OPS-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml
-SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/auth-runtime.yml; ansibleSource=deploy/ansible/base-runtime.yml; ansibleSource=deploy/ansible/base-secrets.yml; ansibleSource=deploy/ansible/deploy-ssh-key.yml; ansibleSource=deploy/ansible/host-validate.yml; ansibleSource=deploy/ansible/host.yml; ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/managed-bootstrap-secrets.yml; ansibleSource=deploy/ansible/owner-setup.yml; ansibleSource=deploy/ansible/recreate-missing-app-database.yml; ansibleSource=deploy/ansible/site.yml; ansibleSource=deploy/ansible/prepare-api-gate.yml
+SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/base-runtime.yml; ansibleSource=deploy/ansible/deploy-ssh-key.yml; ansibleSource=deploy/ansible/host-validate.yml; ansibleSource=deploy/ansible/host.yml; ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/owner-setup.yml; ansibleSource=deploy/ansible/recreate-missing-app-database.yml; ansibleSource=deploy/ansible/site.yml; ansibleSource=deploy/ansible/prepare-api-gate.yml
 TEST_IDS: TEST-OPS-001-001
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う
 RELATIONS:
@@ -1249,11 +1249,7 @@ RELATIONS:
 - TYPE: File
   PATH: deploy/ansible/site.yml
 - TYPE: File
-  PATH: deploy/ansible/auth-runtime.yml
-- TYPE: File
   PATH: deploy/ansible/base-runtime.yml
-- TYPE: File
-  PATH: deploy/ansible/base-secrets.yml
 - TYPE: File
   PATH: deploy/ansible/deploy-ssh-key.yml
 - TYPE: File
@@ -1269,7 +1265,13 @@ RELATIONS:
 - TYPE: File
   PATH: deploy/ansible/prepare-api-gate.yml
 - TYPE: File
-  PATH: deploy/ansible/managed-bootstrap-secrets.yml
+  PATH: scripts/deployment/engine/ports.mjs
+- TYPE: File
+  PATH: scripts/deployment/host/auth-runtime.mjs
+- TYPE: File
+  PATH: scripts/deployment/host/secrets.mjs
+- TYPE: File
+  PATH: scripts/deployment/host/state-backend.mjs
 - TYPE: File
   PATH: scripts/deployment/host/observe.mjs
 - TYPE: File

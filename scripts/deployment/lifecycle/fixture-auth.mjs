@@ -40,6 +40,33 @@ export async function runBetterAuthLifecycle(ctx) {
   const install = (mode, src, dest) => run('sudo', ['install', '-o', 'codexia', '-g', 'codexia', '-m', mode, src, dest]);
   const read = file => readFile(file, 'utf8');
   const privateFile = (name, contents) => writeFile(at(name), contents, { mode: 0o600 });
+  const applyAuthRuntime = async (overrides = {}) =>
+    rootless(process.execPath, [path.join(repoRoot, 'scripts/deployment/host/main.mjs'), 'auth-runtime'], {
+      input: JSON.stringify({
+        target: {
+          repository: ctx.env.GITHUB_REPOSITORY,
+          repositoryId: Number(ctx.env.GITHUB_REPOSITORY_ID),
+          ownerId: Number(ctx.env.GITHUB_REPOSITORY_OWNER_ID),
+        },
+        variables: {
+          codexia_auth_runtime_approved: true,
+          codexia_managed_bootstrap_secrets: false,
+          codexia_database_initialization_approved: true,
+          codexia_auth_bootstrap_image: primary,
+          codexia_oauth_owner_subject: owner,
+          codexia_public_origin: origin,
+          codexia_oauth_introspection_client_id: introspection,
+          codexia_oauth_owner_client_ids: ios,
+          ...overrides,
+        },
+        inputs: {
+          'codexia-auth-database-url': await read(at('auth-database-url')),
+          'codexia-auth-secret': await read(at('auth-secret')),
+          'codexia-oauth-introspection-client-secret': await read(at('auth-introspection-secret')),
+        },
+      }),
+      allowFailure: true,
+    });
   const authFixture = (args, input) =>
     podman(['exec', '-i', 'codexia-lifecycle-proxy', 'node', '/fixture/push-auth-lifecycle-flow.mjs', ...args], { input });
   const db = (args, input) =>
@@ -75,18 +102,6 @@ export async function runBetterAuthLifecycle(ctx) {
     assert.equal(result.code, 1, 'API container must be absent');
     assert.equal((await systemctl(['show', '--property=ActiveState', '--value', 'codexia-api.service'])).stdout.trim(), 'inactive');
     for (const file of [quadlet, release, transaction]) await missing(file);
-  }
-  async function rejection(result, name, task) {
-    assert.ok(
-      Number.isInteger(result.code) && result.code > 0 && !result.signal && !result.error,
-      `${name} unexpectedly succeeded or was interrupted`,
-    );
-    let approval = false;
-    for (const line of (await log(name)).split('\n')) {
-      if (line.startsWith('TASK [')) approval = line.includes(`[${task}]`);
-      if (approval && /^fatal: .*FAILED!/.test(line)) return;
-    }
-    throw new Error(`${name} failed outside the expected approval gate`);
   }
   await setState('better_auth_activation', 'IN_PROGRESS');
   await run('sudo', ['install', '-d', '-o', 'codexia', '-g', 'codexia', '-m', '0755', authContext, proxyContext]);
@@ -195,39 +210,19 @@ export async function runBetterAuthLifecycle(ctx) {
     'auth-introspection-secret': 'codexia-fixture-introspection-secret-32-characters',
   }))
     await privateFile(name, value);
-  const stage = `codexia_stage: bootstrap
-codexia_service_user: codexia
-codexia_service_group: codexia
-codexia_service_uid: ${fixtureUid}
-codexia_service_home: "${fixtureHome}"
-codexia_auth_runtime_approved: true
-codexia_database_initialization_approved: true
-codexia_auth_bootstrap_image: "${primary}"
-codexia_oauth_owner_subject: "${owner}"
-codexia_auth_database_url_file: "${tmp}/auth-database-url"
-codexia_auth_secret_file: "${tmp}/auth-secret"
-codexia_oauth_introspection_client_secret_file: "${tmp}/auth-introspection-secret"
-codexia_public_origin: "${origin}"
-codexia_oauth_introspection_client_id: "${introspection}"
-codexia_oauth_owner_client_ids: "${ios}"\n`;
-  const runtimeStage = stage.replace('codexia_stage: bootstrap', 'codexia_stage: auth-runtime');
-  const withoutInitialization = value =>
-    value.replace('codexia_database_initialization_approved: true', 'codexia_database_initialization_approved: false');
-  await privateFile('auth-stage.yml', stage);
   let databaseBefore = await observeDatabase();
   assert.equal(databaseBefore, 'no auth role\nno auth schema\nno application relations');
   await inactive();
   if (scenario === 'auth') {
-    await privateFile('auth-stage-unapproved.yml', withoutInitialization(runtimeStage));
-    await rejection(
-      await runPlaybook(at('auth-stage-unapproved.yml'), 'auth-schema-unapproved'),
-      'auth-schema-unapproved',
-      'Require explicit approval and a reviewed immutable Full image before initializing application storage',
-    );
+    const unapproved = await applyAuthRuntime({ codexia_database_initialization_approved: false });
+    assert.ok(Number.isInteger(unapproved.code) && unapproved.code > 0 && !unapproved.signal && !unapproved.error);
+    assert.match(unapproved.stderr, /Initializing an empty application database requires separate approval/u);
     assert.equal(await observeDatabase(), databaseBefore);
     await inactive();
   }
-  await play('auth-stage.yml', 'auth-stage-owner', 'bootstrap.yml');
+  const initialized = await applyAuthRuntime();
+  assert.equal(initialized.code, 0, initialized.stderr);
+  assert.match(initialized.stdout, /"verified":true/u);
   const seed = path.join(authContext, 'seed-owner.mjs');
   await install('0644', path.join(repoRoot, 'scripts/deployment/lifecycle/seed-owner.mjs'), seed);
   const seeded = await podman([
@@ -259,27 +254,26 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   ]);
   const record = JSON.parse(seeded.stdout);
   assert.deepEqual([record.iosClientId, record.introspectionClientId, record.ownerSubject], [ios, introspection, owner]);
-  await privateFile('auth-final.yml', runtimeStage);
-  await play('auth-final.yml', 'auth-stage-final');
   const matchesLog = async (name, condition) => assert.ok(condition.test(await log(name)), `Unexpected Ansible output at ${name}`);
   const zeroChanges = name => matchesLog(name, /localhost\s*:.*changed=0(?:\s|$)/u);
   if (scenario === 'auth') {
-    const ownerSetup = runtimeStage.replace(/^codexia_oauth_owner_subject:.*\n/gmu, '');
-    await privateFile('auth-existing-owner-setup.yml', `${ownerSetup}codexia_owner_setup_install_intent: true\n`);
     const existingDatabase = await observeDatabase();
     const runtimeEnv = path.join(authDir, 'runtime.env');
     const existingRuntime = await checksums(runtimeEnv);
-    await rejection(
-      await runPlaybook(at('auth-existing-owner-setup.yml'), 'auth-existing-owner-rejected'),
-      'auth-existing-owner-rejected',
-      'Reject owner setup on an initialized database without installation evidence',
-    );
+    const ownerSetupRejected = await applyAuthRuntime({
+      codexia_owner_setup_install_intent: true,
+      codexia_database_initialization_approved: false,
+    });
+    assert.ok(Number.isInteger(ownerSetupRejected.code) && ownerSetupRejected.code > 0 && !ownerSetupRejected.signal && !ownerSetupRejected.error);
+    assert.match(ownerSetupRejected.stderr, /Owner setup requires approved fresh initialization or verified continuation/u);
     assert.equal(await checksums(runtimeEnv), existingRuntime);
     assert.equal(await observeDatabase(), existingDatabase);
     await missing(path.join(deployState, 'owner-setup.intent'));
     await inactive();
-    await play('auth-stage.yml', 'bootstrap-reapply', 'bootstrap.yml');
-    await zeroChanges('bootstrap-reapply');
+    const reapplied = await applyAuthRuntime();
+    assert.equal(reapplied.code, 0, reapplied.stderr);
+    assert.match(reapplied.stdout, /"verified":true/u);
+    assert.equal(await checksums(runtimeEnv), existingRuntime);
     assert.equal(await observeDatabase(), existingDatabase);
   }
   await rootless('grep', ['-Fxq', `restrict ${deployPublicKey}`, path.join(fixtureHome, '.ssh/authorized_keys')]);

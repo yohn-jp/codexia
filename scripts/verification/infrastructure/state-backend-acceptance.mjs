@@ -2,7 +2,7 @@
 // Acceptance of the OpenTofu IaC foundation (docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc). It runs a real
 // PostgreSQL 18 cluster and the real, supply-verified OpenTofu binary in a throwaway directory and never touches
 // Cloudflare. It exercises the shipped artifacts themselves, not copies of their design:
-//   - deploy/ansible/provision-state-database.sql and deploy/ansible/state-backend-files.py (Ansible's State DB/role/schema
+//   - deploy/ansible/provision-state-database.sql and deploy/ansible/state-backend-files.py (the Node.js State operation's DB/role/schema
 //     and credential files),
 //   - the backend and encryption configuration of deploy/opentofu/cloudflare/versions.tf,
 //   - the Cloudflare HCL planned against the real `pg` backend and judged by scripts/infrastructure/opentofu/plan-guard.mjs.
@@ -1157,7 +1157,7 @@ async function main() {
   check(
     'state.reprovision-recreates-empty-state-db',
     reprovision.code === 0,
-    'the Ansible SQL recreates the dropped State database, role grant and schema; the State is empty',
+    'the canonical SQL recreates the dropped State database, role grant and schema; the State is empty',
   );
   const empty = tf(['plan', '-input=false', '-var', 'n=loss1']);
   check(

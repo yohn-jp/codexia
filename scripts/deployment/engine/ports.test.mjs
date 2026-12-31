@@ -13,47 +13,67 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
 const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'engine-ports-'));
 
-test('the Ansible runner passes only the explicit target and variables file, and children inherit the host lock', async () => {
+test('Bootstrap splits secret and Auth work onto the fixed host program around Ansible host/base stages', async () => {
   const dir = scratch();
   try {
     const record = path.join(dir, 'record.json');
     const fake = path.join(dir, 'fake-ansible');
     fs.writeFileSync(
       fake,
-      `#!${process.execPath}\nrequire('fs').writeFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(2), env: process.env, lock: require('fs').existsSync('/proc/self/fd/9') }));\n`,
+      `#!${process.execPath}\nconst fs=require('fs'); const file=process.argv[process.argv.indexOf('--extra-vars')+1].slice(1); fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(2), vars: JSON.parse(fs.readFileSync(file)), env: process.env, lock: fs.existsSync('/proc/self/fd/9') })+'\\n');\n`,
       { mode: 0o755 },
     );
+    const vars = path.join(dir, 'vars.json');
+    fs.writeFileSync(vars, JSON.stringify({
+      codexia_stage: 'bootstrap',
+      codexia_bootstrap_stages: ['host', 'secrets', 'base', 'auth-runtime'],
+      codexia_managed_bootstrap_secrets: true,
+      codexia_auth_runtime_approved: true,
+      codexia_bootstrap_host_id: '1'.repeat(64),
+      codexia_bootstrap_secret_hashes: {},
+      codexia_owner_setup_install_intent: true,
+      codexia_database_initialization_approved: true,
+      codexia_host_lock_holder_pid: 1234,
+    }), { mode: 0o600 });
+    const hostCalls = [];
     const runner = ansibleRunner({
       binary: fake,
       repositoryRoot: dir,
       inventory: '/inv.yml',
       baseEnvironment: { PATH: process.env.PATH, HOME: dir },
+      hostProgram: async ({ operation, request }) => { hostCalls.push({ operation, request }); return { verified: true }; },
     });
     const lock = acquireHostLock(path.join(dir, 'state'));
     try {
-      await runner.run('bootstrap', { target, extraVarsFile: '/vars.json' }, lock);
+      await runner.run('bootstrap', { target, extraVarsFile: vars }, lock);
     } finally {
       lock.release();
     }
-    const seen = JSON.parse(fs.readFileSync(record, 'utf8'));
-    assert.deepEqual(seen.argv, [
-      '-i',
-      '/inv.yml',
-      'deploy/ansible/site.yml',
-      '-e',
-      'codexia_stage=bootstrap',
-      '--extra-vars',
-      '@/vars.json',
+    const seen = fs.readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(seen.map(item => item.argv[item.argv.indexOf('-e') + 1]), [
+      'codexia_stage=bootstrap', 'codexia_stage=bootstrap', 'codexia_stage=owner-setup',
     ]);
-    assert.deepEqual(
-      Object.keys(seen.env)
-        .filter(name => /^(CODEXIA_|GITHUB_|GH_|RUNNER_)/u.test(name))
-        .sort(),
-      ['CODEXIA_TARGET_OWNER_ID', 'CODEXIA_TARGET_REPOSITORY', 'CODEXIA_TARGET_REPOSITORY_ID'],
-    );
-    assert.equal(seen.lock, true, 'the stage runs inside the engine-held host lock');
+    assert.deepEqual(seen.slice(0, 2).map(item => item.vars.codexia_bootstrap_stages), [['host'], ['base']]);
+    assert.equal(seen[2].vars.codexia_stage, 'owner-setup', 'Owner setup receives an unambiguous owner-setup inventory');
+    assert.deepEqual(seen[2].vars.codexia_bootstrap_stages, ['owner-setup']);
+    assert.ok(seen.every(item => item.lock), 'Ansible host/base stages inherit the engine-held host lock');
+    assert.deepEqual(hostCalls.map(item => item.operation), ['managed-secrets', 'state-backend', 'auth-runtime']);
+    assert.equal(hostCalls[0].request.installing, true);
+    assert.equal(hostCalls[1].request.lockHolderPid, 1234);
+    const backupVars = path.join(dir, 'backup-vars.json');
+    fs.writeFileSync(backupVars, JSON.stringify({ codexia_backup_runtime_approved: true }), { mode: 0o600 });
+    const backupHostCalls = [];
+    const backupRunner = ansibleRunner({
+      binary: fake,
+      repositoryRoot: dir,
+      inventory: '/inv.yml',
+      baseEnvironment: { PATH: process.env.PATH, HOME: dir },
+      hostProgram: async request => { backupHostCalls.push(request.operation); return { verified: true }; },
+    });
+    await backupRunner.run('base', { target, extraVarsFile: backupVars }, null);
+    assert.deepEqual(backupHostCalls, [], 'backup-runtime stage does not re-run initial State convergence');
     fs.writeFileSync(fake, '#!/bin/sh\nexit 2\n', { mode: 0o755 });
-    await assert.rejects(runner.run('base', { target, extraVarsFile: '/vars.json' }, null), /base failed/u);
+    await assert.rejects(runner.run('base', { target, extraVarsFile: vars }, null), /base failed/u);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

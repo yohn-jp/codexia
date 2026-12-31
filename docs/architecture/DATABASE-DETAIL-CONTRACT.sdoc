@@ -103,7 +103,7 @@ STATEMENT: >>>
 | 実DBの現在状態 | 対象cluster/DBを特定したpgschemaネイティブ計画の差分、pg_catalog、無効な索引、所有者・ACLと必要なデータ契約 | DBコメント、テストfixtureの期待値、推定した適用履歴 |
 | 変更内容 | 実DBから最新宣言へのpgschemaネイティブ計画と、現在の実データ条件から必要と判断した意味変換。承認digestは対象と計画に結び付く | 独自の物理DDL履歴・順序エンジン・独立の承認文書 |
 | 変更許可と復旧intent | 既存Deployment plan/approval、host lock、同じdeployment transaction/backup証跡 | DB内schema state markerや別schema-controller、新journal |
-| 他の正本 | Better Authは認証schema生成・認証データ、Ansibleは管理role/資格情報、OpenTofuはインフラ/State Backendを所有する | 認証データのアプリschemaへの混在、State Backendへのpgschema適用 |
+| 他の正本 | Better Authは認証schema生成・認証データ、Node.js host operationsと既存SQL helperは管理role/credential収束、OpenTofuはインフラ/State Backendを所有する | 認証データのアプリschemaへの混在、State Backendへのpgschema適用 |
 
 **観測は実DBの物理状態と操作intentを組み合わせる。** source SHA/OCI digest・candidate識別・native plan・実DB・互換性を照合し、DB側に導入版の状態を保存しない。
 

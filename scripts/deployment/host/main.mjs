@@ -6,8 +6,20 @@ import { account, HostFailure, run } from './common.mjs';
 import { deployBackend } from './deploy.mjs';
 import { inspectHost, observeHost } from './observe.mjs';
 import { planSchema } from './schema-plan.mjs';
+import { prepareAuthRuntime } from './auth-runtime.mjs';
+import { convergeBaseSecrets, convergeManagedSecrets } from './secrets.mjs';
+import { convergeStateBackend } from './state-backend.mjs';
 
-const operations = { inspect: () => inspectHost(), observe: observeHost, 'schema-plan': planSchema, deploy: deployBackend };
+const operations = {
+  inspect: () => inspectHost(),
+  observe: observeHost,
+  'schema-plan': planSchema,
+  deploy: deployBackend,
+  'base-secrets': convergeBaseSecrets,
+  'managed-secrets': convergeManagedSecrets,
+  'state-backend': convergeStateBackend,
+  'auth-runtime': prepareAuthRuntime,
+};
 
 async function readStdin() {
   const parts = [];

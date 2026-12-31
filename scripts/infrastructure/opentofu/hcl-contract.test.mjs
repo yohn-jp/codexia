@@ -49,25 +49,19 @@ test('State and Plan are encrypted with the standard PBKDF2/AES-GCM from the fir
   assert.match(text, /backend "pg" \{\s*schema_name = "tofu"\s*\}/);
 });
 
-test('the Ansible State backend never places a secret in argv, a fact or a log', () => {
-  const tasks = readFileSync('deploy/ansible/state-backend.yml', 'utf8');
+test('the Node State backend uses the existing credential helper and canonical SQL without placing secrets in argv or logs', () => {
+  const host = readFileSync('scripts/deployment/host/state-backend.mjs', 'utf8');
   const sql = readFileSync('deploy/ansible/provision-state-database.sql', 'utf8');
   assert.match(sql, /\\getenv state_password PG_STATE_PASSWORD/);
   assert.doesNotMatch(sql, /PASSWORD\s+'[^']/);
-  for (const needle of ['Read the State role password', 'Converge the State database', 'Verify the application role cannot reach']) {
-    const at = tasks.indexOf(needle);
-    assert.ok(at >= 0, needle);
-    assert.match(
-      tasks.slice(at, tasks.indexOf('\n- name:', at + 1) === -1 ? undefined : tasks.indexOf('\n- name:', at + 1)),
-      /no_log: true/,
-      needle,
-    );
-  }
-  assert.doesNotMatch(tasks, /PGPASSWORD:\s*"\{\{\s*state_backend/);
-  assert.match(tasks, /has_database_privilege\(current_user, 'codexia', 'CONNECT'\)/u);
-  assert.match(tasks, /state_backend_login\.stdout != 'codexia_state:false'/u);
-  assert.match(tasks, /'permission denied for database' not in state_backend_application_denial\.stderr/u);
-  assert.match(readFileSync('deploy/ansible/base-runtime.yml', 'utf8'), /include_tasks: state-backend\.yml/);
+  assert.match(host, /state-backend-files\.py/u);
+  assert.match(host, /provision-state-database\.sql/u);
+  assert.match(host, /installProtectedFile\(helper/u);
+  assert.match(host, /PG_STATE_PASSWORD: password/u);
+  assert.match(host, /has_database_privilege\(current_user, 'codexia', 'CONNECT'\)/u);
+  assert.match(host, /permission denied for database/u);
+  assert.doesNotMatch(host, /spawnSync|shell:\s*true|execSync/u);
+  assert.doesNotMatch(readFileSync('deploy/ansible/base-runtime.yml', 'utf8'), /include_tasks: state-backend\.yml/u);
 });
 
 test('Cloudflare Access covers only first-owner setup and management SSH', () => {

@@ -419,7 +419,7 @@ describe('checkEnvironment', () => {
     const checks = await check({ fixture: { credentials: false } });
     const credentials = byId(checks, 'state.credentials');
     assert.equal(credentials.status, 'MISSING');
-    assert.match(credentials.detail, /host→secrets→base/u);
+    assert.match(credentials.detail, /host→secrets→base→State backend/u);
     assert.match(credentials.remedy, /host → secrets → base/u);
   });
 

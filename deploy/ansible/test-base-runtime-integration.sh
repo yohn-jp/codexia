@@ -185,6 +185,12 @@ YAML
 apply_base() {
   ANSIBLE_LOCAL_TEMP="$tmp/ansible-local" "${ANSIBLE_PLAYBOOK:-ansible-playbook}" -i "$tmp/base-inventory.yml" deploy/ansible/site.yml "$@"
 }
+node_binary=$(command -v node)
+apply_state_backend() {
+  printf '%s\n' '{"target":{"repository":"yohn-jp/codexia","repositoryId":1450072993,"ownerId":405}}' |
+    as_service env CODEXIA_DISPOSABLE_HOST=base-integration "$node_binary" \
+      "$repo_root/scripts/deployment/host/main.mjs" state-backend
+}
 diagnose_missing_database_unit() {
   local generator=/usr/lib/systemd/user-generators/podman-user-generator
   local generator_output="$service_home/.local/state/codexia-base-generator-diagnostic-$$"
@@ -392,6 +398,12 @@ fi
 grep -Eq 'changed=[1-9]' "$tmp/first.log"
 apply_base > "$tmp/second.log" || { cat "$tmp/second.log"; exit 1; }
 grep -q 'changed=0' "$tmp/second.log"
+apply_state_backend > "$tmp/state-backend-first.log" || { cat "$tmp/state-backend-first.log"; exit 1; }
+grep -q '"changed":true' "$tmp/state-backend-first.log"
+apply_state_backend > "$tmp/state-backend-repeat.log" || { cat "$tmp/state-backend-repeat.log"; exit 1; }
+grep -q '"changed":false' "$tmp/state-backend-repeat.log"
+test "$(as_service stat -c '%a:%U' "$service_home/.config/codexia-opentofu/state.pgpass")" = "600:$service_user"
+test "$(as_service stat -c '%a:%U' "$service_home/.config/codexia-opentofu/state.passphrase")" = "600:$service_user"
 verify_fixture_publication_gate "$service_user"
 # A process interrupted after masking only the listener can recover on rerun.
 sudo systemctl unmask codexia-api-gate.service

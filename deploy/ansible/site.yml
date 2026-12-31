@@ -27,12 +27,12 @@
       # Set only when the common engine already holds the host lock; nested tasks verify that holder instead of taking a second lock.
       CODEXIA_HOST_LOCK_HOLDER_PID: "{{ codexia_host_lock_holder_pid | default('') }}"
       CODEXIA_HOST_LOCK_VERIFIER: "{{ repo_root }}/deploy/ansible/host-lock-held.py"
-  environment: "{{ service_runtime_env if (codexia_stage | default('')) in ['secrets', 'base', 'auth-runtime'] and ansible_facts.user_uid is defined else {} }}"
+  environment: "{{ service_runtime_env if (codexia_stage | default('')) in ['base', 'owner-setup'] and ansible_facts.user_uid is defined else {} }}"
   tasks:
     - name: Reject unsupported or obsolete deployment operations
       ansible.builtin.assert:
         that:
-          - codexia_stage in ['bootstrap', 'connector', 'host', 'secrets', 'base', 'auth-runtime', 'restore-drill']
+          - codexia_stage in ['bootstrap', 'connector', 'host', 'base', 'owner-setup', 'restore-drill']
         fail_msg: Select a supported operation from the Ansible inventory example.
 
     - name: Require local execution for a restore drill
@@ -66,14 +66,14 @@
       become: "{{ ansible_facts.user_id != (codexia_service_user | default('codexia')) }}"
       become_user: root
       register: codexia_retired_journal
-      when: codexia_stage in ['bootstrap', 'host', 'secrets', 'base', 'auth-runtime']
+      when: codexia_stage in ['bootstrap', 'host', 'base', 'owner-setup']
 
     - name: Reject ordinary convergence when a retired deployment journal remains
       ansible.builtin.assert:
         that:
           - not codexia_retired_journal.stat.exists
         fail_msg: Retired deployment journal requires explicit operator recovery before ordinary convergence.
-      when: codexia_stage in ['bootstrap', 'host', 'secrets', 'base', 'auth-runtime']
+      when: codexia_stage in ['bootstrap', 'host', 'base', 'owner-setup']
 
     - name: Require the certified browser client before fresh install convergence
       ansible.builtin.assert:
@@ -90,7 +90,7 @@
       ansible.builtin.include_tasks: host.yml
       when: >-
         codexia_stage == 'host' or
-        (codexia_stage == 'bootstrap' and 'host' in (codexia_bootstrap_stages | default(['host', 'secrets', 'base', 'auth-runtime'])))
+        (codexia_stage == 'bootstrap' and 'host' in (codexia_bootstrap_stages | default(['host', 'base'])))
 
     - name: Converge the protected runtime SSH key when the existing host stage is not required
       ansible.builtin.include_tasks: deploy-ssh-key.yml
@@ -100,25 +100,6 @@
         - "'host' not in codexia_bootstrap_stages"
         - codexia_deploy_ssh_public_key is defined
         - codexia_host_approved | default(false) | bool
-
-    - name: Converge managed credentials on every admitted R4 run
-      when: codexia_stage == 'bootstrap' and codexia_managed_bootstrap_secrets | default(false)
-      become: true
-      become_user: "{{ codexia_service_user }}"
-      environment: "{{ service_runtime_env }}"
-      block:
-        - ansible.builtin.include_tasks: managed-bootstrap-secrets.yml
-
-    - name: Install only explicitly authorized base credentials
-      ansible.builtin.include_tasks:
-        file: base-secrets.yml
-        apply:
-          become: true
-          become_user: "{{ codexia_service_user }}"
-          environment: "{{ service_runtime_env }}"
-      when: >-
-        codexia_stage == 'secrets' or
-        (codexia_stage == 'bootstrap' and not (codexia_managed_bootstrap_secrets | default(false)) and 'secrets' in (codexia_bootstrap_stages | default(['host', 'secrets', 'base', 'auth-runtime'])))
 
     - name: Converge an observed absent Codexia database before base and auth initialization
       ansible.builtin.include_tasks:
@@ -142,7 +123,7 @@
           environment: "{{ service_runtime_env }}"
       when: >-
         (codexia_stage == 'base' and not (codexia_backup_runtime_approved | default(false) is sameas true)) or
-        (codexia_stage == 'bootstrap' and 'base' in (codexia_bootstrap_stages | default(['host', 'secrets', 'base', 'auth-runtime'])))
+        (codexia_stage == 'bootstrap' and 'base' in (codexia_bootstrap_stages | default(['host', 'base'])))
 
     - name: Provision the backup runtime on an explicitly approved ACTIVE installation
       ansible.builtin.include_tasks:
@@ -156,14 +137,29 @@
         backup_root: "{{ home }}/.local/share/codexia-backup"
       when: codexia_stage == 'base' and codexia_backup_runtime_approved | default(false) is sameas true
 
-    - name: Provision Better Auth runtime role, schema, and protected secrets before first activation
-      ansible.builtin.include_tasks:
-        file: auth-runtime.yml
-        apply:
-          become: "{{ ansible_facts.user_id != codexia_service_user }}"
-          become_user: "{{ codexia_service_user }}"
-          environment: "{{ service_runtime_env }}"
-      when: >-
-        codexia_stage == 'auth-runtime' or (codexia_stage == 'bootstrap' and
-        'auth-runtime' in (codexia_bootstrap_stages | default(['host', 'secrets', 'base', 'auth-runtime']))
-        and codexia_auth_runtime_approved | default(false) | bool)
+    - name: Require explicit admitted owner setup after protected Auth runtime convergence
+      ansible.builtin.assert:
+        that:
+          - codexia_owner_setup_install_intent is sameas true
+          - codexia_auth_runtime_approved is sameas true
+          - codexia_owner_setup_approved | default(false) is sameas false
+          - codexia_auth_bootstrap_image is match(codexia_image_pattern)
+          - codexia_public_origin == codexia_owner_setup_expected_origin
+          - codexia_oauth_owner_client_ids == codexia_owner_setup_expected_ios_client_id
+          - codexia_database_initialization_approved is sameas true or codexia_expected_bootstrap_resume is defined
+        fail_msg: First-owner setup staging requires the separately admitted protected Auth initialization.
+      when: codexia_stage == 'owner-setup'
+
+    - name: Derive the private Auth-before-connector lock binding for owner setup
+      ansible.builtin.set_fact:
+        private_auth_precedes_connector: >-
+          {{ (codexia_connector_deferred | default(false)) is sameas true
+             and (codexia_managed_bootstrap_secrets | default(false)) is sameas true
+             and (codexia_owner_setup_install_intent | default(false)) is sameas true
+             and not (codexia_owner_setup_approved | default(false))
+             and (codexia_host_lock_holder_pid | default('') | string) is match('^[1-9][0-9]*$') }}
+      when: codexia_stage == 'owner-setup'
+
+    - name: Stage the owner registration operation after Auth runtime preparation
+      ansible.builtin.include_tasks: owner-setup.yml
+      when: codexia_stage == 'owner-setup'

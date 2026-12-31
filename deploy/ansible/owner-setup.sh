@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Invoked by auth-runtime for approved first installation, or explicitly by an operator.
+# Invoked after the Node.js Auth runtime operation for approved first installation, or explicitly by an operator.
 set -Eeuo pipefail
 umask 077
 

@@ -4,8 +4,8 @@
 Usage: host-lock-held.py <host.lock> <engine-pid>
 
 The common engine takes `host.lock` with flock(2) on an open file description it keeps (descriptor 9) while it runs
-Ansible. A nested `flock --nonblock` on the same file opens a different description and can never succeed, so nested
-tasks verify the declared holder instead of acquiring again. Exit 0 only when ALL of these hold:
+Ansible or a fixed Node.js host operation. A nested `flock --nonblock` on the same file opens a different description and can never succeed, so nested
+helpers verify the declared holder instead of acquiring again. Exit 0 only when ALL of these hold:
   - the lock is an owner-only regular file (not a symlink) owned by the caller (or the caller is root, as the package guard is);
   - the engine process is an ancestor of this process (it really is the caller);
   - the engine holds a descriptor on exactly this file;

@@ -16,9 +16,9 @@ STATEMENT: >>>
 
 > 初期状態を確認し承認したVMでは、ブラウザーからの登録に1回限りのsetup keyを使い、Cloudflareの背後にある権限を限定したFastify APIへ接続する。保護された本番workflowでは、通常のsame-origin frontendを使う。[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, ブラウザーからの初回Owner登録]と[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備設計]を参照する。
 
-規範となる状態機械は[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備の状態機械]と[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新・切戻しの状態機械]である。`bootstrap` stageは、承認されたhost、secret、base、auth-runtimeの各処理を収束させる。Owner登録と、保護されたアプリケーション有効化は別の操作とする。
+規範となる状態機械は[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備の状態機械]と[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新・切戻しの状態機械]である。`bootstrap` はhost、secrets、base、Auth runtimeを承認順に収束させる。Owner登録と保護されたアプリケーション有効化は別の操作とする。
 
-保護されたGitHub Actions workflowは、Cloudflare Access Service AuthとTunnelを通じて、固定済みSSH hostへ接続する。Ansibleはhost・secret・base・auth-runtimeを収束させ、対象VM上のNode.jsプログラムがDB schema計画、状態観測、認定OCIの検証とBackend配備を実行する。製品とは独立したhost公開ゲートも維持する。`site.yml`は廃止済みのpull-updater stageを拒否する。
+保護されたGitHub Actions workflowは、Cloudflare Access Service AuthとTunnelを通じて、固定済みSSH hostへ接続する。Ansibleが未移管のhost/base責務を収束し、秘密とAuth runtimeは対象VM上のNode.js host operationがPodman secrets・既存helperへ委譲する。DB schema計画、状態観測、認定OCIの検証とBackend配備も同じNode.js host programが実行する。製品とは独立したhost公開ゲートも維持する。`site.yml`は廃止済みのpull-updater stageを拒否する。
 
 本番Backend handoff、lifecycle Preflight、Bootstrap、backup保守用controller runnerと、使い捨てApp/Auth/host CIは、同じAnsible依存宣言とstrategy設定を使う。依存版の正本は [`deploy/ansible/requirements.txt`](https://github.com/yohn-jp/codexia/blob/main/deploy/ansible/requirements.txt)、strategyの設定とplugin解決は [`scripts/ci/ansible/strategy_env.py`](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/ansible/strategy_env.py) が所有する。これにより、各taskでSSH moduleを起動する方式を、接続を再利用するPython RPC方式に置き換える。正規Ansible playbook、承認済みSSH identity、Cloudflare Access境界、状態のadmission、host-lock transactionは維持する。使い捨てlifecycleの成功は互換性の証拠であり、本番Tunnel/SSHの遅延を測定した結果ではない。
 
@@ -28,11 +28,11 @@ STATEMENT: >>>
 ansible-playbook -i /private/codexia-inventory.yml deploy/ansible/site.yml -e codexia_stage=base
 ```
 
-利用できるstageは `bootstrap`、`connector`、`host`、`secrets`、`base`、`auth-runtime`、`restore-drill` である。
+Ansible `site.yml`のstageは `bootstrap`、`connector`、`host`、`base`、`owner-setup`、`restore-drill` である。`secrets`と`auth-runtime`は固定Node.js host operationであり、Ansible stageとしては公開しない。
 
-**対象VM上のプログラム。** 観測・DB schema計画・Backend配備はAnsibleのstageではなく、`scripts/deployment/host/main.mjs` の固定操作（`observe`、`inspect`、`schema-plan`、`deploy`）が実行する。ローカルでは認定済みcheckoutを直接実行する。固定SSHと使い捨てfixtureでは、`engine/host-program.mjs` が固定の一覧にあるfileだけを対象の一時directoryへ標準入力で送り、同じ入口を実行して削除する。接続方法以外は共通である。要求は標準入力で渡し、外部processは固定executableと引数配列で起動する。失敗は固定の理由と開始したstep名だけを返し、command出力を返さない。汎用のremote実行は提供しない。配備の `disposable fixture` modeはGitHub Actionsの使い捨てhostだけで許可し、本番操作には使用しない。
+**対象VM上のプログラム。** 秘密・Auth runtime・観測・DB schema計画・Backend配備はAnsibleのstageではなく、`scripts/deployment/host/main.mjs` の固定操作（`base-secrets`、`managed-secrets`、`state-backend`、`auth-runtime`、`observe`、`inspect`、`schema-plan`、`deploy`）が実行する。ローカルでは認定済みcheckoutを直接実行する。固定SSHと使い捨てfixtureでは、`engine/host-program.mjs` が固定の一覧にあるfileだけを対象の一時directoryへ標準入力で送り、同じ入口を実行して削除する。接続方法以外は共通である。要求は標準入力で渡し、外部processは固定executableと引数配列で起動する。失敗は固定の理由と開始したstep名だけを返し、command出力を返さない。汎用のremote実行は提供しない。配備の `disposable fixture` modeはGitHub Actionsの使い捨てhostだけで許可し、本番操作には使用しない。
 
-`host` stageはUbuntu 26.04、systemd、cgroup v2を確認し、承認済みservice accountを作成するか、既存accountを引き継ぐ。`secrets` stageはPostgreSQLの2つのcredentialを導入し、暗黙のrotationは行わない。`base` stageはnetwork、volume、PostgreSQL 18を収束させ、既存host connectorを検証し、初期状態の閉じた公開ゲートを設置する。これらのstageは新しいAPI imageを公開しない。base収束では、PostgreSQLの読取り専用application role、database owner、schema object数を認証済み `psql` queryで観測する。承認条件と空schemaの検査条件は変えない。
+`host` stageはUbuntu 26.04、systemd、cgroup v2を確認し、承認済みservice accountを作成するか、既存accountを引き継ぐ。Node.js `secrets` operationはPostgreSQLの2つのcredentialをPodmanへ導入し、暗黙のrotationを行わない。`base` stageはnetwork、volume、PostgreSQL 18を収束させ、既存host connectorを検証し、初期状態の閉じた公開ゲートを設置する。これらの処理は新しいAPI imageを公開しない。base収束では、PostgreSQLの読取り専用application role、database owner、schema object数を認証済み `psql` queryで観測する。承認条件と空schemaの検査条件は変えない。
 
 **Ansibleの所望状態の正本と実行境界。** レビュー対象repository内の `deploy/quadlet/*.network`、`*.volume`、`*.container` がPodman network、永続volume、container設定を宣言する。構成管理の正本は、Ansible組込みの `file`、`copy`、`template`、`stat`/`find`、`assert`、`systemd_service` taskである。base収束はその宣言からrootless systemd unitを生成し、不足するnetwork/volume resourceだけを対応するunit経由で有効化する。既存の永続volume identityとdata配置のadmissionを保ち、独立したPython/JS/Bash実装や新しいAnsible collectionを追加しない。resourceを変更する前に、変更不能なsource Quadletを検証する。本番Preflightは対象VM上の観測プログラムがQuadletとsystem unitの正本digestを導入済みfileと照合する。sourceの不一致、fileの欠落、symlinkは従来どおりfail-closedで拒否する。
 
