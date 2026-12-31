@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { hostLockFree } from '../engine/lock.mjs';
 import { StateUnknown } from '../engine/phases.mjs';
-import { readSensitiveOutputs } from '../engine/tofu.mjs';
+import { readSensitiveOutputs, withPrivateDirectory } from '../engine/tofu.mjs';
 import { approvalDigest, createGrantApprover } from './approvals.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
@@ -391,36 +391,35 @@ for (const [steps, sameImage] of [
   });
 }
 
-test('R8: an unobservable state at any observation is UNKNOWN, keeps verified work and never redeploys a converged Frontend', async () => {
-  for (const [failing, uploads, verified, deploys] of [
-    [1, 0, false, 0],
-    [2, 0, false, 0],
-    [3, 0, false, 0],
-    [4, 1, false, 0],
-    [5, 1, true, 0],
-    [6, 1, true, 0],
-    [7, 1, true, 1],
+test('R8: a lost observation before or after a mutation preserves verified work without replaying the Frontend', async () => {
+  for (const [uploads, deploys, lockFree, frontend, backend] of [
+    [0, 0, true, 'UNKNOWN', 'NOT_RUN'], // initial admission
+    [0, 0, false, 'UNKNOWN', 'NOT_RUN'], // Frontend under lock, before publication
+    [1, 0, false, 'UNKNOWN', 'NOT_RUN'], // Frontend published but not verified
+    [1, 0, true, 'VERIFIED', 'UNKNOWN'], // Backend admission
+    [1, 1, true, 'VERIFIED', 'UNKNOWN'], // Backend started but not verified
   ]) {
     const s = scenario('r8');
     try {
       s.deps.ui.approve = approvePlan(s, []);
+      const diagnostics = createDiagnostics({ command: 'run' });
+      s.deps.diagnostics = diagnostics;
       const observe = s.deps.ports.observe;
-      let observations = 0;
+      let interrupted = false;
       s.deps.ports.observe = async options => {
-        if (++observations === failing) throw new StateUnknown();
+        if (!interrupted && s.uploads.length === uploads && s.calls().length === deploys && hostLockFree(s.state) === lockFree) {
+          interrupted = true;
+          throw new StateUnknown();
+        }
         return observe(options);
       };
-      const label = `observation ${failing}: ${s.notices.join('\n')}`;
-      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, label);
-      assert.equal(s.uploads.length, uploads, label);
-      assert.equal(s.calls().length, deploys, label);
-      const output = s.notices.join('\n');
-      assert.equal(output.includes('✓ Frontend 公開'), verified, output);
-      // Backend observations 5 and 6 precede deploy; observation 7 follows it.
-      assert.match(
-        output,
-        failing < 5 ? /Backend 有効化（未実行）/u : deploys ? /Backend 有効化（適用を開始、結果不明）/u : /Backend 有効化（結果不明）/u,
-      );
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN);
+      assert.equal(interrupted, true);
+      assert.equal(s.uploads.length, uploads);
+      assert.equal(s.calls().length, deploys);
+      const records = diagnostics.records();
+      assert.equal(records.find(record => record.id === 'phase.frontend')?.status, frontend);
+      assert.equal(records.find(record => record.id === 'phase.backend')?.status, backend);
       // Even an unverified publication may actually have succeeded. Reobserve, never replay it blindly.
       s.uploads.length = 0;
       assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
@@ -2079,6 +2078,7 @@ test('per-path Access resources are migrated only under the public-protocol appr
       config: () => ({}),
     },
     engine: {
+      withPrivateDirectory,
       withHostLock: async (_directory, body) => body({}),
       importObservedResources: async () => assert.fail('nothing may be imported'),
       changeInfrastructure: async () => assert.fail('nothing may be deleted'),
@@ -2101,6 +2101,7 @@ test('per-path Access resources are migrated only under the public-protocol appr
       config: () => ({}),
     },
     engine: {
+      withPrivateDirectory,
       withHostLock: async (_directory, body) => body({}),
       importObservedResources: async () => ({ status: 'NOOP' }),
       changeInfrastructure: async (_lock, _config, input) => {
@@ -2417,7 +2418,7 @@ test('a rebuild deletes only approved resources: a recreated or newly appeared o
         }),
         config: () => ({}),
       },
-      engine,
+      engine: { withPrivateDirectory, ...engine },
     };
     return convergeCloudflareWith({ deps, target: {}, adoption, lock: {}, ...options });
   };

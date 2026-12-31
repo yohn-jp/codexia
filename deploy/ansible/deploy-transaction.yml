@@ -7,7 +7,7 @@
 
 - name: Pull the exact certified OCI digest
   ansible.builtin.command:
-    argv: [podman, pull, "{{ codexia_image }}"]
+    argv: [podman, pull, --policy, missing, "{{ codexia_image }}"]
   register: codexia_pull
   changed_when: "'Storing signatures' in codexia_pull.stdout or 'Copying blob' in codexia_pull.stdout"
 

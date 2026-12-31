@@ -96,6 +96,7 @@ const runtimeAssets = [
     'verify-base-db-container.yml',
     'verify-deploy-base-runtime.yml',
     'verify-postgres-roles.sql',
+    'verify-service-runtime.yml',
     'with-host-lock.sh',
   ].map(name => `deploy/ansible/${name}`),
   ...[

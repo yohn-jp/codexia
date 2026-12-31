@@ -292,11 +292,10 @@ function request(s, stateDirectory, overrides = {}) {
 function ports(s, calls, hooks = {}) {
   let observed = 0;
   return {
-    observe: async (options = {}) => {
+    observe: async () => {
       calls.push('observe');
       observed += 1;
       hooks.onObserve?.(observed);
-      hooks.onObserveOptions?.(observed, options);
       return s.observation();
     },
     ansible: {
@@ -522,7 +521,9 @@ test('a same-epoch certified Frontend can publish while the candidate Backend DB
     });
     const calls = [];
     const result = await runDeployment({ request: req, ports: ports(s, calls), clock: s.clock });
-    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.equal(result.verdict, 'UNKNOWN');
+    assert.equal(result.phases.frontend, 'VERIFIED');
+    assert.equal(result.phases.backend, 'NOT_RUN');
     assert.deepEqual(effects(calls), ['frontend:locked']);
     assert.equal(s.world.host.backend.writer.image, installedImage);
   } finally {
@@ -924,7 +925,7 @@ test('phases of one run proceed only from the state this run verified: own chang
           flipped = false;
         },
         onObserve: n => {
-          if (n >= 5 && !flipped && calls.includes('frontend:locked')) {
+          if (n >= 4 && !flipped && calls.includes('frontend:locked')) {
             flipped = true;
             s.world.host.backend = { ...s.world.host.backend, writer: { ...s.world.host.backend.writer, authMode: 'legacy' } };
           }
@@ -1068,10 +1069,10 @@ test('an operation that finishes between the first check and the host lock inval
   const { s, state, cleanup } = setup();
   try {
     const calls = [];
-    // observation 1 = initial preflight, 2 = phase observe, 3 = preflight under the lock: another operator publishes then.
+    // The first post-approval observation is followed directly by the locked admission.
     const result = await run(s, state, calls, {
       onObserve: n => {
-        if (n === 3) s.world.edge = { ...s.world.edge, frontend: s.frontendIdentity, frontendArtifactDigest: s.archiveSha256 };
+        if (n === 2) s.world.edge = { ...s.world.edge, frontend: s.frontendIdentity, frontendArtifactDigest: s.archiveSha256 };
       },
     });
     assert.equal(result.phases.frontend, 'FAILED');
@@ -1086,8 +1087,8 @@ test('an operation that finishes between the first check and the host lock inval
 
 test('an observation that turns unknown before the lock or under it stops with UNKNOWN and no effect', async () => {
   for (const [name, at] of [
-    ['before the phase', 2],
-    ['under the lock', 3],
+    ['initial admission', 1],
+    ['under the lock', 2],
   ]) {
     const { s, state, cleanup } = setup();
     try {
@@ -1097,8 +1098,7 @@ test('an observation that turns unknown before the lock or under it stops with U
           if (n === at) s.world.edge = { ...s.world.edge, frontend: null, frontendState: 'unknown' };
         },
       }).catch(error => ({ error }));
-      const outcome = result.error ?? result;
-      assert.ok(outcome.error || outcome.verdict === 'UNKNOWN' || outcome.verdict === 'FAILED', `${name}: ${JSON.stringify(outcome)}`);
+      assert.ok(result.error instanceof Error || ['UNKNOWN', 'FAILED'].includes(result.verdict), name);
       assert.deepEqual(effects(calls), [], name);
       assert.ok(hostLockFree(state), name);
     } finally {
@@ -1184,18 +1184,13 @@ test('a concurrent holder stops the transaction before any stage; the lock is he
   }
 });
 
-test('native planning runs for approval, locked admission and settle, not lightweight look or completed-phase acknowledgement', async () => {
+test('phase bookkeeping consumes the initial and settled observations without a second world read', async () => {
   const { s, state, cleanup } = setup();
   try {
-    const observations = [];
-    const p = ports(s, [], { onObserveOptions: (index, options) => observations.push({ index, skip: options.skipSchemaPlan }) });
-    const result = await runDeployment({ request: request(s, state, { changes: { backend: true } }), ports: p, clock: s.clock });
+    const calls = [];
+    const result = await run(s, state, calls, undefined, { changes: { backend: true } });
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-    assert.deepEqual(
-      observations.map(x => x.skip),
-      [false, true, false, false],
-      'only preliminary look and redundant post-settle acknowledgement may omit full planning; admission and settle still observe it',
-    );
+    assert.deepEqual(calls, ['observe', 'observe', 'ansible:deploy:unlocked', 'observe']);
   } finally {
     cleanup();
   }
@@ -1220,10 +1215,10 @@ test('a contender during the change and the post-change observation is refused; 
   try {
     const during = [];
     const calls = [];
-    // observation 1 = first preflight, 2 = look, 3 = preflight under the lock, 4 = the verification after the change.
+    // The third observation verifies publication before the host lock is released.
     const result = await run(s, state, calls, {
       onObserve: n => {
-        if (n === 4) {
+        if (n === 3) {
           try {
             acquireHostLock(state).release();
             during.push('acquired');
