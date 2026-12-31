@@ -62,8 +62,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
 
   async function activeConnection() {
     const connection = await store.connection();
-    if (connection?.status !== 'active')
-      throw new DriveSyncError(409, 'DRIVE_SYNC_NOT_CONNECTED', 'Google Drive is not connected');
+    if (connection?.status !== 'active') throw new DriveSyncError(409, 'DRIVE_SYNC_NOT_CONNECTED', 'Google Drive is not connected');
     return { connection, client: clientFor(connection) };
   }
 
