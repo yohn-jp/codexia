@@ -342,6 +342,9 @@ importers:
       better-auth:
         specifier: catalog:production
         version: 1.7.32(@opentelemetry/api@1.9.1)(@types/react@19.3.4)(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      node-diff3:
+        specifier: 4.0.0
+        version: 4.0.0
       react:
         specifier: catalog:production
         version: 19.3.1
