@@ -549,7 +549,11 @@ test('R4 runs host configuration (connector deferred), then approved Cloudflare 
       calls.map(call => call.stage),
       ['bootstrap'],
     );
-    assert.equal(calls[0].vars.codexia_connector_deferred, true, 'the Ansible bootstrap defers connector readiness until IaC provides its credential');
+    assert.equal(
+      calls[0].vars.codexia_connector_deferred,
+      true,
+      'the Ansible bootstrap defers connector readiness until IaC provides its credential',
+    );
     assert.deepEqual(s.hostCalls(), [{ stage: 'connector', credential: 'approved-state' }]);
     assert.deepEqual(approvals, ['r4', 'connector-install']);
     assert.equal(s.uploads.length, 0, 'no Frontend publication under the R4 approval');
@@ -1701,7 +1705,10 @@ test('a registered owner with an empty work database recovers missing protected 
               s.calls().map(call => call.stage),
               authState === 'ready' ? ['deploy'] : ['prepare-owner-activation.yml', 'deploy'],
             );
-            assert.deepEqual(s.hostCalls().map(call => call.stage), ['connector']);
+            assert.deepEqual(
+              s.hostCalls().map(call => call.stage),
+              ['connector'],
+            );
             assert.equal(s.uploads.length, 1);
             assert.deepEqual(s.deps.revealed, []);
             assert.deepEqual(

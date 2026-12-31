@@ -377,11 +377,11 @@ for network in codexia codexia-data; do
 done
 sed -i 's/codexia_database_initialization_approved: false/codexia_database_initialization_approved: true/' "$tmp/base-inventory.yml"
 
-if apply_base > "$tmp/management-missing.log" 2>&1; then
-  echo 'Base convergence accepted a host without its canonical management connector' >&2
+if node "$repo_root/scripts/deployment/host/main.mjs" verify-connector > "$tmp/management-missing.log" 2>&1; then
+  echo 'Native connector verification accepted a host without its canonical management connector' >&2
   exit 1
 fi
-grep -Fq 'management Tunnel unit is missing or differs' "$tmp/management-missing.log"
+grep -Fq 'The installed connector unit differs from the canonical source' "$tmp/management-missing.log"
 start_fixture_management "$repo_root" "$tmp"
 
 if ! apply_base > "$tmp/first.log" 2>&1; then

@@ -55,8 +55,13 @@ export const HOST_PROGRAM_FILES = Object.freeze([
 ]);
 
 const labels = {
-  observe: 'observation', inspect: 'observation', 'schema-plan': 'schema plan', deploy: 'stage deploy',
-  'configure-host': 'host setup', connector: 'connector setup', 'verify-connector': 'connector verification',
+  observe: 'observation',
+  inspect: 'observation',
+  'schema-plan': 'schema plan',
+  deploy: 'stage deploy',
+  'configure-host': 'host setup',
+  connector: 'connector setup',
+  'verify-connector': 'connector verification',
 };
 const readOnlyOperations = ['observe', 'inspect', 'verify-connector'];
 // The staged run needs Node on the target; a host that has none yet is retried once with the controller's own binary.

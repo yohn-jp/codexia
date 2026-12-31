@@ -9,7 +9,6 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { deployBackendRelease } from '../engine/backend-deployment.mjs';
-import { connectorPin as nativeConnectorPin } from '../host/configure.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { runHostProgram } from '../engine/host-program.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
@@ -25,6 +24,7 @@ import {
   recoverErroredState,
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
+import { connectorPin as nativeConnectorPin } from '../host/configure.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import {
   authResumeCheckpoint,
@@ -1005,11 +1005,12 @@ export async function buildDeps(
     observe: observeWorld,
     // The approvals and public identity exist only in the inventory written for the stage run the operator approved.
     host: {
-      connector: request => withStagePrivilege(
-        'connector',
-        () => runHostProgram({ operation: 'connector', request, env: baseEnvironment, timeoutMs: 180_000, onProgress }),
-        { assertRunning: () => lifecycle.assertRunning() },
-      ),
+      connector: request =>
+        withStagePrivilege(
+          'connector',
+          () => runHostProgram({ operation: 'connector', request, env: baseEnvironment, timeoutMs: 180_000, onProgress }),
+          { assertRunning: () => lifecycle.assertRunning() },
+        ),
     },
     ansible: {
       run: (stage, options, lock) => {

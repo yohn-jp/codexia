@@ -9,8 +9,13 @@ import { inspectHost, observeHost } from './observe.mjs';
 import { planSchema } from './schema-plan.mjs';
 
 const operations = {
-  inspect: () => inspectHost(), observe: observeHost, 'schema-plan': planSchema, deploy: deployBackend,
-  'configure-host': configureHost, connector: installConnector, 'verify-connector': verifyConnector,
+  inspect: () => inspectHost(),
+  observe: observeHost,
+  'schema-plan': planSchema,
+  deploy: deployBackend,
+  'configure-host': configureHost,
+  connector: installConnector,
+  'verify-connector': verifyConnector,
 };
 
 async function readStdin() {

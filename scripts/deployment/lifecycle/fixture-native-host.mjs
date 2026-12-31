@@ -9,7 +9,8 @@ try {
   const result = await configureHostForLifecycleFixture({ deployPublicKey: request.deployPublicKey });
   process.stdout.write(`${JSON.stringify(result)}\n`);
 } catch (error) {
-  const message = error instanceof HostFailure ? error.message : `Unclassified lifecycle host fixture failure (${error?.code ?? error?.name ?? 'Error'})`;
+  const message =
+    error instanceof HostFailure ? error.message : `Unclassified lifecycle host fixture failure (${error?.code ?? error?.name ?? 'Error'})`;
   process.stderr.write(`CODEXIA_FAILURE ${JSON.stringify({ message })}\n`);
   process.exitCode = 1;
 }

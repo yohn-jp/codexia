@@ -3,7 +3,13 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { configureHostForLifecycleFixture, connectorPin, validateServiceIdentityRecords, validateSubordinateRanges, withServiceStartsBlocked } from './configure.mjs';
+import {
+  configureHostForLifecycleFixture,
+  connectorPin,
+  validateServiceIdentityRecords,
+  validateSubordinateRanges,
+  withServiceStartsBlocked,
+} from './configure.mjs';
 
 const passwd = (name = 'codexia', uid = 1001, gid = 1001, home = '/home/codexia') => `${name}:x:${uid}:${gid}:service:${home}:/bin/bash`;
 const group = (name = 'codexia', gid = 1001) => `${name}:x:${gid}:`;
@@ -20,7 +26,8 @@ test('native host setup preserves the declared UID/GID/home and rejects identity
     { byName: passwd(), byUid: passwd(), groupByGid: group('other', 1002) },
     { byName: passwd('codexia', 1001, 1001, '/srv/codexia'), byUid: passwd('codexia', 1001, 1001, '/srv/codexia'), groupByGid: group() },
     { byName: null, byUid: null, groupByGid: group() },
-  ]) assert.throws(() => validateServiceIdentityRecords(input));
+  ])
+    assert.throws(() => validateServiceIdentityRecords(input));
 });
 
 test('rootless subordinate ranges require nonoverlapping 65536-ID mappings away from reserved and primary IDs', () => {
@@ -32,7 +39,8 @@ test('rootless subordinate ranges require nonoverlapping 65536-ID mappings away 
     'codexia:100000:65536\nother:120000:65536\n',
     'codexia:100000:0\n',
     'codexia:not-a-number:65536\n',
-  ]) assert.throws(() => validateSubordinateRanges(value, 'codexia', 1001, 1001));
+  ])
+    assert.throws(() => validateSubordinateRanges(value, 'codexia', 1001, 1001));
 });
 
 test('the alternate lifecycle fixture identity requires its disposable-runner marker', async () => {
@@ -51,7 +59,10 @@ test('connector admission uses the fixed official release digest and canonical s
   assert.equal(connectorPin.version, declaration.version);
   assert.equal(connectorPin.sha256, declaration.sha256);
   assert.match(connectorPin.unitSha256, /^[a-f0-9]{64}$/u);
-  assert.equal(declaration.url, `https://github.com/cloudflare/cloudflared/releases/download/${declaration.version}/cloudflared-linux-amd64`);
+  assert.equal(
+    declaration.url,
+    `https://github.com/cloudflare/cloudflared/releases/download/${declaration.version}/cloudflared-linux-amd64`,
+  );
 });
 
 test('package convergence blocks implicit service starts and removes only its temporary policy', async () => {
@@ -67,7 +78,12 @@ test('package convergence blocks implicit service starts and removes only its te
     await assert.rejects(stat(file), { code: 'ENOENT' });
     await writeFile(file, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     let called = false;
-    await assert.rejects(withServiceStartsBlocked(file, async () => { called = true; }), /explicit maintenance/u);
+    await assert.rejects(
+      withServiceStartsBlocked(file, async () => {
+        called = true;
+      }),
+      /explicit maintenance/u,
+    );
     assert.equal(called, false);
     assert.equal(await readFile(file, 'utf8'), '#!/bin/sh\nexit 0\n');
   } finally {
