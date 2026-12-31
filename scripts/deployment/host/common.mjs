@@ -199,6 +199,7 @@ export async function installNewFile(destination, content, mode, uid, gid, valid
     } finally {
       await handle.close();
     }
+    if (validate) await validate(temporary);
     await link(temporary, destination);
   } finally {
     await rm(temporary, { force: true });
