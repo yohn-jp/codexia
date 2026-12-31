@@ -7,9 +7,12 @@ flowchart TD
     HOME -->|セキュリティ| SECURITY["CON-10/11"]
     HOME -->|利用者| MEMBERS["CON-22"]
     MEMBERS --> HOME
-    HOME -->|連携ID| IDENTITY["CON-20/21"]
-    HOME -->|アプリのアクセス| IDENTITY
-    HOME -->|原稿の外部公開| DRIVE["CON-23 Google接続・再認可・切断"]
+    HOME -->|ログイン方式（IdP）| IDENTITY["CON-20"]
+    HOME -->|アプリ同意| CONSENTS["CON-21"]
+    CONSENTS --> HOME
+    HOME -->|外部AI（MCP）| MCP["CON-24"]
+    MCP --> HOME
+    HOME -->|Google接続| DRIVE["CON-23 Google接続・再認可・切断"]
     DRIVE --> HOME
     HOME -->|バックアップ| BACKUPS["CON-30"]
     BACKUPS --> HOME

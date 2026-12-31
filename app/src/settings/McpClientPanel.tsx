@@ -89,7 +89,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
     <section className={styles.section} aria-labelledby={`${id}-title`}>
       <div className={styles.titleRow}>
         <Heading className={styles.heading({ level: Heading })} id={`${id}-title`}>
-          外部AI（MCP）
+          外部AIの許可
         </Heading>
         {loaded !== null && (
           <Button ref={addButton} type="button" onClick={() => open({ type: 'add' })}>

@@ -341,12 +341,12 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 28267eacb2d1ef39b1a9357693122a95
 UID: DOC-DESIGN-SCREEN-STATE-ATLAS-con-20con-21--oidcとoauth-client同意部分導入
-TITLE: CON-20・CON-21 — OIDCとOAuthクライアント・同意
+TITLE: CON-20・CON-21・CON-24 — ログイン方式・アプリ同意・外部AI
 
 [TEXT]
 MID: c69417999b6dddb55f349c074e556443
 STATEMENT: >>>
-Desktop Web は、運用者による OIDC 設定の状態と保存済み OAuth 同意を表示し、Passkey での再認証後に対象の同意を取り消せる。
+Desktop Web は、ログイン方式（IdP）、アプリ同意、外部AI（MCP）を目的別に表示し、Passkey での再認証後に許可された変更を実行できる。
 所有者による OIDC の登録、検証、有効化は採用目標である。[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, 所有者OIDC契約]
 
 [ANCHOR: ATLAS-DIAGRAM-screen-22]
