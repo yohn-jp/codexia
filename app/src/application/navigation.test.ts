@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
   applicationPath,
   driveSyncPath,
+  helpPath,
+  helpReturnPath,
   parseApplicationLocation,
   parseDesktopView,
   readUiModePreference,
@@ -47,6 +49,11 @@ test('desktop views separate the library, a work, the guide and unknown addresse
     assert.deepEqual(parseDesktopView(path), { view: 'unknown' }, path);
   }
   assert.deepEqual(parseDesktopView('/desktop/help/unknown?project=p'), { view: 'help', article: 'unknown' });
+  const context = { projectId: 'work one', sceneId: 'scene/1' };
+  const contextualGuide = helpPath('writing', context);
+  assert.deepEqual(parseDesktopView(contextualGuide), { view: 'help', article: 'writing' });
+  assert.equal(helpReturnPath(contextualGuide), applicationPath('desktop', context));
+  assert.equal(helpReturnPath('/desktop/help/writing?return=https://example.test'), null);
 });
 
 test('the Drive sync screen is addressed per work and keeps the originating document', () => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
-import { applicationPath } from '../application/navigation';
+import { applicationPath, helpPath } from '../application/navigation';
 import { useSessionPrincipal } from '../session-access';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -140,6 +140,9 @@ function OwnerDriveSync({
       </p>
       <p className={styles.hint}>
         原稿の確定正本はCodexiaに保存されます。現在の原稿をGoogleドキュメントとして公開します。バックアップではありません。同期が止まっていても執筆できます。
+        <DesktopLink href={helpPath('drive-sync', { projectId, sceneId: focusDocumentId ?? undefined })} onNavigate={navigate}>
+          Google連携の利用ガイド
+        </DesktopLink>
       </p>
       <StatusMessage frame="notice">Google側での直接編集はCodexiaへ反映されず、同期により上書きされます</StatusMessage>
       {loadError ? (

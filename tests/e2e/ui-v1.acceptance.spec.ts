@@ -16,6 +16,7 @@ import {
   expectDeviceDraft,
   expectServerSaved,
   readManuscriptMarkdown as markdown,
+  openAccountMenu,
   openLibrary,
   openManuscriptScene,
   openProtectionDetails,
@@ -638,14 +639,17 @@ preparedAuthorTest('Desktop Knowledge write failures preserve the proposed name 
 test('Desktop keeps its breadcrumb and console navigation usable at 320 CSS pixels', async ({ page, authorizeAuthor }) => {
   const title = '320pxでも切れずに参照できる長い作品名'.repeat(4);
   await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', title);
+  const account = page.locator('summary').filter({ hasText: 'アカウント' });
   const consoleButton = page.getByRole('button', { name: consoleLabels.title, exact: true });
   for (const width of [320, 640, 1280, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(page.locator('.st-studio-breadcrumb strong')).toHaveText(title);
-    await expect(consoleButton).toBeInViewport();
+    await expect(account).toBeInViewport();
     await expect(page.getByRole('button', { name: /モバイル/u })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2)).toBe(true);
   }
+  await account.focus();
+  await page.keyboard.press('Enter');
   await consoleButton.focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(url => url.pathname === '/console');
@@ -1006,10 +1010,12 @@ test('guarded console navigation preserves journaled text when PostgreSQL is una
     .toBe(draft);
   const consoleButton = page.getByRole('button', { name: consoleLabels.title, exact: true });
   await editor(page).dispatchEvent('compositionstart', { data: 'にほんご' });
+  await openAccountMenu(page);
   await consoleButton.click();
   await expect(page.getByRole('alert').filter({ hasText: '管理コンソールへの移動を停止しました' }).first()).toBeVisible();
   await expectMarkdown(page, draft);
   await editor(page).dispatchEvent('compositionend', { data: '日本語' });
+  await openAccountMenu(page);
   await consoleButton.click();
   await expect(page).toHaveURL(url => url.pathname === '/console');
   await authorizeAuthor('desktop', page, { path: writingFixturePath('desktop', project, scene) });
@@ -1864,6 +1870,7 @@ test('the library, the guide and a manuscript keep their addresses and protect t
   await at('/desktop/help/save-and-recovery');
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: '保存・復旧・エクスポート' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '原稿へ戻る' })).toHaveAttribute('href', scenePath);
   await page.goBack();
   await at('/desktop/help/');
   await page.goBack();
@@ -1885,7 +1892,7 @@ test('the library, the guide and a manuscript keep their addresses and protect t
   });
   await editor(page).press('End');
   await editor(page).press('!');
-  await page.getByRole('link', { name: 'ホームへ', exact: true }).click();
+  await page.getByRole('link', { name: 'マイライブラリ', exact: true }).click();
   await expect(page.locator('.pg-editor').getByRole('alert').first()).toBeVisible();
   await at(scenePath);
   await expect(editor(page)).toContainText('!');

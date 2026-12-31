@@ -1,4 +1,4 @@
-import { helpPath, LIBRARY_PATH } from '../../application/navigation';
+import { LIBRARY_PATH } from '../../application/navigation';
 import { DesktopLink } from '../../ui/DesktopLink';
 import type { ApplicationShellProps } from '../../workspace/contracts';
 import { Workspace } from '../../workspace/Workspace';
@@ -18,29 +18,25 @@ export function DesktopShell({
   commands,
   onHome,
   onHelp,
-  driveSync,
-}: ApplicationShellProps & { onHome: () => void; onHelp: () => void; driveSync?: { href: string; onOpen: () => void } }) {
+  helpHref,
+  onSignOut,
+}: ApplicationShellProps & { onHome: () => void; onHelp: (path: string) => void; helpHref: string; onSignOut: () => void }) {
   return (
     <div className={`${styles.shell} st-desktop-shell st-studio-shell`}>
       <div className={styles.main}>
         <div className={`${styles.topbar} st-studio-topbar`}>
           <div className={styles.identity}>
-            <DesktopLink className={`${styles.wordmark} st-studio-wordmark`} href={LIBRARY_PATH} onNavigate={onHome}>
+            <span className={`${styles.wordmark} st-studio-wordmark`}>
               codexia<span className={styles.wordmarkMark}>.</span>
-            </DesktopLink>
+            </span>
             {/* Beside the wordmark: the action row has no room for them in a narrow or zoomed window. */}
             <nav className={styles.places} aria-label="画面の移動">
               <DesktopLink className={styles.place} href={LIBRARY_PATH} onNavigate={onHome}>
-                ホームへ
+                マイライブラリ
               </DesktopLink>
-              <DesktopLink className={styles.place} href={helpPath()} onNavigate={onHelp}>
+              <DesktopLink className={styles.place} href={helpHref} onNavigate={onHelp}>
                 ヘルプ
               </DesktopLink>
-              {driveSync ? (
-                <DesktopLink className={styles.place} href={driveSync.href} onNavigate={driveSync.onOpen}>
-                  Drive同期
-                </DesktopLink>
-              ) : null}
             </nav>
             <nav className={`${styles.breadcrumb} st-studio-breadcrumb`} aria-label="現在の原稿">
               <span className={styles.breadcrumbContext} title={documentContext || undefined}>
@@ -57,7 +53,7 @@ export function DesktopShell({
             </nav>
           </div>
           <div className={styles.mastheadActions}>
-            <AccountActions />
+            <AccountActions onSignOut={onSignOut} />
             <div className={`${styles.headerSlot} st-studio-header-slot`}>{header}</div>
           </div>
         </div>

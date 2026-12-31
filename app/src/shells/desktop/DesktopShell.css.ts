@@ -174,3 +174,17 @@ export const status = style({
   },
   '@media': { print: { display: 'none !important' } },
 });
+
+export const account = style({ position: 'relative', flex: '0 0 auto' });
+export const accountMenu = style({
+  position: 'absolute',
+  insetInlineEnd: 0,
+  zIndex: 1,
+  display: 'grid',
+  gap: '4px',
+  minWidth: 'max-content',
+  padding: '8px',
+  border: `1px solid ${themeVars.folioEdge}`,
+  background: themeVars.canvas,
+  boxShadow: themeVars.shadowPopover,
+});

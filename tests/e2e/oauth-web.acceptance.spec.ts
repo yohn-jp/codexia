@@ -6,6 +6,7 @@ import { consoleLabels } from '../../app/src/console/labels.js';
 import { signInLabels } from '../../app/src/sign-in-labels.js';
 import type { BetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
 import { signInAuthorBrowser, startAuthorBrowserFixture } from './author-oauth-server';
+import { openAccountMenu } from './postgres-fixture';
 
 const fixtureDatabaseUrl = process.env.CODEXIA_WEB_OAUTH_TEST_DATABASE_URL ?? process.env.CODEXIA_E2E_DATABASE_URL;
 
@@ -303,6 +304,7 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     const security = page.getByRole('dialog', { name: '認証とセキュリティ' });
     const held = gate();
     await page.goto(`${origin}/desktop/`);
+    await openAccountMenu(page);
     await page.getByRole('button', { name: '認証・セキュリティ', exact: true }).click();
     await page.route('**/api/auth/passkey/update-passkey', async route => {
       await held.opened;
@@ -496,6 +498,7 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
       await route.fulfill({ json: { availableClientIds: [clientId], clients: delegations ? [{ clientId, delegations }] : [] } });
     });
     await page.goto(`${origin}/desktop/`);
+    await openAccountMenu(page);
     await page.getByRole('button', { name: '外部AI', exact: true }).click();
     await dialog.getByLabel('クライアント', { exact: true }).selectOption(clientId);
     await dialog.getByLabel(first, { exact: true }).selectOption('propose');
