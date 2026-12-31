@@ -40,6 +40,8 @@ export function trivyInput(file) {
   if (
     file.startsWith('.github/') ||
     file.startsWith('deploy/') ||
+    file === 'scripts/ci/impact/security-admission.mjs' ||
+    file === 'scripts/ci/impact/contract.mjs' ||
     /(?:^|\/)(?:\.trivyignore(?:\.yaml)?|\.gitleaks\.toml|\.gitleaksignore)$/iu.test(file)
   )
     return true;

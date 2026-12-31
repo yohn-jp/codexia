@@ -7,12 +7,14 @@ on:
     branches: [main]
   merge_group:
     types: [checks_requested]
+  schedule:
+    - cron: '17 19 * * 1'
 
 permissions:
   contents: read
 
 concurrency:
-  group: security-scans-${{ github.event.pull_request.number || github.ref }}
+  group: security-scans-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -54,6 +56,8 @@ jobs:
       - name: Scan repository
         if: steps.scope.outputs.trivy == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_INCLUDE_DEV_DEPS: 'true'
         with:
           scan-type: fs
           scan-ref: .
@@ -64,6 +68,12 @@ jobs:
           output: trivy.sarif
           exit-code: '0'
           hide-progress: true
+      - name: Require selected Trivy scan evidence
+        if: steps.scope.outputs.trivy == 'true'
+        run: |
+          set -euo pipefail
+          test -s trivy.sarif
+          jq -e '.version == "2.1.0" and (.runs | type == "array" and length > 0)' trivy.sarif >/dev/null
       - name: Upload Trivy SARIF
         if: ${{ !cancelled() && steps.scope.outputs.trivy == 'true' && hashFiles('trivy.sarif') != '' }}
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
@@ -131,11 +141,11 @@ jobs:
             exit 1
           }
           printf 'log_opts=--diff-merges=first-parent %s..%s\n' "$PR_BASE_SHA" "$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
-      # PRとMerge Queueは検出で失敗させる。mainの全履歴scanは報告に留める。
+      # PRとMerge Queueは検出で失敗させる。main・scheduleの全履歴scanは報告に留める。
       - name: Scan Git history
         id: scan
         env:
-          LEAK_EXIT_CODE: ${{ github.event_name == 'push' && '0' || '1' }}
+          LEAK_EXIT_CODE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '1' || '0' }}
         run: |
           docker run --rm --network none \
             --user "$(id -u):$(id -g)" \

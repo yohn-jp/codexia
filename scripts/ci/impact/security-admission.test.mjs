@@ -20,7 +20,11 @@ test('CodeQL and Trivy accept only owned analyzable inputs on exact PR deltas', 
     [['packages/api/package.json'], true, true],
     [['Dockerfile.backend'], false, true],
     [['.github/workflows/codeql.yml'], true, true],
-    [['scripts/ci/impact/security-admission.mjs'], true, false],
+    [['scripts/ci/impact/security-admission.mjs'], true, true],
+    [['scripts/ci/impact/contract.mjs'], true, true],
+    [['scripts/verification/uv.lock'], false, true],
+    [['ios/CodexiaApp/Package.resolved'], true, true],
+    [['pnpm-workspace.yaml'], true, true],
     [['unknown-domain/new-policy'], true, true],
   ]) {
     const choice = selectScanAdmission(files);
