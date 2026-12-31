@@ -11,7 +11,6 @@ import { persistenceLabels } from '../labels';
 import * as editorStyle from '../PersistenceEditor.css';
 import { ManualSaveButton } from '../SaveStateDisclosure';
 import type { WorkspaceSaveProjection } from '../useAuthoringProjection';
-import type { DocumentEvidence } from '../useDocumentEvidence';
 import type { RevisionHistory } from '../useRevisionHistory';
 
 /**
@@ -26,10 +25,8 @@ export function EditorActions({
   editorRef,
   saveDocument,
   requestPrint,
-  createAnchor,
   saveProjection,
   hasConflict,
-  documentEvidence,
   revisionHistory,
   typography,
   setTypography,
@@ -47,10 +44,8 @@ export function EditorActions({
   editorRef: RefObject<ManuscriptInputHandle | null>;
   saveDocument: (request: 'save' | 'retry') => void;
   requestPrint: () => void;
-  createAnchor: () => Promise<void>;
   saveProjection: WorkspaceSaveProjection;
   hasConflict: boolean;
-  documentEvidence: Pick<DocumentEvidence, 'loading' | 'issue'>;
   revisionHistory: Pick<RevisionHistory, 'toggle'>;
   typography: TypographySettings;
   setTypography: Dispatch<SetStateAction<TypographySettings>>;
@@ -64,6 +59,7 @@ export function EditorActions({
 }) {
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   const menuGroup = useId();
+  const anchorAction = selectionActions.find(action => action.control === 'WRT-01.C');
   return (
     <fieldset className={`pg-editor-actions ${reading ? editorStyle.readingActions : editorStyle.actions}`} aria-label="原稿の操作">
       <legend className={visuallyHidden}>原稿の操作</legend>
@@ -159,21 +155,15 @@ export function EditorActions({
           >
             {persistenceLabels.revisionHistory}
           </button>
-          {Boolean(reading) && (
+          {reading && anchorAction !== undefined && (
             <button
               className={editorStyle.actionButton}
               type="button"
-              data-ux-control="WRT-01.C"
-              onClick={() => void createAnchor()}
-              disabled={
-                saveProjection.dirty ||
-                hasConflict ||
-                saveProjection.save !== 'saved' ||
-                documentEvidence.loading ||
-                Boolean(documentEvidence.issue)
-              }
+              data-ux-control={anchorAction.control}
+              onClick={anchorAction.run}
+              disabled={anchorAction.disabled}
             >
-              {persistenceLabels.anchorSelection}
+              {anchorAction.label}
             </button>
           )}
         </div>

@@ -243,7 +243,18 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
       bar.hidePopover();
       return;
     }
-    if (menu.focus) bar.querySelector('button')?.focus({ preventScroll: true });
+    const first = bar.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    if (!first) {
+      offerRef.current = null;
+      setMenu(null);
+      bar.hidePopover();
+      if (menu.focus) {
+        setNotice('この選択範囲で利用できる操作はありません。');
+        menu.view.focus();
+      }
+      return;
+    }
+    if (menu.focus) first.focus({ preventScroll: true });
     return watchPlacement(
       bar,
       menu.view,

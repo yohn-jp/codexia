@@ -245,7 +245,9 @@ export function VocabularySaveDialog({ vocabulary, onClose }: { vocabulary: Voca
         <p className={style.note}>
           {draft.source ? `出典: ${draft.source.title}「${draft.source.quote}」` : (draft.sourceNotice ?? '出典なし')}
         </p>
-        <p className={style.note}>保存した評価とメモは、この作品の執筆文脈に利用します。原稿を自動で変更することはありません。</p>
+        <p className={style.note}>
+          「好き」「避けたい」と評価した表現とメモは、この作品の執筆文脈の取得対象です。原稿を自動で変更することはありません。
+        </p>
         {Boolean(vocabulary.writeError) && <p role="alert">{vocabulary.writeError}</p>}
       </form>
     </Modal>

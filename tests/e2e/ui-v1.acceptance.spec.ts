@@ -1367,6 +1367,14 @@ preparedAuthorTest(
     await page.keyboard.press('Escape');
     await expect(input).toBeFocused();
     await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('東京');
+    await input.press('Control+a');
+    await actions.locator('summary').press('Enter');
+    await actions.getByRole('button', { name: '選択範囲の操作' }).press('Enter');
+    await expect(toolbar.getByRole('button', { name: 'ルビ' })).toBeDisabled();
+    await expect(toolbar.locator('button:not(:disabled)').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(input).toBeFocused();
+    await select(0, 2);
     await openMenu();
     await input.press('ArrowRight');
     await expect(toolbar).toBeHidden();

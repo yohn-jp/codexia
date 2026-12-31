@@ -1061,12 +1061,10 @@ export function PersistenceWorkspace({
             editorRef={editorRef}
             saveDocument={saveDocument}
             requestPrint={requestPrint}
-            createAnchor={createAnchor}
             selectionActions={selectionActions}
             reviewTools={reviewTools}
             saveProjection={saveProjection}
             hasConflict={hasConflict}
-            documentEvidence={documentEvidence}
             revisionHistory={revisionHistory}
             typography={typography}
             setTypography={setTypography}
