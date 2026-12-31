@@ -773,7 +773,7 @@ class AbsentDatabaseResetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         spec = importlib.util.spec_from_file_location(
-            "reset_absent_db", Path(__file__).with_name("reset-absent-app-database.py"))
+            "reset_absent_db", Path(__file__).resolve().parents[1] / "postgres" / "reset-absent-app-database.py")
         cls.reset = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.reset)
 
