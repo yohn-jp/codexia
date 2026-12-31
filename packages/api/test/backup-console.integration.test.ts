@@ -823,4 +823,15 @@ test('a manual backup that misses its window is blocked, a pre-admission runner 
       }[current],
     );
   }
+  // Routes that may open outbound SSH connections are bounded per client.
+  const observe = () =>
+    server.inject({
+      method: 'POST',
+      url: `${path}/config/sftp/host-key`,
+      headers: { 'content-type': 'application/json', 'x-codexia-csrf': '1' },
+      payload: { host: 'backups.fixture.test', port: 22 },
+    });
+  for (let attempt = 0; attempt < 20; attempt++) assert.equal((await observe()).statusCode, 422);
+  const limited = await observe();
+  assert.deepEqual([limited.statusCode, limited.json().code], [429, 'BACKUP_RATE_LIMITED']);
 });

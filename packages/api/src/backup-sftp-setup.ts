@@ -18,7 +18,7 @@ export interface SshTarget {
 }
 
 /** Credentials the Owner supplies once, only to register the dedicated key. */
-export type InitialSshAuth = { password: string } | { privateKey: string; passphrase?: string };
+export type InitialSshCredential = { password: string } | { privateKey: string; passphrase?: string };
 
 export type SftpSetupFailure =
   | 'ADDRESS_NOT_ALLOWED'
@@ -116,7 +116,7 @@ interface Session {
 async function connect(
   address: string,
   target: SshTarget & { username: string; hostKey: string },
-  auth: InitialSshAuth,
+  credential: InitialSshCredential,
   authFailure: SftpSetupFailure,
 ): Promise<Session> {
   return new Promise((resolve, reject) => {
@@ -130,7 +130,7 @@ async function connect(
     client.on('close', () => fail());
     // Password servers may offer only keyboard-interactive; every prompt is the password.
     client.on('keyboard-interactive', (_name, _instructions, _language, prompts, respond) =>
-      respond(prompts.map(() => ('password' in auth ? auth.password : ''))),
+      respond(prompts.map(() => ('password' in credential ? credential.password : ''))),
     );
     client.on('ready', () =>
       client.sftp((error, sftp) => {
@@ -149,9 +149,9 @@ async function connect(
           mismatch = openSshLine(key) !== target.hostKey;
           return !mismatch;
         },
-        ...('password' in auth
-          ? { password: auth.password, tryKeyboard: true }
-          : { privateKey: auth.privateKey, ...(auth.passphrase ? { passphrase: auth.passphrase } : {}) }),
+        ...('password' in credential
+          ? { password: credential.password, tryKeyboard: true }
+          : { privateKey: credential.privateKey, ...(credential.passphrase ? { passphrase: credential.passphrase } : {}) }),
       });
     } catch {
       // ssh2 rejects an unreadable private key or a wrong passphrase synchronously.
@@ -222,12 +222,12 @@ export function generateBackupSshKey() {
 /** Registers the dedicated key with the Owner's one-time credential, then reconnects with the new key only. */
 export async function registerBackupSshKey(
   target: SshTarget & { username: string; hostKey: string; prefix: string },
-  auth: InitialSshAuth,
+  credential: InitialSshCredential,
   key: { privateKey: string; publicKey: string },
   resolveAddress: SshAddressResolver = resolvePublicSshAddress,
 ): Promise<void> {
   const address = await resolveAddress(target.host);
-  const initial = await connect(address, target, auth, 'AUTH_FAILED');
+  const initial = await connect(address, target, credential, 'AUTH_FAILED');
   try {
     await appendAuthorizedKey(initial.sftp, key.publicKey);
   } catch (error) {

@@ -33,7 +33,8 @@ op putBackupConsoleConfigDraft(
   | BackupConsoleAdmissionFailure
   | { @statusCode _: 412; @body body: ApiError; }
   | JsonBodyRejected
-  | BackupConsoleInvalidInput;
+  | BackupConsoleInvalidInput
+  | BackupConsoleRateLimited;
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-admission", #{ kind: "backup", reauth: "session" })
 @route("/api/console/backups/config/sftp/host-key") @post @operationId("backup_console_sftp_host_key_post")
@@ -41,7 +42,8 @@ op observeBackupSftpHostKey(@body body: BackupSftpHostKeyRequest, @header(BACKUP
   | BackupSftpHostKeyView
   | BackupConsoleAdmissionFailure
   | JsonBodyRejected
-  | BackupConsoleInvalidInput;
+  | BackupConsoleInvalidInput
+  | BackupConsoleRateLimited;
 
 @tag("backup-console") @useAuth(OwnerSessionCookie) @extension("x-codexia-admission", #{ kind: "backup", reauth: "fresh" })
 @route("/api/console/backups/google/device") @post @operationId("backup_console_google_device_post")
@@ -136,3 +138,4 @@ alias BackupConsoleAdmissionFailure =
 
 alias BackupConsoleNotFound = { @statusCode _: 404; @body body: ApiError; };
 alias BackupConsoleInvalidInput = { @statusCode _: 422; @body body: ApiError; };
+alias BackupConsoleRateLimited = { @statusCode _: 429; @body body: ApiError; };

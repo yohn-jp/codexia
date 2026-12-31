@@ -1,6 +1,7 @@
 /// <reference lib="esnext.temporal" />
 
 import { readFileSync } from 'node:fs';
+import rateLimit from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Pool } from 'pg';
 import { z } from 'zod';
@@ -19,7 +20,7 @@ import {
 } from './backup-credential-envelope.js';
 import {
   generateBackupSshKey,
-  type InitialSshAuth,
+  type InitialSshCredential,
   observeSshHostKey,
   registerBackupSshKey,
   SftpSetupError,
@@ -331,7 +332,7 @@ const sftpStep = <T>(action: Promise<T>) =>
   });
 
 /** At most one initial credential; none means the Owner registers the public key by hand. */
-function initialSshAuth(setup: NonNullable<SftpDraftBody['sftpKeySetup']>): InitialSshAuth | null {
+function initialSshCredential(setup: NonNullable<SftpDraftBody['sftpKeySetup']>): InitialSshCredential | null {
   const { initialPassword: password, initialPrivateKey: privateKey, initialPrivateKeyPassphrase: passphrase } = setup;
   if ((password && privateKey) || (passphrase && !privateKey)) return invalid();
   if (password) return { password };
@@ -352,6 +353,9 @@ export function registerBackupConsole(
   isDraining: () => boolean,
 ) {
   server.register(async app => {
+    // Both rate-limited routes may open outbound SSH connections on behalf of the request.
+    await app.register(rateLimit, { global: false });
+    const sshRateLimit = { max: 20, timeWindow: 60_000 };
     const wire = (operationId: string) => {
       const contract = httpContract.routes.find(route => route.operationId === `backup_console_${operationId}`);
       if (contract?.admission.kind !== 'backup' || contract.admission.reauth === undefined) {
@@ -364,11 +368,13 @@ export function registerBackupConsole(
       const failure =
         error instanceof BackupConsoleError
           ? error
-          : status === 413 || status === 415
-            ? new BackupConsoleError(status, 'BACKUP_INPUT_INVALID')
-            : status === 400
-              ? new BackupConsoleError(422, 'BACKUP_INPUT_INVALID')
-              : new BackupConsoleError(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
+          : status === 429
+            ? new BackupConsoleError(status, 'BACKUP_RATE_LIMITED')
+            : status === 413 || status === 415
+              ? new BackupConsoleError(status, 'BACKUP_INPUT_INVALID')
+              : status === 400
+                ? new BackupConsoleError(422, 'BACKUP_INPUT_INVALID')
+                : new BackupConsoleError(503, 'BACKUP_CONTROL_PLANE_UNAVAILABLE');
       void reply.code(failure.status).send({ error: failure.code, code: failure.code });
     });
     app.addHook('onRequest', async (request, reply) => {
@@ -401,7 +407,9 @@ export function registerBackupConsole(
         ownerManagedDestinations: configuration().policy.ownerManagedDestinations === true,
       });
     });
-    app.put<{ Body: DraftBody }>(`${path}/config/draft`, { ...wire('config_draft_put'), bodyLimit: 16_384 }, async (request, reply) => {
+    const draftRoute = wire('config_draft_put');
+    const draftOptions = { ...draftRoute, config: { ...draftRoute.config, rateLimit: sshRateLimit }, bodyLimit: 16_384 };
+    app.put<{ Body: DraftBody }>(`${path}/config/draft`, draftOptions, async (request, reply) => {
       const expected = expectedRevision(request);
       // The contract requires the confirmation; its absence keeps a distinct, actionable code.
       if (request.validationError)
@@ -460,12 +468,15 @@ export function registerBackupConsole(
           schedule: schedule ?? 'disabled',
         };
         if (sftpKeySetup) {
-          const auth = initialSshAuth(sftpKeySetup);
+          const initialCredential = initialSshCredential(sftpKeySetup);
           // Refuse a stale revision or a disallowed destination before anything changes on the server.
           if ((await store().config()).revision !== expected) return reject(412, 'BACKUP_REVISION_CHANGED');
           if (!allowedBackupDestination(destination, configuration().policy)) return reject(422, 'BACKUP_DESTINATION_NOT_ALLOWED');
           const key = generateBackupSshKey();
-          if (auth) await sftpStep(registerBackupSshKey({ ...fields, hostKey: approvedKey }, auth, key, configuration().resolveSshAddress));
+          if (initialCredential)
+            await sftpStep(
+              registerBackupSshKey({ ...fields, hostKey: approvedKey }, initialCredential, key, configuration().resolveSshAddress),
+            );
           destination.publicKey = key.publicKey;
           credential = { sftpPrivateKey: key.privateKey, resticPassword };
         } else {
@@ -512,9 +523,10 @@ export function registerBackupConsole(
         ownerManagedDestinations: configuration().policy.ownerManagedDestinations === true,
       });
     });
+    const hostKeyRoute = wire('sftp_host_key_post');
     app.post<{ Body: { host: string; port: number } }>(
       `${path}/config/sftp/host-key`,
-      { ...wire('sftp_host_key_post'), bodyLimit: 4096 },
+      { ...hostKeyRoute, config: { ...hostKeyRoute.config, rateLimit: sshRateLimit }, bodyLimit: 4096 },
       async request => {
         if (request.validationError) return invalid();
         // Only an Owner-managed installation chooses its own server; a fixed policy already pins the key.

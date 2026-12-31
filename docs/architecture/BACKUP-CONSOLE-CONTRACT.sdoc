@@ -161,7 +161,7 @@ Owner 管理の SFTP 設定は、次の固定操作を API が Owner の要求�
 - **手動登録:** 初期認証情報を入力しない場合は接続せずに draft を保存し、公開鍵を表示する。登録後の接続は既存の probe が検証する。
 - **鍵更新:** 同じ手順で新しい鍵の draft を作り、probe と activate を経て切り替える。有効化まで現行の鍵と設定を維持する。旧公開鍵の削除は server の file 全体の書換えを伴うため自動化せず、有効化後の削除を案内する。Restic password は Owner が再入力し、誤った値は既存 repository を開けないため probe で失敗する。
 
-API は名前解決した address がすべて公開 address の場合だけ接続し、解決した address へ直接接続する。内部ネットワークの保存先は host key の手入力と既存の専用秘密鍵で設定し、接続は executor が行う。失敗は、接続不可、host key 不一致、認証失敗、自動登録不可、新鍵の検証失敗、保存先の操作不可、接続先 address 不許可を区別して返し、入力値や接続先の応答を含めない。保存前の失敗で追記済みの公開鍵が server に残る場合は、comment `codexia-backup-<日付>` の行として Owner が識別する。
+API は名前解決した address がすべて公開 address の場合だけ接続し、解決した address へ直接接続する。内部ネットワークの保存先は host key の手入力と既存の専用秘密鍵で設定し、接続は executor が行う。失敗は、接続不可、host key 不一致、認証失敗、自動登録不可、新鍵の検証失敗、保存先の操作不可、接続先 address 不許可を区別して返し、入力値や接続先の応答を含めない。接続先への SSH 接続を開き得る host key 取得と draft 保存は、client ごとに毎分 20 回までとし、超過は 429 で拒否する。保存前の失敗で追記済みの公開鍵が server に残る場合は、comment `codexia-backup-<日付>` の行として Owner が識別する。
 
 Restic password は暗号化 repository の復号に必要で、Codexia VM 喪失後も必要となる。設定時は保存前に生成値を VM 外へコピーでき、利用者が保管を申告したかを「確認済み/未確認」として表示する。この申告は独立復元成功の証拠ではない。password 平文の読み戻し/API は作らない。概要には独立復元に必要な repository ID、保存先、資格の再取得・host-key 再照合方法、標準 Restic による復元手順、および最新 restore drill の結果を案内する。有効な Restic password をすべて失った場合は復号不能であることを SSH key 再発行可能性と区別する。
 

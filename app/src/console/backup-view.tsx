@@ -45,6 +45,7 @@ const errorMessages: Readonly<Record<string, string>> = {
   BACKUP_SFTP_KEY_VERIFICATION_FAILED:
     '公開鍵は追記しましたが、新しい鍵で接続できません。サーバーの鍵認証の設定を確認し、追記した codexia-backup の行は不要なら削除してください。',
   BACKUP_SFTP_STORAGE_UNAVAILABLE: '保存先ディレクトリに書き込めません。権限と空き容量を確認してください。',
+  BACKUP_RATE_LIMITED: '短時間に操作が集中しました。1分ほど待ってから、もう一度実行してください。',
   BACKUP_EXECUTOR_KEY_UNAVAILABLE: 'バックアップ実行サービスの暗号鍵を確認できません。',
 };
 
