@@ -1,6 +1,6 @@
 // Shared primitives of the programs that run on the deployment target (locally, or staged over the pinned SSH).
 // Command output never leaves through an error: only the fixed messages authored here are reported.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -16,6 +16,24 @@ export const step = name => process.stderr.write(`CODEXIA_STEP ${name}\n`);
 
 /** Fixed executable and argument array, no shell. `allow: null` returns every exit code to the caller. */
 export function run(file, args, { env = process.env, input, allow = [0], timeout = 0 } = {}) {
+  if (input !== undefined) {
+    const completed = spawnSync(file, args, {
+      env,
+      input,
+      encoding: 'utf8',
+      timeout,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (completed.error) throw new HostFailure(`${basename(file)} could not start (${completed.error.code ?? 'spawn failed'})`);
+    const result = {
+      code: completed.status,
+      signal: completed.signal,
+      stdout: (completed.stdout ?? '').trim(),
+      stderr: completed.stderr ?? '',
+    };
+    if (allow === null ? result.signal === null : allow.includes(result.code)) return Promise.resolve(result);
+    return Promise.reject(new HostFailure(`${basename(file)} ${args[0] ?? ''} failed (${result.signal ?? `exit ${result.code}`})`));
+  }
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, { env, stdio: ['pipe', 'pipe', 'pipe'], timeout });
     const stdout = [];

@@ -3,12 +3,20 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { run } from './common.mjs';
 import { convergeBaseSecrets, convergeManagedSecrets } from './secrets.mjs';
 
 const target = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
 const pwd = { username: 'codexia', uid: process.getuid(), gid: process.getgid(), homedir: os.homedir() };
 const admin = 'a'.repeat(64);
 const app = 'b'.repeat(64);
+
+test('host commands with protected stdin complete the write before the child exits', async () => {
+  const result = await run(process.execPath, ['-e', 'process.stdout.write(require("node:fs").readFileSync(0, "utf8"))'], {
+    input: `${admin}\n`,
+  });
+  assert.equal(result.stdout, `${admin}`);
+});
 
 test('base Podman secret convergence creates only missing secrets from stdin and is idempotent', async () => {
   const values = new Map();
