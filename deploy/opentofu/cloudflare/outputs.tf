@@ -10,10 +10,10 @@ output "tunnel_token" {
 
 output "access_aud" {
   description = "Access applicationのAUD（配備先identity照合用。秘密ではない）。"
-  value = merge(
-    { product = cloudflare_zero_trust_access_application.product.aud, management = cloudflare_zero_trust_access_application.management.aud },
-    { for key, app in cloudflare_zero_trust_access_application.probe : "probe:${key}" => app.aud },
-  )
+  value = {
+    product    = cloudflare_zero_trust_access_application.product.aud
+    management = cloudflare_zero_trust_access_application.management.aud
+  }
 }
 
 output "service_token_credentials" {

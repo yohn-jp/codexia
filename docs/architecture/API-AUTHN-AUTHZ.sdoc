@@ -124,8 +124,8 @@ MID: d180454b6271e078ee40ef6f7bdd4127
 STATEMENT: >>>
 両Frontendは共通のAPI認可と業務資源契約を使う。DesktopはCookie、iOSはOpaque Bearerを使用する。
 
-- 同一hostnameの静的UIと通常の管理経路はAccessで保護する。Nativeに必要な業務APIは承認済みの公開経路として `public-protocol-paths.json` に限定して宣言し、Accessに依存しないCookie/Opaque Bearer認可を維持する。旧配備の更新では公開経路の変更を観測・承認して収束させる。originとPostgreSQLをprivateに保つ。
-- Web UIのAccess保護は配信入口の制御であり、API認証ではない。Desktopとconsoleは同じBetter Authの権威的Sessionを使用する。Cookieは `HttpOnly; Secure; SameSite=Lax; Path=/`、Domain属性なし、`__Host-` prefixを使用し、Cookie cacheを無効化する。JSへAT/RTを配布せず、認証後の操作には既存のCSRF/Origin防御を適用する。HttpOnlyはXSSによる認証済み操作を防ぐものではない。独立BFF、第二認証authorityは導入しない。
+- Cloudflare Accessは初回Owner登録と管理SSHだけを保護する。業務API、MCP、静的UIはAccessに依存せず、Cookie／Opaque Bearer認可を維持する。`public-protocol-paths.json` は外部クライアントが使うprotocol pathの宣言である。旧配備のAccess構成は観測・承認して収束させる。originとPostgreSQLをprivateに保つ。
+- Accessの保護は入口の制御であり、API認証ではない。Desktopとconsoleは同じBetter Authの権威的Sessionを使用する。Cookieは `HttpOnly; Secure; SameSite=Lax; Path=/`、Domain属性なし、`__Host-` prefixを使用し、Cookie cacheを無効化する。JSへAT/RTを配布せず、認証後の操作には既存のCSRF/Origin防御を適用する。HttpOnlyはXSSによる認証済み操作を防ぐものではない。独立BFF、第二認証authorityは導入しない。
 - cross-origin browser fetchには、設定済みWeb UI originに限定したCORS／preflight policyが必要である。credential付きwildcard CORS、任意originの反射、未認可のwriteを拒否する。cookie認証routeではCSRF／origin保護を維持する。bearer認証routeではtoken検証を`Origin`検査で代替しない。browser navigation、bearer、cookie、MCP credentialを区別し、曖昧な権限昇格を許さない。
 - TunnelとCloudflare WAF／rate limitは多層防御として維持する。sideloadしたIPAは誰でも調査でき、認証要素には**ならない**。共通client secretや固定API owner tokenを埋め込まない。
 <<<

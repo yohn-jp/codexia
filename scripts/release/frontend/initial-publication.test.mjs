@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { publishInitialFrontend } from '../../deployment/bootstrap/publish-frontend.mjs';
 import { initialFrontendPublisher, normalFrontendPublisher } from '../../deployment/engine/ports.mjs';
 import { zipOf } from '../../deployment/engine/zip-fixture.mjs';
-import { createDeploymentEdge, priorProtocolOfPlan, protocolResourceAddresses, runInitialWorkerUpload } from './initial-publication.mjs';
+import { createDeploymentEdge, runInitialWorkerUpload } from './initial-publication.mjs';
 
 const origin = 'https://deploy.example.com';
 const accountId = 'a'.repeat(32);
@@ -25,83 +24,18 @@ const workerResourceById = `/client/v4/accounts/${accountId}/workers/workers/${w
 const accountPath = `/client/v4/accounts/${accountId}`;
 const zonePath = `/client/v4/zones/${zoneId}`;
 const authorPolicyId = '10000000-0000-4000-8000-000000000004';
-const ciPolicyId = '10000000-0000-4000-8000-000000000005';
 const sshPolicyId = '10000000-0000-4000-8000-000000000006';
 const repositoryId = 10;
 const hostname = 'deploy.example.com';
 const sshHostname = 'manage.example.com';
-const apps = [hostname, `${hostname}/api/version`, `${hostname}/desktop/update-identity.json`, sshHostname].map((domain, index) => ({
+const setupDestinations = [`${hostname}/console/setup`, `${hostname}/api/auth/codexia/setup`];
+const apps = [setupDestinations[0], sshHostname].map((domain, index) => ({
   domain,
   id: `20000000-0000-4000-8000-00000000000${index}`,
   aud: String(index).repeat(64),
   type: 'self_hosted',
+  destinations: (index ? [domain] : setupDestinations).map(uri => ({ type: 'public', uri })),
 }));
-const protocolEntries = Object.entries(
-  JSON.parse(readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8')),
-);
-const orderedPaths = entries => entries.sort(([a], [b]) => a.localeCompare(b)).map(([, value]) => value);
-const protocolPaths = orderedPaths(protocolEntries);
-const priorPaths = orderedPaths([
-  ...protocolEntries,
-  ['oidc_callback', { path: '/api/auth/callback/workspace-oidc', tunnelPath: '^/api/auth/callback/workspace-oidc$' }],
-  ['oidc_sign_in', { path: '/api/auth/sign-in/social', tunnelPath: '^/api/auth/sign-in/social$' }],
-]);
-const legacyPaths = priorPaths
-  .filter(item => !item.nativeAccess)
-  .map(item => ({
-    ...item,
-    path: item.path.replace(/oauth-protected-resource\/mcp$/u, 'oauth-protected-resource/api'),
-    tunnelPath: item.path === '/.well-known/oauth-protected-resource/mcp' ? item.tunnelPath.replace(/mcp\$$/u, 'api$') : item.tunnelPath,
-  }));
-const planBefore = paths => {
-  const native = paths.filter(item => item.nativeAccess === 'standalone');
-  return priorProtocolOfPlan({
-    resource_changes: [
-      {
-        address: protocolResourceAddresses.product,
-        change: {
-          before: {
-            id: apps[0].id,
-            aud: apps[0].aud,
-            destinations: [
-              {
-                overrides: paths
-                  .filter(item => item.nativeAccess !== 'standalone')
-                  .map(item => ({ behavior: 'public', path_pattern: item.path })),
-              },
-            ],
-          },
-        },
-      },
-      {
-        address: protocolResourceAddresses.native,
-        change: {
-          before: native.length
-            ? {
-                id: '20000000-0000-4000-8000-000000000004',
-                aud: '4'.repeat(64),
-                destinations: native.map(item => ({ uri: hostname + item.path })),
-              }
-            : null,
-          actions: native.length ? ['no-op'] : ['create'],
-        },
-      },
-      {
-        address: protocolResourceAddresses.tunnel,
-        change: {
-          before: {
-            config: {
-              ingress: [
-                ...paths.filter(item => item.tunnelPath).map(item => ({ path: item.tunnelPath })),
-                ...Array.from({ length: 5 }, () => ({})),
-              ],
-            },
-          },
-        },
-      },
-    ],
-  });
-};
 const controls = { _headers: 'certified headers', _redirects: 'certified redirects' };
 const controlsSha256 = Object.fromEntries(
   Object.entries(controls).map(([name, content]) => [name, createHash('sha256').update(content).digest('hex')]),
@@ -114,7 +48,7 @@ const certifiedAssets = () =>
     ]),
   );
 
-function fixture(pinnedPublicProtocol = false, options = {}) {
+function fixture() {
   const writes = [];
   const state = {
     preview: false,
@@ -139,14 +73,7 @@ function fixture(pinnedPublicProtocol = false, options = {}) {
     setupExposed: false,
     foreignSshTag: false,
     overrideHost: null,
-    accessPublic: false,
-    // The published path an earlier contract declared for protected resource metadata.
-    previousMetadataPath: false,
-    retiredProtocolReads: 0,
-    tunnelPublic: false,
-    reflectDuringObservation: false,
-    accessReads: 0,
-    tunnelReads: 0,
+    earlierApplication: false,
     dnsReads: 0,
     changeDnsDuringReflection: false,
     bypassPublicationGate: false,
@@ -162,7 +89,6 @@ function fixture(pinnedPublicProtocol = false, options = {}) {
     publicEpoch: 1,
     publicAuth: ['cookie-owner', 'bearer-read-compute-propose'],
   };
-  const pathsFor = read => (state.previousMetadataPath ? legacyPaths : read <= state.retiredProtocolReads ? priorPaths : protocolPaths);
   const apiResponse = result => Response.json({ success: true, errors: [], result });
   const client = createDeploymentEdge({
     origin,
@@ -171,19 +97,15 @@ function fixture(pinnedPublicProtocol = false, options = {}) {
     tunnelId,
     repositoryId,
     authorPolicyId,
-    ciPolicyId,
     sshHostname,
     sshPolicyId,
     tunnelTeamName: 'codexia-test',
-    publicProtocolEnabled: pinnedPublicProtocol,
-    priorProtocol: planBefore([]),
-    ...options,
     readToken: 'read-secret',
     workerToken: 'worker-secret',
     wait: async () => {
       state.waits++;
     },
-    accessEnv: { CODEXIA_PUBLIC_ORIGIN: origin, CODEXIA_ACCESS_CLIENT_ID: 'identity-id', CODEXIA_ACCESS_CLIENT_SECRET: 'identity-secret' },
+    accessEnv: { CODEXIA_PUBLIC_ORIGIN: origin },
     uploadInitialVersion: async ({ workerId: targetWorker, tag, assets }) => {
       state.uploadCount++;
       state.initialUpload = { targetWorker, tag, assets };
@@ -197,11 +119,11 @@ function fixture(pinnedPublicProtocol = false, options = {}) {
       const method = init.method ?? 'GET';
       if (target.origin === origin) {
         if (state.setupExposed && target.pathname === '/console/setup') return new Response('Setup UI');
-        if (init.headers['CF-Access-Client-Id'] && target.pathname === '/api/version') {
+        if (target.pathname === '/api/version') {
           if (state.backendAbsent) return new Response('Unavailable', { status: 502 });
           return Response.json({ name: 'codexia', profile: 'full', version: '1.0.0', apiEpoch: state.publicEpoch, auth: state.publicAuth });
         }
-        if (init.headers['CF-Access-Client-Id'] && target.pathname === '/desktop/update-identity.json') {
+        if (target.pathname === '/desktop/update-identity.json') {
           if (state.frontendDenied) return new Response('Denied', { status: 403 });
           const stale = state.replacedVersion !== undefined && state.staleIdentityReads > 0;
           if (stale) state.staleIdentityReads--;
@@ -306,57 +228,19 @@ function fixture(pinnedPublicProtocol = false, options = {}) {
       }
       if (path === `${accountPath}/workers/domains`) return apiResponse([]);
       if (path === `${accountPath}/access/apps`) {
-        const read = ++state.accessReads;
-        const publicNow = state.accessPublic || (state.reflectDuringObservation && read > 1);
-        const parentPaths = pathsFor(read).filter(item => item.nativeAccess !== 'standalone');
-        const nativeDestinations = pathsFor(read)
-          .filter(item => item.nativeAccess === 'standalone')
-          .map(item => ({
-            type: 'public',
-            uri: hostname + item.path,
-          }));
-        const observedApps = apps.map(app =>
+        const observed = apps.map(app =>
           app.domain === state.overrideHost
             ? {
                 ...app,
-                destinations: [{ type: 'public', uri: app.domain, overrides: [{ behavior: 'public', path_pattern: '/mcp' }] }],
+                destinations: app.destinations.map(item => ({ ...item, overrides: [{ behavior: 'public', path_pattern: '/mcp' }] })),
               }
-            : app.domain === hostname
-              ? {
-                  ...app,
-                  destinations: [
-                    {
-                      type: 'public',
-                      uri: hostname,
-                      ...(publicNow
-                        ? {
-                            overrides: parentPaths.map(({ path }) => ({
-                              behavior: 'public',
-                              path_pattern: path,
-                            })),
-                          }
-                        : {}),
-                    },
-                  ],
-                }
-              : app,
+            : app,
         );
-        if (publicNow && nativeDestinations.length) {
-          observedApps.push({
-            id: '20000000-0000-4000-8000-000000000004',
-            name: 'Codexia 10 native-api',
-            domain: nativeDestinations[0].uri,
-            aud: '4'.repeat(64),
-            type: 'self_hosted',
-            tags: ['codexia-10'],
-            destinations: nativeDestinations,
-          });
-        }
-        return apiResponse(observedApps);
+        if (state.earlierApplication)
+          observed.push({ id: '20000000-0000-4000-8000-000000000009', domain: hostname, type: 'self_hosted', tags: ['codexia-10'] });
+        return apiResponse(observed);
       }
       if (path.endsWith('/policies')) {
-        if (path === `${accountPath}/access/apps/20000000-0000-4000-8000-000000000004/policies`)
-          return apiResponse([{ name: 'Native API', decision: 'bypass', precedence: 1, include: [{ everyone: {} }] }]);
         const index = apps.findIndex(app => path === `${accountPath}/access/apps/${app.id}/policies`);
         assert.ok(index >= 0);
         const include = value => ({ service_token_tag: { key: 'codexia-scope', value } });
@@ -370,22 +254,18 @@ function fixture(pinnedPublicProtocol = false, options = {}) {
             },
           ]);
         }
-        const allow = { id: authorPolicyId, decision: 'allow', precedence: index ? 2 : 1 };
-        const service = { id: ciPolicyId, decision: 'non_identity', precedence: 1, include: [include('repo-10-probe-codexia-production')] };
-        return apiResponse(index ? [service, allow] : [allow]);
+        return apiResponse([{ id: authorPolicyId, decision: 'allow', precedence: 1 }]);
       }
       if (path === `${accountPath}/cfd_tunnel/${tunnelId}/configurations`) {
-        const read = ++state.tunnelReads;
-        const publicNow = state.tunnelPublic || (state.reflectDuringObservation && read > 1);
-        const ingress = ['^/api/version$', '^/desktop/update-identity\\.json$', undefined].map((path, index) => ({
-          hostname: state.foreignIngressHost && index === 0 ? 'other.example.com' : hostname,
+        const gated = (path, access) => ({
+          hostname,
           path,
           service: state.bypassPublicationGate ? 'unix:/var/lib/codexia-origin/api.sock' : 'unix:/run/codexia-ingress.sock',
-          originRequest: {
-            httpHostHeader: hostname,
-            access: { required: true, teamName: 'codexia-test', audTag: path ? [apps[index + 1].aud, apps[0].aud] : [apps[0].aud] },
-          },
-        }));
+          originRequest: { httpHostHeader: hostname, ...(access ? { access } : {}) },
+        });
+        const access = aud => ({ required: true, teamName: 'codexia-test', audTag: [aud] });
+        const setup = gated('^(/console/setup|/api/auth/codexia/setup)(/.*)?$', access(apps[0].aud));
+        if (state.foreignIngressHost) setup.hostname = 'other.example.com';
         return apiResponse({
           ...(state.omitTunnelMetadata
             ? {}
@@ -396,21 +276,12 @@ function fixture(pinnedPublicProtocol = false, options = {}) {
               }),
           config: {
             ingress: [
-              ...(publicNow
-                ? pathsFor(read)
-                    .filter(item => item.tunnelPath)
-                    .map(item => ({
-                      hostname,
-                      path: item.tunnelPath,
-                      service: 'unix:/run/codexia-ingress.sock',
-                      originRequest: { httpHostHeader: hostname },
-                    }))
-                : []),
-              ...ingress,
+              setup,
+              gated(undefined),
               {
                 hostname: sshHostname,
                 service: 'ssh://127.0.0.1:22',
-                originRequest: { access: { required: true, teamName: 'codexia-test', audTag: [apps.at(-1).aud] } },
+                originRequest: { access: access(apps.at(-1).aud) },
               },
               { service: 'http_status:404' },
             ],
@@ -433,67 +304,19 @@ test('edge observation refuses foreign SSH tags and direct ingress to the API', 
   assert.deepEqual(writes, []);
 });
 
-test('edge observation refuses a public path override while the public protocol is disabled', async () => {
+test('edge observation refuses a public path override or changed setup destinations', async () => {
   const { client, state, writes } = fixture();
-  state.overrideHost = hostname;
-  await assert.rejects(client.observeIngress(), /public path overrides/u);
+  state.overrideHost = apps[0].domain;
+  await assert.rejects(client.observeIngress(), /identity or destinations are invalid/u);
   assert.deepEqual(writes, []);
 });
 
-test('settling a public protocol recognizes only complete old/new observations across reads', async () => {
-  const request = { backendExpected: true, settlingPublicProtocol: true };
-  const inventory = fixture(false);
-  inventory.state.accessPublic = true;
-  inventory.state.tunnelPublic = true;
-  // The preceding independent inventory still reported old, the GET already reflects new.
-  assert.equal((await inventory.client.observeLifecycle(request)).publicProtocolEnabled, true);
-  await assert.rejects(
-    inventory.client.observeLifecycle({ backendExpected: true }),
-    /public path overrides|Native Access application exists/u,
-  );
-  const changing = fixture(false);
-  changing.state.reflectDuringObservation = true;
-  // The two edge snapshots straddle the exact old-to-new protocol transition.
-  const pending = await changing.client.observeLifecycle(request);
-  assert.equal(pending.ingressConverged, false);
-  const prior = fixture(true, { priorProtocol: planBefore(priorPaths), ownedProtocolDrift: planBefore(priorPaths) });
-  Object.assign(prior.state, { accessPublic: true, tunnelPublic: true, retiredProtocolReads: 1 });
-  // The first GET still returns 0.6.7's complete public topology; the second has dropped the two retired routes.
-  assert.equal((await prior.client.observeLifecycle(request)).ingressConverged, false);
-  assert.equal((await prior.client.observeLifecycle(request)).ingressConverged, true);
-  assert.deepEqual(prior.writes, []);
-  // A Native app appearing after an inventory that had no State-bound identity is not owned drift.
-  const unbound = fixture(true, { ownedProtocolDrift: planBefore(legacyPaths) });
-  Object.assign(unbound.state, { accessPublic: true, tunnelPublic: true });
-  await assert.rejects(unbound.client.observeLifecycle({ backendExpected: true, tolerateStaleIngress: true }), /Access identity changed/u);
-  const mixed = fixture(false);
-  mixed.state.tunnelPublic = true;
-  assert.equal((await mixed.client.observeLifecycle(request)).ingressConverged, false);
-  const drift = fixture(false);
-  drift.state.reflectDuringObservation = true;
-  drift.state.changeDnsDuringReflection = true;
-  await assert.rejects(drift.client.observeLifecycle(request), /Ingress changed during observation/u);
-  const converged = fixture(true);
-  converged.state.accessPublic = true;
-  converged.state.tunnelPublic = true;
-  assert.equal((await converged.client.observeLifecycle(request)).ingressConverged, true);
-  // Partial or foreign access, wrong gate, missing/invalid topology are not merely propagation.
-  converged.state.overrideHost = hostname;
-  await assert.rejects(converged.client.observeLifecycle(request), /public path overrides/u);
-  converged.state.overrideHost = null;
-  converged.state.bypassPublicationGate = true;
-  await assert.rejects(converged.client.observeLifecycle(request), /Tunnel ingress/u);
-});
-
-test('a publication of an earlier path contract is observed as published and unconverged, never accepted for acting', async () => {
-  const { client, state, writes } = fixture(true, { priorProtocol: planBefore(legacyPaths), ownedProtocolDrift: planBefore(legacyPaths) });
-  Object.assign(state, { accessPublic: true, tunnelPublic: true, previousMetadataPath: true });
+test('an application of the earlier topology is read as unconverged and never accepted for acting', async () => {
+  const { client, state, writes } = fixture();
+  state.earlierApplication = true;
   const observed = await client.observeLifecycle({ backendExpected: true, tolerateStaleIngress: true });
-  assert.equal(observed.publicProtocolEnabled, true);
   assert.equal(observed.ingressConverged, false);
-  const settling = await client.observeLifecycle({ backendExpected: true, settlingPublicProtocol: true });
-  assert.equal(settling.ingressConverged, false);
-  await assert.rejects(client.observeLifecycle({ backendExpected: true }), /public path overrides/u);
+  await assert.rejects(client.observeLifecycle({ backendExpected: true }), /earlier topology remain/u);
   assert.deepEqual(writes, []);
 });
 
@@ -522,6 +345,13 @@ test('Tunnel identity contradictions are rejected even by a tolerant read-only o
   assert.deepEqual(writes, []);
 });
 
+test('a resource identity that changes between the two snapshots stops the observation', async () => {
+  const { client, state, writes } = fixture();
+  state.changeDnsDuringReflection = true;
+  await assert.rejects(client.observeLifecycle({ backendExpected: true }), /Ingress changed during observation/u);
+  assert.deepEqual(writes, []);
+});
+
 test('Cloudflare optional Tunnel metadata does not block a verified scoped ingress, but contradictions do', async () => {
   const { client, state, writes } = fixture();
   state.omitTunnelMetadata = true;
@@ -536,11 +366,10 @@ test('Cloudflare optional Tunnel metadata does not block a verified scoped ingre
 test('owner enrollment uses the normal Worker routes and rejects a distinct setup route', async () => {
   const { client, state, writes } = fixture();
   state.backendAbsent = true;
-  const request = { backendExpected: false, ownerSetup: true };
+  const request = { backendExpected: false };
   const result = await client.observeLifecycle(request);
   assert.equal(result.frontendState, 'running');
   assert.equal(result.routesReady, true);
-  assert.equal(result.publicProtocolEnabled, false);
   assert.equal(result.deployment.versionId, oldVersion);
   state.setupRoutes = true;
   await assert.rejects(client.observeLifecycle(request), /alternate ingress/u);
@@ -681,7 +510,6 @@ test('lifecycle observation preserves legacy backend identity and does not infer
   assert.equal(observed.backend.apiEpoch, 1);
   assert.equal(observed.backend.standaloneOAuth, false);
   assert.deepEqual(observed.probeFailures, { frontend: 'edge-access-denied' });
-  assert.ok(!JSON.stringify(observed).includes('identity-secret'), 'a failed probe never reveals the credential');
   assert.deepEqual(writes, []);
 });
 
@@ -712,7 +540,7 @@ async function enrollmentFixture({ empty = false } = {}) {
   f.state.candidateIdentity = enrollmentCandidate.identity;
   if (empty) f.state.activeVersion = null;
   const records = [];
-  const observe = () => f.client.observeLifecycle({ backendExpected: false, ownerSetup: true });
+  const observe = () => f.client.observeLifecycle({ backendExpected: false });
   const publish = async (overrides = {}) =>
     publishInitialFrontend({
       edge: f.client,

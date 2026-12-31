@@ -121,7 +121,6 @@ const runtimeAssets = [
     'supply/trust/cloudflare-provider-signing.asc',
     'supply/trust/opentofu-release-signing.asc',
   ].map(name => `deploy/opentofu/${name}`),
-  'deploy/cloudflare/identity-probes.json',
   'deploy/cloudflare/public-protocol-paths.json',
   'deploy/cloudflare/ui-routes.json',
   'deploy/postgres/010-create-app-role.sh',

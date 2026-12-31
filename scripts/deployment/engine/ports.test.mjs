@@ -115,7 +115,6 @@ test('the Frontend publishers upload exactly the verified archive files and refu
     deployForOwnerEnrollment: async () => {},
     observeLifecycle: async () => ({
       routesReady: true,
-      publicProtocolEnabled: false,
       backend: null,
       frontendState: 'running',
       deployment: { versionId: 'v2' },
@@ -139,7 +138,6 @@ test('the Frontend publishers upload exactly the verified archive files and refu
     edge,
     observeEdge: async () => ({
       routesReady: true,
-      publicProtocolEnabled: false,
       backend: null,
       frontendState: 'absent',
       deployment: null,

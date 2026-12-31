@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { assertCreatesObservedAbsent, assertObservationTarget, assertStateBoundToObservation } from '../engine/tofu.mjs';
-import { createCloudflareObserver, importIdsFor, loadContract, plannedImports } from './cloudflare-observer.mjs';
+import { createCloudflareObserver, importIdsFor, loadContract, plannedImports, retiredAccessResources } from './cloudflare-observer.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../');
 const hclDirectory = path.join(root, 'deploy/opentofu/cloudflare');
@@ -28,32 +28,26 @@ const base = {
   tunnel_name: 'codexia',
   worker_name: 'codexia-frontend',
   service_token_purposes: [],
-  public_protocol_enabled: false,
 };
+const setupDomain = `${PRODUCT}/console/setup`;
+const RETIRED = [
+  'cloudflare_zero_trust_access_application.native[0]',
+  'cloudflare_zero_trust_access_application.probe["backend"]',
+  'cloudflare_zero_trust_access_application.probe["frontend"]',
+  'cloudflare_zero_trust_access_policy.probe',
+  'cloudflare_zero_trust_access_service_token.purpose["probe"]',
+];
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const envelope = (result, extra = {}) => ({ success: true, errors: [], messages: [], result, ...extra });
 
 /** The complete, correctly owned world, generated from the shipped contract JSON. */
 function world(overrides = {}) {
-  const probes = readJson('identity-probes');
-  const publics = readJson('public-protocol-paths');
   const ui = readJson('ui-routes');
   const apps = [
-    { id: 'app-product', domain: PRODUCT, type: 'self_hosted' },
+    { id: 'app-product', domain: setupDomain, type: 'self_hosted' },
     { id: 'app-management', domain: MANAGEMENT, type: 'self_hosted' },
   ];
-  for (const key of Object.keys(probes))
-    apps.push({ id: `app-probe-${key}`, domain: `${PRODUCT}${probes[key].path}`, type: 'self_hosted' });
-  for (const key of Object.keys(publics).filter(key => !publics[key].nativeAccess))
-    apps.push({
-      id: `app-public-${key}`,
-      domain: `${PRODUCT}${publics[key].path}`,
-      type: 'self_hosted',
-      name: publics[key].name,
-      tags: [`codexia-${REPO}`],
-      policies: [{ id: 'pol-public' }],
-    });
   const routes = [
     ...ui.routes.map(p => ({ script: 'codexia-frontend', pattern: `${PRODUCT}${p}` })),
     ...ui.originRoutes.map(p => ({ script: null, pattern: `${PRODUCT}${p}` })),
@@ -62,9 +56,7 @@ function world(overrides = {}) {
     tunnels: [{ id: TUNNEL, name: 'codexia', config_src: 'cloudflare', deleted_at: null }],
     tags: [{ name: `codexia-${REPO}` }],
     policies: [
-      { id: 'pol-probe', name: `Codexia ${REPO} identity-probe` },
       { id: 'pol-ssh', name: `Codexia SSH (${REPO})` },
-      { id: 'pol-public', name: `Codexia ${REPO} public-protocol`, decision: 'bypass' },
       { id: AUTHOR, name: 'Shared author policy' },
     ],
     apps,
@@ -77,6 +69,19 @@ function world(overrides = {}) {
     },
     ...overrides,
   };
+  return data;
+}
+
+/** The same world with the resources of the earlier Access topology still present. */
+function earlierWorld() {
+  const data = world({ tokens: [{ id: 'token-probe', name: `codexia-${REPO}-probe` }] });
+  data.policies.push({ id: 'pol-probe', name: `Codexia ${REPO} identity-probe` });
+  Object.assign(data.apps[0], { domain: PRODUCT, name: 'Codexia', tags: [`codexia-${REPO}`] });
+  data.apps.push(
+    { id: 'app-probe-backend', domain: `${PRODUCT}/api/version`, type: 'self_hosted' },
+    { id: 'app-probe-frontend', domain: `${PRODUCT}/desktop/update-identity.json`, type: 'self_hosted' },
+    { id: 'app-native', domain: `${PRODUCT}/mcp`, type: 'self_hosted', name: `Codexia ${REPO} native-api` },
+  );
   return data;
 }
 
@@ -100,7 +105,6 @@ function fakeApi(data, { status = {}, network = new Set(), pageSize } = {}) {
     if (p === `/accounts/${ACCOUNT}/access/tags`) return pageOf(data.tags);
     if (p === `/accounts/${ACCOUNT}/access/policies`) return pageOf(data.policies);
     if (p === `/accounts/${ACCOUNT}/access/apps`) return pageOf(data.apps);
-    if (p === `/accounts/${ACCOUNT}/access/apps/11111111-1111-4111-8111-111111111111/policies`) return pageOf(data.nativePolicies ?? []);
     if (p === `/accounts/${ACCOUNT}/workers/workers`) return pageOf(data.workers);
     if (p === `/accounts/${ACCOUNT}/access/service_tokens`) return pageOf(data.tokens);
     if (p === `/zones/${ZONE}/workers/routes`) {
@@ -144,7 +148,7 @@ test('既存 Tunnel の takeover は接続ゼロ、または自VMの単独接続
 });
 
 describe('observation of a complete, correctly owned world', () => {
-  test('every contracted resource is existing with its real identifier, nothing is absent, and no address is reported twice', async () => {
+  test('every current resource is existing with its real identifier, only retired ones are absent, and no address is reported twice', async () => {
     const data = world();
     data.routes.unshift(
       ...Array.from({ length: 50 }, (_, i) => ({ id: `foreign-route-${i}`, pattern: `other-${i}.example.com/*`, script: 'other-worker' })),
@@ -156,11 +160,10 @@ describe('observation of a complete, correctly owned world', () => {
     assert.equal(observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'], TUNNEL);
     assert.equal(observation.existing['cloudflare_zero_trust_tunnel_cloudflared_config.codexia'], TUNNEL);
     assert.equal(observation.existing['cloudflare_dns_record.product'], 'dns-product');
-    assert.equal(observation.existing['cloudflare_zero_trust_access_policy.public_protocol[0]'], 'pol-public');
     assert.equal(observation.existing['cloudflare_zero_trust_access_application.product'], 'app-product');
-    assert.equal(observation.existing['cloudflare_zero_trust_access_application.probe["backend"]'], 'app-probe-backend');
     assert.equal(observation.existing['cloudflare_workers_route.codexia["codexia.example.com/*"]'], 'route-0');
-    assert.deepEqual(observation.absent, ['cloudflare_zero_trust_access_application.native[0]']);
+    assert.deepEqual(observation.absent, RETIRED);
+    assert.deepEqual(retiredAccessResources(observation, contract), []);
     assert.equal(Object.values(observation.existing).includes(AUTHOR), false);
   });
 
@@ -223,7 +226,7 @@ describe('absence is reported only from a complete, consistent observation', () 
     assert.ok(observation.absent.includes('cloudflare_zero_trust_tunnel_cloudflared.codexia'));
     assert.ok(observation.absent.includes('cloudflare_dns_record.management'));
     assert.ok(observation.absent.includes('cloudflare_worker.frontend'));
-    assert.ok(observation.absent.includes('cloudflare_zero_trust_access_policy.public_protocol[0]'));
+    assert.ok(observation.absent.includes('cloudflare_zero_trust_access_application.product'));
     assert.equal(new Set(observation.absent).size, observation.absent.length);
     assertCreatesObservedAbsent({ allowCreate: new Set(observation.absent), observation });
   });
@@ -259,7 +262,7 @@ describe('absence is reported only from a complete, consistent observation', () 
     };
     const observation = await observer({ fetch }).observe(target);
     assert.ok(peak >= 8, `expected the inventories to overlap, peak concurrency was ${peak}`);
-    assert.deepEqual(observation.absent, ['cloudflare_zero_trust_access_application.native[0]']);
+    assert.deepEqual(observation.absent, RETIRED);
   });
 
   test('with several failures the error is the first in the fixed read order, whatever finishes first', async () => {
@@ -331,33 +334,6 @@ describe('ambiguous or foreign ownership stops the observation', () => {
     await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
   });
 
-  test('the public-protocol policy name resolving to the shared author policy or to two policies is AMBIGUOUS, while disabled', async () => {
-    const name = `Codexia ${REPO} public-protocol`;
-    for (const policies of [
-      [{ id: AUTHOR, name }],
-      [
-        { id: 'pol-a', name },
-        { id: 'pol-b', name },
-      ],
-    ]) {
-      await assert.rejects(
-        observer(fakeApi(world({ policies })), { public_protocol_enabled: false }).observe(target),
-        error => error.code === 'AMBIGUOUS',
-      );
-    }
-  });
-
-  test('an application at a public path without our name, tag and dedicated policy is never taken for deletion', async () => {
-    for (const change of [{ name: 'foreign' }, { tags: [] }, { policies: [{ id: 'pol-public' }, { id: AUTHOR }] }]) {
-      const data = world();
-      Object.assign(
-        data.apps.find(app => app.id === 'app-public-mcp'),
-        change,
-      );
-      await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
-    }
-  });
-
   test('a record with the product hostname that is not the tunnel CNAME is AMBIGUOUS', async () => {
     const data = world({
       dns: { [PRODUCT]: [{ id: 'foreign', name: PRODUCT, type: 'A', content: '192.0.2.10', proxied: true }], [MANAGEMENT]: [] },
@@ -377,40 +353,34 @@ describe('ambiguous or foreign ownership stops the observation', () => {
   });
 
   test('a non-self-hosted application on the product domain is AMBIGUOUS', async () => {
-    const data = world({ apps: [{ id: 'bookmark', domain: PRODUCT, type: 'bookmark' }] });
+    const data = world({ apps: [{ id: 'bookmark', domain: setupDomain, type: 'bookmark' }] });
     await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
   });
 });
 
-describe('service tokens, optional resources and contract binding', () => {
-  test('only requested service-token purposes are observed, and the Secret is never requested', async () => {
-    const data = world({ tokens: [{ id: 'token-probe', name: `codexia-${REPO}-probe` }] });
+describe('service tokens, retired resources and contract binding', () => {
+  test('only requested and retired service-token purposes are observed, and the Secret is never requested', async () => {
+    const data = world({ tokens: [{ id: 'token-ssh', name: `codexia-${REPO}-ssh-production` }] });
     const api = fakeApi(data);
-    const observation = await observer(api, { service_token_purposes: ['probe'] }).observe(target);
-    assert.equal(observation.existing['cloudflare_zero_trust_access_service_token.purpose["probe"]'], 'token-probe');
-    assert.ok(api.calls.some(call => call.url.includes('/access/service_tokens')));
+    const observation = await observer(api, { service_token_purposes: ['ssh_production'] }).observe(target);
+    assert.equal(observation.existing['cloudflare_zero_trust_access_service_token.purpose["ssh_production"]'], 'token-ssh');
     assert.ok(!api.calls.some(call => /secret|rotate/iu.test(call.url)));
-    const withoutRequest = await observer(fakeApi(world())).observe(target);
+    const withoutRequest = await observer(fakeApi(data)).observe(target);
     assert.equal(
       Object.keys(withoutRequest.existing).some(address => address.includes('service_token')),
       false,
     );
     assert.equal(
-      withoutRequest.absent.some(address => address.includes('service_token')),
+      withoutRequest.absent.some(address => address.includes('ssh_')),
       false,
     );
   });
 
-  test('the public path overrides of the product Application are observed as set', async () => {
-    const data = world();
-    data.apps[0].destinations = [{ type: 'public', uri: PRODUCT, overrides: [{ behavior: 'public', path_pattern: '/mcp' }] }];
-    assert.deepEqual((await observer(fakeApi(data)).observe(target)).publicPathOverrides, ['public /mcp']);
-    assert.deepEqual((await observer(fakeApi(world())).observe(target)).publicPathOverrides, []);
-  });
-
-  test('public-protocol resources are observed while disabled, so a State holding them can be reconciled', async () => {
-    const observation = await observer(fakeApi(world()), { public_protocol_enabled: false }).observe(target);
-    assert.equal(observation.existing['cloudflare_zero_trust_access_policy.public_protocol[0]'], 'pol-public');
+  test('resources of the earlier Access topology are identified for deletion and the whole-hostname application is kept', async () => {
+    const observation = await observer(fakeApi(earlierWorld())).observe(target);
+    assert.equal(observation.existing['cloudflare_zero_trust_access_application.product'], 'app-product');
+    assert.deepEqual(retiredAccessResources(observation, contract).sort(), RETIRED);
+    assert.ok(plannedImports({ observation, state: null }).some(item => item.address === 'cloudflare_zero_trust_access_policy.probe'));
   });
 
   test('a contract that differs from the shipped HCL is refused before any request', async () => {
@@ -432,35 +402,6 @@ describe('service tokens, optional resources and contract binding', () => {
     );
     await assert.rejects(observer(fakeApi(world())).observe({ accountId: 'not-hex', zoneId: ZONE }), /hexadecimal|32-character/u);
   });
-});
-
-test('recognizes only the exact owned Native Access application and its scoped policy', async () => {
-  const data = world();
-  const domains = Object.values(readJson('public-protocol-paths'))
-    .filter(item => item.nativeAccess === 'standalone')
-    .map(item => PRODUCT + item.path)
-    .sort();
-  const app = {
-    id: '11111111-1111-4111-8111-111111111111',
-    domain: domains[0],
-    type: 'self_hosted',
-    aud: 'a'.repeat(64),
-    name: `Codexia ${REPO} native-api`,
-    tags: [`codexia-${REPO}`],
-    destinations: domains.map(uri => ({ type: 'public', uri })),
-  };
-  data.apps.push(app);
-  data.nativePolicies = [{ name: 'Native API', decision: 'bypass', precedence: 1, include: [{ everyone: {} }] }];
-  const observation = await observer(fakeApi(data)).observe(target);
-  assert.equal(observation.existing['cloudflare_zero_trust_access_application.native[0]'], app.id);
-  assert.ok(
-    plannedImports({ observation, state: null }).some(item => item.address === 'cloudflare_zero_trust_access_application.native[0]'),
-  );
-  app.destinations[0].uri = `${PRODUCT}/api/*`;
-  await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
-  app.destinations[0].uri = domains[0];
-  data.nativePolicies[0].include = [{ email: { email: 'foreign@example.test' } }];
-  await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
 });
 
 describe('Worker routes follow the Worker first version (Cloudflare refuses a route to a Worker that has no version)', () => {

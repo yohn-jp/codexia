@@ -13,10 +13,8 @@ const cloudflareTarget = {
   zoneId: 'b'.repeat(32),
   tunnelId: previous.deploymentId,
   authorPolicyId: previous.versionId,
-  ciPolicyId: candidate.versionId,
   sshPolicyId: previous.deploymentId,
   tunnelTeamName: 'example',
-  publicProtocolEnabled: false,
 };
 
 function publicationEnvironment(owner, ownerId, repositoryId, hostname) {

@@ -11,13 +11,6 @@ import { compareComponentVersions } from '../components/version.mjs';
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 const shaPattern = /^[a-f0-9]{40}$/u;
-const probes = JSON.parse(readFileSync(new URL('../../../deploy/cloudflare/identity-probes.json', import.meta.url), 'utf8'));
-assert.deepEqual(
-  { backend: probes.backend.path, frontend: probes.frontend.path },
-  IDENTITY_PROBE_PATHS,
-  'Cloudflare and shared identity probe paths disagree',
-);
-
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -149,28 +142,14 @@ export function readFrontendReleaseConfiguration(env) {
     throw new Error('CODEXIA_PUBLIC_ORIGIN must be an HTTPS origin without a path, query, or fragment.');
   }
 
-  const clientId = env.CODEXIA_ACCESS_CLIENT_ID;
-  const clientSecret = env.CODEXIA_ACCESS_CLIENT_SECRET;
-  if (
-    typeof clientId !== 'string' ||
-    clientId.length === 0 ||
-    clientId.trim() !== clientId ||
-    typeof clientSecret !== 'string' ||
-    clientSecret.length === 0 ||
-    clientSecret.trim() !== clientSecret
-  ) {
-    throw new Error('CODEXIA_ACCESS_CLIENT_ID and CODEXIA_ACCESS_CLIENT_SECRET must both be configured for the live Access gate.');
-  }
-  return { origin, clientId, clientSecret };
+  return { origin };
 }
 
 /** @param {{env?:NodeJS.ProcessEnv | Record<string,string|undefined>, fetchImpl?:typeof fetch, checkBoundary?:boolean}} options */
 export async function probeLiveDeployment({ env = process.env, fetchImpl = fetch, checkBoundary = false } = {}) {
-  const { origin, clientId, clientSecret } = readFrontendReleaseConfiguration(env);
-  const credentials = { clientId, clientSecret };
+  const { origin } = readFrontendReleaseConfiguration(env);
   return probeScopedIdentityAccess({
     origin,
-    credentials,
     fetchImpl,
     checkBoundary,
     validateBackend: assertBackendIdentity,
@@ -180,10 +159,9 @@ export async function probeLiveDeployment({ env = process.env, fetchImpl = fetch
 
 /** Probe only the deployed frontend identity for a certified backend recovery. */
 export async function probeLiveFrontendForBackendDeployment({ env = process.env, fetchImpl = fetch, checkBoundary = false } = {}) {
-  const { origin, clientId, clientSecret } = readFrontendReleaseConfiguration(env);
+  const { origin } = readFrontendReleaseConfiguration(env);
   const { deployed } = await probeScopedIdentityAccess({
     origin,
-    credentials: { clientId, clientSecret },
     fetchImpl,
     checkBoundary,
     includeBackend: false,
@@ -201,8 +179,8 @@ export async function verifyFrontendCompatibility({ frontend, env = process.env,
   assert.equal(frontend.sourceSha, env.CODEXIA_FRONTEND_PRODUCER_SHA ?? env.GITHUB_SHA, 'Frontend artifact source mismatch');
   assert.equal(frontend.profile, 'full', 'Production frontend artifact must use the Full profile');
   if (mode === 'deployed') {
-    const { origin, clientId, clientSecret } = readFrontendReleaseConfiguration(env);
-    const deployed = await readLiveJson(probes.frontend.path, origin, { clientId, clientSecret }, fetchImpl);
+    const { origin } = readFrontendReleaseConfiguration(env);
+    const deployed = await readLiveJson(IDENTITY_PROBE_PATHS.frontend, origin, fetchImpl);
     assertFrontendIdentity(deployed);
     if (!isDeepStrictEqual(deployed, frontend)) throw new Error('Deployed frontend identity does not match the tested artifact');
     return { deploy: false, backend: undefined };
@@ -233,7 +211,7 @@ async function main() {
       );
     }
     console.log(
-      `Verified protected production identities: backend ${backend.version} (epoch ${backend.apiEpoch}), frontend ${deployed.version} (epoch ${deployed.apiEpoch}), candidate API epoch ${apiEpoch}; anonymous identity requests denied; out-of-scope CI requests blocked at Access or the edge.`,
+      `Verified protected production identities: backend ${backend.version} (epoch ${backend.apiEpoch}), frontend ${deployed.version} (epoch ${deployed.apiEpoch}), candidate API epoch ${apiEpoch}; owner setup requires Access; anonymous product API and MCP requests are not served.`,
     );
     return;
   }
@@ -251,7 +229,7 @@ async function main() {
       );
     }
     console.log(
-      `Verified protected frontend ${deployed.version} (API epoch ${deployed.apiEpoch}) against the certified backend API epoch ${candidateApiEpoch}; anonymous identity requests denied; out-of-scope CI requests blocked at Access or the edge.`,
+      `Verified protected frontend ${deployed.version} (API epoch ${deployed.apiEpoch}) against the certified backend API epoch ${candidateApiEpoch}; owner setup requires Access; anonymous product API and MCP requests are not served.`,
     );
     return;
   }

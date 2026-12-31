@@ -64,8 +64,6 @@ jobs:
         run: node scripts/release/frontend/initial-publication.mjs observe-ingress
       - name: Probe production identity endpoints and Access boundary
         env:
-          CODEXIA_ACCESS_CLIENT_ID: ${{ secrets.CODEXIA_ACCESS_CLIENT_ID }}
-          CODEXIA_ACCESS_CLIENT_SECRET: ${{ secrets.CODEXIA_ACCESS_CLIENT_SECRET }}
         run: node scripts/release/frontend/verify-compatibility.mjs preflight
 
   lifecycle-candidate:
@@ -232,8 +230,6 @@ jobs:
           CODEXIA_PREFLIGHT_MANAGEMENT: ${{ inputs.management }}
           CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
           CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN: ${{ secrets.CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN }}
-          CODEXIA_ACCESS_CLIENT_ID: ${{ secrets.CODEXIA_ACCESS_CLIENT_ID }}
-          CODEXIA_ACCESS_CLIENT_SECRET: ${{ secrets.CODEXIA_ACCESS_CLIENT_SECRET }}
           CODEXIA_DEPLOYMENT_PRESERVATION: ${{ secrets.CODEXIA_DEPLOYMENT_PRESERVATION }}
         run: node scripts/deployment/preflight/run.mjs plan
       - name: Retain redacted evidence, including a safe stop

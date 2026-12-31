@@ -35,89 +35,25 @@ test('replacement is never admitted and deletion only for declared transition re
   assert.equal(result.verdict, 'STOP');
 });
 
-test('only a requested replacement of the declared reissuable instance passes, and only under its rotation grant', () => {
-  const token = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
-  const tunnel = 'cloudflare_zero_trust_tunnel_cloudflared.codexia';
-  const requested = address => {
-    const made = plan([address, ['delete', 'create']]);
-    made.resource_changes[0].action_reason = 'replace_by_request';
-    return made;
-  };
+test('retired Access resources in a managed State are deleted only by an approved Plan, never replaced', () => {
+  const retired = [
+    'cloudflare_zero_trust_access_policy.probe',
+    'cloudflare_zero_trust_access_application.probe["backend"]',
+    'cloudflare_zero_trust_access_application.probe["frontend"]',
+    'cloudflare_zero_trust_access_application.native[0]',
+    'cloudflare_zero_trust_access_service_token.purpose["probe"]',
+  ];
+  const deletion = plan(...retired.map(address => [address, ['delete']]));
+  assert.deepEqual(
+    codes(run(deletion)),
+    retired.map(address => `unapproved-deletion:${address}`),
+  );
+  assert.equal(run(deletion, { allowDelete: new Set(retired) }).verdict, 'PASS');
   const ssh = 'cloudflare_zero_trust_access_service_token.purpose["ssh_bootstrap"]';
-  const allowRotate = new Set([token, tunnel, ssh]);
-  assert.equal(run(requested(token), { allowRotate }).verdict, 'PASS');
-  assert.deepEqual(codes(run(requested(token), { allowUpdate: allowRotate })), [`replacement:${token}`]);
-  assert.deepEqual(codes(run(plan([token, ['delete', 'create']]), { allowRotate })), [`replacement:${token}`]);
-  assert.deepEqual(codes(run(requested(tunnel), { allowRotate })), [`replacement:${tunnel}`]);
-  assert.deepEqual(codes(run(requested(ssh), { allowRotate })), [`replacement:${ssh}`]);
-});
-
-test('enabling the public protocol creates the count-indexed policy only when observed absent', () => {
-  const policy = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
-  const app = 'cloudflare_zero_trust_access_application.public_protocol["mcp"]';
-  const enable = plan([policy, ['create']], [app, ['create']]);
-  assert.equal(run(enable, { allowCreate: new Set([policy, app]) }).verdict, 'PASS');
-  assert.deepEqual(codes(run(enable, { allowCreate: new Set([app, 'cloudflare_zero_trust_access_policy.public_protocol']) })), [
-    `unattested-create:${policy}`,
-  ]);
-  assert.deepEqual(codes(run(plan([policy, ['delete', 'create']]), { allowCreate: new Set([policy]) })), [`replacement:${policy}`]);
-});
-
-test('disabling the public protocol may delete only its dedicated Bypass resources, and only when approved', () => {
-  const policy = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
-  const app = 'cloudflare_zero_trust_access_application.public_protocol["mcp"]';
-  const transition = plan([policy, ['delete']], [app, ['delete']], ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia', ['update']]);
-  assert.deepEqual(codes(run(transition, { allowUpdate: new Set(['cloudflare_zero_trust_tunnel_cloudflared_config.codexia']) })), [
-    `unapproved-deletion:${policy}`,
-    `unapproved-deletion:${app}`,
-  ]);
-  assert.equal(
-    run(transition, {
-      allowUpdate: new Set(['cloudflare_zero_trust_tunnel_cloudflared_config.codexia']),
-      allowDelete: new Set([policy, app]),
-    }).verdict,
-    'PASS',
-  );
-  // Approval never extends to an identity-bearing, shared or replaced resource.
-  const shared = plan(
-    ['cloudflare_zero_trust_access_policy.probe', ['delete']],
-    ['cloudflare_zero_trust_access_application.public_protocol["mcp"]', ['delete', 'create']],
-  );
-  const refused = run(shared, {
-    allowDelete: new Set(['cloudflare_zero_trust_access_policy.probe', 'cloudflare_zero_trust_access_application.public_protocol["mcp"]']),
-  });
-  assert.deepEqual(codes(refused), [
-    'deletion:cloudflare_zero_trust_access_policy.probe',
-    'replacement:cloudflare_zero_trust_access_application.public_protocol["mcp"]',
-  ]);
-});
-
-test('a limited update may change only the named attributes; an explicit false observed as null has no effect', () => {
-  const address = 'cloudflare_zero_trust_access_application.product';
-  const limit = { allowUpdate: new Set([address]), limitUpdates: { [address]: ['destinations', 'self_hosted_domains'] } };
-  const change = (before, after, unknown = {}) => ({
-    format_version: '1.2',
-    resource_changes: [{ address, mode: 'managed', change: { actions: ['update'], before, after, after_unknown: unknown } }],
-  });
-  const before = { destinations: [{}], enable_binding_cookie: false, policies: ['author'] };
-  assert.equal(run(change(before, { ...before, destinations: [], enable_binding_cookie: null }), limit).verdict, 'PASS');
-  assert.deepEqual(codes(run(change(before, { ...before, policies: [] }), limit)), [`unapproved-attribute:${address}`]);
-  assert.deepEqual(codes(run(change(before, before, { domain: true }), limit)), [`unapproved-attribute:${address}`]);
-});
-
-test('closing public paths may only remove ingress rules that skip Access', () => {
-  const address = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
-  const limit = { allowUpdate: new Set([address]), removePublicIngressOnly: new Set([address]) };
-  const open = { path: '^/mcp$', origin_request: { access: null } };
-  const probe = { path: '^/probe$', origin_request: { access: { required: true } } };
-  const rest = { path: null, origin_request: null };
-  const change = (ingress, settings = {}) =>
-    plan([address, ['update'], { config: { ingress: [open, probe, rest] } }, { config: { ingress, ...settings } }]);
-  assert.equal(run(change([probe, rest]), limit).verdict, 'PASS');
-  assert.deepEqual(codes(run(change([rest]), limit)), [`unapproved-ingress:${address}`]);
-  assert.deepEqual(codes(run(change([probe, { ...rest, service: 'other' }]), limit)), [`unapproved-ingress:${address}`]);
-  assert.deepEqual(codes(run(change([probe, rest], { origin_request: { no_tls_verify: true } }), limit)), [
-    `unapproved-ingress:${address}`,
+  assert.deepEqual(codes(run(plan([ssh, ['delete']]), { allowDelete: new Set([ssh]) })), [`deletion:${ssh}`]);
+  const token = retired.at(-1);
+  assert.deepEqual(codes(run(plan([token, ['delete', 'create']]), { allowDelete: new Set([token]), allowRotate: new Set([token]) })), [
+    `replacement:${token}`,
   ]);
 });
 
@@ -137,7 +73,7 @@ test('a lost State plans every resource as a create and is refused until absence
 test('instances of a declared for_each resource inherit the contract of their base address', () => {
   const result = run(
     plan(
-      ['cloudflare_zero_trust_access_application.probe["backend"]', ['no-op']],
+      ['cloudflare_zero_trust_access_service_token.purpose["ssh_production"]', ['no-op']],
       ['cloudflare_workers_route.codexia["h.example/*"]', ['no-op']],
     ),
   );
@@ -157,7 +93,7 @@ test('a resource outside the contract, such as a shared policy body, is always r
 
 test('import residue needs update approval; Secret rotation needs its own approval that an update approval never implies', () => {
   const app = 'cloudflare_zero_trust_access_application.product';
-  const token = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
+  const token = 'cloudflare_zero_trust_access_service_token.purpose["ssh_bootstrap"]';
   const changed = [token, ['update'], { client_secret_version: 1 }, { client_secret_version: 2 }];
   const residue = plan([app, ['update'], { auto_redirect_to_identity: false }, { auto_redirect_to_identity: null }], changed);
   assert.deepEqual(codes(run(residue)), [`unapproved-update:${app}`, `secret-rotation:${token}`]);

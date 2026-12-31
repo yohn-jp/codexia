@@ -203,7 +203,6 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
         ingressDigest: `sha256:${hash}`,
         routesReady: true,
         ingressConverged: true,
-        publicProtocolEnabled: false,
         deployment: frontendReady ? { versionId: 'version' } : null,
         ...(frontendReady ? { frontendArtifactDigest: hash } : {}),
         frontendState: frontendReady ? 'running' : 'absent',
@@ -453,7 +452,6 @@ test('R5 normal frontend publication requires protected canonical ingress and an
   const candidate = { format: 'codexia-frontend-identity/v1', sourceSha: 'a'.repeat(40), version: '1.2.3', profile: 'full', apiEpoch: 3 };
   const empty = {
     routesReady: true,
-    publicProtocolEnabled: false,
     backend: null,
     frontendState: 'absent',
     deployment: null,
@@ -466,6 +464,6 @@ test('R5 normal frontend publication requires protected canonical ingress and an
   assertInitialFrontendReady(deployed, candidate);
   assert.equal(initialFrontendNeedsPublication({ ...deployed, frontend: { ...candidate, version: '1.2.2' } }, candidate), true);
   assert.throws(() => initialFrontendNeedsPublication({ ...deployed, frontend: { ...candidate, version: '1.2.4' } }, candidate), /older/u);
-  for (const changed of [{ routesReady: false }, { publicProtocolEnabled: true }, { backend: {} }, { frontendState: 'unknown' }])
+  for (const changed of [{ routesReady: false }, { backend: {} }, { frontendState: 'unknown' }])
     assert.throws(() => initialFrontendNeedsPublication({ ...empty, ...changed }, candidate));
 });

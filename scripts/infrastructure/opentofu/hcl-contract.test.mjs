@@ -70,21 +70,14 @@ test('the Ansible State backend never places a secret in argv, a fact or a log',
   assert.match(readFileSync('deploy/ansible/base-runtime.yml', 'utf8'), /include_tasks: state-backend\.yml/);
 });
 
-test('the Tunnel ingress is built from the real probe instances and never tolerates a missing probe or a null AUD', () => {
+test('Cloudflare Access covers only first-owner setup and management SSH', () => {
+  const applications = [...all.matchAll(/resource "cloudflare_zero_trust_access_application" "(\w+)"/gu)].map(match => match[1]);
+  assert.deepEqual(applications.sort(), ['management', 'product']);
+  assert.match(code(sources['locals.tf']), /owner_setup_paths = \["\/console\/setup", "\/api\/auth\/codexia\/setup"\]/u);
   const tunnel = code(sources['tunnel.tf']);
-  // A single import only knows its own instance: the loop must not index probe keys the State does not hold yet.
-  assert.match(tunnel, /for key in sort\(keys\(cloudflare_zero_trust_access_application\.probe\)\)/);
-  assert.doesNotMatch(tunnel, /for key in sort\(keys\(local\.identity_probes\)\)/);
-  assert.doesNotMatch(all, /\btry\s*\(|\bcan\s*\(\s*cloudflare_zero_trust_access_application/);
-  assert.match(
-    tunnel,
-    /cloudflare_zero_trust_access_application\.probe\[key\]\.aud,\s*\n\s*cloudflare_zero_trust_access_application\.product\.aud/,
-  );
-  assert.match(tunnel, /required\s*=\s*true/);
-  assert.match(tunnel, /ingress_public_rules\s*=[\s\S]*?if local\.protocol_paths\[key\]\.tunnelPath != null\]/u);
-  // A normal plan still needs every identity probe: the config resource refuses a subset.
-  const config = tunnel.slice(tunnel.indexOf('resource "cloudflare_zero_trust_tunnel_cloudflared_config" "codexia"'));
-  assert.match(config, /precondition\s*\{[\s\S]*local\.ingress_probe_rules[\s\S]*local\.identity_probes[\s\S]*\}/);
+  assert.match(tunnel, /path\s*=\s*"\^\(\$\{join\("\|", local\.owner_setup_paths\)\}\)\(\/\.\*\)\?\$"/u);
+  assert.match(tunnel, /path\s*=\s*null[\s\S]*?access\s*=\s*null/u);
+  assert.equal((tunnel.match(/required\s*=\s*true/gu) ?? []).length, 2);
 });
 
 test('a policy attached to an Access application has one service_token_tag include (Provider 5.29.0 crashes reading more)', () => {

@@ -183,7 +183,6 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'deploy/systemd/codexia-api-gate.service',
   'deploy/systemd/codexia-api.socket',
   'deploy/backup/backup.sh',
-  'deploy/cloudflare/identity-probes.json',
   'deploy/cloudflare/public-protocol-paths.json',
   'docs/deployment/ACCESS-POLICY-MIGRATION.sdoc',
   'deploy/cloudflare/ui-routes.json',
