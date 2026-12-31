@@ -156,6 +156,7 @@ export async function verifyOwnerReadSuccess(origin, token) {
   assert.ok(history.length > 0, 'history must expose the real revision');
   const targets = {
     api_session_get: '/api/session',
+    drive_sync_work_get: `${base}/drive-sync`,
     inbox_list_get: '/api/inbox',
     projects_list_get: '/api/projects',
     project_get: base,

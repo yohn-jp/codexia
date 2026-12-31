@@ -30,6 +30,7 @@ import { makeSignature } from 'better-auth/crypto';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Pool } from 'pg';
 import { createBetterAuthRuntime } from '../../src/better-auth.js';
+import { createDriveSyncService } from '../../src/drive-sync/service.js';
 import type { EventStreamClock } from '../../src/event-streams.js';
 import { PostgresMemberAccessStore } from '../../src/member-access.js';
 import { recordOwnerPasskeySession } from '../../src/owner-security.js';
@@ -599,6 +600,17 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         staticDir: options.staticDirectory ?? process.cwd(),
         hostDatabase,
         betterAuth: required(runtime, 'runtime'),
+        // As in the product runtime, the PostgreSQL application serves Drive sync; no Google account is connected.
+        ...(options.usePostgresPersistence
+          ? {
+              driveSync: createDriveSyncService({
+                database: hostDatabase,
+                persistence: required(options.domain?.persistence ?? domainPersistence, 'domainPersistence'),
+                authSecret: 'codexia-fixture-auth-secret-at-least-32-bytes-long',
+                publicOrigin: apiOrigin,
+              }),
+            }
+          : {}),
         ...(options.eventStreamClock ? { eventStreamClock: options.eventStreamClock } : {}),
         ...(options.includeMcp ? { trustProxy: true } : {}),
         oauthOwner: {

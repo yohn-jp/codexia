@@ -15,7 +15,6 @@ import * as page from '../shells/desktop/DesktopPage.css';
 import { Button } from '../ui/Button';
 import { Select, TextInput } from '../ui/Field';
 import { fieldStyle } from '../ui/field.css';
-import { visuallyHidden } from '../ui/visually-hidden.css';
 import * as styles from './library.css';
 import { ResumeCard } from './ResumeCard';
 
@@ -156,13 +155,20 @@ export function LibraryHome({
           {shown.map(project => (
             <li className={styles.shelfItem} key={project.id}>
               <DesktopLink className={styles.card} href={applicationPath('desktop', { projectId: project.id })} onNavigate={navigate}>
-                <span className={styles.cardTitle}>{project.title}</span>
+                <span className={styles.cardTitle} id={`${id}-title-${project.id}`}>
+                  {project.title}
+                </span>
                 <span className={styles.hint}>更新: {new Date(project.updatedAt).toLocaleDateString('ja-JP')}</span>
               </DesktopLink>
               {drive.owner ? (
-                <DesktopLink className={styles.hint} href={driveSyncPath(project.id)} onNavigate={navigate}>
+                // The work title describes the link instead of naming it: the card stays the one link named by the title.
+                <DesktopLink
+                  className={styles.hint}
+                  href={driveSyncPath(project.id)}
+                  onNavigate={navigate}
+                  aria-describedby={`${id}-title-${project.id}`}
+                >
                   Drive同期{driveSummary(drive.works.get(project.id))}
-                  <span className={visuallyHidden}>（{project.title}）</span>
                 </DesktopLink>
               ) : null}
             </li>

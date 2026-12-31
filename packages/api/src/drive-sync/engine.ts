@@ -8,6 +8,7 @@ import type {
   ProjectId,
   RevisionId,
 } from '@codexia/persistence-contracts';
+import { DRIVE_SYNC_CHANGESET_SOURCE } from '@codexia/persistence-contracts';
 import { type DriveClient, DriveError, type DriveFile, type DriveProvider } from './drive-client.js';
 import type { CandidateRow, ConnectionRow, DriveSyncStore, FileRow, RemoteState, WorkRow } from './store.js';
 import { decodeMarkdown, markdownFileName, replacementChanges, sha256Hex, titleForFileName } from './text.js';
@@ -158,7 +159,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
         readSet: [{ resource: 'document', id: head.documentId, expectedVersion: document.version, expectedRevisionId: head.id }],
         writeSet: [{ resource: 'document', id: head.documentId }],
         provenance: {
-          source: DRIVE_SYNC_ACTOR,
+          source: DRIVE_SYNC_CHANGESET_SOURCE,
           actorId: DRIVE_SYNC_ACTOR,
           details: { candidateId: candidate.id, remoteVersion: candidate.remoteVersion, fileName: row.name },
         },
@@ -184,7 +185,8 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     // A rename is a structural change: it is kept for confirmation while the content keeps syncing.
     const renamed = file.name === row.name ? null : file.name;
     if (renamed !== row.remoteName) await store.saveRemoteName(row, renamed);
-    if (file.version === row.remoteVersion && !row.attention) return;
+    // A recorded upload without a confirmed result is reconciled by reading the file, even at an unchanged version.
+    if (file.version === row.remoteVersion && !row.attention && !row.upload) return;
     const content = await client.readFile(file.id);
     const text = MARKDOWN_TYPES.has(content.file.mimeType) ? decodeMarkdown(content.bytes) : undefined;
     if (text === undefined) {
@@ -199,6 +201,8 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       await store.record(row.projectId, row.documentId, 'codexia', 'uploaded', row.upload.revisionId, DRIVE_SYNC_ACTOR);
       return;
     }
+    // The file does not hold the recorded upload, so it was not applied; it is planned again from the current head.
+    if (row.upload) await store.saveUpload(row, null);
     if (remote.sha256 === head.sha256) {
       await supersede(row);
       await store.markSynced(row, head.id, remote);
@@ -362,6 +366,15 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     for (const work of await store.works()) if (!work.paused) await compareWork(client, work);
   }
 
+  /** Replacing the credential forgets what was proven about it; linked works need the proof again to send updates. */
+  async function restoreCapability(connection: ConnectionRow, client: DriveClient, works: readonly WorkRow[]) {
+    const [work] = works;
+    if (!work || connection.conditionalUpdate !== 'unknown') return;
+    const capability = await provider.probeConditionalUpdate(client, work.folderId);
+    await store.saveCapability(capability);
+    connection.conditionalUpdate = capability;
+  }
+
   async function noticeUnknownFile(fileId: string, file: DriveFile | undefined) {
     const work =
       file && !file.trashed && MARKDOWN_TYPES.has(file.mimeType)
@@ -388,7 +401,9 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     const startedAt = new Date(now());
     let cursor = connection.changesCursor;
     if (!cursor) {
+      // A replaced credential drops the cursor: changes made meanwhile are found by comparing every file.
       await store.saveCursor(await client.getStartPageToken());
+      await compareAll(client);
       return;
     }
     for (;;) {
@@ -468,6 +483,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
         if (works.length === 0) return;
         try {
           const client = clientFor(connection);
+          await restoreCapability(connection, client, works);
           for (const work of works) await reconcileProposals(work);
           await readChanges(connection, client);
           await maintainChannel((await store.connection()) ?? connection, client);

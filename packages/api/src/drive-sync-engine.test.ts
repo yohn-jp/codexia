@@ -7,7 +7,8 @@ import type { DriveClient, DriveFile, DriveProvider } from './drive-sync/drive-c
 import { createDriveSyncEngine } from './drive-sync/engine.js';
 import { fileState } from './drive-sync/routes.js';
 import { createDriveSyncStore } from './drive-sync/store.js';
-import { sha256Hex } from './drive-sync/text.js';
+import { replacementChanges, sha256Hex } from './drive-sync/text.js';
+import { getNativeChangeSet, listNativeChangeSets } from './native-knowledge-service.js';
 
 /** The sync engine against real PostgreSQL and an in-memory Drive. Google itself is not exercised here. */
 
@@ -225,4 +226,68 @@ test('keeps a renamed or deleted file for an explicit decision and imports a new
   assert.equal(imported.title, '追加');
   assert.equal(fileState(imported, 'enforced'), 'synced');
   assert.deepEqual(await store.incoming(project.id), []);
+});
+
+test('reconciles an interrupted upload, proves conditional updates again and keeps the proposal to the Owner', async () => {
+  const drive = memoryDrive();
+  const store = createDriveSyncStore(pool);
+  // Later than every poll recorded by the tests above, which share the single connection row.
+  let clock = Date.now() + 30 * 86_400_000;
+  const engine = createDriveSyncEngine({ store, persistence, provider: drive.provider, now: () => clock });
+  const run = async () => {
+    await store.requestRun();
+    clock += 3_600_000;
+    await engine.run();
+  };
+  await store.putConnection({ sealed: true });
+  const project = await persistence.transaction(tx => tx.createProject({ title: `drive-${randomUUID()}` }));
+  const created = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: project.id,
+      kind: 'scene',
+      title: '場面',
+      orderKey: '1',
+      appendToEnd: true,
+      markdown: '初稿',
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  await engine.link(project.id, false);
+  await run();
+  const uploaded = await store.file(project.id, created.document.id);
+  assert.ok(uploaded);
+
+  // A new credential forgets the proof, and the process died after recording an upload that Drive never received.
+  await store.putConnection({ sealed: true });
+  const next = 'Codexiaで直した';
+  const saved = await persistence.transaction(tx =>
+    tx.saveDocument({
+      projectId: project.id,
+      documentId: created.document.id,
+      baseRevisionId: created.revision.id,
+      changes: replacementChanges('初稿', next),
+      resultingSha256: sha256Hex(next),
+      authorId: 'author',
+      clientId: 'test',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  await store.saveUpload(uploaded, {
+    revisionId: saved.revision.id,
+    sha256: sha256Hex('届かなかった'),
+    startedAt: new Date(clock).toISOString(),
+  });
+  await run();
+  await run();
+  assert.equal((await store.connection())?.conditionalUpdate, 'enforced');
+  assert.equal((await store.file(project.id, created.document.id))?.upload, null);
+
+  drive.edit(uploaded.fileId, '外で直した');
+  await run();
+  const changeSets = (owner: boolean) => listNativeChangeSets(persistence, project.id, 10, true, 0, owner);
+  const [proposal] = await changeSets(true);
+  assert.ok(proposal);
+  assert.deepEqual(await changeSets(false), []);
+  assert.equal(await getNativeChangeSet(persistence, project.id, proposal.id, true), undefined);
 });
