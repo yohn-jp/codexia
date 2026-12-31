@@ -133,9 +133,9 @@ export function DriveConnectionSection({
       {connection.state === 'active' && (
         <p className={styles.hint}>
           {connection.notifications ? 'Driveの変更通知を受信します。' : 'Driveの変更は定期的な確認で取り込みます。'}
-          {connection.conditionalUpdate === 'enforced'
-            ? ''
-            : ' Drive側の同時更新を防げることを確認できていないため、既存のDriveファイルは上書きしません。'}
+          {connection.overwriteEnabled
+            ? ' 上書きの直前と直後に本文を確認しますが、その間のDrive側の編集は失われる可能性があります。'
+            : ' 実環境の受入確認が済むまで、既存のDriveファイルは上書きしません。'}
         </p>
       )}
       {connection.lastError ? <StatusMessage tone="error">{connection.lastError}</StatusMessage> : null}

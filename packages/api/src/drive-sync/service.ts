@@ -19,6 +19,14 @@ export function createDriveSyncService(deps: {
     ...(clientId && clientSecret ? { clientId, clientSecret } : {}),
   });
   const store = createDriveSyncStore(deps.database);
-  const engine = createDriveSyncEngine({ store, persistence: deps.persistence, provider, publicOrigin: deps.publicOrigin });
-  return { store, engine, provider };
+  // Off until the update protocol passes acceptance against real Google Drive; set only for that acceptance.
+  const overwriteEnabled = readCodexiaEnvironment('DRIVE_SYNC_OVERWRITE_VERIFIED') === '1';
+  const engine = createDriveSyncEngine({
+    store,
+    persistence: deps.persistence,
+    provider,
+    publicOrigin: deps.publicOrigin,
+    overwriteVerified: overwriteEnabled,
+  });
+  return { store, engine, provider, overwriteEnabled };
 }

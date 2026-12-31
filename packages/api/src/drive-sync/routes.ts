@@ -3,7 +3,7 @@ import type { createBetterAuthRuntime } from '../better-auth.js';
 import type { Handler } from '../server/handler-context.js';
 import { DriveError, type DriveProvider } from './drive-client.js';
 import { type DriveSyncEngine, DriveSyncError } from './engine.js';
-import type { ConnectionRow, DriveSyncStore, FileRow } from './store.js';
+import type { DriveSyncStore, FileRow } from './store.js';
 import { mergeMarkdown } from './text.js';
 
 /** HTTP operations of the Drive sync. Admission (Owner only, except the notification receiver) already ran. */
@@ -12,6 +12,8 @@ export interface DriveSyncService {
   store: DriveSyncStore;
   engine: DriveSyncEngine;
   provider: DriveProvider;
+  /** Whether this deployment may replace existing Drive files. */
+  overwriteEnabled: boolean;
 }
 
 export interface DriveSyncHandlerDependencies {
@@ -34,14 +36,16 @@ export type DriveSyncFileState =
   | 'detached'
   | NonNullable<FileRow['attention']>;
 
-export function fileState(row: FileRow, conditionalUpdate: ConnectionRow['conditionalUpdate'] | undefined): DriveSyncFileState {
+export function fileState(row: FileRow, overwriteEnabled: boolean): DriveSyncFileState {
   if (row.detached) return 'detached';
   if (row.attention) return row.attention;
   if (row.candidateKind) return row.candidateKind === 'conflict' ? 'conflict' : 'awaiting_approval';
   if (row.remoteName) return 'remote_renamed';
-  if (row.deleted || row.headRevisionId === row.baseRevisionId) return 'synced';
-  if (row.headRevisionId === row.heldRevisionId) return 'upload_blocked';
-  return row.baseRevisionId && conditionalUpdate !== 'enforced' ? 'upload_blocked' : 'pending_upload';
+  if (row.deleted) return 'synced';
+  // Rejected external content stays in Drive, whether or not the manuscript has moved since.
+  if (row.heldRevisionId) return 'upload_blocked';
+  if (row.headRevisionId === row.baseRevisionId) return 'synced';
+  return row.baseRevisionId && !overwriteEnabled ? 'upload_blocked' : 'pending_upload';
 }
 
 export function fileCounts(all: readonly DriveSyncFileState[]) {
@@ -65,13 +69,15 @@ const iso = (value: Date | null | undefined) => value?.toISOString();
 const optional = <K extends string, V>(key: K, value: V | null | undefined) =>
   (value === null || value === undefined ? {} : { [key]: value }) as Partial<Record<K, V>>;
 
-async function connectionView({ store, provider }: DriveSyncService) {
+async function connectionView({ store, provider, overwriteEnabled }: DriveSyncService) {
   const connection = await store.connection();
-  if (!connection) return { state: 'disconnected' as const, clientConfigured: provider.clientConfigured, notifications: false };
+  if (!connection)
+    return { state: 'disconnected' as const, clientConfigured: provider.clientConfigured, notifications: false, overwriteEnabled };
   return {
     state: connection.status,
     clientConfigured: provider.clientConfigured,
     conditionalUpdate: connection.conditionalUpdate,
+    overwriteEnabled,
     notifications: Boolean(connection.channel?.resourceId),
     ...optional('lastSuccessAt', iso(connection.succeededAt)),
     ...optional('lastError', connection.lastError),
@@ -84,15 +90,15 @@ async function workView(service: DriveSyncService, projectId: string) {
   const work = await store.work(projectId);
   if (!work) return { projectId, connection };
   const files = (await store.files(projectId)).filter(row => !row.deleted);
-  const capability = 'conditionalUpdate' in connection ? connection.conditionalUpdate : undefined;
   const views = files.map(row => ({
     documentId: row.documentId,
     title: row.title,
     name: row.name,
     fileUrl: `https://drive.google.com/file/d/${encodeURIComponent(row.fileId)}/view`,
-    state: fileState(row, capability),
+    state: fileState(row, service.overwriteEnabled),
     ...optional('revisionId', row.headRevisionId),
     ...optional('remoteName', row.remoteName),
+    ...(row.heldRevisionId ? { externalRejected: true } : {}),
     ...optional('candidateId', row.candidateId),
     ...optional('error', row.lastError),
     ...optional('syncedAt', iso(row.syncedAt)),
@@ -192,7 +198,6 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
       context.json(204, undefined);
     }),
     drive_sync_works_get: handle(async (service, context) => {
-      const capability = (await service.store.connection())?.conditionalUpdate;
       const works = await Promise.all(
         (await service.store.works()).map(async work => {
           const found = await persistence.read(reader => reader.getProject(work.projectId as ProjectId));
@@ -201,7 +206,7 @@ export function createDriveSyncHandlers(deps: DriveSyncHandlerDependencies): Rec
             projectId: work.projectId,
             title: found?.title ?? '',
             paused: work.paused,
-            counts: fileCounts(files.map(row => fileState(row, capability))),
+            counts: fileCounts(files.map(row => fileState(row, service.overwriteEnabled))),
             ...optional('lastSuccessAt', iso(work.succeededAt)),
           };
         }),

@@ -78,8 +78,8 @@ export interface DriveClient {
   getFile(fileId: string): Promise<DriveFile | undefined>;
   readFile(fileId: string): Promise<DriveContent>;
   /**
-   * Replace the content only if the file still matches `validator`. An implementation without a validator must not
-   * send an unconditional update; it returns `precondition_failed`.
+   * Replace the content. `validator` is sent as an auxiliary condition; Drive is not proven to enforce it, so the
+   * caller verifies the result by reading the file.
    */
   updateMarkdownFile(fileId: string, markdown: string, validator: string | undefined): Promise<DriveUpdateResult>;
   getStartPageToken(): Promise<string>;

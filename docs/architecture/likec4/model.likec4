@@ -190,7 +190,7 @@ model {
   codexia.fastify.persistence -> codexia.postgres '正規のprojectデータを読取り・確定。目標にはユーザー・運用状態も含む'
   codexia.fastify.betterAuth -> codexia.postgres '認証状態を保管'
 
-  codexia.fastify.core <-> googleDrive 'Owner接続の資格でMarkdownを条件付き同期'
+  codexia.fastify.core <-> googleDrive 'Owner接続の資格でMarkdownを照合しながら同期'
   googleDrive -> edge.tunnel '変更通知（ヒントのみ）'
 
   github -> operations.workflow.verify 'mainのsourceを検証へ提供'

@@ -14,11 +14,16 @@ export const FILE_STATE_LABELS: Record<DriveFileState, string> = {
   unsupported: '取り込めない形式',
   permission_lost: '権限がありません',
   failed: '同期に失敗',
+  send_unknown: '送信結果が不明',
+  unexplained: '説明できない変化',
 };
 
 const FILE_STATE_HINTS: Partial<Record<DriveFileState, string>> = {
   upload_blocked:
-    'Drive側の同時更新を安全に防げない場合と、外部の変更を却下した直後は、Driveのファイルを上書きしません。Codexiaの版は保存されています。',
+    '上書きの受入確認前と、却下した外部の変更がDriveに残っている場合は、Driveのファイルを上書きしません。Codexiaの版は保存されています。',
+  send_unknown: '送信がDriveに反映されていません。遅れて反映される可能性があるため、この文書の送信を止めています。',
+  unexplained: '本文は確認しましたが、送信では説明できない変化がありました。Driveの版の履歴を確認してください。',
+  permission_lost: 'ファイルを参照できません。Codexiaの原稿は削除していません。',
   remote_deleted: 'Codexiaの原稿は削除していません。',
   remote_moved: 'Codexiaの原稿は変更していません。',
   unsupported: 'Codexiaの原稿は変更していません。',

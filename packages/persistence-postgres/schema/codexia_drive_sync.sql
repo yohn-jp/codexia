@@ -41,14 +41,20 @@ CREATE TABLE file (
   remote_version text,
   remote_sha256 char(64),
   remote_validator text,
-  -- Upload that was sent but not yet confirmed: {revisionId, sha256, startedAt}. Reconciled before any resend.
+  -- Update recorded before it is sent: {operationId, revisionId, sha256, expectedVersion, startedAt}. Never resent
+  -- while its outcome is unknown.
   upload jsonb CHECK (upload IS NULL OR jsonb_typeof(upload) = 'object'),
   -- Condition that needs more than the Revision comparison: missing remote file, moved file, or a failed request.
-  attention text CHECK (attention IN ('remote_deleted', 'remote_moved', 'unsupported', 'permission_lost', 'failed')),
-  -- The Owner rejected external content while this Revision was the head: it is not sent over that content.
+  -- 'send_unknown': a sent update is not visible and may still arrive. 'unexplained': the file changed in a way the
+  -- update does not explain. Both stop further writes of this document until the Owner decides.
+  attention text CHECK (attention IN
+    ('remote_deleted', 'remote_moved', 'unsupported', 'permission_lost', 'failed', 'send_unknown', 'unexplained')),
+  -- The Owner rejected external content: nothing is sent over it until the Owner orders that separately.
   held_revision_id uuid,
   -- The Owner stopped syncing this document. The row stays so that it is not uploaded again.
   detached boolean NOT NULL DEFAULT false,
+  -- The change feed reported this file and it has not been compared yet. Set in the transaction that advances the cursor.
+  check_pending boolean NOT NULL DEFAULT false,
   -- A name given in Drive that the Owner has not yet accepted.
   remote_name text,
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),

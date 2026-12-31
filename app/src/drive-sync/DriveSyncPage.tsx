@@ -430,7 +430,10 @@ function FileDecisions({ file, disabled, onResolve }: { file: DriveFileView; dis
       </>
     );
   if (state === 'detached') return choice('同期を再開', 'recreate');
-  if (state !== 'remote_deleted' && state !== 'remote_moved') return null;
+  if (state === 'unexplained') return choice('確認済みにする', 'acknowledge');
+  if (state === 'send_unknown') return choice('Driveを確認したので送り直す', 'retry_send');
+  if (state === 'upload_blocked' && file.externalRejected) return choice('却下した内容を上書きする', 'overwrite_external');
+  if (state !== 'remote_deleted' && state !== 'remote_moved' && state !== 'permission_lost') return null;
   return (
     <>
       {choice('Driveに作り直す', 'recreate')}

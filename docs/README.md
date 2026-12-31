@@ -37,7 +37,7 @@ CodexiaはPostgreSQLを基盤とする執筆環境です。最小構成のCore�
 | バックエンド読み取りモデル、スナップショットの再利用、拡張性 | [バックエンド読み取りモデル](architecture/BACKEND-READ-MODEL.sdoc) — 規範的目標 |
 | 任意モジュールの所有とライフサイクル | [モジュール](architecture/MODULES.sdoc) |
 | パネル、前景読み取り、検索、用語 | [モジュール型ワークスペース](architecture/MODULAR-WORKSPACE.sdoc) |
-| Google DriveのMarkdownとの双方向同期 | [Drive同期契約](architecture/DRIVE-SYNC-CONTRACT.sdoc) — 正本の境界、受入方針、条件付き更新、通知経路 |
+| Google DriveのMarkdownとの双方向同期 | [Drive同期契約](architecture/DRIVE-SYNC-CONTRACT.sdoc) — 正本の境界、受入方針、結果整合性の送信手順、通知経路 |
 | 作品を持ち出すためのエクスポート | [作品エクスポート契約](architecture/OPEN-WORK-EXPORT-CONTRACT.sdoc) — OWNER-APIによるエクスポートの実装契約 |
 | 持ち出し可能な作品JSON、新規作品の取り込み、一度限りの移行 | [作品データの持ち出し形式](authoring-portable.sdoc) |
 

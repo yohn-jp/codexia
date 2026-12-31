@@ -2199,8 +2199,10 @@ model ProjectAuditPageBody {
 model DriveSyncConnectionResponse {
   state: "disconnected" | "active" | "reauth_required";
   clientConfigured: boolean;
-  @doc("`enforced` only when Drive was observed to reject an update carrying a stale validator. Otherwise existing Drive files are not overwritten.")
+  @doc("Whether Drive was observed to reject an update carrying a stale validator. Recorded only; it does not decide overwriting.")
   conditionalUpdate?: "unknown" | "enforced" | "unenforced";
+  @doc("Whether this deployment may replace existing Drive files: off until the update protocol is accepted against real Google.")
+  overwriteEnabled: boolean;
   notifications: boolean;
   lastSuccessAt?: string;
   lastError?: string;
@@ -2236,7 +2238,9 @@ alias DriveSyncFileState =
   | "remote_moved"
   | "unsupported"
   | "permission_lost"
-  | "failed";
+  | "failed"
+  | "send_unknown"
+  | "unexplained";
 
 model DriveSyncCounts {
   total: int32;
@@ -2267,6 +2271,8 @@ model DriveSyncFileView {
   state: DriveSyncFileState;
   revisionId?: PersistenceId;
   remoteName?: string;
+  @doc("The Owner rejected external content that is still in Drive.")
+  externalRejected?: boolean;
   candidateId?: PersistenceId;
   error?: string;
   syncedAt?: string;
@@ -2288,7 +2294,7 @@ model DriveSyncChapter {
 }
 
 model DriveSyncFileResolveRequest {
-  action: "recreate" | "detach" | "delete_document" | "rename_document" | "keep_title";
+  action: "recreate" | "detach" | "delete_document" | "rename_document" | "keep_title" | "retry_send" | "acknowledge" | "overwrite_external";
   expectedRevisionId: PersistenceId;
 }
 

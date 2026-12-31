@@ -165,16 +165,18 @@ export class GoogleDriveClient implements DriveClient {
   }
 
   /**
-   * Drive does not document `If-Match`, so update existing files only after `probeConditionalUpdate` has proven
-   * that it is enforced.
+   * Drive does not document `If-Match`: it is sent when a validator exists but is not relied on. The engine reads
+   * the file before and after, and overwrites only once that protocol is accepted.
    */
   async updateMarkdownFile(fileId: string, markdown: string, validator: string | undefined): Promise<DriveUpdateResult> {
     const refused = { updated: false, reason: 'precondition_failed' } as const;
-    if (!validator || validator === '*') return refused;
     try {
       const response = await this.write(fileUrl(uploadBase, fileId, { uploadType: 'media', fields: fileFields }), {
         method: 'PATCH',
-        headers: { 'content-type': `${markdownMimeType}; charset=UTF-8`, 'if-match': validator },
+        headers: {
+          'content-type': `${markdownMimeType}; charset=UTF-8`,
+          ...(validator && validator !== '*' ? { 'if-match': validator } : {}),
+        },
         body: markdown,
       });
       return { updated: true, file: (await readFileResponse(response)).file };

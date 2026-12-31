@@ -58,10 +58,12 @@ test('a write whose outcome is unknown is not sent again', async () => {
   }
 });
 
-test('permission failures are not retried and an update without a validator is never sent', async () => {
+test('permission failures are not retried and a validator is sent only when Drive offers one', async () => {
   let calls = 0;
-  const api = client(async () => {
+  const conditions: (string | null)[] = [];
+  const api = client(async (_url, init) => {
     calls += 1;
+    if (init?.method === 'PATCH') conditions.push(new Headers(init.headers).get('if-match'));
     return json({ error: { errors: [{ reason: 'insufficientFilePermissions' }] } }, calls === 1 ? 403 : 412);
   });
   const refused = { updated: false, reason: 'precondition_failed' };
@@ -70,7 +72,7 @@ test('permission failures are not retried and an update without a validator is n
   assert.equal(calls, 2);
   assert.deepEqual(await api.updateMarkdownFile('file-1', 'x', undefined), refused);
   assert.deepEqual(await api.updateMarkdownFile('file-1', 'x', '*'), refused);
-  assert.equal(calls, 2);
+  assert.deepEqual(conditions, ['"v1"', null, null]);
 });
 
 test('an expired access token is refreshed once', async () => {

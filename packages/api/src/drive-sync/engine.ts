@@ -44,6 +44,11 @@ export interface DriveSyncEngineOptions {
   store: DriveSyncStore;
   persistence: Persistence;
   provider: DriveProvider;
+  /**
+   * True once the update protocol was accepted against real Google Drive for this release. Until then an existing
+   * Drive file is never overwritten.
+   */
+  overwriteVerified?: boolean;
   /** HTTPS origin Google can reach; without it changes are read by polling only. */
   publicOrigin?: string;
   now?: () => number;
@@ -110,6 +115,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       // The Owner kept the Codexia text: the head still differs from the base, so it is uploaded next.
       await store.resolveCandidate(candidate.id, 'applied', expected.id, actorId);
       await store.markObserved(row, remote);
+      await store.holdUpload(row, null);
     } else {
       const saved = await persistence.transaction(tx =>
         tx.saveDocument({
@@ -124,8 +130,13 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
         }),
       );
       await store.resolveCandidate(candidate.id, 'applied', saved.revision.id, actorId);
-      // A merged result differs from the Drive file, so the previous head stays as base and the merge is uploaded.
-      await store.markSynced(row, markdown === candidate.markdown ? saved.revision.id : expected.id, remote);
+      // A merged result is not yet in Drive: the common base stays where both sides last agreed, the reviewed external
+      // version is what the next update expects to replace.
+      if (markdown === candidate.markdown) await store.markSynced(row, saved.revision.id, remote);
+      else {
+        await store.markObserved(row, remote);
+        await store.holdUpload(row, null);
+      }
       await store.record(row.projectId, row.documentId, 'drive', 'applied', saved.revision.id, actorId);
     }
     await withdrawProposal(candidate, actorId);
@@ -172,9 +183,11 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
   async function observe(client: DriveClient, work: WorkRow, row: FileRow, file: DriveFile | undefined) {
     if (row.deleted || row.detached || !row.headRevisionId) return;
     if (!file || file.trashed) {
-      if (row.attention !== 'remote_deleted') {
-        await store.markAttention(row, 'remote_deleted', null, null);
-        await store.record(row.projectId, row.documentId, 'drive', 'remote_deleted', null, DRIVE_SYNC_ACTOR);
+      // A file that cannot be read may only have lost access; only the trash proves that it was deleted.
+      const gone = file ? 'remote_deleted' : 'permission_lost';
+      if (row.attention !== gone) {
+        await store.markAttention(row, gone, null, null);
+        await store.record(row.projectId, row.documentId, 'drive', gone, null, DRIVE_SYNC_ACTOR);
       }
       return;
     }
@@ -201,8 +214,18 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       await store.record(row.projectId, row.documentId, 'codexia', 'uploaded', row.upload.revisionId, DRIVE_SYNC_ACTOR);
       return;
     }
-    // The file does not hold the recorded upload, so it was not applied; it is planned again from the current head.
-    if (row.upload) await store.saveUpload(row, null);
+    if (row.upload) {
+      // The file still holds the content before the update. The request may still arrive, so nothing is sent again.
+      if (remote.sha256 === row.remoteSha256) {
+        if (row.attention !== 'send_unknown') {
+          await store.markAttention(row, 'send_unknown', null, null);
+          await store.record(row.projectId, row.documentId, 'codexia', 'send_unknown', row.upload.revisionId, DRIVE_SYNC_ACTOR);
+        }
+        return;
+      }
+      // Someone else's content: it is kept below, and the recorded update is over.
+      await store.saveUpload(row, null);
+    }
     if (remote.sha256 === head.sha256) {
       await supersede(row);
       await store.markSynced(row, head.id, remote);
@@ -273,31 +296,113 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     const kind = error instanceof DriveError ? error.kind : undefined;
     const retryAt = new Date(now() + Math.min(30_000 * 2 ** row.attempts, 60 * 60_000));
     if (kind === 'forbidden') await store.markAttention(row, 'permission_lost', 'Drive refused access to the file', null);
-    else if (kind === 'not_found') await store.markAttention(row, 'remote_deleted', null, null);
+    else if (kind === 'not_found') await store.markAttention(row, 'permission_lost', 'Drive no longer returns the file', null);
     else {
       console.error('Codexia Drive sync could not process a file.', error instanceof Error ? error.name : 'unknown error');
       await store.markAttention(row, 'failed', kind ?? 'internal', retryAt);
     }
   }
 
+  /** Re-read just before a write: a disconnect, reconnect, pause or unlink made meanwhile cancels it. */
+  async function stillAllowed(connection: ConnectionRow, work: WorkRow): Promise<boolean> {
+    const current = await store.connection();
+    if (current?.status !== 'active' || current.generation !== connection.generation) return false;
+    const linked = await store.work(work.projectId);
+    return Boolean(linked && !linked.paused && linked.folderId === work.folderId);
+  }
+
+  /**
+   * Replace an existing file: keep what it holds, record the intent, write, then read it back. Drive has no verified
+   * compare-and-swap, so an edit between the first read and the write can be lost on the Drive side.
+   */
+  async function replace(
+    connection: ConnectionRow,
+    client: DriveClient,
+    work: WorkRow,
+    row: FileRow,
+    head: DocumentRevision,
+  ): Promise<void> {
+    const before = await client.readFile(row.fileId);
+    const previous = decodeMarkdown(before.bytes);
+    if (previous === undefined || sha256Hex(previous) !== row.remoteSha256) return observe(client, work, row, before.file);
+    // Comment references of native Google Docs Markdown are not proven to survive a replacement.
+    if (previous.includes('gdoc_comment')) {
+      await store.markAttention(row, 'unsupported', 'The file carries Google Docs comments', null);
+      return;
+    }
+    if (!(await stillAllowed(connection, work))) return;
+    // Revisions and candidates hold normalized text; bytes that differ from it are kept as they are.
+    const raw = new TextDecoder('utf-8', { ignoreBOM: true }).decode(before.bytes);
+    if (raw !== previous)
+      await store.preserveContent(row, {
+        id: randomUUID(),
+        revisionId: head.id,
+        raw,
+        sha256: sha256Hex(raw),
+        version: before.file.version,
+      });
+    await store.saveUpload(row, {
+      operationId: randomUUID(),
+      revisionId: head.id,
+      sha256: head.sha256,
+      expectedVersion: before.file.version,
+      startedAt: new Date(now()).toISOString(),
+    });
+    let result: Awaited<ReturnType<DriveClient['updateMarkdownFile']>>;
+    try {
+      result = await client.updateMarkdownFile(row.fileId, head.markdown, before.file.validator);
+    } catch (error) {
+      // Only an 'ambiguous' failure can have been applied; every other kind was refused without effect.
+      if (error instanceof DriveError && error.kind !== 'ambiguous') await store.saveUpload(row, null);
+      throw error;
+    }
+    if (!result.updated) {
+      await store.saveUpload(row, null);
+      await store.requestRun();
+      return;
+    }
+    const after = await client.readFile(row.fileId);
+    const written = decodeMarkdown(after.bytes);
+    const remote: RemoteState = {
+      version: after.file.version,
+      sha256: sha256Hex(written ?? ''),
+      validator: after.file.validator,
+    };
+    if (written === undefined || remote.sha256 !== head.sha256) {
+      // Another writer got in: the recorded update stays so that the comparison keeps both contents.
+      await store.record(row.projectId, row.documentId, 'drive', 'unexplained', head.id, DRIVE_SYNC_ACTOR);
+      const current = await store.file(row.projectId, row.documentId);
+      if (current) await observe(client, work, current, after.file);
+      return;
+    }
+    await store.markSynced(row, head.id, remote);
+    await store.record(row.projectId, row.documentId, 'codexia', 'uploaded', head.id, DRIVE_SYNC_ACTOR);
+    if (after.file.version !== result.file.version) {
+      // The content matches, but something changed the file in between that this update does not explain.
+      await store.markAttention(row, 'unexplained', null, null);
+      await store.record(row.projectId, row.documentId, 'drive', 'unexplained', head.id, DRIVE_SYNC_ACTOR);
+    }
+  }
+
   async function upload(connection: ConnectionRow, client: DriveClient, work: WorkRow, row: FileRow) {
-    if (row.deleted || row.detached || !row.headRevisionId || row.candidateId || row.headRevisionId === row.heldRevisionId) return;
+    if (row.deleted || row.detached || !row.headRevisionId || row.candidateId || row.heldRevisionId) return;
     if (row.attention) {
       if (row.attention !== 'failed' || !row.retryAt || row.retryAt.getTime() > now()) return;
       // A failed comparison is repeated first: the change feed does not report it again.
       if (row.baseRevisionId) return observe(client, work, row, await client.getFile(row.fileId));
     }
-    if (row.headRevisionId === row.baseRevisionId) return;
+    if (row.headRevisionId === row.baseRevisionId && !row.upload) return;
     // Saves arriving within the debounce are sent once; continuous writing is still sent periodically.
     const settled = now() - (row.headCreatedAt?.getTime() ?? 0) >= DEBOUNCE_MS;
     if (!settled && now() - (row.syncedAt?.getTime() ?? 0) < MAX_DEBOUNCE_MS) return;
     const head = await readRevision(row, row.headRevisionId);
     if (!head) return;
-    const pending = { revisionId: head.id, sha256: head.sha256, startedAt: new Date(now()).toISOString() };
     if (!row.baseRevisionId) {
       const existing = await client.getFile(row.fileId);
       if (existing) return observe(client, work, row, existing);
-      await store.saveUpload(row, pending);
+      if (!(await stillAllowed(connection, work))) return;
+      // A create carries its own file ID, so repeating it cannot make a second file.
+      await store.saveUpload(row, { revisionId: head.id, sha256: head.sha256, startedAt: new Date(now()).toISOString() });
       const created = await client.createMarkdownFile({
         id: row.fileId,
         name: row.name,
@@ -309,6 +414,11 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       await store.record(row.projectId, row.documentId, 'codexia', 'uploaded', head.id, DRIVE_SYNC_ACTOR);
       return;
     }
+    // Without the common base neither side can be judged, so nothing is overwritten.
+    if (!(await readRevision(row, row.baseRevisionId))) {
+      await store.markAttention(row, 'unexplained', 'The common base Revision is missing', null);
+      return;
+    }
     const file = await client.getFile(row.fileId);
     if (!file || file.trashed || !file.parents.includes(work.folderId) || file.version !== row.remoteVersion || row.upload)
       return observe(client, work, row, file);
@@ -316,17 +426,8 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       await store.markSynced(row, head.id, { version: file.version, sha256: head.sha256, validator: file.validator });
       return;
     }
-    // Without an observed server-side rejection of stale writes, an existing file is never overwritten (§2.2).
-    if (connection.conditionalUpdate !== 'enforced') return;
-    await store.saveUpload(row, pending);
-    const result = await client.updateMarkdownFile(row.fileId, head.markdown, file.validator);
-    if (!result.updated) {
-      await store.saveUpload(row, null);
-      await store.requestRun();
-      return;
-    }
-    await store.markSynced(row, head.id, { version: result.file.version, sha256: head.sha256, validator: result.file.validator });
-    await store.record(row.projectId, row.documentId, 'codexia', 'uploaded', head.id, DRIVE_SYNC_ACTOR);
+    if (!options.overwriteVerified) return;
+    await replace(connection, client, work, row, head);
   }
 
   async function sendWork(connection: ConnectionRow, client: DriveClient, work: WorkRow) {
@@ -362,8 +463,17 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     }
   }
 
-  async function compareAll(client: DriveClient) {
-    for (const work of await store.works()) if (!work.paused) await compareWork(client, work);
+  /** Compare the files the feed reported. A paused work keeps its flags until it resumes. */
+  async function checkReported(client: DriveClient, work: WorkRow) {
+    for (const row of await store.files(work.projectId)) {
+      if (!row.checkPending) continue;
+      try {
+        await observe(client, work, row, await client.getFile(row.fileId));
+      } catch (error) {
+        await fileFailed(row, error);
+      }
+      await store.markChecked(row);
+    }
   }
 
   /** Replacing the credential forgets what was proven about it; linked works need the proof again to send updates. */
@@ -373,15 +483,6 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     const capability = await provider.probeConditionalUpdate(client, work.folderId);
     await store.saveCapability(capability);
     connection.conditionalUpdate = capability;
-  }
-
-  async function noticeUnknownFile(fileId: string, file: DriveFile | undefined) {
-    const work =
-      file && !file.trashed && MARKDOWN_TYPES.has(file.mimeType)
-        ? (await store.works()).find(candidate => file.parents.includes(candidate.folderId))
-        : undefined;
-    if (file && work) await store.saveIncoming(work.projectId, fileId, file.name);
-    else await store.forgetIncoming(fileId);
   }
 
   /** Run an Owner decision while no sync pass is changing the same rows. */
@@ -400,45 +501,44 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     if ((connection.requestedAt?.getTime() ?? 0) <= polledAt && now() - polledAt < interval) return;
     const startedAt = new Date(now());
     let cursor = connection.changesCursor;
-    if (!cursor) {
-      // A replaced credential drops the cursor: changes made meanwhile are found by comparing every file.
-      await store.saveCursor(await client.getStartPageToken());
-      await compareAll(client);
-      return;
-    }
-    for (;;) {
+    // No cursor (a replaced credential) or an expired one loses changes: start over and compare every file.
+    const restart = async () => store.restartFeed(await client.getStartPageToken(), connection.generation);
+    while (cursor) {
       let page: Awaited<ReturnType<DriveClient['listChanges']>>;
       try {
         page = await client.listChanges(cursor);
       } catch (error) {
         if (!(error instanceof DriveError && error.kind === 'not_found')) throw error;
-        // An expired cursor loses changes: start over and compare every file instead.
-        await store.saveCursor(await client.getStartPageToken());
-        await compareAll(client);
+        cursor = null;
         break;
       }
-      for (const change of page.changes) {
-        const row = await store.fileByRemoteId(change.fileId);
-        if (!row) {
-          await noticeUnknownFile(change.fileId, change.removed ? undefined : change.file);
+      const works = await store.works();
+      const fileIds: string[] = [];
+      const incoming: { projectId: string; fileId: string; name: string }[] = [];
+      const gone: string[] = [];
+      for (const { fileId, removed, file } of page.changes) {
+        if (await store.fileByRemoteId(fileId)) {
+          fileIds.push(fileId);
           continue;
         }
-        const work = await store.work(row.projectId);
-        // A paused work is compared file by file when it resumes, so its changes may pass the cursor.
-        if (!work || work.paused) continue;
-        try {
-          await observe(client, work, row, change.removed ? undefined : change.file);
-        } catch (error) {
-          await fileFailed(row, error);
-        }
+        const work =
+          !removed && file && !file.trashed && MARKDOWN_TYPES.has(file.mimeType)
+            ? works.find(candidate => file.parents.includes(candidate.folderId))
+            : undefined;
+        if (file && work) incoming.push({ projectId: work.projectId, fileId, name: file.name });
+        else gone.push(fileId);
       }
-      const next = page.nextPageToken ?? page.newStartPageToken;
-      if (next) await store.saveCursor(next);
-      if (!page.nextPageToken) break;
-      cursor = page.nextPageToken;
+      const next = page.nextPageToken ?? page.newStartPageToken ?? cursor;
+      await store.advanceFeed(next, connection.generation, { fileIds, incoming, gone });
+      cursor = page.nextPageToken ?? null;
+      if (!cursor) {
+        await store.markPolled(startedAt, connection.generation);
+        return;
+      }
     }
+    await restart();
     // A notification received while reading stays newer than `polledAt` and causes another read.
-    await store.markPolled(startedAt);
+    await store.markPolled(startedAt, connection.generation);
   }
 
   async function maintainChannel(connection: ConnectionRow, client: DriveClient) {
@@ -487,6 +587,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
           for (const work of works) await reconcileProposals(work);
           await readChanges(connection, client);
           await maintainChannel((await store.connection()) ?? connection, client);
+          for (const work of works) await checkReported(client, work);
           for (const work of works) await sendWork(connection, client, work);
         } catch (error) {
           console.error('Codexia Drive sync stopped this pass.', error instanceof Error ? error.name : 'unknown error');
@@ -501,7 +602,7 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
       const project = await persistence.read(reader => reader.getProject(projectId as ProjectId));
       if (!project) throw new DriveSyncError(404, 'WORK_NOT_FOUND', 'Work was not found');
       // The cursor is taken before any upload so that edits made during the first upload are not missed.
-      if (!connection.changesCursor) await store.saveCursor(await client.getStartPageToken());
+      if (!connection.changesCursor) await store.saveCursor(await client.getStartPageToken(), connection.generation);
       const folder = await client.createFolder(`Codexia - ${project.title}`.slice(0, 100), { codexiaProjectId: projectId });
       if (connection.conditionalUpdate === 'unknown') await store.saveCapability(await provider.probeConditionalUpdate(client, folder.id));
       await store.insertWork(projectId, folder.id, folder.name, autoApply);
@@ -550,7 +651,15 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
     async resolveFile(
       projectId: string,
       documentId: string,
-      action: 'recreate' | 'detach' | 'delete_document' | 'rename_document' | 'keep_title',
+      action:
+        | 'recreate'
+        | 'detach'
+        | 'delete_document'
+        | 'rename_document'
+        | 'keep_title'
+        | 'retry_send'
+        | 'acknowledge'
+        | 'overwrite_external',
       expectedRevisionId: string,
       actorId: string,
     ): Promise<void> {
@@ -558,13 +667,21 @@ export function createDriveSyncEngine(options: DriveSyncEngineOptions) {
         const row = await store.file(projectId, documentId);
         const stale = () => new DriveSyncError(409, 'DRIVE_SYNC_STALE', 'The document or the external file changed; review it again');
         if (!row || row.deleted || row.headRevisionId !== expectedRevisionId || row.candidateId) throw stale();
-        const gone = row.attention === 'remote_deleted' || row.attention === 'remote_moved';
+        const gone = ['remote_deleted', 'remote_moved', 'permission_lost'].includes(row.attention ?? '');
         if (action === 'recreate') {
           if (!gone && !row.detached) throw stale();
           const { client } = await activeConnection();
           await store.recreateFile(row, await client.generateFileId(), markdownFileName(row.title, documentId));
         } else if (action === 'detach') await store.detachFile(row);
-        else if (action === 'delete_document') {
+        else if (action === 'retry_send' || action === 'acknowledge') {
+          // The Owner looked at the Drive file: clear the stop; the next pass compares before it sends.
+          if (row.attention !== (action === 'retry_send' ? 'send_unknown' : 'unexplained')) throw stale();
+          await store.saveUpload(row, null);
+          await store.retryFile(row);
+        } else if (action === 'overwrite_external') {
+          if (!row.heldRevisionId) throw stale();
+          await store.holdUpload(row, null);
+        } else if (action === 'delete_document') {
           if (row.attention !== 'remote_deleted') throw stale();
           await persistence.transaction(async tx => {
             const document = await tx.getDocument(projectId as ProjectId, documentId as DocumentId);

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { DriveConnection, DriveLink } from './drive-sync-client';
 import { workStateLabel } from './drive-sync-labels';
 
-const connection: DriveConnection = { state: 'active', clientConfigured: true, notifications: false };
+const connection: DriveConnection = { state: 'active', clientConfigured: true, notifications: false, overwriteEnabled: false };
 const link = (counts: Partial<DriveLink['counts']>, paused = false): DriveLink => ({
   folderName: 'work',
   folderUrl: 'https://drive.google.com/drive/folders/x',

@@ -184,6 +184,7 @@ db_fingerprint(){
   if [[ "${retained_only:-}" == 1 ]]; then
     # A member without a row is an active one without `create_projects`; only that grant is retained.
     row_filter="CASE WHEN (n.nspname, c.relname) = ('public', 'member') THEN 'WHERE t.create_projects'
+      WHEN (n.nspname, c.relname) = ('codexia_drive_sync', 'connection') THEN 'WHERE false'
       WHEN n.nspname <> 'codexia_auth' THEN ''
       WHEN c.relname IN ('session','oauthAccessToken','oauthRefreshToken','oauthConsent','mcp_client_grant',
         'member_invitation','member_mcp_grant') THEN 'WHERE false'
@@ -726,6 +727,10 @@ DELETE FROM codexia_auth.verification
   WHERE identifier = 'codexia:first-owner-passkey:v1'
      OR identifier LIKE 'codexia:owner-passkey-recovery:v1:%';
 DELETE FROM codexia_auth.session;
+-- A restored database is older than Drive may be: nothing is sent until the owner reconnects, and the first pass
+-- after that compares every file before sending.
+SELECT 'DELETE FROM codexia_drive_sync.connection' WHERE to_regclass('codexia_drive_sync.connection') IS NOT NULL
+\gexec
 SELECT to_regclass('codexia_auth.member') IS NOT NULL AS has_members
 \gset
 \if :has_members

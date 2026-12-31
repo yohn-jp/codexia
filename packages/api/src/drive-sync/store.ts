@@ -19,6 +19,8 @@ export interface ConnectionRow {
   succeededAt: Date | null;
   retryAt: Date | null;
   lastError: string | null;
+  /** Changes when the Owner replaces the credential; work started with an earlier one must not write. */
+  generation: string;
 }
 
 export interface WorkRow {
@@ -31,12 +33,21 @@ export interface WorkRow {
   succeededAt: Date | null;
 }
 
-export type FileAttention = 'remote_deleted' | 'remote_moved' | 'unsupported' | 'permission_lost' | 'failed';
+export type FileAttention =
+  | 'remote_deleted'
+  | 'remote_moved'
+  | 'unsupported'
+  | 'permission_lost'
+  | 'failed'
+  | 'send_unknown'
+  | 'unexplained';
 
 export interface PendingUpload {
   revisionId: string;
   sha256: string;
   startedAt: string;
+  operationId?: string;
+  expectedVersion?: string;
 }
 
 export interface FileRow {
@@ -51,6 +62,7 @@ export interface FileRow {
   upload: PendingUpload | null;
   heldRevisionId: string | null;
   detached: boolean;
+  checkPending: boolean;
   remoteName: string | null;
   attention: FileAttention | null;
   attempts: number;
@@ -126,6 +138,13 @@ const sql = Object.fromEntries(
       'file-observed',
       'file-upload',
       'file-hold',
+      'file-check-mark',
+      'file-check-mark-all',
+      'file-checked',
+      'begin',
+      'commit',
+      'rollback',
+      'file-clear-stop',
       'file-remote-name',
       'file-accept-name',
       'file-detach',
@@ -140,6 +159,7 @@ const sql = Object.fromEntries(
       'candidate-get',
       'candidate-pending',
       'candidate-insert',
+      'candidate-preserve',
       'candidate-supersede',
       'candidate-proposal',
       'candidate-resolve',
@@ -155,7 +175,49 @@ export function createDriveSyncStore(pool: Pool) {
     ((await pool.query(sql[name] as string, values)).rowCount ?? 0) > 0;
   const one = async <T>(name: string, values: unknown[] = []): Promise<T | undefined> => (await rows<T>(name, values))[0];
 
+  /** Move the change-feed cursor only together with what must still be done about the changes before it. */
+  async function advance(
+    cursor: string,
+    generation: string,
+    apply: (query: (name: string, values?: unknown[]) => Promise<unknown>) => Promise<void>,
+  ) {
+    const client = await pool.connect();
+    const query = (name: string, values: unknown[] = []) => client.query(sql[name] as string, values);
+    try {
+      await query('begin');
+      await apply(query);
+      // A replaced credential has its own feed: nothing read for the earlier one is kept.
+      if ((await query('connection-cursor', [cursor, generation])).rowCount) await query('commit');
+      else await query('rollback');
+    } catch (error) {
+      await query('rollback').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   return {
+    advanceFeed: (
+      cursor: string,
+      generation: string,
+      changes: {
+        fileIds: readonly string[];
+        incoming: readonly { projectId: string; fileId: string; name: string }[];
+        gone: readonly string[];
+      },
+    ) =>
+      advance(cursor, generation, async query => {
+        await query('file-check-mark', [changes.fileIds]);
+        for (const file of changes.incoming) await query('incoming-insert', [file.projectId, file.fileId, file.name]);
+        for (const fileId of changes.gone) await query('incoming-delete', [fileId]);
+      }),
+    /** The feed was lost: every file that was ever shared is compared again. */
+    restartFeed: (cursor: string, generation: string) =>
+      advance(cursor, generation, async query => {
+        await query('file-check-mark-all');
+      }),
+    markChecked: (file: Pick<FileRow, 'projectId' | 'documentId'>) => changed('file-checked', [file.projectId, file.documentId]),
     /** Run `task` only if no other process is syncing. The session lock is held on one dedicated client. */
     async exclusively<T>(task: () => Promise<T>): Promise<T | undefined> {
       const client = await pool.connect();
@@ -172,8 +234,8 @@ export function createDriveSyncStore(pool: Pool) {
     putConnection: (credential: SealedDriveCredential) => changed('connection-put', [JSON.stringify(credential)]),
     saveCredential: (credential: SealedDriveCredential) => changed('connection-credential', [JSON.stringify(credential)]),
     saveCapability: (support: ConditionalUpdateSupport) => changed('connection-capability', [support]),
-    saveCursor: (cursor: string) => changed('connection-cursor', [cursor]),
-    markPolled: (at: Date) => changed('connection-polled', [at]),
+    saveCursor: (cursor: string, generation: string) => changed('connection-cursor', [cursor, generation]),
+    markPolled: (at: Date, generation: string) => changed('connection-polled', [at, generation]),
     markFailed: (status: ConnectionRow['status'], retryAt: Date | null, error: string) =>
       changed('connection-failed', [status, retryAt, error]),
     saveChannel: (channel: StoredChannel | null) => changed('connection-channel', [channel && JSON.stringify(channel)]),
@@ -202,7 +264,7 @@ export function createDriveSyncStore(pool: Pool) {
       changed('file-observed', [file.projectId, file.documentId, remote.version, remote.sha256, remote.validator ?? null]),
     saveUpload: (file: Pick<FileRow, 'projectId' | 'documentId'>, upload: PendingUpload | null) =>
       changed('file-upload', [file.projectId, file.documentId, upload && JSON.stringify(upload)]),
-    holdUpload: (file: Pick<FileRow, 'projectId' | 'documentId'>, revisionId: string) =>
+    holdUpload: (file: Pick<FileRow, 'projectId' | 'documentId'>, revisionId: string | null) =>
       changed('file-hold', [file.projectId, file.documentId, revisionId]),
     markAttention: (
       file: Pick<FileRow, 'projectId' | 'documentId'>,
@@ -210,6 +272,7 @@ export function createDriveSyncStore(pool: Pool) {
       error: string | null,
       retryAt: Date | null,
     ) => changed('file-attention', [file.projectId, file.documentId, attention, error, retryAt]),
+    retryFile: (file: Pick<FileRow, 'projectId' | 'documentId'>) => changed('file-clear-stop', [file.projectId, file.documentId]),
     retryFiles: (projectId: string) => changed('file-retry', [projectId]),
 
     saveRemoteName: (file: Pick<FileRow, 'projectId' | 'documentId'>, name: string | null) =>
@@ -237,6 +300,20 @@ export function createDriveSyncStore(pool: Pool) {
         candidate.markdown,
         candidate.sha256,
         candidate.remoteVersion,
+      ]),
+    preserveContent: (
+      file: Pick<FileRow, 'projectId' | 'documentId' | 'baseRevisionId'>,
+      content: { id: string; revisionId: string; raw: string; sha256: string; version: string },
+    ) =>
+      changed('candidate-preserve', [
+        content.id,
+        file.projectId,
+        file.documentId,
+        file.baseRevisionId,
+        content.revisionId,
+        content.raw,
+        content.sha256,
+        content.version,
       ]),
     supersedeCandidate: (projectId: string, documentId: string) => changed('candidate-supersede', [projectId, documentId]),
     linkProposal: (candidateId: string, changeSetId: string) => changed('candidate-proposal', [candidateId, changeSetId]),

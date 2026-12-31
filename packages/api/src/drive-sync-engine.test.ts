@@ -90,7 +90,7 @@ test('uploads saved Revisions, holds external edits for approval and keeps both 
   const drive = memoryDrive();
   const store = createDriveSyncStore(pool);
   let clock = Date.now() + 60_000;
-  const engine = createDriveSyncEngine({ store, persistence, provider: drive.provider, now: () => clock });
+  const engine = createDriveSyncEngine({ store, persistence, provider: drive.provider, overwriteVerified: true, now: () => clock });
   const run = async () => {
     await store.requestRun();
     clock += 60_000;
@@ -126,16 +126,16 @@ test('uploads saved Revisions, holds external edits for approval and keeps both 
   await run();
   const uploaded = await row();
   assert.equal(drive.files.get(uploaded.fileId)?.text, '一行目\n二行目\n');
-  assert.equal(fileState(uploaded, 'enforced'), 'synced');
+  assert.equal(fileState(uploaded, true), 'synced');
 
   drive.edit(uploaded.fileId, '一行目（Drive）\n二行目\n');
   await run();
-  assert.equal(fileState(await row(), 'enforced'), 'awaiting_approval');
+  assert.equal(fileState(await row(), true), 'awaiting_approval');
   assert.equal((await head()).markdown, '一行目\n二行目\n', 'an unapproved change is not part of the manuscript');
   const offered = (await row()).candidateId as string;
   await engine.applyCandidate(project.id, offered, (await head()).id, '一行目（Drive）\n二行目\n', 'owner');
   assert.equal((await head()).sha256, sha256Hex('一行目（Drive）\n二行目\n'));
-  assert.equal(fileState(await row(), 'enforced'), 'synced');
+  assert.equal(fileState(await row(), true), 'synced');
 
   const base = await head();
   await persistence.transaction(tx =>
@@ -152,7 +152,7 @@ test('uploads saved Revisions, holds external edits for approval and keeps both 
   );
   drive.edit(uploaded.fileId, '外部\n二行目\n');
   await run();
-  assert.equal(fileState(await row(), 'enforced'), 'conflict');
+  assert.equal(fileState(await row(), true), 'conflict');
   assert.equal(drive.files.get(uploaded.fileId)?.text, '外部\n二行目\n', 'a conflict is never overwritten');
 
   await engine.rejectCandidate(project.id, (await row()).candidateId as string, 'owner');
@@ -164,7 +164,7 @@ test('keeps a renamed or deleted file for an explicit decision and imports a new
   const drive = memoryDrive();
   const store = createDriveSyncStore(pool);
   let clock = Date.now() + 60_000;
-  const engine = createDriveSyncEngine({ store, persistence, provider: drive.provider, now: () => clock });
+  const engine = createDriveSyncEngine({ store, persistence, provider: drive.provider, overwriteVerified: true, now: () => clock });
   const run = async () => {
     await store.requestRun();
     // Past the polling interval, so every pass reads the change feed.
@@ -202,16 +202,16 @@ test('keeps a renamed or deleted file for an explicit decision and imports a new
 
   drive.rename(uploaded.fileId, '改題.md');
   await run();
-  assert.equal(fileState(await current(), 'enforced'), 'remote_renamed');
+  assert.equal(fileState(await current(), true), 'remote_renamed');
   await engine.resolveFile(project.id, scene.document.id, 'rename_document', head, 'owner');
   assert.equal((await persistence.read(reader => reader.getDocument(project.id, scene.document.id)))?.title, '改題');
 
   drive.trash(uploaded.fileId);
   await run();
-  assert.equal(fileState(await current(), 'enforced'), 'remote_deleted');
+  assert.equal(fileState(await current(), true), 'remote_deleted');
   await engine.resolveFile(project.id, scene.document.id, 'detach', head, 'owner');
   await run();
-  assert.equal(fileState(await current(), 'enforced'), 'detached', 'a detached document is not uploaded again');
+  assert.equal(fileState(await current(), true), 'detached', 'a detached document is not uploaded again');
 
   const folderId = (await store.work(project.id))?.folderId as string;
   drive.add('outside', '外で書いた本文\n', folderId, '追加.md');
@@ -224,16 +224,16 @@ test('keeps a renamed or deleted file for an explicit decision and imports a new
   const imported = (await store.files(project.id)).find(row => row.fileId === 'outside');
   assert.ok(imported);
   assert.equal(imported.title, '追加');
-  assert.equal(fileState(imported, 'enforced'), 'synced');
+  assert.equal(fileState(imported, true), 'synced');
   assert.deepEqual(await store.incoming(project.id), []);
 });
 
-test('reconciles an interrupted upload, proves conditional updates again and keeps the proposal to the Owner', async () => {
+test('never resends an update of unknown outcome and keeps the proposal to the Owner', async () => {
   const drive = memoryDrive();
   const store = createDriveSyncStore(pool);
   // Later than every poll recorded by the tests above, which share the single connection row.
   let clock = Date.now() + 30 * 86_400_000;
-  const engine = createDriveSyncEngine({ store, persistence, provider: drive.provider, now: () => clock });
+  const engine = createDriveSyncEngine({ store, persistence, provider: drive.provider, overwriteVerified: true, now: () => clock });
   const run = async () => {
     await store.requestRun();
     clock += 3_600_000;
@@ -280,7 +280,15 @@ test('reconciles an interrupted upload, proves conditional updates again and kee
   });
   await run();
   await run();
+  const stopped = await store.file(project.id, created.document.id);
+  assert.ok(stopped);
+  assert.equal(stopped.attention, 'send_unknown', 'the earlier request may still arrive');
+  assert.equal(drive.files.get(uploaded.fileId)?.text, '初稿');
   assert.equal((await store.connection())?.conditionalUpdate, 'enforced');
+
+  await engine.resolveFile(project.id, created.document.id, 'retry_send', saved.revision.id, 'owner');
+  await run();
+  assert.equal(drive.files.get(uploaded.fileId)?.text, next);
   assert.equal((await store.file(project.id, created.document.id))?.upload, null);
 
   drive.edit(uploaded.fileId, '外で直した');
@@ -290,4 +298,69 @@ test('reconciles an interrupted upload, proves conditional updates again and kee
   assert.ok(proposal);
   assert.deepEqual(await changeSets(false), []);
   assert.equal(await getNativeChangeSet(persistence, project.id, proposal.id, true), undefined);
+});
+
+test('keeps rejected external content and never writes without acceptance of the update protocol', async () => {
+  const drive = memoryDrive();
+  const store = createDriveSyncStore(pool);
+  let clock = Date.now() + 60 * 86_400_000;
+  const engine = createDriveSyncEngine({ store, persistence, provider: drive.provider, now: () => clock });
+  const run = async () => {
+    await store.requestRun();
+    clock += 3_600_000;
+    await engine.run();
+  };
+  await store.putConnection({ sealed: true });
+  const project = await persistence.transaction(tx => tx.createProject({ title: `drive-${randomUUID()}` }));
+  const created = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: project.id,
+      kind: 'scene',
+      title: '場面',
+      orderKey: '1',
+      appendToEnd: true,
+      markdown: '初稿',
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  await engine.link(project.id, false);
+  await run();
+  const row = async () => {
+    const found = await store.file(project.id, created.document.id);
+    assert.ok(found);
+    return found;
+  };
+  const { fileId } = await row();
+  drive.edit(fileId, '外部の案');
+  await run();
+  await engine.rejectCandidate(project.id, (await row()).candidateId as string, 'owner');
+  await persistence.transaction(tx =>
+    tx.saveDocument({
+      projectId: project.id,
+      documentId: created.document.id,
+      baseRevisionId: created.revision.id,
+      changes: replacementChanges('初稿', '改稿'),
+      resultingSha256: sha256Hex('改稿'),
+      authorId: 'author',
+      clientId: 'test',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  await run();
+  assert.equal(drive.files.get(fileId)?.text, '外部の案', 'a later save does not permit the overwrite');
+  assert.equal(fileState(await row(), true), 'upload_blocked');
+
+  await engine.resolveFile(project.id, created.document.id, 'overwrite_external', (await row()).headRevisionId as string, 'owner');
+  await run();
+  assert.equal(drive.files.get(fileId)?.text, '外部の案', 'the protocol is not accepted yet');
+  assert.equal(fileState(await row(), false), 'upload_blocked');
+
+  // Losing access is not a deletion: the manuscript cannot be deleted from this state.
+  drive.files.delete(fileId);
+  await engine.rescan(project.id);
+  assert.equal((await row()).attention, 'permission_lost');
+  await assert.rejects(
+    engine.resolveFile(project.id, created.document.id, 'delete_document', (await row()).headRevisionId as string, 'owner'),
+  );
 });
