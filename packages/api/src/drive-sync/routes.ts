@@ -107,6 +107,7 @@ async function workView(service: DriveSyncService, projectId: string) {
     ...optional('remoteName', row.remoteName),
     ...(row.heldRevisionId ? { externalRejected: true } : {}),
     ...optional('candidateId', row.candidateId),
+    ...optional('candidateKind', row.candidateKind),
     ...optional('error', row.lastError),
     ...optional('syncedAt', iso(row.syncedAt)),
   }));

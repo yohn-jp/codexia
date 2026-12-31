@@ -2276,6 +2276,8 @@ model DriveSyncFileView {
   @doc("The Owner rejected external content that is still in Drive.")
   externalRejected?: boolean;
   candidateId?: PersistenceId;
+  @doc("How the waiting external content is reviewed. It does not follow `state`, which may report a stop instead.")
+  candidateKind?: "change" | "conflict";
   error?: string;
   syncedAt?: string;
 }

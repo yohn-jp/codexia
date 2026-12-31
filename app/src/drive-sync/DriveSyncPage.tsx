@@ -389,9 +389,9 @@ function FileList({
                     type="button"
                     tone="outline"
                     size="control"
-                    onClick={() => onOpen({ kind: file.state === 'conflict' ? 'conflict' : 'review', candidateId })}
+                    onClick={() => onOpen({ kind: file.candidateKind === 'conflict' ? 'conflict' : 'review', candidateId })}
                   >
-                    {file.state === 'conflict' ? '競合を解決' : '外部変更を確認'}
+                    {file.candidateKind === 'conflict' ? '競合を解決' : '外部変更を確認'}
                   </Button>
                 ) : null}
                 <FileDecisions file={file} disabled={disabled} onResolve={onResolve} />
@@ -414,7 +414,8 @@ type ResolveIncoming = (fileId: string, body: Parameters<typeof driveSyncApi.res
 function FileDecisions({ file, disabled, onResolve }: { file: DriveFileView; disabled: boolean; onResolve: ResolveFile }) {
   const [confirming, setConfirming] = useState(false);
   const { revisionId, state } = file;
-  if (!revisionId) return null;
+  // Waiting external content is decided first; the server refuses a file decision until then.
+  if (!revisionId || file.candidateId) return null;
   const choose = (action: Parameters<ResolveFile>[1]['action']) => onResolve(file.documentId, { action, expectedRevisionId: revisionId });
   const choice = (label: string, action: Parameters<ResolveFile>[1]['action']) => (
     <Button type="button" tone="outline" size="control" disabled={disabled} onClick={() => choose(action)}>

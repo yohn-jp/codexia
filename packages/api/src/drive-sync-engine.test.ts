@@ -297,7 +297,8 @@ test('never resends an update of unknown outcome and keeps the proposal to the O
   await run();
   const unsettled = await store.file(project.id, created.document.id);
   assert.ok(unsettled?.upload, 'the recorded update stays');
-  assert.equal(fileState(unsettled, true), 'conflict', 'the other content waits for the Owner');
+  assert.equal(fileState(unsettled, true), 'send_unknown');
+  assert.equal(unsettled.candidateKind, 'conflict', 'the other content still waits for the Owner');
   await assert.rejects(engine.resolveFile(project.id, created.document.id, 'acknowledge', saved.revision.id, 'owner'));
 
   // Recreating moves to a new File ID, so a late request cannot reach the document.
@@ -460,7 +461,8 @@ test('stores a credential only for the latest authorization and settles an updat
   await run();
   const same = await store.file(project.id, created.document.id);
   assert.ok(same?.upload, 'matching text does not show that the request is over');
-  assert.equal(fileState(same, true), 'awaiting_approval');
+  assert.equal(fileState(same, true), 'send_unknown');
+  assert.equal(same.candidateKind, 'change');
   await engine.rejectCandidate(project.id, same.candidateId as string, 'owner');
   const rejected = await store.file(project.id, created.document.id);
   assert.ok(rejected);
