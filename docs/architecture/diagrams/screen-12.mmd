@@ -1,9 +1,12 @@
 flowchart TD
-    ENTRY["レビューパネル"] --> FEED["owner scopeの提案/ChangeSetを取得"]
+    ENTRY["レビューパネル"] --> FEED["認可された作品の提案/ChangeSetを取得"]
     FEED -->|失敗| RETRY["保持した一覧を再取得"]
     RETRY --> FEED
-    FEED -->|空| EMPTY["判断待ちなし"]
-    FEED -->|取得成功| LIST["提案者・対象・状態・件数"]
-    LIST -->|提案を選択| DETAIL["REV-02"]
+    FEED -->|取得成功| LIST["未確認 / 承認済み・適用待ち / 履歴"]
+    LIST -->|候補0件| EMPTY["判断待ちなし"]
+    LIST -->|ChangeSetを選択| DETAIL["REV-02"]
+    LIST --> HISTORY["旧方式の提案記録・変更監査ログ（閲覧）"]
+    EMPTY --> HISTORY
+    HISTORY -->|監査対象のChangeSetを開く| DETAIL
     DETAIL -->|一覧へ| LIST
     LIST -->|本文へ| WRITE["WRT-01 / 元の原稿"]

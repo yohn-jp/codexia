@@ -1,15 +1,18 @@
 flowchart TD
-    ENTRY["ChangeSetまたはモジュール提案"] --> DIFF["対象・before/after・根拠・snapshotを表示"]
-    DIFF --> TYPE{"提案の権威"}
-    TYPE -->|ネイティブのChangeSet| NATIVE["提案済み / 承認済み / 適用済み / 却下"]
-    TYPE -->|モジュール提案| MODULE["ブラウザーjournalとサーバー側proposalを照合"]
-    NATIVE -->|作者承認| APPROVE["versionを検査し承認"]
-    NATIVE -->|作者却下| REJECT["状態を再取得して却下"]
-    APPROVE --> APPLY["作者が別操作で適用"]
-    MODULE -->|作者承認| APPLY
-    MODULE -->|ブラウザーで隠す| HIDE["一覧から隠すだけ / server提案は保持"]
+    ENTRY["レビュー対象を選択"] --> TYPE{"提案の権威"}
+    TYPE -->|ネイティブのChangeSet| DIFF["対象・提案理由・before/afterを確認"]
+    TYPE -->|旧方式の提案記録| LEGACY["状態・未適用操作・receiptを閲覧するのみ"]
+    DIFF --> STATE{"ChangeSetの状態"}
+    STATE -->|提案済み| DECIDE["固定の操作領域で承認・却下"]
+    DECIDE -->|承認| APPROVE["versionを検査し承認"]
+    DECIDE -->|却下| REJECT["状態を再取得して却下"]
+    APPROVE --> DIFF
+    STATE -->|承認済み| APPLY["作者が別の明示操作で適用"]
+    STATE -->|適用済み| RECEIPT["適用receiptを照合"]
+    STATE -->|却下| HISTORY["閲覧のみ"]
     APPLY --> RESULT{"DB receiptとread/write setは整合?"}
-    RESULT -->|はい| WRITE["反映先原稿/知識へ"]
+    RESULT -->|はい| RECEIPT
     RESULT -->|競合/応答不明| RECHECK["最新状態と同一operationを照合"]
+    RECEIPT --> WRITE["反映先原稿/知識へ"]
     REJECT --> DIFF
     RECHECK --> DIFF
