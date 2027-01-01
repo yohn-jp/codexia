@@ -190,13 +190,19 @@ export async function prepareAquaTools({ names, rootDirectory, platform = { os: 
     AQUA_ENFORCE_REQUIRE_CHECKSUM: 'true',
   };
   const options = { cwd: rootDirectory, env, timeout: 300000, maxBuffer: 8 * 1024 * 1024 };
+  // Raw compressed executables are created by aqua under its inherited umask, then get only owner-execute.
+  // Constrain the acquisition child, not the process-wide umask or the verified executable's postcondition.
+  const acquire = args =>
+    process.platform === 'win32'
+      ? execute(aqua, args, options)
+      : execute('/bin/sh', ['-c', 'umask 022; exec "$@"', 'sh', aqua, ...args], options);
   if (os === normalizeOS(process.platform) && arch === normalizeArch(process.arch)) {
-    await execute(aqua, ['--config', configuration, 'install', ...new Set(names.map(name => declaration(name).repository))], options);
+    await acquire(['--config', configuration, 'install', ...new Set(names.map(name => declaration(name).repository))]);
   } else {
     // Cross-target acquisition must not execute the target-platform proxy or tool.
     const stage = await mkdtemp(join(rootDirectory, '.cross-'));
     try {
-      await execute(aqua, ['--config', configuration, 'cp', '-o', stage, ...names], options);
+      await acquire(['--config', configuration, 'cp', '-o', stage, ...names]);
     } finally {
       await rm(stage, { recursive: true, force: true });
     }
