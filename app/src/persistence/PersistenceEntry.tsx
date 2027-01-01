@@ -10,6 +10,7 @@ import { type SessionPrincipal, SessionPrincipalContext } from '../session-acces
 import { signInLabels } from '../sign-in-labels';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
+import { useRetryFocus } from '../ui/use-retry-focus';
 import {
   createWorkspaceAuthoringCoordinator,
   receiveSessionInvalidation,
@@ -94,6 +95,7 @@ export function PersistenceEntry() {
   }, []);
   const reconfirmingRef = useRef(false);
   const [consoleNavigationError, setConsoleNavigationError] = useState('');
+  const { heading, request: focusAfterRetry } = useRetryFocus(!busy);
 
   const inspect = useCallback(async () => {
     const sequence = ++inspectSequenceRef.current;
@@ -374,14 +376,21 @@ export function PersistenceEntry() {
       <main className={entry}>
         <section className={login} aria-labelledby={`${uniqueElementId}-pg-entry-title`}>
           <EntryBrand />
-          <h1 className={loginTitle} id={`${uniqueElementId}-pg-entry-title`}>
+          <h1 className={loginTitle} id={`${uniqueElementId}-pg-entry-title`} ref={heading} tabIndex={-1}>
             {failure?.title}
           </h1>
           <p className={loginText} role="alert">
             {failure?.message}
           </p>
           {Boolean(failure?.detail) && <p className={loginDetail}>{failure?.detail}</p>}
-          <Button type="button" disabled={busy} onClick={() => void inspect()}>
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              focusAfterRetry();
+              void inspect();
+            }}
+          >
             再試行
           </Button>
           <Button type="button" tone="outline" disabled={busy} onClick={() => window.location.reload()}>
@@ -397,7 +406,7 @@ export function PersistenceEntry() {
     <main className={entry}>
       <section className={login} aria-labelledby={`${uniqueElementId}-pg-sign-in-title`}>
         <EntryBrand />
-        <h1 className={loginTitle} id={`${uniqueElementId}-pg-sign-in-title`}>
+        <h1 className={loginTitle} id={`${uniqueElementId}-pg-sign-in-title`} ref={heading} tabIndex={-1}>
           Codexiaへサインイン
         </h1>
         <p className={loginText}>パスキーまたは設定済みのIDプロバイダーでサインインします。</p>

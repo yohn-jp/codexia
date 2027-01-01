@@ -238,9 +238,10 @@ function BackupRecovery({ onReauthenticate }: { onReauthenticate: () => void }) 
               ? ([
                   [
                     '保存先',
-                    `${providerLabels[read.value.config.active.provider]} · ${backupValue(
-                      repositoryPath(read.value.config.active.provider, read.value.config.active),
-                    )}`,
+                    <>
+                      {providerLabels[read.value.config.active.provider]} ·{' '}
+                      {backupValue(repositoryPath(read.value.config.active.provider, read.value.config.active))}
+                    </>,
                   ],
                   ...(read.value.config.active.provider === 'sftp'
                     ? ([

@@ -12,6 +12,7 @@ import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
 import { DesktopLink } from '../ui/DesktopLink';
 import { StatusMessage } from '../ui/StatusMessage';
+import { useRetryFocus } from '../ui/use-retry-focus';
 import { BackupConsole } from './BackupConsole';
 import { ConsoleHome } from './ConsoleHome';
 import { ConsoleSetup } from './ConsoleSetup';
@@ -76,6 +77,7 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const requestSequence = useRef(0);
+  const { heading, request: focusAfterRetry } = useRetryFocus(access !== 'checking');
   const inspect = useCallback(async (): Promise<OwnerSessionState> => {
     const sequence = ++requestSequence.current;
     setAccess('checking');
@@ -109,6 +111,11 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
       requestSequence.current += 1;
     };
   }, [inspect, route]);
+
+  function retry(): void {
+    focusAfterRetry();
+    void inspect();
+  }
 
   async function signInWithPasskey(): Promise<void> {
     if (busy) return;
@@ -162,7 +169,7 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
         <div className={styles.wrap}>
           <ConsoleMasthead />
           <section className={styles.panel}>
-            <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
+            <h1 id={`${uniqueElementId}-console-title`} ref={heading} tabIndex={-1} className={styles.heading}>
               {routeTitle(route)}
             </h1>
             <p role="status" className={styles.lead}>
@@ -182,7 +189,7 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
         <div className={styles.wrap}>
           <ConsoleMasthead />
           <section className={styles.panel}>
-            <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
+            <h1 id={`${uniqueElementId}-console-title`} ref={heading} tabIndex={-1} className={styles.heading}>
               {consoleLabels.title}
             </h1>
             <p role="status" aria-live="polite" className={styles.lead}>
@@ -199,14 +206,14 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
         <div className={styles.wrap}>
           <ConsoleMasthead />
           <section className={styles.panel}>
-            <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
+            <h1 id={`${uniqueElementId}-console-title`} ref={heading} tabIndex={-1} className={styles.heading}>
               管理コンソールを利用できません
             </h1>
             <p role="alert" className={styles.lead}>
               所有者セッションを確認できません。APIの接続状態を確認して、もう一度お試しください。
             </p>
             <div className={styles.actions}>
-              <Button type="button" disabled={busy} onClick={() => void inspect()}>
+              <Button type="button" disabled={busy} onClick={retry}>
                 再試行
               </Button>
             </div>
@@ -221,7 +228,7 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
         <div className={styles.wrap}>
           <ConsoleMasthead />
           <section className={styles.signIn} aria-labelledby={`${uniqueElementId}-console-title`}>
-            <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
+            <h1 id={`${uniqueElementId}-console-title`} ref={heading} tabIndex={-1} className={styles.heading}>
               所有者としてサインイン
             </h1>
             <p className={styles.lead}>
@@ -238,7 +245,7 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
                   サインイン方法を読み込めません。APIの接続を確認してください。
                 </p>
                 <div className={styles.actionRow}>
-                  <Button type="button" disabled={busy} onClick={() => void inspect()}>
+                  <Button type="button" disabled={busy} onClick={retry}>
                     再試行
                   </Button>
                 </div>
@@ -272,7 +279,7 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
         <div className={styles.wrap}>
           <ConsoleMasthead />
           <section className={styles.panel}>
-            <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
+            <h1 id={`${uniqueElementId}-console-title`} ref={heading} tabIndex={-1} className={styles.heading}>
               管理権限がありません
             </h1>
             <p role="alert" className={styles.lead}>
@@ -306,7 +313,7 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
             </nav>
           </aside>
           <section className={styles.content} aria-labelledby={`${uniqueElementId}-console-title`}>
-            <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
+            <h1 id={`${uniqueElementId}-console-title`} ref={heading} tabIndex={-1} className={styles.heading}>
               {routeTitle(route)}
             </h1>
             {Boolean(message) && (
@@ -359,7 +366,7 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
               />
             )}
             <div className={styles.authActions}>
-              <Button tone="outline" type="button" disabled={busy} onClick={() => void inspect()}>
+              <Button tone="outline" type="button" disabled={busy} onClick={retry}>
                 セッションを再確認
               </Button>
             </div>

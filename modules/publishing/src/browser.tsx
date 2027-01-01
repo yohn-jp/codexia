@@ -5,6 +5,7 @@ import {
   codePointLimitMessage,
   type PublicShareReaderIndex,
   type PublicShareReaderScene,
+  type PublicShareReaderSceneLink,
   type PublicShareReaderSource,
 } from '@codexia/contracts';
 import {
@@ -1037,12 +1038,22 @@ function SettingsView({ contributionId, context }: { contributionId: string; con
   );
 }
 
-function ShareReaderView({ source }: { source: PublicShareReaderSource }) {
+function ShareReaderView({ source, part }: { source: PublicShareReaderSource; part: (name: BrowserPanelFormPart) => string }) {
   const [metadata, setMetadata] = useState<PublicShareReaderIndex | null>(null);
   const [scene, setScene] = useState<PublicShareReaderScene | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sceneId, setSceneId] = useState('');
   const alive = useRef(true);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const sceneHeading = useRef<HTMLHeadingElement>(null);
+  // Opening a scene moves the reader to its text; a failed one returns to the entry that was chosen.
+  useEffect(() => {
+    if (scene) sceneHeading.current?.focus();
+  }, [scene]);
+  useEffect(() => {
+    if (!busy && error) opener.current?.focus();
+  }, [busy, error]);
   useEffect(() => {
     const robots = document.createElement('meta');
     robots.name = 'robots';
@@ -1071,13 +1082,16 @@ function ShareReaderView({ source }: { source: PublicShareReaderSource }) {
       alive = false;
     };
   }, [source]);
-  async function openScene(id: string) {
+  async function openScene(id: string, trigger: HTMLButtonElement) {
+    opener.current = trigger;
     setBusy(true);
     setError('');
     try {
-      setScene(await source.loadScene(id));
+      const next = await source.loadScene(id);
+      setSceneId(id);
+      setScene(next);
     } catch {
-      if (alive.current) setError('このシーンは共有範囲にありません。');
+      if (alive.current) setError('このシーンを表示できません。共有範囲外か、通信に失敗した可能性があります。');
     } finally {
       if (alive.current) setBusy(false);
     }
@@ -1090,22 +1104,43 @@ function ShareReaderView({ source }: { source: PublicShareReaderSource }) {
   }, []);
   const tree = metadata?.tree ?? [];
   const rootScenes = metadata?.rootScenes ?? [];
+  const sceneLinks = (items: readonly PublicShareReaderSceneLink[]) => (
+    <ul className={part('list')}>
+      {items.map(item => (
+        <li key={item.id} className={part('item')}>
+          <button
+            type="button"
+            className={part('secondary')}
+            aria-current={item.id === sceneId ? 'true' : undefined}
+            disabled={busy}
+            onClick={event => void openScene(item.id, event.currentTarget)}
+          >
+            {item.title}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
   return (
-    <main style={{ maxWidth: 760, margin: '2rem auto', padding: '0 1rem', lineHeight: 1.8 }}>
+    <main style={{ maxWidth: 760, margin: '2rem auto', padding: '0 1rem', lineHeight: 1.8, overflowWrap: 'anywhere' }}>
       <h1>{String(metadata?.label ?? '共有された原稿')}</h1>
-      <p>読み取り専用の共有です。期限: {metadata?.expiresAt ? new Date(String(metadata.expiresAt)).toLocaleString('ja-JP') : ''}</p>
+      {metadata ? (
+        <p>読み取り専用の共有です。期限: {new Date(String(metadata.expiresAt)).toLocaleString('ja-JP')}</p>
+      ) : error === '' ? (
+        <p role="status">共有内容を確認しています…</p>
+      ) : (
+        <>
+          <p role="alert">{error}</p>
+          <p>通信を確認して再読み込みするか、共有した方に新しいリンクを依頼してください。</p>
+          <button type="button" className={part('secondary')} onClick={() => window.location.reload()}>
+            再読み込み
+          </button>
+        </>
+      )}
       {rootScenes.length > 0 && (
         <section aria-label="作品直下のシーン">
           <h2>作品直下</h2>
-          <ul>
-            {rootScenes.map(item => (
-              <li key={item.id}>
-                <button type="button" disabled={busy} onClick={() => void openScene(item.id)}>
-                  {item.title}
-                </button>
-              </li>
-            ))}
-          </ul>
+          {sceneLinks(rootScenes)}
         </section>
       )}
       {tree.map(volume => (
@@ -1114,26 +1149,24 @@ function ShareReaderView({ source }: { source: PublicShareReaderSource }) {
           {volume.chapters.map(chapter => (
             <div key={chapter.chapter.title}>
               <h3>{chapter.chapter.title}</h3>
-              <ul>
-                {chapter.scenes.map(item => (
-                  <li key={item.id}>
-                    <button type="button" disabled={busy} onClick={() => void openScene(item.id)}>
-                      {item.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              {sceneLinks(chapter.scenes)}
             </div>
           ))}
         </section>
       ))}
+      {Boolean(busy) && <p role="status">シーンを読み込んでいます…</p>}
+      {metadata && error !== '' ? <p role="alert">{error}</p> : null}
       {scene !== null ? (
         <article style={{ whiteSpace: 'pre-wrap' }}>
-          <h2>{scene.title}</h2>
+          <h2 ref={sceneHeading} tabIndex={-1}>
+            {scene.title}
+          </h2>
           <ManuscriptText text={scene.body} />
+          <button type="button" className={part('secondary')} onClick={() => opener.current?.focus()}>
+            目次へ戻る
+          </button>
         </article>
       ) : null}
-      {error !== '' ? <p role="alert">{error}</p> : null}
     </main>
   );
 }
@@ -1148,11 +1181,17 @@ export const browserModule: BrowserModuleDefinition = {
     root.render(createElement(MountView, { contributionId, context }));
     return () => root.unmount();
   },
-  async mountPublic(viewId: string, element: HTMLElement, _request: Request, source?: PublicShareReaderSource): Promise<() => void> {
+  async mountPublic(
+    viewId: string,
+    element: HTMLElement,
+    _request: Request,
+    source?: PublicShareReaderSource,
+    formClass?: (part: BrowserPanelFormPart) => string,
+  ): Promise<() => void> {
     if (viewId !== 'share') throw new Error('Unknown public publishing view');
     if (!source) throw new Error('Invalid publication share route');
     const root = createRoot(element);
-    root.render(createElement(ShareReaderView, { source }));
+    root.render(createElement(ShareReaderView, { source, part: name => formClass?.(name) ?? '' }));
     return () => root.unmount();
   },
 };

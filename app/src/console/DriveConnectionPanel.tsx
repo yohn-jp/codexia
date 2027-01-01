@@ -123,7 +123,7 @@ function DriveConnectionSection({
 
   return (
     <section className={styles.panel} aria-labelledby={`${id}-title`}>
-      <h2 className={styles.heading} id={`${id}-title`}>
+      <h2 className={styles.panelHeading} id={`${id}-title`}>
         Googleアカウントの接続
       </h2>
       <p className={styles.setupHint}>この接続は全作品で共通です。公開する作品はマイライブラリで設定します。</p>
@@ -143,7 +143,7 @@ function DriveConnectionSection({
       {flow ? (
         <div className={styles.setupForm}>
           <p className={styles.setupHint} role="status">
-            <a href={flow.verificationUrl} target="_blank" rel="noreferrer">
+            <a className={styles.textLink} href={flow.verificationUrl} target="_blank" rel="noreferrer">
               {flow.verificationUrl}
             </a>{' '}
             を開き、次のコードを入力して許可してください（期限 {formatDateTime(flow.expiresAt)}）。

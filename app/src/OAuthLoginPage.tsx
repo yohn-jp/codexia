@@ -116,19 +116,26 @@ export function OAuthLoginPage() {
           <p role="alert">認証リクエストを確認できません。Codexiaからサインインをやり直してください。</p>
         )}
         {message ? <p role="alert">{message}</p> : null}
-        {methodsFailed ? <p role="alert">サインイン方法を読み込めません。ページを再読み込みしてください。</p> : null}
-        {session.isPending ? (
+        {methodsFailed ? (
+          <>
+            <p role="alert">サインイン方法を読み込めません。ページを再読み込みしてください。</p>
+            <button type="button" onClick={() => window.location.reload()}>
+              ページを再読み込み
+            </button>
+          </>
+        ) : null}
+        {!validPrompt ? null : session.isPending ? (
           <p role="status">サインイン状態を確認しています…</p>
         ) : session.data ? (
           <p role="status">認証後のアクセス確認へ進んでいます…</p>
         ) : (
           methods && (
             <>
-              <button type="button" disabled={busy || !validPrompt} onClick={() => void signInWithPasskey()}>
+              <button type="button" disabled={busy} onClick={() => void signInWithPasskey()}>
                 {busy ? '認証を開始しています…' : signInLabels.passkey}
               </button>
               {methods.oidc ? (
-                <button type="button" className="secondary" disabled={busy || !validPrompt} onClick={() => void signInWithProvider()}>
+                <button type="button" className="secondary" disabled={busy} onClick={() => void signInWithProvider()}>
                   {signInLabels.identityProvider}
                 </button>
               ) : null}

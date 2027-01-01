@@ -1169,7 +1169,13 @@ export interface BrowserModuleContext {
 export interface BrowserModuleDefinition {
   mount(contributionId: string, element: HTMLElement, context: BrowserModuleContext): Promise<() => void>;
   /** Public read-only source views receive no author or private-work capability. */
-  mountPublic?(viewId: string, element: HTMLElement, request: Request, source?: PublicShareReaderSource): Promise<() => void>;
+  mountPublic?(
+    viewId: string,
+    element: HTMLElement,
+    request: Request,
+    source?: PublicShareReaderSource,
+    formClass?: (part: BrowserPanelFormPart) => string,
+  ): Promise<() => void>;
 }
 
 /** Minimal rendering data supplied to the public share reader, independent of HTTP wire DTOs. */
