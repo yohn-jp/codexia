@@ -9,7 +9,7 @@ export interface CommandInvocation {
 
 export type CommandAdmission = { kind: 'available' } | { kind: 'stale' | 'blocked' | 'busy'; reason: string };
 export type CommandResult =
-  | { kind: 'requested' | 'refused' | 'unknown' | 'invalid' }
+  | { kind: 'requested' | 'refused' | 'unknown' | 'invalid' | 'cancelled' }
   | Exclude<CommandAdmission, { kind: 'available' }>
   | { kind: 'failed'; error: unknown };
 
@@ -17,7 +17,7 @@ export interface CommandCandidate {
   readonly invocation: CommandInvocation;
   readonly label: string;
   admission(): CommandAdmission;
-  request(): Promise<CommandResult>;
+  request(context?: { invoker?: HTMLElement }): Promise<CommandResult>;
 }
 
 interface CommandBinding<Args extends CommandValues> {
@@ -30,7 +30,7 @@ interface CommandBinding<Args extends CommandValues> {
   /** The existing owner's availability/validation, not a second business guard. */
   blocked(): string | null;
   /** Only request the handler. Confirmation, receipt and unknown outcomes stay with the actual owner. */
-  request(args: Args): boolean | void | Promise<boolean> | Promise<void>;
+  request(args: Args, context?: { invoker?: HTMLElement }): boolean | 'cancelled' | void | Promise<boolean | 'cancelled'> | Promise<void>;
 }
 
 function sameValues(expected: CommandValues, supplied: unknown): boolean {
@@ -45,8 +45,17 @@ export function commandKey({ id, scope, args }: CommandInvocation): string {
 }
 
 /** A gate owns only the short-lived dispatch of a bound command, not the domain operation or its outcome. */
-export function createCommandGate() {
+export function createCommandGate(readCurrent: () => readonly CommandCandidate[]) {
   const pending = new Set<string>();
+  // Only the bindings produced by this owner can be resolved for dispatch. A held pointer/keyboard
+  // candidate is an identity, not a permission or a closure to execute after the UI has changed.
+  const bindings = new WeakMap<
+    CommandCandidate,
+    {
+      admission: CommandCandidate['admission'];
+      run(context?: { invoker?: HTMLElement }): ReturnType<CommandBinding<CommandValues>['request']>;
+    }
+  >();
   return {
     bind<Args extends CommandValues>(binding: CommandBinding<Args>): CommandCandidate {
       const invocation: CommandInvocation = {
@@ -60,19 +69,23 @@ export function createCommandGate() {
         const reason = binding.blocked();
         return reason === null ? { kind: 'available' } : { kind: 'blocked', reason };
       };
-      return {
+      const candidate: CommandCandidate = {
         invocation,
         label: binding.label,
         admission,
-        async request() {
+        async request(context) {
           try {
             // The owner's reactive projection supplies display availability. This transient gate is only for dispatch.
             if (pending.has(key)) return { kind: 'busy', reason: '同じ操作を処理中です。' };
-            const status = admission();
+            const matches = readCurrent().filter(item => commandKey(item.invocation) === key);
+            const current = matches.length === 1 ? bindings.get(matches[0]) : undefined;
+            if (!current) return { kind: 'stale', reason: '対象が変わりました。操作を選び直してください。' };
+            const status = current.admission();
             if (status.kind !== 'available') return status;
             pending.add(key);
             try {
-              return { kind: (await binding.request(invocation.args as Args)) === false ? 'refused' : 'requested' };
+              const result = await current.run(context);
+              return { kind: result === false ? 'refused' : result === 'cancelled' ? 'cancelled' : 'requested' };
             } finally {
               pending.delete(key);
             }
@@ -81,6 +94,8 @@ export function createCommandGate() {
           }
         },
       };
+      bindings.set(candidate, { admission, run: context => binding.request(invocation.args as Args, context) });
+      return candidate;
     },
   };
 }
@@ -91,6 +106,7 @@ export function executeCommand(candidates: readonly CommandCandidate[], input: u
   const request = input as Record<string, unknown>;
   if (
     typeof request.id !== 'string' ||
+    !Object.hasOwn(request, 'id') ||
     Object.keys(request).length !== 3 ||
     !Object.hasOwn(request, 'args') ||
     !Object.hasOwn(request, 'scope')

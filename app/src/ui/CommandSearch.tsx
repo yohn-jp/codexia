@@ -115,7 +115,7 @@ export function CommandSearch({ source }: { source: CommandSource }) {
           source={source}
           onClose={() => setOpen(false)}
           onResult={result => {
-            if (result.kind !== 'requested')
+            if (result.kind !== 'requested' && result.kind !== 'cancelled')
               setFailure('reason' in result ? result.reason : '操作は実行されませんでした。対象と状態を確認してください。');
           }}
         />

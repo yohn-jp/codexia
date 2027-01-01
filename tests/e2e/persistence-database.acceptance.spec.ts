@@ -803,6 +803,53 @@ preparedAuthorTest(
   },
 );
 
+preparedAuthorTest(
+  'an anchor receipt for the previous scene cannot open the current scene Inspector',
+  async ({ page, authorizeAuthor }) => {
+    const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Anchor receipt scope', 'First scene manuscript.');
+    const path = `/api/v1/persistence/projects/${fixture.project.id}/documents/${fixture.scene.id}/anchors`;
+    let release!: () => void;
+    let committed!: () => void;
+    const delivery = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const saved = new Promise<void>(resolve => {
+      committed = resolve;
+    });
+    await page.route(`**${path}`, async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      committed();
+      await delivery;
+      await route.fulfill({ response });
+    });
+    try {
+      const editor = manuscriptEditor(page);
+      await editor.press('Control+End');
+      await editor.press('Shift+Home');
+      await page.keyboard.press('Control+Shift+P');
+      const anchor = page.getByRole('dialog').locator('[data-command-id="WRT-01.C"]');
+      await expect(anchor).toBeEnabled();
+      await anchor.press('Enter');
+      await saved;
+      await page.locator(`.pg-outline-item[data-document-id="${fixture.second.id}"] .pg-outline-document`).click();
+      await expect(page).toHaveURL(new RegExp(`/scenes/${fixture.second.id}$`));
+      const delivered = page.waitForResponse(
+        response => new URL(response.url()).pathname === path && response.request().method() === 'POST',
+      );
+      release();
+      await (await delivered).finished();
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await expect(page.locator('[data-reference-panel="inspector"]')).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`/scenes/${fixture.second.id}$`));
+      await expect(manuscriptEditor(page)).toContainText('最初の本文。');
+    } finally {
+      release();
+    }
+  },
+);
+
 async function showSubjectTab(page: Page, name: '概要' | '関係' | '登場・参照' | '作中事実'): Promise<void> {
   await page.getByRole('tablist', { name: '対象の情報' }).getByRole('tab', { name, exact: true }).click();
 }

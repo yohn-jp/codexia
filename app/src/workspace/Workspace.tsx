@@ -18,7 +18,7 @@ import type { UiMode } from '../application/navigation';
 import { Button } from '../ui/Button';
 import { buttonStyle } from '../ui/button.css';
 import { CommandSearch, type CommandSource } from '../ui/CommandSearch';
-import { createCommandGate } from '../ui/command-contract';
+import { type CommandCandidate, createCommandGate } from '../ui/command-contract';
 import { StatusMessage } from '../ui/StatusMessage';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from './contracts';
 import { FrameActions } from './FrameActions';
@@ -677,7 +677,8 @@ export function Workspace({
   commands,
   commandSource,
 }: WorkspaceProps): ReactNode {
-  const commandGate = useMemo(createCommandGate, []);
+  const currentCommands = useRef<() => readonly CommandCandidate[]>(() => []);
+  const commandGate = useMemo(() => createCommandGate(() => currentCommands.current()), []);
   const panelIds = useMemo(() => [...new Set(panels.map(panel => panel.id))], [panels]);
   const [initial] = useState(() => loadFor(scope, mode, panelIds));
   const [layout, setLayout] = useState<WorkspaceLayout>(initial.layout);
@@ -920,6 +921,16 @@ export function Workspace({
       request: ({ panelId }) => revealPanel({ id: panelId }, 'menu'),
     });
   }
+
+  function getPanelCommands() {
+    return panels.map(panelCommand);
+  }
+  useLayoutEffect(() => {
+    currentCommands.current = getPanelCommands;
+    return () => {
+      currentCommands.current = () => [];
+    };
+  });
 
   const focusDestination = useCallback(
     (id: string) => {
@@ -1233,7 +1244,7 @@ export function Workspace({
         </nav>
       )}
       {commandSource ? (
-        <CommandSearch source={{ ...commandSource, candidates: () => [...commandSource.candidates(), ...panels.map(panelCommand)] }} />
+        <CommandSearch source={{ ...commandSource, candidates: () => [...commandSource.candidates(), ...getPanelCommands()] }} />
       ) : null}
       {referenceSuspended && referencePanel ? (
         <Button type="button" tone="toolbar" size="toolbar" onClick={() => revealPanel({ id: referencePanel.id })}>

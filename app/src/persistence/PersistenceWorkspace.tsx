@@ -42,7 +42,7 @@ import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../s
 import { themeVars } from '../theme.css';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { createCommandGate } from '../ui/command-contract';
+import { type CommandCandidate, createCommandGate } from '../ui/command-contract';
 import { visuallyHidden } from '../ui/visually-hidden.css';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from '../workspace/contracts';
 import { panelGroupLabels } from '../workspace/labels';
@@ -160,7 +160,8 @@ export function PersistenceWorkspace({
   }, []);
   const proposalsNearSubject = usePendingProposals(projectId, !sessionBlocked);
   // The project an asynchronous result is applied for, compared after an await. It follows the committed project.
-  const commandGate = useMemo(createCommandGate, []);
+  const currentCommands = useRef<() => readonly CommandCandidate[]>(() => []);
+  const commandGate = useMemo(() => createCommandGate(() => currentCommands.current()), []);
   const projectIdRef = useRef(projectId);
   useLayoutEffect(() => {
     projectIdRef.current = projectId;
@@ -209,7 +210,7 @@ export function PersistenceWorkspace({
     [editorPortalContainer],
   );
   const workspaceCommands = useRef<WorkspaceCommands>(null);
-  const requestPanel = useCallback((request: WorkspacePanelRequest): void => workspaceCommands.current?.revealPanel(request), []);
+  const requestPanel = useCallback((request: WorkspacePanelRequest) => workspaceCommands.current?.revealPanel(request), []);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
   // A notice about a recovered draft or an unconfirmed save asks for a decision, so it is not replaced.
@@ -653,8 +654,25 @@ export function PersistenceWorkspace({
     return selection;
   }
 
-  async function createAnchor(selection: NonNullable<ReturnType<typeof readAnchorSelection>>): Promise<boolean> {
+  async function createAnchor(selection: NonNullable<ReturnType<typeof readAnchorSelection>>): Promise<boolean | 'cancelled'> {
+    const source = coordinator.readSession();
+    const capture = coordinator.capture();
+    const intent = coordinator.currentSelectionIntent();
+    if (!source) return false;
     const created = await documentEvidence.createAnchor(selection);
+    const live = coordinator.readSession();
+    // The old document's write may have committed, but its receipt cannot open a new
+    // document's Inspector or overwrite the new scope's success/error disclosure.
+    if (
+      !capture.isCurrent() ||
+      coordinator.currentSelectionIntent() !== intent ||
+      projectIdRef.current !== source.document.projectId ||
+      live?.document.id !== source.document.id ||
+      live.document.projectId !== source.document.projectId ||
+      live.revision.id !== source.revision.id ||
+      live.generation !== source.generation
+    )
+      return 'cancelled';
     switch (created.kind) {
       case 'created':
         setSelectedEvidenceId(created.anchorId);
@@ -1098,7 +1116,7 @@ export function PersistenceWorkspace({
       id: 'OUT-01.B',
       scope: { authorScope, projectId },
       args: { documentId: id },
-      label: `${target?.title ?? '原稿'}を開く`,
+      label: `${documentNames.get(id) ?? target?.title ?? '原稿'}を開く`,
       isCurrent: () => capture.isCurrent() && projectIdRef.current === projectId && !!target,
       blocked: () => (loading || !canWrite || coordinator.hasPendingSelection() ? '原稿を選択できる状態ではありません。' : null),
       request: ({ documentId }) => selectDocument(documentId),
@@ -1636,7 +1654,7 @@ export function PersistenceWorkspace({
       : undefined;
   };
   const openReview = (changeSetId: string, invoker?: HTMLElement) => {
-    const origin = invoker?.parentElement?.closest<HTMLElement>('[data-subject-kind][data-subject-id]');
+    const origin = invoker?.isConnected ? invoker.parentElement?.closest<HTMLElement>('[data-subject-kind][data-subject-id]') : undefined;
     const subject = hub.subject;
     const returnTo =
       subject && origin?.dataset.subjectKind === subject.kind && origin.dataset.subjectId === subject.id
@@ -1648,25 +1666,38 @@ export function PersistenceWorkspace({
       sequence: (previous?.sequence ?? 0) + 1,
       ...(returnTo ? { returnTo } : {}),
     }));
-    requestPanel({ id: 'review', getFocusTarget: panel => panel });
+    return requestPanel({ id: 'review', getFocusTarget: panel => panel });
   };
-  function reviewCommand(
-    changeSetId?: string,
-    invoker?: HTMLElement,
-    proposal = proposalsNearSubject.changeSets.find(item => item.id === changeSetId),
-  ) {
+  function reviewCommand(changeSetId?: string, proposal = proposalsNearSubject.changeSets.find(item => item.id === changeSetId)) {
     const capture = coordinator.capture();
     const reason = proposal?.provenance.details.reason;
     return commandGate.bind({
       id: 'REV-01.A',
       scope: { authorScope, projectId },
       args: { changeSetId: changeSetId ?? null, version: proposal?.version ?? null },
-      label: proposal ? `変更提案 ${typeof reason === 'string' && reason ? reason : proposal.id}を確認` : '提案一覧を開く',
+      label: proposal ? `変更提案 ${typeof reason === 'string' && reason ? `${reason} ` : ''}${proposal.id}を確認` : '提案一覧を開く',
       isCurrent: () => capture.isCurrent() && projectIdRef.current === projectId && (!changeSetId || !!proposal),
       blocked: () => (projectId && !sessionBlocked ? null : '作品を確認できません。'),
-      request: () => (changeSetId ? openReview(changeSetId, invoker) : requestPanel({ id: 'review', getFocusTarget: panel => panel })),
+      request: (_, context) =>
+        (changeSetId ? openReview(changeSetId, context?.invoker) : requestPanel({ id: 'review', getFocusTarget: panel => panel })) ?? false,
     });
   }
+
+  function getAuthorCommands() {
+    return [
+      saveCommand(),
+      ...documents.filter(item => item.projectId === projectId).map(item => sceneCommand(item.id, item)),
+      anchorCommand(),
+      reviewCommand(),
+      ...proposalsNearSubject.changeSets.map(item => reviewCommand(item.id, item)),
+    ];
+  }
+  useLayoutEffect(() => {
+    currentCommands.current = getAuthorCommands;
+    return () => {
+      currentCommands.current = () => [];
+    };
+  });
 
   return (
     <SubjectProposalsProvider
@@ -1676,7 +1707,7 @@ export function PersistenceWorkspace({
       mounts={markerMounts}
       canWrite={canApprove}
       blockedReason={blockedReason}
-      onOpenReview={(id, invoker) => void reviewCommand(id, invoker).request()}
+      onOpenReview={(id, invoker) => void reviewCommand(id).request({ invoker })}
     >
       <div className={workspaceRoot}>
         <div className="pg-preserved-editor-parking" hidden inert aria-hidden="true" ref={attachEditorPortalParking} />
@@ -1758,13 +1789,7 @@ export function PersistenceWorkspace({
           panels={panels}
           commands={workspaceCommands}
           commandSource={{
-            candidates: () => [
-              saveCommand(),
-              ...documents.filter(item => item.projectId === projectId).map(item => sceneCommand(item.id, item)),
-              anchorCommand(),
-              reviewCommand(),
-              ...proposalsNearSubject.changeSets.map(item => reviewCommand(item.id, undefined, item)),
-            ],
+            candidates: getAuthorCommands,
             subscribe: listener => {
               const subscription = coordinator.actor.subscribe(listener);
               return () => subscription.unsubscribe();

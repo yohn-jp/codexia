@@ -183,6 +183,14 @@ test('command search and panel controls obey the same guarded placement', async 
   await workspaceToolbar(page).getByRole('button', { name: 'Outlineを開く' }).click();
   await expect.poll(() => desktopTabsGuardCalls(page)).toBe(2);
   await expect(page.getByTestId('fixture-outline')).toBeVisible();
+  await openPanelMenu(page);
+  await workspaceToolbar(page).getByRole('button', { name: 'Outlineを浮かせる' }).click();
+  await expect(page.locator('[data-floating-panel="outline"]')).toBeVisible();
+  await page.keyboard.press('Control+Shift+P');
+  await dialog.getByRole('textbox').fill('Outline');
+  await command.press('Enter');
+  await expect(page.locator('[data-floating-panel="outline"]')).toHaveCount(0);
+  await expect(page.getByTestId('fixture-outline')).toBeVisible();
 });
 
 test('placement mode uses the keyboard to detach a tab and persists only a committed move', async ({ page, transitionURL }) => {
