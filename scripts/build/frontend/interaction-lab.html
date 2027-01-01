@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Codexia — Interaction Lab</title>
+<style>
+:root {color-scheme: light dark; font: 16px/1.6 system-ui,sans-serif; --ink: light-dark(#202723,#e7eee8); --paper: light-dark(#faf9f5,#202725); --surface: light-dark(#fff,#2d3732); --accent: light-dark(#176546,#88dbad);}
+* {box-sizing:border-box} body {margin:0 auto;max-width:72rem;padding:1rem 1.5rem;background:var(--paper);color:var(--ink)}
+header {border-bottom:1px solid color-mix(in srgb,var(--ink),transparent 75%);margin-bottom:1rem} h1,h2 {line-height:1.25} h1 {margin:.6rem 0} p {max-width:72ch}
+fieldset {border:1px solid color-mix(in srgb,var(--ink),transparent 65%);border-radius:.5rem;display:flex;gap:.7rem 1rem;flex-wrap:wrap;align-items:center;margin:0 0 .8rem}
+label {display:flex;gap:.3rem;align-items:center;flex-wrap:wrap} input[type=range] {width:6rem} output {min-width:3ch}
+button,select,textarea {color:inherit;font:inherit;min-width:0;background:var(--surface);border:1px solid color-mix(in srgb,var(--ink),transparent 55%);border-radius:.4rem;padding:.4rem .7rem} button {cursor:pointer} button:focus-visible,select:focus-visible,textarea:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
+button[aria-pressed=true] {outline:3px solid var(--accent);outline-offset:2px} button[data-candidate=true] {box-shadow:inset 0 0 0 3px var(--accent),0 0 0 2px color-mix(in srgb,var(--accent),transparent 65%);text-decoration:underline;text-decoration-style:dotted} [hidden] {display:none!important}
+#stage {position:relative;isolation:isolate;border:1px solid color-mix(in srgb,var(--ink),transparent 60%);border-radius:.65rem;background:var(--surface);min-height:27rem;padding:1rem;overflow:hidden}
+#stage .prompt {margin:0 0 .5rem;font-weight:bold} .tray {display:flex;gap:.5rem;flex-wrap:wrap;justify-content:center;align-items:center;min-height:15rem}
+.point button {width:clamp(4.7rem,12%,7.2rem);min-height:2.8rem;overflow-wrap:anywhere}
+.radial {position:relative;width:min(100%,25rem);height:20rem;margin:auto} .radial button {position:absolute;transform:translate(-50%,-50%);max-width:35%;min-height:2.6rem;overflow-wrap:anywhere}
+.radial [data-mark] {left:50%;top:50%;border-radius:50%;width:5em;height:5em;touch-action:none} .radial [data-item="0"] {left:50%;top:12%} .radial [data-item="1"] {left:84%;top:50%} .radial [data-item="2"] {left:50%;top:88%} .radial [data-item="3"] {left:16%;top:50%}
+.radial.adjacent[data-level="1"] [data-item="0"] {left:50%;top:12%} .radial.adjacent[data-level="1"] [data-item="1"] {left:84%;top:50%} .radial.adjacent[data-level="1"] [data-item="2"] {left:50%;top:88%} .radial.adjacent[data-level="1"] [data-item="3"] {left:16%;top:50%}
+.radial.adjacent[data-level="1"] {margin-inline-start:auto;margin-inline-end:0;max-width:90%}
+.menu {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2.8rem;max-width:36rem;margin:1rem auto}
+.menu>div {display:grid;align-content:start;gap:.6rem}.menu button {text-align:left;overflow-wrap:anywhere;min-height:2.5rem}
+.dock {position:relative;height:17rem;margin:1rem auto;max-width:48rem;border:1px dashed color-mix(in srgb,var(--ink),transparent 70%)}
+.dock button[data-destination] {position:absolute;top:10%;bottom:10%;width:26%;border:2px dashed color-mix(in srgb,var(--ink),transparent 55%);background:transparent;overflow-wrap:anywhere} .dock [data-destination="0"] {left:1%} .dock [data-destination="1"] {right:1%}
+#panel {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:clamp(5rem,25%,8rem);min-height:3rem;touch-action:none;z-index:1} #panel[data-moving=false] {transition:left var(--duration,180ms) cubic-bezier(.22,.75,.2,1),top var(--duration,180ms) cubic-bezier(.22,.75,.2,1)}
+@media(max-width:48rem) {
+  .radial,.radial.adjacent[data-level="1"] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem;height:auto;width:100%;max-width:none;margin:0}
+  .radial button {position:static;transform:none;max-width:none;min-height:3rem}
+  .radial [data-mark] {display:none}
+}
+@media(prefers-reduced-motion:reduce) {#panel[data-moving=false] {transition:none}}
+.status {border-top:1px solid color-mix(in srgb,var(--ink),transparent 75%);padding:.6rem 0;margin:1rem 0}
+textarea {width:100%;resize:vertical} #records {min-height:8rem;font:13px/1.4 monospace} .hint {font-size:.9rem} .actions {display:flex;flex-wrap:wrap;gap:.5rem}
+</style>
+</head>
+<body>
+<main>
+<header><p class="hint">開発用 · 仮想の操作対象 · 外部通信なし</p><h1>Interaction Lab</h1><p>同じ課題を補助なし・ありで交互に試し、候補の安定性と明示確定までの操作を比較します。候補は業務操作ではなく、確定もこのページ内の計測記録だけです。</p></header>
+<fieldset>
+<legend>試行条件</legend>
+<label>課題 <select id="task"><option value="point">近接した対象</option><option value="radial">階層メニュー</option><option value="aim">横断するサブメニュー</option><option value="dock">パネルの配置</option></select></label>
+<label><input id="assist" type="checkbox"> 操作補助 ON</label>
+<label>円形展開 <select id="layout"><option value="ring">同一中心</option><option value="adjacent">別領域</option></select></label>
+<label>強度 <input id="strength" type="range" min="0" max="40" value="18"><output for="strength">18</output></label>
+<label>角度余裕 <input id="angle" type="range" min="0" max="20" value="8"><output for="angle">8</output></label>
+<label>待機 ms <input id="delay" type="range" min="0" max="400" step="20" value="140"><output for="delay">140</output></label>
+<label>動き ms <input id="duration" type="range" min="0" max="400" step="20" value="180"><output for="duration">180</output></label>
+<label>減衰（試作曲線） <input id="damping" type="range" min="4" max="18" value="10"><output for="damping">10</output></label>
+</fieldset>
+<div class="actions"><button id="start">試行開始</button><button id="cancel">取消 (Esc)</button><button id="clear">記録を空にする</button></div>
+<p class="hint">ポインターで選択しクリック／解放で確定。円形では中央を押したまま方向へ動かして解放、又は各ボタン。配置はドラッグ又は配置先ボタン。すべての選択は Tab と Enter/Space でも実行できます。試行中に条件を変更すると取消になります。</p>
+<section id="stage" aria-label="比較操作面" tabindex="-1">
+<p class="prompt" id="prompt">試行開始を押してください。</p>
+<div class="tray point" id="point" hidden>
+<button data-item="0">原稿</button><button data-item="1">構成</button><button data-item="2">登場人物の設定と関連資料</button><button data-item="3">履歴</button>
+</div>
+<div class="tray" id="radial" hidden>
+<button data-item="0"></button><button data-item="1"></button><button data-item="2"></button><button data-item="3"></button><button data-mark hidden tabindex="-1" aria-label="マウスでの方向選択の起点。キーボードの場合は各項目を選択">押して<br>方向へ</button>
+</div>
+<div class="menu" id="aim" hidden>
+<div aria-label="参照カテゴリ"><button data-group="0">作品</button><button data-group="1">参照</button><button data-group="2">履歴</button></div>
+<div aria-label="項目"><button data-item="0"></button><button data-item="1"></button><button data-item="2"></button><button data-item="3"></button></div>
+</div>
+<div class="dock" id="dock" hidden>
+<button data-destination="0">左に配置する</button><button data-destination="1">右に配置する</button><button id="panel" data-moving="false">参照パネル</button>
+</div>
+</section>
+<p id="status" role="status" class="status">未開始</p>
+<label for="composition">日本語入力・選択範囲・Undoの確認欄</label>
+<textarea id="composition" rows="2">第一章　静かな運河の資料館には、まだ誰も知らない物語が眠っている。</textarea>
+<h2>試行記録</h2><p class="hint">各行は JSON。移動は試行開始後の stage 内のポインター距離（CSS px）、候補切替・候補境界の出入り・サブメニュー切替を別々に計測。時間は試行開始から明示確定・取消まで。実測はこの fixture に限り、製品における操作効率の証明ではありません。</p>
+<textarea id="records" aria-label="試行記録 JSON" readonly></textarea>
+</main>
+<script>
+(() => {
+  const byId = id => document.getElementById(id);
+  const stage = byId('stage');
+  const taskInput = byId('task');
+  const config = () => ({
+    task:taskInput.value, assist:byId('assist').checked, layout:byId('layout').value,
+    strength:Number(byId('strength').value), angle:Number(byId('angle').value),
+    delay:Number(byId('delay').value), duration:Number(byId('duration').value), damping:Number(byId('damping').value),
+    reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches,
+  });
+  const labels = [
+    ['原稿','構成','資料','履歴'],
+    ['本文','章の構成','登場人物の設定と関連資料','用語集'],
+    ['文書履歴','変更提案','復元候補','比較'],
+  ];
+  const tasks = {
+    point:'「登場人物の設定と関連資料」を選択',
+    radial:'「資料」→「登場人物の設定と関連資料」を選択',
+    aim:'「参照」→「登場人物の設定と関連資料」を選択',
+    dock:'参照パネルを右へ配置',
+  };
+  const panel=byId('panel');
+  const center = element => {const r=element.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};};
+  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const point=event=>({x:event.clientX,y:event.clientY});
+  const records=[];
+  let trial=null, candidate=null, press=null, group=0, level=0, timer=null, pendingGroup=null, exit=null, motion=null;
+  const active=()=>byId(trial?.config.task ?? taskInput.value);
+  const items=()=>Array.from(active().querySelectorAll('[data-item]'));
+  function selectCandidate(button) {
+    if(candidate===button)return;
+    if(candidate)delete candidate.dataset.candidate;
+    if(trial){if(candidate&&button)trial.switches++;else if(trial.candidateSeen)trial.boundaryTransitions++;if(button)trial.candidateSeen=true;}
+    candidate=button;
+    if(candidate)candidate.dataset.candidate='true';
+  }
+  function clearTimer(){if(timer!==null)clearTimeout(timer);timer=null;pendingGroup=null;}
+  function setGroup(next) {
+    clearTimer();if(trial&&next!==group)trial.menuChanges++;group=next;
+    for(const button of byId('aim').querySelectorAll('[data-group]'))button.setAttribute('aria-pressed',String(Number(button.dataset.group)===group));
+    items().forEach((button,i)=>{button.textContent=labels[group][i];});
+  }
+  function setLevel(next) {
+    level=next;const menu=byId('radial');menu.dataset.level=String(next);
+    items().forEach((button,i)=>{button.textContent=labels[next===0?0:1][i];});
+  }
+  function releasePress(){
+    const previous=press;press=null;
+    if(previous?.capture?.hasPointerCapture(previous.id))previous.capture.releasePointerCapture(previous.id);
+    panel.dataset.moving='false';
+  }
+  function finish(outcome, detail) {
+    if(!trial)return;
+    const record={...trial.config,outcome,detail,elapsedMs:Math.round(performance.now()-trial.started),distancePx:Math.round(trial.travel*10)/10,
+      explicitActions:trial.actions,candidateSwitches:trial.switches,boundaryTransitions:trial.boundaryTransitions,menuChanges:trial.menuChanges,
+      wrongSelections:outcome==='wrong'?1:0,cancels:outcome==='cancel'?1:0,markingAvailable:trial.markingAvailable,
+      viewport:[innerWidth,innerHeight],devicePixelRatio, input:trial.input};
+    records.push(record);byId('records').value=records.map(r=>JSON.stringify(r)).join('\n');
+    const restoreDock=trial.config.task==='dock'&&outcome==='cancel';
+    trial=null;clearTimer();selectCandidate(null);releasePress();
+    if(restoreDock){if(motion)motion.cancel();motion=null;panel.style.transition='none';placePanel(50,50);}
+    byId('status').textContent=outcome==='correct'?'対象を確定':outcome==='wrong'?'別の対象を確定':'取消';
+    byId('start').focus({preventScroll:true});
+  }
+  function begin(){
+    if(trial)finish('cancel','restart');
+    const c=config();
+    for(const key of Object.keys(tasks))byId(key).hidden=key!==c.task;
+    trial={config:c,started:performance.now(),travel:0,last:null,actions:0,switches:0,boundaryTransitions:0,candidateSeen:false,menuChanges:0,input:'none'};
+    level=0;group=0;exit=null;selectCandidate(null);clearTimer();releasePress();
+    byId('prompt').textContent=tasks[c.task];byId('status').textContent='操作待ち';
+    const menu=byId('radial');
+    menu.className=c.assist?'radial '+(c.layout==='adjacent'?'adjacent':''):'tray';
+    menu.querySelector('[data-mark]').hidden=!c.assist;
+    if(c.task==='radial'){setLevel(0);trial.markingAvailable=getComputedStyle(menu.querySelector('[data-mark]')).display!=='none';}
+    if(c.task==='aim')setGroup(0);
+    if(c.task==='dock'){if(motion)motion.cancel();motion=null;panel.style.transition='none';placePanel(50,50);panel.dataset.moving='false';}
+    active().querySelector('button')?.focus({preventScroll:true});
+  }
+  function placePanel(x,y){panel.style.left=x+'%';panel.style.top=y+'%';}
+  function settleDock(destination) {
+    const x=destination===0?14:86;const start=center(panel);
+    // Only presentation changes; no completion is inferred from animation.
+    if(motion)motion.cancel();motion=null;
+    const c=trial.config;
+    panel.style.transition='none';
+    if(!c.reducedMotion&&c.duration>0&&!c.assist){
+      // The CSS baseline starts at the actual drag position instead of jumping to an origin.
+      getComputedStyle(panel).left;panel.style.transition='left '+c.duration+'ms ease, top '+c.duration+'ms ease';
+      placePanel(x,50);
+    }else{
+      placePanel(x,50);const end=center(panel);
+      if(!c.reducedMotion&&c.duration>0&&c.assist){
+        // Sample one bounded damped, oscillating presentation curve for comparison.
+        // WAAPI owns scheduling; the final keyframe is exactly the selected position.
+        const frames=Array.from({length:25},(_,i)=>{
+          const t=i/24, residual=i===24?0:Math.exp(-c.damping*t)*Math.cos(12*t);
+          return {transform:'translate(-50%,-50%) translate('+((start.x-end.x)*residual)+'px,'+((start.y-end.y)*residual)+'px)'};
+        });
+        motion=panel.animate(frames,{duration:c.duration,easing:'linear'});
+      }
+    }
+    finish(destination===1?'correct':'wrong',String(destination));
+  }
+  function confirm(button,input){
+    if(!trial||!button)return;
+    trial.actions++;trial.input=input;
+    const task=trial.config.task;
+    if(button.hasAttribute('data-destination')){settleDock(Number(button.dataset.destination));return;}
+    if(button.hasAttribute('data-group')){setGroup(Number(button.dataset.group));return;}
+    if(!button.hasAttribute('data-item'))return;
+    const i=Number(button.dataset.item);
+    if(task==='radial'&&level===0&&i===2){setLevel(1);selectCandidate(null);items()[0]?.focus({preventScroll:true});return;}
+    const correct=i===2&&(task==='point'||(task==='radial'&&level===1)||(task==='aim'&&group===1));
+    finish(correct?'correct':'wrong',button.textContent);
+  }
+  function closestButton(p, options, limit, strict=false){
+    const ranked=options.map(button=>({button,dist:distance(p,center(button))})).sort((a,b)=>a.dist-b.dist);
+    const first=ranked[0], second=ranked[1];
+    if(!first||first.dist>limit)return null;
+    // Equivalent candidates are deliberately not forced into one action.
+    if(second&&second.dist-first.dist<2)return null;
+    if(!strict&&candidate&&options.includes(candidate)&&distance(p,center(candidate))<=first.dist+trial.config.strength/3)return candidate;
+    return first.button;
+  }
+  function hit(p,target,strict=false) {
+    const direct=target?.closest?.('[data-item],[data-destination]');
+    if(direct&&active().contains(direct))return direct;
+    if(trial.config.task==='point'&&trial.config.assist){
+      const next=closestButton(p,items(),Infinity,strict);
+      if(next){const r=next.getBoundingClientRect(),dx=Math.max(r.left-p.x,0,p.x-r.right),dy=Math.max(r.top-p.y,0,p.y-r.bottom);
+        return Math.hypot(dx,dy)<=trial.config.strength?next:null;}
+    }return null;
+  }
+  function radialCandidate(p,strict=false) {
+    const mark=active().querySelector('[data-mark]'), o=center(mark), bounds=active().getBoundingClientRect();
+    if(p.x<bounds.left||p.x>bounds.right||p.y<bounds.top||p.y>bounds.bottom)return null;
+    if(distance(o,p)<Math.max(16,trial.config.strength))return null;
+    const angle=(Math.atan2(p.y-o.y,p.x-o.x)*180/Math.PI+450)%360;
+    const offset=Math.abs((angle%90)-45);
+    const i=Math.round(angle/90)%4, old=candidate?Number(candidate.dataset.item):-1;
+    // Hysteresis can stabilize presentation, not disambiguate a release near a boundary.
+    if(strict&&(offset<=1||candidate!==items()[i]))return null;
+    if(!strict){
+      const delta=old<0?Infinity:Math.abs(((angle-old*90+540)%360)-180);
+      if(old>=0&&delta<=45+trial.config.angle)return candidate;
+      if(offset<=1)return null;
+    }
+    return items()[i]??null;
+  }
+  function movement(event) {
+    if(!trial||!event.isPrimary||(press&&press.id!==event.pointerId))return;
+    const p=point(event);if(trial.last)trial.travel+=distance(p,trial.last);trial.last=p;
+    if(press?.kind==='mark'){selectCandidate(radialCandidate(p));return;}
+    if(press?.kind==='dock'){
+      const r=active().getBoundingClientRect();
+      placePanel(Math.max(0,Math.min(100,(p.x-r.left)/r.width*100)),Math.max(0,Math.min(100,(p.y-r.top)/r.height*100)));
+      const options=Array.from(active().querySelectorAll('[data-destination]'));
+      const direct=document.elementFromPoint(p.x,p.y)?.closest('[data-destination]');
+      const speed=distance(press.last,p)/Math.max(1,event.timeStamp-press.time);
+      press.last=p;press.time=event.timeStamp;
+      const radius=trial.config.assist?trial.config.strength*(1+Math.min(1,speed)):0;
+      const near=options.filter(button=>{const r=button.getBoundingClientRect();return p.x>=r.left-radius&&p.x<=r.right+radius&&p.y>=r.top-radius&&p.y<=r.bottom+radius;});
+      selectCandidate(direct??(near.length===1?near[0]:null));return;
+    }
+    selectCandidate(hit(p,event.target));
+    if(trial.config.task!=='aim'||press)return;
+    const hovered=event.target.closest('[data-group]');
+    if(!hovered){clearTimer();if(!event.target.closest('[data-item]'))exit??=p;return;}
+    const next=Number(hovered.dataset.group);
+    if(next===group){clearTimer();exit=p;return;}
+    if(!trial.config.assist){setGroup(next);return;}
+    const submenu=active().lastElementChild.getBoundingClientRect();
+    const origin=exit??p;
+    const t=(p.x-origin.x)/Math.max(1,submenu.left-origin.x);
+    const slack=trial.config.strength;
+    const safe=t>=0&&t<=1&&p.y>=origin.y+(submenu.top-origin.y)*t-slack&&p.y<=origin.y+(submenu.bottom-origin.y)*t+slack;
+    // A moving pointer may cross another row, but a stationary pointer can still select it.
+    if(safe||pendingGroup!==next){clearTimer();pendingGroup=next;timer=setTimeout(()=>{if(trial?.config.task==='aim')setGroup(next);},trial.config.delay);}
+  }
+  stage.addEventListener('pointermove',movement);
+  stage.addEventListener('pointerdown',event=>{
+    if(!trial||!event.isPrimary||event.button!==0||press)return;
+    clearTimer();
+    const target=event.target.closest('button');
+    if(target?.hasAttribute('data-mark')||target===panel){
+      const kind=target===panel?'dock':'mark';target.setPointerCapture(event.pointerId);
+      press={kind,id:event.pointerId,capture:target,last:point(event),time:event.timeStamp};
+      if(kind==='dock'){if(motion)motion.cancel();motion=null;panel.dataset.moving='true';panel.style.transition='none';}
+      selectCandidate(null);return;
+    }
+    const selected=hit(point(event),event.target,true)??event.target.closest('[data-group]');
+    // Never reuse a candidate that changed while a press was pending.
+    press={kind:'click',id:event.pointerId,button:selected,group,level};
+    if(selected?.hasAttribute('data-item'))selectCandidate(selected);
+  });
+  stage.addEventListener('pointerup',event=>{
+    if(!trial||!event.isPrimary||press?.id!==event.pointerId)return;
+    const p=point(event);let final=null;
+    if(press.kind==='mark')final=radialCandidate(p,true);
+    else if(press.kind==='dock'){movement(event);final=candidate;}
+    else {const now=hit(p,event.target,true)??event.target.closest('[data-group]');if(now===press.button&&group===press.group&&level===press.level)final=now;}
+    const kind=press.kind;releasePress();
+    if(final)confirm(final,'pointer');
+    else if(kind!=='click'){trial.actions++;trial.input='pointer';finish('cancel','release without candidate');}
+    else if(active().contains(event.target)){trial.actions++;trial.input='pointer';}
+  });
+  stage.addEventListener('pointercancel',event=>{if(press?.id===event.pointerId)finish('cancel','pointercancel');});
+  stage.addEventListener('lostpointercapture',event=>{if(press?.id===event.pointerId)finish('cancel','lostpointercapture');});
+  stage.addEventListener('pointerleave',event=>{if(!event.isPrimary||(press&&press.id!==event.pointerId))return;if(press?.kind==='click')releasePress();clearTimer();});
+  document.addEventListener('pointerup',event=>{if(event.isPrimary&&press?.id===event.pointerId)releasePress();});
+  window.addEventListener('blur',()=>{if(trial)finish('cancel','window blur');});
+  window.addEventListener('resize',()=>{if(trial)finish('cancel','viewport changed');});
+  stage.addEventListener('click',event=>{
+    // Native keyboard/assistive activation. Pointer activation is handled on release.
+    if(!trial||press||event.detail!==0)return;
+    confirm(event.target.closest('button'),'keyboard');
+  });
+  document.addEventListener('keydown',event=>{
+    if(event.isComposing||event.target.closest('textarea,input,select'))return;
+    if(event.key==='Escape'&&trial){event.preventDefault();trial.actions++;trial.input='keyboard';finish('cancel','Escape');}
+  });
+  for(const element of document.querySelectorAll('fieldset input,fieldset select')){
+    element.addEventListener('input',()=>{if(trial)finish('cancel','settings changed');if(element.type==='range')element.nextElementSibling.value=element.value;});
+  }
+  byId('start').addEventListener('click',begin);
+  byId('cancel').addEventListener('click',()=>{if(trial)trial.actions++;finish('cancel','button');});
+  byId('clear').addEventListener('click',()=>{if(trial)finish('cancel','clear');records.length=0;byId('records').value='';});
+})();
+</script>
+</body>
+</html>
