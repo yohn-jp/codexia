@@ -43,7 +43,7 @@ STATEMENT: >>>
 | `CODEXIA_DATABASE_INITIALIZATION_APPROVED` | Variable | 初回に準備されたDBを使用する独立承認を表す。初期値 `false` |
 | `CODEXIA_PUSH_DEPLOYMENT_ENABLED` | Variable | 通常のActions配備に必要な前提と対象操作の承認後のみ正確な `true`。協調保守中は変更を停止する |
 
-バックアップのstage設定とバックアップのage公開鍵はVM内の保護設定であり、GitHub Environment入力ではない。age復旧秘密鍵と復旧用読取り資格は独立した復旧管理主体が保管し、Actionsは参照・転送しない。通常S3保存先はGitHubではなくowner Consoleから管理する。
+バックアップの実行設定はVM内の保護設定であり、GitHub Environment入力ではない。Restic passwordと復旧用読取り資格は独立した復旧管理主体も保管し、Actionsは参照・転送しない。通常S3保存先はGitHubではなくowner Consoleから管理する。
 <<<
 
 [[/SECTION]]
@@ -136,9 +136,9 @@ R2で [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護された復旧契約] に
 
 | 項目 | 値 |
 | --- | --- |
-| `format`、`environment`、`operationId` | `codexia-recovery-handoff/v1`、`codexia-production`、保護された復元操作ID |
+| `format`、`environment`、`operationId` | `codexia-recovery-handoff/v2`、`codexia-production`、保護された復元操作ID |
 | `repository`、`repositoryId`、`ownerId` | 承認対象の正確なrepository名と数値repository/owner ID |
-| `backup` | PostgreSQL単独artifactの`id`、UTC時刻、`sourceHostId`、`manifestSha256`、`transferReceiptSha256`、`restoreReceiptSha256`、検証済みmanifestの`databaseFingerprint`。元環境が観測済みなら`sourceClusterId`と`sourceDatabaseOid`も文字列として両方記録 |
+| `backup` | Restic復元点の`runId`、UTC時刻`takenAt`、`sourceHostId`、`repositoryId`、`snapshotId`、`dumpSha256`、`restoreReceiptSha256`、`databaseFingerprint`。元環境が観測済みなら`sourceClusterId`と`sourceDatabaseOid`も文字列として両方記録 |
 | `target` | Preflightで観測した`hostId`、`clusterId`、`databaseOid`。`database.schemaPlan`を含むDB実状態、`topology.secretHashes`、`authSchemaSha256`、`ownerBindingSha256`、非公開設定ファイルの`settingsSha256`を既存の保護証拠に結び付ける。各digestは対応するobserverが定義するcanonical JSONから算出する |
 | `release` | 認定不変Backend `image`、40文字のproducer `sourceSha`、認定済み`frontendArtifactSha256` |
 | `window` | 同じ承認窓の`id`、`notBefore`、`notAfter`。UTCのミリ秒と末尾`Z`を含むISO 8601 |
@@ -205,11 +205,11 @@ TITLE: バックアップ保存先の規則
 [TEXT]
 MID: a9488ee6b6d07acc8b20fc56efcbb818
 STATEMENT: >>>
-運用者は[LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, VM backup runtime]に非公開staging directoryとage recipientを設定する。recipientに対応する復旧identityは独立した秘密管理下に置く。Ownerは通常のConsoleで保存先を有効にする。Backendの自動更新を有効にする前に、独立復旧と運用受入を完了する。
+運用者は[LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, VM backup runtime]を導入する。Restic passwordと復旧用資格は独立した秘密管理下にも保管する。Ownerは通常のConsoleで保存先を有効にする。Backendの自動更新を有効にする前に、独立復旧と運用受入を完了する。
 
 導入済みAPIの互換変更では、固定host operationがhost lockを取得してVM内のstaging設定を確認する。固定host operationがwriterを停止する前にexecutorはactiveなConsole revisionを固定し、sourceと候補のidentityを記録する。通常backupと同じ保護されたrunnerが、継承したlock descriptorを使って`backup.sh`を呼び出す。executorはVM外の固定されたpolicyに照らして暗号文を検証する。成功したdeployment記録には検証済みrun IDを含める。
 
-設定がない場合や必須の保全ができない場合は更新を停止する。二次保存先に失敗しても、承認済みの独立mountが検証に合格した場合に限りactivationできる。writerを静止した後に保全に失敗した場合、transactionは直前のAPIと公開状態を復元する。中断したrunは記録済み状態を保持し、照合して処理する。
+設定がない場合や必須の保全ができない場合は更新を停止する。writerを静止した後に保全に失敗した場合、transactionは直前のAPIと公開状態を復元する。中断したrunは記録済み状態を保持し、照合して処理する。
 <<<
 
 [[/SECTION]]

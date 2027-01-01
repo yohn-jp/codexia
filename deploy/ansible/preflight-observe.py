@@ -250,13 +250,14 @@ def read_recovery_handoff(state_dir):
     require_fields({key: value[key] for key in
                     ("format", "operationId", "environment", "executorFenceSha256", "credentialsRecordSha256",
                      "postBackupWritesRecordSha256")}, {
-        "format": r"codexia-recovery-handoff/v1", "operationId": RECORD_ID,
+        "format": r"codexia-recovery-handoff/v2", "operationId": RECORD_ID,
         "environment": "codexia-production", "executorFenceSha256": RAW_HASH,
         "credentialsRecordSha256": RAW_HASH, "postBackupWritesRecordSha256": RAW_HASH,
     })
+    timestamp = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z"
     point = {
-        "id": r"codexia-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
-        "sourceHostId": RAW_HASH, "manifestSha256": RAW_HASH, "transferReceiptSha256": RAW_HASH,
+        "runId": r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", "takenAt": timestamp,
+        "sourceHostId": RAW_HASH, "repositoryId": RAW_HASH, "snapshotId": RAW_HASH, "dumpSha256": RAW_HASH,
         "restoreReceiptSha256": RAW_HASH, "databaseFingerprint": RAW_HASH,
     }
     if isinstance(value["backup"], dict) and ("sourceClusterId" in value["backup"] or "sourceDatabaseOid" in value["backup"]):
@@ -274,11 +275,9 @@ def read_recovery_handoff(state_dir):
     require_fields(value["release"], {
         "image": full_image_pattern(), "sourceSha": r"[a-f0-9]{40}", "frontendArtifactSha256": RAW_HASH,
     })
-    timestamp = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z"
     require_fields(value["window"], {"id": RECORD_ID, "notBefore": timestamp, "notAfter": timestamp})
     start, end = (datetime.fromisoformat(value["window"][key]) for key in ("notBefore", "notAfter"))
-    backup_time = datetime.strptime(source["id"].split("-")[1], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-    require(backup_time <= start < end)
+    require(datetime.fromisoformat(source["takenAt"]) <= start < end)
     require_fields(value["writerFence"], {
         "kind": r"(?:decommissioned|write-access-revoked)", "recordSha256": RAW_HASH,
     })
@@ -416,8 +415,8 @@ def require_revocation_complete(state_dir, record, observe_live=True):
     require(found is not None)
     evidence = found[0]
     bound = {
-        "format": "codexia-restore-evidence/v1", "operationId": record["operationId"],
-        "backupId": record["backup"]["id"], "artifactSha256": record["backup"]["manifestSha256"],
+        "format": "codexia-restore-evidence/v2", "operationId": record["operationId"],
+        **{key: record["backup"][key] for key in ("runId", "repositoryId", "snapshotId", "dumpSha256")},
         "databaseFingerprint": record["backup"]["databaseFingerprint"],
         "clusterId": record["target"]["clusterId"], "databaseOid": record["target"]["databaseOid"],
         "releaseImage": record["release"]["image"],

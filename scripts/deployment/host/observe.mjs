@@ -33,7 +33,7 @@ export const baseQuadletNames = Object.freeze([
   'codexia-db.container',
 ]);
 const systemUnitNames = ['codexia-api.socket', 'codexia-api-gate.service', 'codexia-cloudflared.service'];
-const tools = ['podman', 'node', 'flock', 'age', 'findmnt', 'loginctl', 'systemctl', 'setfacl', 'curl'];
+const tools = ['podman', 'node', 'flock', 'findmnt', 'loginctl', 'systemctl', 'setfacl', 'curl'];
 
 async function onPath(tool, path = process.env.PATH ?? '') {
   for (const directory of path.split(delimiter).filter(Boolean)) {

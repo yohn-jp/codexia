@@ -1,16 +1,6 @@
 {
   "checksums": [
     {
-      "id": "github_release/github.com/FiloSottile/age/v1.3.2/age-v1.3.2-linux-amd64.tar.gz",
-      "checksum": "CBE24006683F8EB669266162894B9A522A1AF52F2665FBC63A4BB032ED26AC10",
-      "algorithm": "sha256"
-    },
-    {
-      "id": "github_release/github.com/FiloSottile/age/v1.3.2/age-v1.3.2-linux-arm64.tar.gz",
-      "checksum": "6B8DC4333C53A5A57C9E5834E3A48F92605D7154014CD07269FF3327DB5D37F4",
-      "algorithm": "sha256"
-    },
-    {
       "id": "github_release/github.com/cloudflare/cloudflared/2026.11.0/cloudflared-linux-amd64",
       "checksum": "51F7C68B57ED7269164075D7E789EFCE5B59355982F06392DEEB037D982A51FD",
       "algorithm": "sha256"

@@ -171,7 +171,7 @@ STATEMENT: >>>
 | `DLV-R8-07` | Console保存先・active revisionが未設定/利用不可 | 未設定時の明示省略を除き、必要保全が証明できなければ更新拒否。設定済みの失敗・不明は省略不可。初回Activationには同条件を課さない | I＋H | X,K |
 | `DLV-R8-08` | Backupのhost lock取得、writer静止、ゲート閉鎖 | lock/Executorを共用し、独立した並行writerなしで保全。静止前に暗号文成功扱いにしない | I＋H | X,B |
 | `DLV-R8-09` | 暗号化・manifest/sha256・保持・公開receipt | 暗号文を検証し、source/candidate/revisionとoff-VM結果を結合。HTTP受理だけで成功にしない | I＋H | X,B |
-| `DLV-R8-10` | 副保存先だけ失敗し、規定された独立mountの保全は成功 | 正本の許容条件に限り更新可能。失敗した転送・保存先を成功と偽装しない | I＋H | X,B |
+| `DLV-R8-10` | 必須の保全が失敗し、別の保存先やmountに複製がある | 代替経路で更新を許可しない。失敗した転送・保存先を成功と偽装しない | I＋H | X,B |
 | `DLV-R8-11` | 必要なoff-VM保全・fingerprint検証が失敗 | Candidate起動禁止、旧Writer/公開を復旧し、失敗・不明runの記録を保持 | I＋H | X,B,K |
 | `DLV-R8-12` | 正常更新後のDB・history・Volume・Writer・Release観測 | schema変更なし、DB内容・データ永続性と新Digestのreadinessを確認 | H | X,K |
 | `DLV-R8-13` | Better Authの互換更新と同一Digest再適用 | 互換更新ではOwner Session、schema、認証secret、設定・clientを維持し、発行済みSessionを有効に保つ。Opaque/Cookieへの非互換設計変更は通常互換更新として扱わない | I＋H | Y,K |

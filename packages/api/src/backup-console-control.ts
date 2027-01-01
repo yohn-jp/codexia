@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { runClientTransaction } from '@codexia/persistence-postgres';
@@ -69,13 +69,14 @@ const resticReceiptSchema = z.strictObject({
   databaseFingerprint: manifestSchema,
   dumpSha256: manifestSchema,
 });
-const legacyTransferReceiptSchema = z.strictObject({
-  format: z.literal('codexia-backup-receipt/v1'),
-  backupId: uuid,
-  sourceIdentity: sourceShaSchema,
-  sha256sumsSha256: manifestSchema,
-  markerSha256: manifestSchema,
-  verifiedAt: z.string().datetime({ offset: true }),
+// The non-secret evidence `backup.sh restore` writes. Later revocation fields are not read here.
+const restoreEvidenceSchema = z.object({
+  format: z.literal('codexia-restore-evidence/v2'),
+  runId: z.uuid(),
+  repositoryId: manifestSchema,
+  snapshotId: manifestSchema,
+  dumpSha256: manifestSchema,
+  databaseFingerprint: manifestSchema,
 });
 const missingTransferEvidenceSchema = z.strictObject({
   format: z.literal('codexia-backup-run-disposition/v1'),
@@ -286,11 +287,7 @@ export class BackupConsoleControl {
         throw new TerminalControlError('Active backup destination is unavailable');
       }
       const revision = await readBackupRevision(client, revisionNumber);
-      if (
-        !revision ||
-        revision.destination.schedule !== 'maintenance-window' ||
-        !allowedBackupDestination(revision.destination, this.options.policy)
-      ) {
+      if (revision?.destination.schedule !== 'maintenance-window' || !allowedBackupDestination(revision.destination, this.options.policy)) {
         throw new TerminalControlError('Scheduled backup configuration is unavailable');
       }
       const window = resolveBackupMaintenanceWindow(this.options.policy, undefined, revision.destination.maintenanceWindow);
@@ -427,25 +424,16 @@ export class BackupConsoleControl {
     if (!uuid.safeParse(runId).success || !isAbsolute(receiptPath)) throw new Error('Restore receipt input is invalid');
     const receiptBytes = await readPrivateBackupFile(receiptPath);
     const receipt = z
-      .discriminatedUnion('format', [
-        z.strictObject({
-          format: z.literal('codexia-restore-receipt/v1'),
-          checksumManifestSha256: manifestSchema,
-          databaseLogicalSha256: manifestSchema.optional(),
-          readyImageDigest: imageDigestSchema.optional(),
-          directSchemaDiffVerified: z.literal(true).optional(),
-        }),
-        z.strictObject({
-          format: z.literal('codexia-restore-receipt/v2'),
-          repositoryId: manifestSchema,
-          snapshotId: manifestSchema,
-          databaseFingerprint: manifestSchema,
-          dumpSha256: manifestSchema,
-          databaseLogicalSha256: manifestSchema,
-          readyImageDigest: imageDigestSchema.optional(),
-          directSchemaDiffVerified: z.literal(true).optional(),
-        }),
-      ])
+      .strictObject({
+        format: z.literal('codexia-restore-receipt/v2'),
+        repositoryId: manifestSchema,
+        snapshotId: manifestSchema,
+        databaseFingerprint: manifestSchema,
+        dumpSha256: manifestSchema,
+        databaseLogicalSha256: manifestSchema,
+        readyImageDigest: imageDigestSchema.optional(),
+        directSchemaDiffVerified: z.literal(true).optional(),
+      })
       .refine(value => Boolean(value.readyImageDigest) === Boolean(value.directSchemaDiffVerified))
       .parse(JSON.parse(receiptBytes));
     const {
@@ -457,20 +445,15 @@ export class BackupConsoleControl {
       state: string;
       evidence: Record<string, unknown> | null;
     }>(SQL_RECORD_RESTORE_SELECT_RUNS, [runId]);
-    const resticMatches =
-      receipt.format === 'codexia-restore-receipt/v1'
-        ? run?.evidence?.offVmMethod !== 'restic'
-        : run?.evidence?.offVmMethod === 'restic' &&
-          run.evidence.repositoryId === receipt.repositoryId &&
-          run.evidence.snapshotId === receipt.snapshotId &&
-          run.evidence.databaseFingerprint === receipt.databaseFingerprint &&
-          run.evidence.dumpSha256 === receipt.dumpSha256 &&
-          receipt.databaseLogicalSha256 === receipt.databaseFingerprint;
-    const sourceDigestMatches =
-      receipt.format === 'codexia-restore-receipt/v2'
-        ? run?.manifest_sha256 === receipt.dumpSha256
-        : run?.manifest_sha256 === receipt.checksumManifestSha256;
-    if (!run?.source_sha || !run.manifest_sha256 || !sourceDigestMatches || !resticMatches || run.state !== 'REMOTE_VERIFIED') {
+    const matches =
+      run?.manifest_sha256 === receipt.dumpSha256 &&
+      run.evidence?.offVmMethod === 'restic' &&
+      run.evidence.repositoryId === receipt.repositoryId &&
+      run.evidence.snapshotId === receipt.snapshotId &&
+      run.evidence.databaseFingerprint === receipt.databaseFingerprint &&
+      run.evidence.dumpSha256 === receipt.dumpSha256 &&
+      receipt.databaseLogicalSha256 === receipt.databaseFingerprint;
+    if (!run?.source_sha || !run.manifest_sha256 || !matches || run.state !== 'REMOTE_VERIFIED') {
       throw new Error('Restore receipt does not match a remotely verified source run');
     }
     if (receipt.readyImageDigest && receipt.readyImageDigest !== run.image_digest) {
@@ -487,28 +470,24 @@ export class BackupConsoleControl {
     ]);
   }
 
-  async reconcileRestoredJournal(receiptPath: string, approvedReceiptSha: string, executorFenceSha: string): Promise<void> {
+  // A dump is taken while its own run is still RUNNING. The restore evidence names that run and the snapshot it produced.
+  async reconcileRestoredJournal(evidencePath: string, approvedEvidenceSha: string, executorFenceSha: string): Promise<void> {
     manifestSchema.parse(executorFenceSha);
-    const receipt = legacyTransferReceiptSchema.parse(await this.readApprovedRestoreEvidence(receiptPath, approvedReceiptSha));
+    const restored = restoreEvidenceSchema.parse(await this.readApprovedRestoreEvidence(evidencePath, approvedEvidenceSha));
     await this.withRestoredJournal(async client => {
       const {
         rows: [selected],
       } = await client.query<{
         state: string;
         reason_code: string | null;
-        source_sha: string | null;
         manifest_sha256: string | null;
         evidence: Record<string, unknown> | null;
-      }>(SQL_RECONCILE_RESTORED_JOURNAL_SELECT_RUNS, [receipt.backupId]);
-      if (
-        !selected ||
-        selected.source_sha !== receipt.sourceIdentity ||
-        (selected.manifest_sha256 !== null && selected.manifest_sha256 !== receipt.sha256sumsSha256)
-      ) {
-        throw new Error('Restore transfer receipt does not match the selected journal run');
+      }>(SQL_RECONCILE_RESTORED_JOURNAL_SELECT_RUNS, [restored.runId]);
+      if (!selected || (selected.manifest_sha256 !== null && selected.manifest_sha256 !== restored.dumpSha256)) {
+        throw new Error('Restore evidence does not match the selected journal run');
       }
       if (selected.state === 'REMOTE_VERIFIED') {
-        if (selected.evidence?.receiptSha256 !== approvedReceiptSha || selected.evidence?.executorFenceSha256 !== executorFenceSha) {
+        if (selected.evidence?.receiptSha256 !== approvedEvidenceSha || selected.evidence?.executorFenceSha256 !== executorFenceSha) {
           throw new Error('Restored journal was reconciled against different evidence');
         }
         return;
@@ -518,20 +497,21 @@ export class BackupConsoleControl {
       if (alreadyQuarantined && selected.evidence?.executorFenceSha256 !== executorFenceSha)
         throw new Error('Restored journal run was fenced against different evidence');
       await client.query(SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_RUNS, [
-        receipt.backupId,
-        receipt.sha256sumsSha256,
+        restored.runId,
+        restored.dumpSha256,
         {
-          offVmMethod: 's3',
-          backupId: receipt.backupId,
-          markerSha256: receipt.markerSha256,
-          manifestSha256: receipt.sha256sumsSha256,
-          receiptSha256: approvedReceiptSha,
-          verifiedAt: receipt.verifiedAt,
+          offVmMethod: 'restic',
+          repositoryId: restored.repositoryId,
+          snapshotId: restored.snapshotId,
+          databaseFingerprint: restored.databaseFingerprint,
+          dumpSha256: restored.dumpSha256,
+          receiptSha256: approvedEvidenceSha,
+          verifiedAt: new Date().toISOString(),
           executorFenceSha256: executorFenceSha,
         },
       ]);
       if (alreadyQuarantined) return;
-      const fenceEvidence = { executorFenceSha256: executorFenceSha, restoreTransferReceiptSha256: approvedReceiptSha };
+      const fenceEvidence = { executorFenceSha256: executorFenceSha, restoreEvidenceSha256: approvedEvidenceSha };
       await client.query(SQL_RECONCILE_RESTORED_JOURNAL_BLOCK_QUEUED_RUNS, [fenceEvidence]);
       await client.query(SQL_RECONCILE_RESTORED_JOURNAL_QUARANTINE_UNRESOLVED_RUNS, [restoredBackupUnknownReason, fenceEvidence]);
       await client.query(SQL_RECONCILE_RESTORED_JOURNAL_UPDATE_OPERATIONS, [fenceEvidence]);

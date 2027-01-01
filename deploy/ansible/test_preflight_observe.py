@@ -154,14 +154,14 @@ class DeferredConnectorTests(unittest.TestCase):
 def recovery_record():
     sha = "a" * 64
     return {
-        "format": "codexia-recovery-handoff/v1",
+        "format": "codexia-recovery-handoff/v2",
         "repository": "yohn-jp/codexia", "repositoryId": 401, "ownerId": 502,
         "operationId": "restore-20261124-01",
         "environment": "codexia-production",
         "backup": {
-            "id": "codexia-20261123T220000Z-00000000-0000-4000-8000-000000000001",
-            "sourceHostId": "b" * 64,
-            "manifestSha256": sha, "transferReceiptSha256": sha, "restoreReceiptSha256": sha,
+            "runId": "00000000-0000-4000-8000-000000000001", "takenAt": "2026-11-23T22:00:00.000Z",
+            "sourceHostId": "b" * 64, "repositoryId": sha, "snapshotId": sha, "dumpSha256": sha,
+            "restoreReceiptSha256": sha,
             "databaseFingerprint": sha,
         },
         "target": {
@@ -214,8 +214,8 @@ class ProtectedRecoveryTests(unittest.TestCase):
                 0,
             )
             evidence = {
-                "format": "codexia-restore-evidence/v1", "operationId": record["operationId"],
-                "backupId": record["backup"]["id"], "artifactSha256": record["backup"]["manifestSha256"],
+                "format": "codexia-restore-evidence/v2", "operationId": record["operationId"],
+                **{key: record["backup"][key] for key in ("runId", "repositoryId", "snapshotId", "dumpSha256")},
                 "databaseFingerprint": record["backup"]["databaseFingerprint"],
                 "clusterId": record["target"]["clusterId"], "databaseOid": record["target"]["databaseOid"],
                 "releaseImage": record["release"]["image"], "quarantinedOid": "",
@@ -239,7 +239,7 @@ class ProtectedRecoveryTests(unittest.TestCase):
                 self.assertEqual(observer.require_revocation_complete(directory, record, observe_live=False), "f" * 64)
             for changed in ({"operationId": "restore-other"}, {"databaseOid": "999"},
                             {"releaseImage": "ghcr.io/yohn-jp/codexia-backend@sha256:" + "b" * 64},
-                            {"artifactSha256": "e" * 64}):
+                            {"snapshotId": "e" * 64}):
                 with self.assertRaises(ValueError):
                     check(dict(evidence, **changed))
             with self.assertRaises(ValueError):

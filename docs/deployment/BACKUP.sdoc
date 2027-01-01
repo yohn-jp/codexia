@@ -207,7 +207,7 @@ TITLE: 本番DBへの復元手順
 [TEXT]
 MID: 29fd593280496a01de537e45281a7c5f
 STATEMENT: >>>
-本番DBへの復元は、隔離ドリルと同じ`backup.sh`の復元操作として実装する。VMの保護された管理経路から復旧担当者が実行し、Console、public API、Actionsからは起動しない。隔離ドリルと本番復元は、snapshotの検証、読み出し、所有者と権限の収束を共有する。
+本番DBへの復元は、隔離ドリルと同じ`backup.sh`の`restore`操作で、選択したRestic snapshotから行う。VMの保護された管理経路から復旧担当者が実行し、Console、public API、Actionsからは起動しない。隔離ドリルと本番復元は、snapshotの検証、読み出し、所有者と権限の収束を共有する。
 
 **入場条件。** 次をすべて満たす場合だけ開始する。1つでも欠ける場合は無変更で停止する。
 
@@ -232,10 +232,21 @@ STATEMENT: >>>
 
 **復元と確定。**
 
+復旧担当者は、隔離ドリルと同じ保護されたrevision構成を復元先に用意し、独立復元で照合した値を指定して次を実行する。`CODEXIA_IMAGE_REPOSITORY`と、`restic`を含む`~/.local/bin`を通した`PATH`を設定する。
+
+```
+codexia-backup restore REVISION SNAPSHOT_ID --approved --operation-id ID \
+  --repository-id HEX --dump-sha256 HEX --database-fingerprint HEX --cluster-id ID \
+  (--quarantine-database-oid|--empty-database-oid) OID \
+  --writer-stopped-evidence-sha256 HEX --discard-later-writes --release-image IMAGE@sha256:DIGEST
+```
+
+指定したrepository ID、dump SHA-256、fingerprintがsnapshotの読み戻しと一致するまで、DBを変更しない。
+
 1. Resticから選択snapshotのdumpを取得し、1つのトランザクションで空のDBへ復元する。失敗した場合はDBを空のまま残し、公開ゲートを閉じたまま停止する。
 2. 取得時のFull imageでschema所有者と権限を収束し、候補の最新宣言と実catalogを直接比較する。
 3. 論理fingerprintがsnapshotの検証済みfingerprintと一致することを確認する。一致しない場合は停止し、復元したDBを公開しない。
-4. 復元操作ID、repository ID、snapshot ID、dump SHA-256、対象のcluster IDとDB OID、fingerprintを非秘密の証拠として記録する。
+4. 復元操作ID、取得元run ID、repository ID、snapshot ID、dump SHA-256、対象のcluster IDとDB OID、fingerprintを非秘密の証拠`restore-<操作ID>.json`として記録する。
 
 **照合の保証範囲。** 論理fingerprintは、隔離ドリルと本番復元で同じ範囲の行を照合する。application schemaに加えて、バックアップの運用schema `codexia_backup` を対象とする。
 
@@ -247,11 +258,11 @@ STATEMENT: >>>
 
 `state` のそのほかの列は保証する。
 
-この範囲は形式 `codexia-backup/v4` の復元点に適用する。`codexia-backup/v3` の復元点は `codexia_backup` を記録していないため、取得時と同じapplication schemaの範囲で照合し、`codexia_backup` の内容は保証しない。どちらの形式でも、復元後から公開までの再照合は上の表の範囲で行う。
+復元後から公開までの再照合も上の表の範囲で行う。
 
 **資格の失効と利用者の再許可。** 復元点は、その後の失効、権限変更、利用者の停止より古い。証拠を記録する前に、session、code、access token、refresh token、同意、MCPの許可と利用者の委譲を削除し、未使用の招待を取り消し、追加利用者全員を停止する。この失効が残る限り公開しない。利用者は、公開後にOwnerがConsoleで有効にした者だけが戻る。割当はバックアップ時点の内容なので、有効にする前にOwnerが確認する。
 
-公開は、この手順では行わない。証拠を [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合, 復元点と公開承認の照合] に渡し、R3承認後に既存配備経路で起動する。復元点より新しい版への更新は通常更新で [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 宣言的移行] に従う。
+公開は、この手順では行わない。証拠を [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合, 復元点と公開承認の照合] に渡し、R3承認後に既存配備経路で起動する。snapshotは取得したrunが`RUNNING`のまま記録している。公開後の照合では、executorを停止・無効化し、この証拠を指定して`reconcile-restored-journal 証拠ファイル 証拠のSHA-256 executor停止記録のSHA-256`を実行する。取得元runを検証済みとし、ほかの未完了の処理は再実行しない。復元点より新しい版への更新は通常更新で [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 宣言的移行] に従う。
 <<<
 
 [[/SECTION]]

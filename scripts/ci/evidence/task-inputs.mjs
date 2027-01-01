@@ -375,7 +375,7 @@ function taskProducerRecipe(task, swiftToolchain, postgresImage) {
       ...aquaToolArchives('tbls')
         .filter(entry => entry.platform === 'linux')
         .map(archive),
-      ...aquaToolArchives('age')
+      ...aquaToolArchives('restic')
         .filter(entry => entry.platform === 'linux')
         .map(archive),
     );

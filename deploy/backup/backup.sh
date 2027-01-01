@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Offline encrypted backup, isolated restore verification, and the separately approved restore into the production
-# database. Only `restore` writes to the codexia database.
+# Restic backup, isolated restore verification, and the separately approved restore into the production database.
+# Only `restore` writes to the codexia database.
 set -euo pipefail
 umask 077
 # The reviewed database Quadlet is the only PostgreSQL image pin. It is resolved only where an isolated restore starts
@@ -19,7 +19,7 @@ require_commands(){
   local cmd
   for cmd do command -v "$cmd" >/dev/null || die "Missing dependency: $cmd"; done
 }
-require_commands sha256sum findmnt getent ip
+require_commands sha256sum
 operation="${1:-}"
 verify_lock_descriptor(){
   local lock_file="$1" lock_fd="$2" fd_identity lock_identity
@@ -30,84 +30,6 @@ verify_lock_descriptor(){
   [[ -n "$fd_identity" && "$fd_identity" == "$lock_identity" ]] || die 'Inherited descriptor does not identify the declared deployment lock'
   flock --exclusive --nonblock "$lock_fd" || die 'Inherited descriptor does not own the maintenance lock'
 }
-backup_directory(){
-  local access="${2:-write}"
-  [[ "$1" == /* && -d "$1" && ! -L "$1" ]] || die 'Use an existing absolute backup directory without symlinks'
-  case "$access" in
-    write) [[ -w "$1" ]] || die 'Backup destination is not writable';;
-    read) [[ -r "$1" && -x "$1" ]] || die 'Backup artifact directory is not readable';;
-    *) die 'Unknown backup directory access mode';;
-  esac
-  local fstype mount_source remote_host local_addresses remote_addresses address
-  fstype="$(findmnt -T "$1" -n -o FSTYPE)"
-  case "$fstype" in nfs|nfs4|cifs|fuse.sshfs|sshfs) ;; *) return 0;; esac
-  mount_source="$(findmnt -T "$1" -n -o SOURCE)"
-  case "$fstype" in
-    nfs|nfs4)
-      if [[ "$mount_source" == \[*\]:* ]]; then remote_host="${mount_source#\[}"; remote_host="${remote_host%%]*}";
-      else remote_host="${mount_source%%:*}"; fi
-      ;;
-    cifs)
-      remote_host="${mount_source#//}"
-      if [[ "$remote_host" == \[*\]* ]]; then remote_host="${remote_host#\[}"; remote_host="${remote_host%%]*}";
-      else remote_host="${remote_host%%/*}"; fi
-      ;;
-    fuse.sshfs|sshfs)
-      if [[ "$mount_source" =~ ^([^@/:]+@)?\[([^][]+)\]: ]]; then
-        remote_host="${BASH_REMATCH[2]}"
-      else
-        remote_host="${mount_source%%:*}"
-        remote_host="${remote_host##*@}"
-      fi
-      ;;
-  esac
-  [[ -n "$remote_host" ]] || die 'Cannot verify that the backup destination is off-VM'
-  case "${remote_host,,}" in localhost|localhost.*|127.*|::1|0.0.0.0) die 'Backup destination is mounted from this VM';; esac
-  local_addresses="$(ip -o address show | awk '{sub(/\/.*/, "", $4); print $4}' | sort -u)"
-  remote_addresses="$(getent ahosts "$remote_host" | awk '{print $1}' | sort -u || true)"
-  [[ -n "$remote_addresses" ]] || die 'Cannot verify the backup destination host address'
-  while IFS= read -r address; do
-    [[ -n "$address" ]] || continue
-    # getent may return an IPv4-mapped IPv6 address. Compare its IPv4 form.
-    case "${address,,}" in ::ffff:*.*) address="${address##*:}";; esac
-    case "${address,,}" in 127.*|::1|0.0.0.0|::) die 'Backup destination resolves to this VM';; esac
-    if grep -Fxq "$address" <<< "$local_addresses"; then die 'Backup destination resolves to this VM'; fi
-  done <<< "$remote_addresses"
-}
-# Identify the exact ciphertext set without interpreting filenames from the manifest.
-validate_artifact(){
-  local dir="$1" file
-  backup_directory "$dir" read
-  for file in database.dump.age manifest.age SHA256SUMS; do
-    [[ -f "$dir/$file" && ! -L "$dir/$file" ]] || die 'Backup artifact contains a missing or unsafe file'
-  done
-  (cd "$dir" && sha256sum database.dump.age manifest.age | cmp - SHA256SUMS) || die 'Backup ciphertext checksum mismatch'
-  sha256sum "$dir/SHA256SUMS" | cut -d' ' -f1
-}
-case "$operation" in
-  validate-artifact)
-    [[ $# == 2 ]] || die 'Usage: validate-artifact /absolute/backup'
-    validate_artifact "$2"
-    exit 0
-    ;;
-  validate-independent-artifact)
-    [[ $# == 3 && "$2" == /* && -d "$2" && ! -L "$2" && "${3%/*}" == "$2" ]] ||
-      die 'Use an artifact on the protected independent mount'
-    mount_id="$(findmnt -M "$2" -n -o ID)" || die 'The approved independent mount is absent'
-    [[ "$mount_id" =~ ^[0-9]+$ && "$(findmnt -T "$3" -n -o ID)" == "$mount_id" ]] ||
-      die 'The artifact is not on the approved independent mount'
-    case "$(findmnt -M "$2" -n -o FSTYPE)" in
-      nfs|nfs4|cifs|fuse.sshfs|sshfs) ;;
-      *) die 'The approved independent destination is not a remote filesystem';;
-    esac
-    digest="$(validate_artifact "$3")"
-    [[ "$(findmnt -M "$2" -n -o ID)" == "$mount_id" && "$(findmnt -T "$3" -n -o ID)" == "$mount_id" ]] ||
-      die 'The independent mount changed during verification'
-    printf '%s\n' "$digest"
-    exit 0
-    ;;
-esac
-
 readonly STATE_DIR="${CODEXIA_PUSH_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/codexia-deploy}"
 lock_file="$STATE_DIR/host.lock"
 case "$operation" in
@@ -117,8 +39,7 @@ case "$operation" in
   *) require_commands podman flock sync stat;;
 esac
 case "$operation" in
-  restic-*) require_commands restic jq;;
-  *) require_commands age;;
+  restic-*|restore) require_commands restic jq;;
 esac
 case "$operation" in
   fingerprint-restored-target)
@@ -143,7 +64,7 @@ case "$operation" in
     [[ $# == 3 && "$2" =~ ^[1-9][0-9]*$ && "$3" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]] ||
       die 'Restic recovery requires a revision and run ID'
     ;;
-  drill|restic-drill|restore)
+  restic-drill|restore)
     mkdir -p "$STATE_DIR"
     exec 9>"$lock_file"
     flock --exclusive --nonblock 9 || die 'Backup or deployment already running'
@@ -157,14 +78,11 @@ readonly AUTHORIZATION_CODE_PREDICATE="CASE WHEN value IS JSON OBJECT THEN (valu
 
 # Canonical fingerprint: PostgreSQL is the sole authority, so every application schema and the backup journal are
 # covered. The executor heartbeat time is left out because it keeps changing while the service runs.
-# manifest_format=codexia-backup/v3 reproduces the recorded range of v3 restore points, which predates the journal.
 # With retained_only=1 the rows a restore revokes are left out; every other row stays covered.
 db_fingerprint(){
   local row_filter="''"
-  local schema_filter="n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state','codexia_drive_sync'" password
+  local schema_filter="n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state','codexia_drive_sync','codexia_backup')" password
   local -a query
-  [[ "${manifest_format:-}" == codexia-backup/v3 ]] || schema_filter+=",'codexia_backup'"
-  schema_filter+=')'
   if (( $# == 0 )); then
     password="$(podman secret inspect --showsecret --format '{{.SecretData}}' codexia-postgres-admin-password)" ||
       die 'Unable to read PostgreSQL administrator Secret'
@@ -497,6 +415,22 @@ restic_snapshot_proof(){
     '{repositoryId:$repositoryId,snapshotId:$snapshotId,databaseFingerprint:$databaseFingerprint,dumpSha256:$dumpSha256}'
 }
 
+# The drill and the production restore select a snapshot the same way: the approved repository, one Codexia database
+# run, and a full readback of its dump. The caller declares the Restic variables this fills.
+restic_select_snapshot(){
+  local revision="$1" snapshot_id="$2" proof
+  restic_revision "$revision"
+  restic_require_identity
+  selected_snapshot="$(restic_command cat snapshot "$snapshot_id")" || die 'Cannot read the selected Restic snapshot'
+  selected_run_id="$(jq -er '
+    [.tags[] | select(test("^codexia-run-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"))]
+    | select(length == 1) | .[0] | sub("^codexia-run-"; "")
+  ' <<< "$selected_snapshot")" || die 'Snapshot does not identify one Codexia backup run'
+  proof="$(restic_snapshot_proof "$revision" "$selected_run_id" "$snapshot_id")" || die 'Restic snapshot proof failed'
+  selected_fingerprint="$(jq -er '.databaseFingerprint' <<< "$proof")"
+  selected_dump_sha="$(jq -er '.dumpSha256' <<< "$proof")"
+}
+
 assert_restore_resource_absent(){
   local kind="$1" resource="$2" status=0
   podman "$kind" exists "$resource" || status=$?
@@ -645,12 +579,13 @@ SQL
 }
 write_journal(){
   local temporary="$journal.tmp"
-  jq -cn --arg operationId "$operation_id" --arg artifactSha256 "$artifact_hash" --arg clusterId "$cluster_id" \
+  jq -cn --arg operationId "$operation_id" --arg repositoryId "$approved_repository_id" --arg snapshotId "$snapshot_id" \
+    --arg dumpSha256 "$approved_dump_sha" --arg databaseFingerprint "$expected" --arg clusterId "$cluster_id" \
     --arg sourceOid "$source_oid" --arg targetOid "$target_oid" --arg releaseImage "$release_image" \
     --arg writerStoppedEvidenceSha256 "$writer_evidence" \
     --argjson revocation "${revocation:-null}" \
-    '{format: "codexia-restore-transaction/v1", $operationId, $artifactSha256, $clusterId, $sourceOid, $targetOid,
-      $releaseImage, $writerStoppedEvidenceSha256}
+    '{format: "codexia-restore-transaction/v2", $operationId, $repositoryId, $snapshotId, $dumpSha256,
+      $databaseFingerprint, $clusterId, $sourceOid, $targetOid, $releaseImage, $writerStoppedEvidenceSha256}
       + (if $revocation == null then {} else {$revocation} end)' > "$temporary"
   sync -f "$temporary"
   mv -T -- "$temporary" "$journal"
@@ -752,7 +687,7 @@ retained_fingerprint(){
 # The restored rows match the backup, or, once revocation was recorded, differ from it only by the revoked rows.
 require_restored_data(){
   if [[ -z "$revocation" ]]; then
-    [[ "$(manifest_format="$recorded_format" db_fingerprint codexia-db)" == "$expected" ]] || die "$1"
+    [[ "$(db_fingerprint codexia-db)" == "$expected" ]] || die "$1"
   else
     [[ "$(retained_fingerprint)" == "$(jq -r .retainedFingerprint <<< "$revocation")" ]] || die "$1"
   fi
@@ -766,24 +701,20 @@ require_current_revocation_record(){
     die 'Pending restore revocation record is older or incomplete; preserve it for operator review'
 }
 restore_database(){
-  local dir="$1" identity="$2" current quarantine quarantined='' expected manifest
-  local -a fields
+  local current quarantine quarantined=''
+  local -a restic_env
+  local restic_repository_id restic_identity_file selected_snapshot selected_run_id selected_fingerprint selected_dump_sha
   revocation=''
-  require_commands jq
   [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" && -O "$STATE_DIR" && "$(stat -c '%a' -- "$STATE_DIR")" == 700 ]] ||
     die 'Restore evidence requires the protected deployment state directory'
   journal="$STATE_DIR/deploy-transaction.json"
   quarantine="codexia_before_${operation_id//-/_}"
   require_restore_quiesced
-  artifact_hash="$(validate_artifact "$dir")"
-  [[ "$artifact_hash" == "$approved_hash" ]] || die 'Backup artifact differs from the independent receipt'
   [[ "$(admin_psql postgres <<< 'SELECT system_identifier FROM pg_control_system();')" == "$cluster_id" ]] ||
     die 'This is not the approved PostgreSQL cluster'
-  manifest="$(age -d -i "$identity" "$dir/manifest.age")"
-  mapfile -t fields <<< "$manifest"
-  [[ "${#fields[@]}" == 2 && "${fields[0]}" =~ ^codexia-backup/v[34]$ && "${fields[1]}" =~ ^[0-9a-f]{64}$ ]] ||
-    die 'Invalid decrypted backup manifest'
-  recorded_format="${fields[0]}"; expected="${fields[1]}"
+  restic_select_snapshot "$revision" "$snapshot_id"
+  [[ "$restic_repository_id" == "$approved_repository_id" && "$selected_dump_sha" == "$approved_dump_sha" &&
+     "$selected_fingerprint" == "$expected" ]] || die 'Restic snapshot differs from the independent receipt'
   podman run --rm --pull=never --network none --read-only --cap-drop all --security-opt no-new-privileges \
     --entrypoint node "$release_image" --input-type=module -e '
       import { readFileSync } from "node:fs";
@@ -793,10 +724,12 @@ restore_database(){
 
   if [[ -e "$journal" || -L "$journal" ]]; then
     # Resume only this operation with the inputs it was approved with; anything else stays untouched.
-    [[ -f "$journal" && ! -L "$journal" ]] && jq -e --arg id "$operation_id" --arg artifact "$artifact_hash" \
+    [[ -f "$journal" && ! -L "$journal" ]] && jq -e --arg id "$operation_id" --arg repository "$approved_repository_id" \
+      --arg snapshot "$snapshot_id" --arg dump "$approved_dump_sha" --arg fingerprint "$expected" \
       --arg cluster "$cluster_id" --arg source "$source_oid" --arg target "$target_oid" --arg image "$release_image" \
       --arg writer "$writer_evidence" \
-      '.format == "codexia-restore-transaction/v1" and .operationId == $id and .artifactSha256 == $artifact and
+      '.format == "codexia-restore-transaction/v2" and .operationId == $id and .repositoryId == $repository and
+       .snapshotId == $snapshot and .dumpSha256 == $dump and .databaseFingerprint == $fingerprint and
        .clusterId == $cluster and .sourceOid == $source and ($source != "" or .targetOid == $target) and
        .releaseImage == $image and .writerStoppedEvidenceSha256 == $writer' "$journal" >/dev/null ||
       die 'Another deployment or restore transaction is pending; it is left unchanged'
@@ -843,7 +776,7 @@ SQL
   [[ "$current" == "$target_oid" ]] || die 'The restore target database was replaced'
 
   if database_is_empty; then
-    age -d -i "$identity" "$dir/database.dump.age" |
+    restic_command dump "$snapshot_id" /database.dump |
       podman exec -i codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"
         exec pg_restore --single-transaction --exit-on-error --no-owner -U codexia_admin -d codexia' ||
       die 'Restore failed; the database stays empty and publication stays closed'
@@ -876,13 +809,15 @@ SQL
   local evidence="$STATE_DIR/restore-$operation_id.json" evidence_temp
   evidence_temp="$(mktemp -- "$STATE_DIR/.restore-$operation_id.XXXXXX")" || die 'Could not create private restore evidence'
   chmod 0600 -- "$evidence_temp"
-  jq -cn --arg operationId "$operation_id" --arg backupId "$(basename -- "$dir")" --arg artifactSha256 "$artifact_hash" \
+  restic_require_identity
+  jq -cn --arg operationId "$operation_id" --arg runId "$selected_run_id" --arg repositoryId "$approved_repository_id" \
+    --arg snapshotId "$snapshot_id" --arg dumpSha256 "$approved_dump_sha" \
     --arg clusterId "$cluster_id" --arg databaseOid "$target_oid" --arg quarantinedOid "$source_oid" \
     --arg databaseFingerprint "$expected" --arg writerStoppedEvidenceSha256 "$writer_evidence" \
     --arg releaseImage "$release_image" \
     --argjson revocation "$revocation" \
-    '{format: "codexia-restore-evidence/v1", $operationId, $backupId, $artifactSha256, $clusterId, $databaseOid,
-      $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256, $releaseImage} + $revocation' > "$evidence_temp"
+    '{format: "codexia-restore-evidence/v2", $operationId, $runId, $repositoryId, $snapshotId, $dumpSha256,
+      $clusterId, $databaseOid, $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256, $releaseImage} + $revocation' > "$evidence_temp"
   [[ "$(stat -c '%u:%a:%h' -- "$evidence_temp")" == "$EUID:600:1" ]] || die 'Restore evidence metadata is not protected'
   sync -f "$evidence_temp"
   mv -T -- "$evidence_temp" "$evidence"
@@ -932,16 +867,11 @@ case "${1:-}" in
       jq -ec '. + {found:true}' <<< "$proof"
     fi
     ;;
-  drill|restic-drill)
+  restic-drill)
     [[ ( $# == 4 || $# == 6 || $# == 13 ) && "$4" == --approved ]] ||
       die 'Restore drill requires explicit approval'
-    if [[ "$operation" == restic-drill ]]; then
-      [[ "$2" =~ ^[1-9][0-9]*$ && "$3" =~ ^[a-f0-9]{64}$ ]] ||
-        die 'Usage: restic-drill REVISION SNAPSHOT_ID --approved [candidate verification options]'
-    else
-      [[ "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" ]] ||
-        die 'Usage: drill /absolute/backup/directory /absolute/private/age-identity --approved [candidate verification options]'
-    fi
+    [[ "$2" =~ ^[1-9][0-9]*$ && "$3" =~ ^[a-f0-9]{64}$ ]] ||
+      die 'Usage: restic-drill REVISION SNAPSHOT_ID --approved [candidate verification options]'
     candidate=; candidate_api_ready=false; candidate_runtime_settings=
     if [[ $# -ge 6 ]]; then
       [[ "$5" == --candidate-full-image && "${CODEXIA_IMAGE_REPOSITORY:-}" =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/codexia-backend$ &&
@@ -1002,38 +932,8 @@ case "${1:-}" in
       [[ "$candidate_auth_secret" =~ ^[!-~]{32,512}$ ]] ||
         die 'Candidate root auth secret has an invalid format'
     fi
-    if [[ "$operation" == restic-drill ]]; then
-      restic_revision "$2"
-      restic_require_identity
-      snapshot_id="$3"
-      snapshot="$(restic_command cat snapshot "$snapshot_id")" || die 'Cannot read the selected Restic snapshot'
-      restic_run_id="$(jq -er '
-        [.tags[] | select(test("^codexia-run-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"))]
-        | select(length == 1) | .[0] | sub("^codexia-run-"; "")
-      ' <<< "$snapshot")" || die 'Snapshot does not identify one Codexia backup run'
-      restic_proof="$(restic_snapshot_proof "$2" "$restic_run_id" "$snapshot_id")"
-      fingerprint="$(jq -er '
-        select(.paths == ["/database.dump"] and (.tags | index("codexia")))
-        | [.tags[] | select(test("^database-fingerprint-[a-f0-9]{64}$"))]
-        | select(length == 1) | .[0] | sub("^database-fingerprint-"; "")
-      ' <<< "$snapshot")" || die 'Snapshot lacks a unique Codexia database fingerprint'
-      [[ "$(jq -er '.databaseFingerprint' <<< "$restic_proof")" == "$fingerprint" ]] ||
-        die 'Restic snapshot fingerprint and readback proof differ'
-      restic_dump_sha="$(jq -er '.dumpSha256' <<< "$restic_proof")"
-      fields=(codexia-backup/v4 "$fingerprint")
-    else
-      backup_directory "$2" read
-      identity_mode="$(stat -Lc '%a' -- "$3")"
-      identity_owner="$(stat -Lc '%u' -- "$3")"
-      [[ "$identity_mode" == 400 || "$identity_mode" == 600 ]] || die 'Recovery identity must be mode 0400 or 0600'
-      [[ "$identity_owner" == "$(id -u)" ]] || die 'Recovery identity must be owned by the current recovery user'
-      dir="$(realpath -- "$2")"
-      # Validate fixed ciphertext names, never execute filenames from the checksum file.
-      artifact_hash="$(validate_artifact "$dir")"
-      manifest="$(age -d -i "$3" "$dir/manifest.age")"
-      mapfile -t fields <<< "$manifest"
-      [[ "${#fields[@]}" == 2 && "${fields[0]}" =~ ^codexia-backup/v[34]$ && "${fields[1]}" =~ ^[0-9a-f]{64}$ ]] || die 'Invalid decrypted backup manifest'
-    fi
+    snapshot_id="$3"
+    restic_select_snapshot "$2" "$snapshot_id"
     suffix="$(cat /proc/sys/kernel/random/uuid)"
     db="codexia-restore-drill-$suffix"; data="$db-data"
     api_name="$db-api"; api_created=false; api_runtime_dir=''
@@ -1135,53 +1035,42 @@ case "${1:-}" in
     done
     podman exec "$db" psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d codexia -c 'SELECT 1' >/dev/null || die 'Isolated DB not ready on final loopback listener'
     podman exec "$db" psql -X -v ON_ERROR_STOP=1 -U postgres -d codexia -c 'CREATE ROLE codexia; CREATE ROLE codexia_admin; CREATE ROLE codexia_owner NOLOGIN NOINHERIT;' >/dev/null
-    if [[ "$operation" == restic-drill ]]; then
-      restic_command dump "$snapshot_id" /database.dump
-    else
-      age -d -i "$3" "$dir/database.dump.age"
-    fi | podman exec -i "$db" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d codexia
-    restored_database_hash="$(manifest_format="${fields[0]}" db_fingerprint "$db" postgres)" || die 'Could not retrieve restored database fingerprint'
-    [[ "$restored_database_hash" == "${fields[1]}" ]] || die 'Restored database logical fingerprint mismatch'
+    restic_command dump "$snapshot_id" /database.dump | podman exec -i "$db" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d codexia
+    restored_database_hash="$(db_fingerprint "$db" postgres)" || die 'Could not retrieve restored database fingerprint'
+    [[ "$restored_database_hash" == "$selected_fingerprint" ]] || die 'Restored database logical fingerprint mismatch'
     if [[ -n "$candidate" ]]; then
       verify_drill_candidate "$candidate" "$db"
       verify_drill_candidate_api "$candidate" "$db" "$api_name"
     fi
     cleanup_restore_resources
     trap - EXIT
-    if [[ "$operation" == restic-drill ]]; then
-      restic_require_identity
-      [[ "$(restic_command cat snapshot "$snapshot_id")" == "$snapshot" ]] || die 'Restic snapshot changed during restore drill'
-      printf 'Isolated restore verified: database fingerprint matches\n'
-      printf 'Verified Restic repository ID: %s\nVerified Restic snapshot ID: %s\n' "$restic_repository_id" "$snapshot_id"
-      printf 'Verified Restic dump sha256: %s\n' "$restic_dump_sha"
-    else
-      [[ "$(validate_artifact "$dir")" == "$artifact_hash" ]] || die 'Backup artifact changed during the restore drill'
-      printf 'Isolated restore verified: database fingerprint matches\n'
-      printf 'Verified checksum manifest sha256: %s\n' "$artifact_hash"
-    fi
-    printf 'Verified database logical sha256: %s\n' "${fields[1]}"
+    restic_require_identity
+    [[ "$(restic_command cat snapshot "$snapshot_id")" == "$selected_snapshot" ]] || die 'Restic snapshot changed during restore drill'
+    printf 'Isolated restore verified: database fingerprint matches\n'
+    printf 'Verified Restic repository ID: %s\nVerified Restic snapshot ID: %s\n' "$restic_repository_id" "$snapshot_id"
+    printf 'Verified Restic dump sha256: %s\n' "$selected_dump_sha"
+    printf 'Verified database logical sha256: %s\n' "$selected_fingerprint"
     if [[ "$candidate_api_ready" == true ]]; then printf 'Isolated candidate API readiness verified\n'; fi
     ;;
   restore)
-    [[ $# == 17 && "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" &&
+    [[ $# == 21 && "$2" =~ ^[1-9][0-9]*$ && "$3" =~ ^[a-f0-9]{64}$ &&
        "$4" == --approved && "$5" == --operation-id && "$6" =~ ^[a-z0-9][a-z0-9-]{0,39}$ &&
-       "$7" == --artifact-sha256 && "$8" =~ ^[a-f0-9]{64}$ && "$9" == --cluster-id && "${10}" =~ ^[1-9][0-9]{0,19}$ &&
-       ( "${11}" == --quarantine-database-oid || "${11}" == --empty-database-oid ) && "${12}" =~ ^[1-9][0-9]{0,9}$ &&
-       "${13}" == --writer-stopped-evidence-sha256 && "${14}" =~ ^[a-f0-9]{64}$ &&
-       "${15}" == --discard-later-writes && "${16}" == --release-image ]] ||
-      die 'Usage: restore /absolute/backup /absolute/identity --approved --operation-id ID --artifact-sha256 HEX --cluster-id ID (--quarantine-database-oid|--empty-database-oid) OID --writer-stopped-evidence-sha256 HEX --discard-later-writes --release-image IMAGE@sha256:DIGEST'
-    operation_id="$6"; approved_hash="$8"; cluster_id="${10}"; writer_evidence="${14}"
+       "$7" == --repository-id && "$8" =~ ^[a-f0-9]{64}$ && "$9" == --dump-sha256 && "${10}" =~ ^[a-f0-9]{64}$ &&
+       "${11}" == --database-fingerprint && "${12}" =~ ^[a-f0-9]{64}$ &&
+       "${13}" == --cluster-id && "${14}" =~ ^[1-9][0-9]{0,19}$ &&
+       ( "${15}" == --quarantine-database-oid || "${15}" == --empty-database-oid ) && "${16}" =~ ^[1-9][0-9]{0,9}$ &&
+       "${17}" == --writer-stopped-evidence-sha256 && "${18}" =~ ^[a-f0-9]{64}$ &&
+       "${19}" == --discard-later-writes && "${20}" == --release-image ]] ||
+      die 'Usage: restore REVISION SNAPSHOT_ID --approved --operation-id ID --repository-id HEX --dump-sha256 HEX --database-fingerprint HEX --cluster-id ID (--quarantine-database-oid|--empty-database-oid) OID --writer-stopped-evidence-sha256 HEX --discard-later-writes --release-image IMAGE@sha256:DIGEST'
+    revision="$2"; snapshot_id="$3"; operation_id="$6"; approved_repository_id="$8"; approved_dump_sha="${10}"
+    expected="${12}"; cluster_id="${14}"; writer_evidence="${18}"
     source_oid=''; target_oid=''
-    if [[ "${11}" == --quarantine-database-oid ]]; then source_oid="${12}"; else target_oid="${12}"; fi
-    release_image="${17}"
+    if [[ "${15}" == --quarantine-database-oid ]]; then source_oid="${16}"; else target_oid="${16}"; fi
+    release_image="${21}"
     [[ "${CODEXIA_IMAGE_REPOSITORY:-}" =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/codexia-backend$ &&
        "${release_image%@*}" == "$CODEXIA_IMAGE_REPOSITORY" && "${release_image##*@}" =~ ^sha256:[a-f0-9]{64}$ ]] ||
       die 'Use the digest-pinned reviewed Full recovery image'
-    identity_mode="$(stat -Lc '%a' -- "$3")"
-    [[ ( "$identity_mode" == 400 || "$identity_mode" == 600 ) && "$(stat -Lc '%u' -- "$3")" == "$(id -u)" ]] ||
-      die 'Recovery identity must be private and owned by the recovery user'
-    backup_directory "$2" read
-    restore_database "$(realpath -- "$2")" "$3"
+    restore_database
     ;;
   *) die 'Use the Restic runner, the explicitly approved drill, or the approved restore';;
 esac
