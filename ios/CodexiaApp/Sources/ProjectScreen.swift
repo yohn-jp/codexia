@@ -104,7 +104,8 @@ struct ProjectScreen: View {
                         onLeave: closeEditor
                     )
                     // Volume and chapter of the manuscript, under the editor's own title.
-                    .navigationSubtitle(model.location(ofScene: route.document.id) ?? "")
+                    .navigationSubtitle(model.location(
+                        ofScene: route.document.id, projectVersion: route.document.projectVersion) ?? "")
                 } else {
                     ProgressView("下書きを復元しています")
                 }
@@ -295,7 +296,8 @@ struct ProjectScreen: View {
                         Spacer()
                         Text(result.source.label).font(.caption).foregroundStyle(.secondary)
                     }
-                    if case .document = result.source, let location = model.location(ofScene: result.id) {
+                    if case .document = result.source, let location = model.location(
+                        ofScene: result.id, projectVersion: result.serverProjectVersion) {
                         Text(location).font(.caption).foregroundStyle(.secondary)
                     }
                     if let snippet = result.snippet, !snippet.isEmpty {
@@ -494,8 +496,10 @@ final class ProjectContentsModel: ObservableObject {
 
     func markCurrent(_ sceneID: String) { currentSceneID = sceneID }
 
-    func location(ofScene sceneID: String) -> String? {
-        chapters.first { $0.scenes.contains { $0.id == sceneID } }
+    /// Nil unless the held outline is the same work version as the thing being placed.
+    func location(ofScene sceneID: String, projectVersion: Int64) -> String? {
+        guard projectVersion == self.projectVersion else { return nil }
+        return chapters.first { $0.scenes.contains { $0.id == sceneID } }
             .map { [$0.volumeTitle, $0.title].compactMap { $0 }.joined(separator: " › ") }
     }
 
