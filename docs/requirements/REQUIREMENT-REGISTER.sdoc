@@ -1241,7 +1241,7 @@ MID: b1a5dc144cb722c750aeea9c4cb2f85f
 UID: OBL-REQ-OPS-001-O01
 TITLE: REQ-OPS-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: scripts/deployment/host/backup-runtime.mjs; scripts/deployment/host/backup-database.mjs; scripts/deployment/local/bootstrap.mjs; scripts/deployment/engine/host-program.mjs; scripts/deployment/host/main.mjs; scripts/deployment/host/base-runtime.mjs; scripts/deployment/host/db-container.mjs; scripts/deployment/host/secrets.mjs; scripts/deployment/host/auth-runtime.mjs; scripts/deployment/host/state-backend.mjs; deploy/ansible/host-lock-held.py; deploy/product-contract.json; deploy/postgres/010-create-app-role.sh; deploy/postgres/provision-state-database.sql; deploy/postgres/state-backend-files.py; deploy/postgres/check-volume.py; deploy/postgres/reset-absent-app-database.py; deploy/postgres/verify-roles.sql; deploy/postgres/recover-app-role.sql; deploy/quadlet/codexia.network; deploy/quadlet/codexia-data.network; deploy/quadlet/codexia-postgres.volume; deploy/quadlet/codexia-data.volume; deploy/quadlet/codexia-db.container; deploy/systemd/codexia-api-gate; deploy/systemd/codexia-api.socket; deploy/systemd/codexia-api-gate.service; deploy/systemd/codexia-cloudflared.service; scripts/deployment/host/configure.mjs; deploy/tools/aqua.yaml; scripts/deployment/host/owner-setup.mjs; scripts/deployment/host/backup-release.mjs
+IMPLEMENTATION_IDENTIFIERS: scripts/deployment/host/backup-runtime.mjs; scripts/deployment/host/backup-database.mjs; scripts/deployment/local/bootstrap.mjs; scripts/deployment/engine/host-program.mjs; scripts/deployment/host/main.mjs; scripts/deployment/host/base-runtime.mjs; scripts/deployment/host/db-container.mjs; scripts/deployment/host/secrets.mjs; scripts/deployment/host/auth-runtime.mjs; scripts/deployment/host/state-backend.mjs; deploy/ansible/host-lock-held.py; deploy/product-contract.json; deploy/postgres/010-create-app-role.sh; deploy/postgres/provision-state-database.sql; deploy/postgres/state-backend-files.py; deploy/postgres/check-volume.mjs; deploy/postgres/reset-absent-app-database.py; deploy/postgres/verify-roles.sql; deploy/postgres/recover-app-role.sql; deploy/quadlet/codexia.network; deploy/quadlet/codexia-data.network; deploy/quadlet/codexia-postgres.volume; deploy/quadlet/codexia-data.volume; deploy/quadlet/codexia-db.container; deploy/systemd/codexia-api-gate; deploy/systemd/codexia-api.socket; deploy/systemd/codexia-api-gate.service; deploy/systemd/codexia-cloudflared.service; scripts/deployment/host/configure.mjs; deploy/tools/aqua.yaml; scripts/deployment/host/owner-setup.mjs; scripts/deployment/host/backup-release.mjs
 TEST_IDS: TEST-OPS-001-001
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う
 RELATIONS:
@@ -1284,7 +1284,7 @@ RELATIONS:
 - TYPE: File
   PATH: scripts/deployment/host/main.mjs
 - TYPE: File
-  PATH: deploy/postgres/check-volume.py
+  PATH: deploy/postgres/check-volume.mjs
 - TYPE: File
   PATH: deploy/postgres/010-create-app-role.sh
 - TYPE: File

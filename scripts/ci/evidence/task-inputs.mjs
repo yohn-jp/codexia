@@ -45,7 +45,7 @@ const rootVerificationDocuments = new Set(ROOT_VERIFICATION_DOCUMENTS);
 export const BOOTSTRAP_TRACE_INPUTS = Object.freeze([
   'deploy/ansible/host-lock-held.py',
   'deploy/postgres/010-create-app-role.sh',
-  'deploy/postgres/check-volume.py',
+  'deploy/postgres/check-volume.mjs',
   'deploy/postgres/provision-state-database.sql',
   'deploy/postgres/recover-app-role.sql',
   'deploy/postgres/reset-absent-app-database.py',

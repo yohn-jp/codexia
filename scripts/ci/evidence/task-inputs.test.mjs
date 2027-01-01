@@ -538,7 +538,7 @@ test('specification authority and native iOS and IaC sources select the existing
     'deploy/tools/bootstrap-pin.json',
     'scripts/shared/aqua.mjs',
     'deploy/postgres/010-create-app-role.sh',
-    'deploy/postgres/check-volume.py',
+    'deploy/postgres/check-volume.mjs',
     'deploy/postgres/provision-state-database.sql',
     'deploy/postgres/recover-app-role.sql',
     'deploy/postgres/reset-absent-app-database.py',

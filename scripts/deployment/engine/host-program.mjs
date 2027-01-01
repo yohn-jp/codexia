@@ -56,7 +56,7 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   ].map(name => `deploy/ansible/${name}`),
   ...[
     '010-create-app-role.sh',
-    'check-volume.py',
+    'check-volume.mjs',
     'provision-state-database.sql',
     'recover-app-role.sql',
     'reset-absent-app-database.py',
