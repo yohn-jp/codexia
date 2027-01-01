@@ -1,3 +1,5 @@
+import { type ConsoleDestination, isConsoleDestination } from './console-navigation';
+
 export const CONSOLE_RETURN_FALLBACK = '/desktop/';
 
 const HANDOFF_PREFIX = 'codexia.console.return.v1:';
@@ -44,13 +46,15 @@ export function createConsoleReturnLocation(
   currentPath: string,
   storage: ConsoleReturnStorage,
   createId: () => string = () => crypto.randomUUID(),
+  destination: ConsoleDestination = '/console',
 ): string {
+  if (!isConsoleDestination(destination)) throw new Error('Invalid console destination.');
   const target = safeAuthorPath(currentPath);
   if (!target) throw new Error('A safe Desktop return location is unavailable.');
   const id = createId();
   if (!HANDOFF_ID.test(id)) throw new Error('A console return reference could not be created.');
   storage.setItem(`${HANDOFF_PREFIX}${id}`, target);
-  return `/console?return=${encodeURIComponent(id)}`;
+  return `${destination}?return=${encodeURIComponent(id)}`;
 }
 
 /** Resolves the opaque one-tab handoff without accepting a URL from the query string. */

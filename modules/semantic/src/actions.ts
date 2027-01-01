@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ActionResult, ModuleAction, ModuleActionContext, ModuleContext, ProposalEvidence, SnapshotId } from '@codexia/contracts';
 import { assertProjectPath, codePointLength, registerChangeSet } from '@codexia/contracts';
+import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import {
   buildEmbeddablePassages,
   type CandidateTerm,
@@ -10,6 +11,7 @@ import {
   NLP_TOKENIZER_CAPABILITY,
   type NlpTokenizerCapability,
   readCanonicalSnapshotEntities,
+  splitIntoSentenceOffsets,
 } from '@codexia/module-nlp';
 import { declaredInput, defineModuleAction, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
 import type { StoryEntity } from '@codexia/module-story';
@@ -292,7 +294,7 @@ function sceneHits(lexical: LexicalHit[], nearest: SemanticPassageHit[], limit: 
       return {
         sceneId: id,
         ...(passage ? { sentenceIndex: passage.sentenceIndex } : {}),
-        ...(source?.snippet ? { snippet: source.snippet } : passage ? { snippet: passage.text } : {}),
+        ...(passage ? { snippet: passage.text, text: passage.text } : source?.snippet ? { snippet: source.snippet } : {}),
         score: scores.rrf,
         scores,
         ...((source?.type ?? passage?.type) ? { type: source?.type ?? passage?.type } : {}),
@@ -302,6 +304,34 @@ function sceneHits(lexical: LexicalHit[], nearest: SemanticPassageHit[], limit: 
     })
     .sort((a, b) => b.score - a.score || a.sceneId.localeCompare(b.sceneId))
     .slice(0, limit);
+}
+
+/** The vector membership includes metadata sentences. Only an independently matched body sentence is navigable. */
+async function attachManuscriptRanges(results: SemanticSearchHit[], context: ModuleActionContext, signal: AbortSignal): Promise<void> {
+  const files = new Map<string, Awaited<ReturnType<typeof context.reader.read>>>();
+  for (const hit of results) {
+    signal.throwIfAborted();
+    const path = hit.filePath;
+    if (!path) continue;
+    const document = context.reader.nativeStoryDocuments?.find(item => item.metadata.manuscript === path);
+    if (document) hit.documentId = document.id;
+    if (!document || hit.sentenceIndex === undefined || !hit.text) continue;
+    if (!files.has(path)) files.set(path, await context.reader.read(path));
+    signal.throwIfAborted();
+    const file = files.get(path);
+    if (!file) continue;
+    const { body, prefix } = splitManuscriptMarkdown(file.content);
+    const trimmed = body.trim();
+    const offset = prefix.length + body.length - body.trimStart().length;
+    const sentences = splitIntoSentenceOffsets(trimmed).filter(({ start, end }) => trimmed.slice(start, end).trim().length > 0);
+    const sentence = sentences[hit.sentenceIndex];
+    if (!sentence) continue;
+    const raw = trimmed.slice(sentence.start, sentence.end);
+    const quote = raw.trim();
+    if (quote !== hit.text) continue;
+    const start = offset + sentence.start + raw.length - raw.trimStart().length;
+    hit.manuscriptRange = { revision: { kind: 'hash', value: file.revision }, start, end: start + quote.length, quote };
+  }
 }
 
 async function applyRerank(
@@ -562,6 +592,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
           rerankWarning = reranked.warning;
           rerankDiagnostic = reranked.diagnostic;
         }
+        await attachManuscriptRanges(results, context, task.signal);
         return {
           ok: true,
           snapshot: context.reader.snapshot,

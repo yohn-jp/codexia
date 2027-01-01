@@ -1,3 +1,4 @@
+import type { ManuscriptReferenceRange } from '@codexia/contracts';
 import { codePointRange } from '@codexia/contracts/manuscript';
 import { collectNotesPlainTexts, isStructuredNotes } from '@codexia/contracts/story-notes';
 import { type CanonicalSnapshotEntity, expandSearchTerms } from '@codexia/module-nlp';
@@ -22,6 +23,8 @@ export interface SemanticSearchHit {
   filePath?: string;
   text?: string;
   entityId?: string;
+  manuscriptRange?: ManuscriptReferenceRange;
+  documentId?: string;
 }
 
 export interface LexicalHit {

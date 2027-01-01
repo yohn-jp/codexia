@@ -95,6 +95,7 @@ export function applicationPath(mode: UiMode, resource: ApplicationResource | nu
 }
 
 export const LIBRARY_PATH = '/desktop/';
+export const LIBRARY_CREATE_PATH = `${LIBRARY_PATH}?action=create`;
 
 /** Which Desktop screen an address shows. An address no screen owns is `unknown`, never the library. */
 export type DesktopView =
@@ -107,8 +108,21 @@ export type DesktopView =
 /** Entry addresses served since before the library existed. They name no work, so they show the library. */
 const LIBRARY_SEGMENTS = new Set(['library', 'writing', 'reading', 'inspection', 'review', 'tools', 'settings']);
 
-export function helpPath(article?: string): string {
-  return article ? `/desktop/help/${article}` : '/desktop/help/';
+export function helpPath(article?: string, work?: ApplicationResource | null): string {
+  const path = article ? `/desktop/help/${article}` : '/desktop/help/';
+  if (!work?.projectId) return path;
+  const query = new URLSearchParams({ project: work.projectId });
+  if (work.sceneId) query.set('scene', work.sceneId);
+  if (work.volumeId) query.set('volume', work.volumeId);
+  if (work.chapterId) query.set('chapter', work.chapterId);
+  return `${path}?${query}`;
+}
+
+/** Only a canonical work address is derived from a guide's contextual IDs. */
+export function helpReturnPath(href: string): string | null {
+  if (parseDesktopView(href).view !== 'help') return null;
+  const resource = parseApplicationLocation(href)?.resource;
+  return resource?.projectId ? applicationPath('desktop', resource) : null;
 }
 
 /** The sync management screen of a work; `documentId` marks the document the author came from. */

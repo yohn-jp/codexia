@@ -2237,7 +2237,7 @@ test('vocabulary search includes volume and chapter manuscripts at the selected 
         parentId,
         title: kind,
         orderKey: '0000000001',
-        markdown: `用例の本文 ${kind}`,
+        markdown: `---\nname: metadata\n---\n用例の本文 ${kind}`,
         authorId: 'author',
         idempotencyKey: randomUUID(),
       });
@@ -2264,6 +2264,14 @@ test('vocabulary search includes volume and chapter manuscripts at the selected 
   const { snapshot } = await core.observe(p.id);
   const found = (await core.searchSnapshot(p.id, '用例', 20, snapshot, 'manuscript')).results;
   assert.deepEqual(found.map(item => item.filePath).sort(), results.map(item => `documents/${item.document.id}.md`).sort());
+  for (const result of results) {
+    const hit = present(found.find(item => item.filePath === `documents/${result.document.id}.md`));
+    const range = present(hit.manuscriptRange);
+    assert.equal(range.revision.value, result.revision.id);
+    assert.equal(result.revision.markdown.slice(range.start, range.end), range.quote);
+    assert.equal(range.quote, '用例');
+    assert.ok(range.start > 0);
+  }
   assert.deepEqual((await core.searchSnapshot(p.id, '別ファイル衝突', 20, snapshot, 'manuscript')).results, []);
   for (const { document } of results) {
     const matching = (await core.searchSnapshot(p.id, document.kind, 20, snapshot, 'manuscript')).results;

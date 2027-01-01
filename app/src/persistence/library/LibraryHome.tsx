@@ -1,6 +1,6 @@
 import type { Project } from '@codexia/persistence-contracts';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { applicationPath, driveSyncPath } from '../../application/navigation';
+import { applicationPath, driveSyncPath, helpPath } from '../../application/navigation';
 import { useCanCreateWork, useSessionPrincipal, useWorkAccess, workAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
 import { buttonStyle } from '../../ui/button.css';
@@ -96,6 +96,13 @@ export function LibraryHome({
     setOperation(next);
   };
   useLayoutEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('action') !== 'create' || !principal || sessionBlocked || busy) return;
+    url.searchParams.delete('action');
+    window.history.replaceState(window.history.state, '', url);
+    if (canCreateWork) setOperation({ kind: 'create' });
+  }, [principal, sessionBlocked, busy, canCreateWork]);
+  useLayoutEffect(() => {
     const element = dialog.current;
     if (sessionBlocked) element?.close();
     else if (operation && element && !element.open) element.showModal();
@@ -186,7 +193,10 @@ export function LibraryHome({
             <p className={styles.hint}>
               {canCreateWork
                 ? '作品、原稿の版、知識、根拠は保存先へ保存されます。'
-                : '作品への参加が必要な場合は、所有者に確認してください。'}
+                : '作品への参加が必要な場合は、所有者に確認してください。'}{' '}
+              <DesktopLink href={helpPath('first-work')} onNavigate={navigate}>
+                作品の利用ガイド
+              </DesktopLink>
             </p>
           </div>
         )}

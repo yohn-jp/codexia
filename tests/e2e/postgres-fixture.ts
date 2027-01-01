@@ -30,9 +30,15 @@ export async function useLayoutControl(page: Page, name: '執筆' | '調査' | '
   if (!open) await toggle.click();
 }
 
+/** The account disclosure contains the existing protected navigation and sign-out actions. */
+export async function openAccountMenu(page: Page): Promise<void> {
+  const summary = page.locator('summary').filter({ hasText: 'アカウント' });
+  if (!(await summary.evaluate(element => (element.parentElement as HTMLDetailsElement).open))) await summary.click();
+}
+
 /** Leaves the open manuscript for the library through its own guard. */
 export async function openLibrary(page: Page): Promise<void> {
-  await page.getByRole('link', { name: 'ホームへ', exact: true }).click();
+  await page.getByRole('link', { name: 'マイライブラリ', exact: true }).click();
   await expect(libraryHeading(page)).toBeVisible();
 }
 

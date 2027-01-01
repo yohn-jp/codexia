@@ -15,6 +15,7 @@ import {
   expectDeviceDraft,
   expectNoUnsavedDeviceChanges,
   expectServerSaved,
+  openAccountMenu,
   openRevisionHistory,
   readManuscriptMarkdown,
   replaceManuscript,
@@ -1290,6 +1291,7 @@ test('unmounting a contribution aborts its in-flight action request', async ({ p
     await expect(page.locator('[data-workspace-panel="module:publishing.export.epub"]')).toBeVisible();
     const request = await seen;
     const failed = page.waitForEvent('requestfailed', candidate => candidate === request);
+    await openAccountMenu(page);
     await page.getByRole('button', { name: 'ログアウト' }).click();
     await expect(page.getByRole('button', { name: signInLabels.passkey })).toBeVisible();
     expect((await failed).failure()).not.toBeNull();

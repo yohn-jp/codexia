@@ -165,7 +165,7 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
   }, [coordinator, setEvidenceJump]);
 
   const selectDocument = useCallback(
-    async (nextId: string, position?: ContinuePosition, replaceRoute = false): Promise<boolean> => {
+    async (nextId: string, position?: ContinuePosition, replaceRoute = false, keepReference = false): Promise<boolean> => {
       // The latest explicit selection owns the guard and the target read.
       const intent = beginSelection();
       const alreadyOpen =
@@ -197,7 +197,7 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
       }
       if (result.error !== undefined) setPageError(result.error instanceof Error ? result.error.message : '文書を開けませんでした。');
       if (!result.opened && continueRequestRef.current?.intent === intent) continueRequestRef.current = undefined;
-      if (result.opened && position && result.current) requestPanel({ id: 'editor' });
+      if (result.opened && position && result.current) requestPanel({ id: 'editor', keepReference });
       return result.opened && result.current;
     },
     [applyContinueRequest, beginSelection, coordinator, documentId, projectId, projectIdRef, requestPanel, setPageError],

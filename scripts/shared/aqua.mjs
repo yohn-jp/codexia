@@ -1,8 +1,8 @@
 // Fixed external CLI acquisition. aqua owns download, verification, extraction and version cache.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { constants, readFileSync } from 'node:fs';
+import { chmod, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -158,6 +158,48 @@ async function hostAqua(rootDirectory) {
   return executable;
 }
 
+function within(root, path) {
+  const location = relative(root, path);
+  return Boolean(location && !isAbsolute(location) && location !== '..' && !location.startsWith(`..${sep}`));
+}
+
+async function normalizePackageExecutable(binary, name) {
+  const unsafe = reason =>
+    Object.assign(aquaFailure('AQUA_PACKAGE_EXECUTABLE_UNSAFE', `Unsafe aqua executable: ${name}`), { reason, tool: name });
+  const validate = info => {
+    if (!info.isFile()) throw unsafe('TYPE_UNSAFE');
+    if (process.getuid && info.uid !== process.getuid()) throw unsafe('OWNER_MISMATCH');
+  };
+  if (!process.getuid) {
+    validate(await lstat(binary));
+    return;
+  }
+
+  // Open first, then validate and normalize the same descriptor. A private cache may inherit
+  // a default ACL that overrides umask during extraction.
+  const file = await open(binary, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => {
+    throw unsafe('EXECUTABLE_OPEN_FAILED');
+  });
+  try {
+    const current = await file.stat();
+    validate(current);
+    if ((current.mode & 0o022) !== 0) {
+      await file.chmod(current.mode & 0o777 & ~0o022).catch(() => {
+        throw unsafe('MODE_NORMALIZATION_FAILED');
+      });
+    }
+    const normalized = await file.stat();
+    validate(normalized);
+    if ((normalized.mode & 0o022) !== 0) throw unsafe('MODE_UNSAFE');
+    const resolved = await lstat(binary);
+    if (resolved.dev !== normalized.dev || resolved.ino !== normalized.ino) throw unsafe('FILE_CHANGED');
+    validate(resolved);
+    if ((resolved.mode & 0o022) !== 0) throw unsafe('MODE_UNSAFE');
+  } finally {
+    await file.close();
+  }
+}
+
 export async function prepareAquaTools({ names, rootDirectory, platform = { os: process.platform, arch: process.arch }, host = false }) {
   if (!isAbsolute(rootDirectory)) throw new Error('Aqua cache must be an absolute private directory');
   if (!config.checksum.enabled || !config.checksum.require_checksum) throw new Error('Aqua checksum enforcement is required');
@@ -202,20 +244,18 @@ export async function prepareAquaTools({ names, rootDirectory, platform = { os: 
     }
   }
   const tools = {};
+  const cache = await realpath(rootDirectory);
   for (const name of names) {
     const { stdout } = await execute(aqua, ['--config', configuration, 'which', name], options);
     const binary = stdout.trim();
     const { repository, tag } = declaration(name);
     const asset = aquaToolIdentity(name, { platform: os, arch }).url.split('/').at(-1);
     const expected = join(rootDirectory, 'pkgs', 'github_release', 'github.com', repository, tag, asset);
-    const location = relative(await realpath(expected), await realpath(binary));
-    if (!isAbsolute(binary) || !location || isAbsolute(location) || location === '..' || location.startsWith(`..${sep}`)) {
+    const packageDirectory = await realpath(expected);
+    if (!isAbsolute(binary) || !within(cache, packageDirectory) || !within(packageDirectory, await realpath(binary))) {
       throw aquaFailure('AQUA_PACKAGE_PATH_UNSAFE', `aqua did not resolve the locked package: ${name}`);
     }
-    const info = await lstat(binary);
-    if (!info.isFile() || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o022) !== 0))) {
-      throw aquaFailure('AQUA_PACKAGE_EXECUTABLE_UNSAFE', `Unsafe aqua executable: ${name}`);
-    }
+    await normalizePackageExecutable(binary, name);
     tools[name] = binary;
   }
   return tools;

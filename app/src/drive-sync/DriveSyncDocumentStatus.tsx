@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useSessionPrincipal } from '../session-access';
-import { Button } from '../ui/Button';
 import * as styles from './drive-sync.css';
 import { type DriveFileView, driveSyncApi } from './drive-sync-client';
 import { FILE_STATE_LABELS } from './drive-sync-labels';
@@ -14,13 +13,11 @@ export function DriveSyncDocumentStatus({
   documentId,
   revisionId,
   sessionBlocked,
-  onOpen,
 }: {
   projectId: string;
   documentId: string;
   revisionId: string;
   sessionBlocked: boolean;
-  onOpen: () => void;
 }) {
   const owner = useSessionPrincipal()?.role === 'owner';
   const [shown, setShown] = useState<{ key: string; file: DriveFileView }>();
@@ -50,9 +47,6 @@ export function DriveSyncDocumentStatus({
   return (
     <p className={styles.statusLine}>
       <span>Drive: {FILE_STATE_LABELS[shown.file.state]}</span>
-      <Button type="button" tone="outline" size="dense" onClick={onOpen}>
-        同期の管理
-      </Button>
     </p>
   );
 }

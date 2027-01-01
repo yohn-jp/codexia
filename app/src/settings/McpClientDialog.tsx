@@ -1,5 +1,5 @@
 import { type ProjectDelegations, sameDelegations } from '@codexia/contracts';
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 import { CheckInput, TextInput } from '../ui/Field';
 import { Modal, useShownModal } from '../ui/Modal';
@@ -72,12 +72,14 @@ export function McpClientDialog({
   snapshot,
   start,
   published,
+  helpLink,
   onCommand,
   onClose,
 }: {
   snapshot: McpClientSnapshot;
   start: McpClientStart;
   published: boolean | null;
+  helpLink?: ReactNode;
   /** Sends the command and reloads the list; reports what happened in the panel. Resolves to whether it was saved. */
   onCommand: (command: McpClientCommand, revision: number) => Promise<boolean>;
   onClose: () => void;
@@ -325,7 +327,12 @@ export function McpClientDialog({
         </>
       )}
       {step === 'guide' && (
-        <McpConnectionGuide client={mcpClientGuide(clientId)} published={published} publicationHelp={PUBLICATION_HELP} />
+        <McpConnectionGuide
+          client={mcpClientGuide(clientId)}
+          published={published}
+          publicationHelp={PUBLICATION_HELP}
+          helpLink={helpLink}
+        />
       )}
     </Modal>
   );

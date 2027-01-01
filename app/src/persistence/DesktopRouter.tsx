@@ -1,10 +1,13 @@
 import { type ComponentProps, useCallback, useEffect, useState } from 'react';
-import { LIBRARY_PATH, parseDesktopView } from '../application/navigation';
-import { requestConsoleNavigation } from '../console/console-navigation';
+import { helpReturnPath, LIBRARY_PATH, parseDesktopView } from '../application/navigation';
+import { requestConsoleNavigationTo } from '../console/console-navigation';
 import { DriveSyncPage } from '../drive-sync/DriveSyncPage';
 import { driveSummaryLabel, useDriveSyncWorks } from '../drive-sync/useDriveSyncWorks';
 import { HelpView } from '../help/HelpView';
+import { useSessionPrincipal } from '../session-access';
+import { MemberMcpButton } from '../settings/MemberMcpPanel';
 import { DesktopPage } from '../shells/desktop/DesktopPage';
+import { Button } from '../ui/Button';
 import { DesktopLink } from '../ui/DesktopLink';
 import * as page from '../ui/desktop-page.css';
 import { storedSelection, type WorkspaceAuthoringCoordinator } from './authoring-composition';
@@ -26,6 +29,8 @@ export function DesktopRouter({
 }) {
   const [view, setView] = useState(() => parseDesktopView(window.location.href));
   const [returnPath, setReturnPath] = useState<string | null>(null);
+  const role = useSessionPrincipal()?.role;
+  const contextReturn = helpReturnPath(window.location.href) ?? returnPath;
 
   // Shows the address now in the address bar. Anything still in flight for the previous screen is outdated.
   const arrive = useCallback(() => {
@@ -60,7 +65,7 @@ export function DesktopRouter({
     <DesktopPage
       current={view.view === 'library' || view.view === 'help' ? view.view : null}
       navigate={navigate}
-      returnPath={returnPath}
+      returnPath={contextReturn}
       sessionBlocked={sessionBlocked}
       onSignOut={onSignOut}
     >
@@ -71,10 +76,42 @@ export function DesktopRouter({
           focusDocumentId={view.documentId}
           sessionBlocked={sessionBlocked}
           navigate={navigate}
-          onManageConnection={requestConsoleNavigation}
+          onManageConnection={() => requestConsoleNavigationTo('/console/drive-sync')}
         />
       )}
-      {view.view === 'help' && <HelpView article={view.article} navigate={navigate} returnPath={returnPath} />}
+      {view.view === 'help' && (
+        <HelpView
+          article={view.article}
+          navigate={navigate}
+          returnPath={contextReturn}
+          featureActions={
+            sessionBlocked
+              ? undefined
+              : {
+                  externalAi:
+                    role === 'owner' ? (
+                      <Button type="button" onClick={() => requestConsoleNavigationTo('/console/mcp')}>
+                        外部AIを設定する
+                      </Button>
+                    ) : role === 'member' ? (
+                      <MemberMcpButton />
+                    ) : undefined,
+                  googleConnection:
+                    role === 'owner' ? (
+                      <Button type="button" onClick={() => requestConsoleNavigationTo('/console/drive-sync')}>
+                        Google接続を設定する
+                      </Button>
+                    ) : undefined,
+                  backups:
+                    role === 'owner' ? (
+                      <Button type="button" onClick={() => requestConsoleNavigationTo('/console/backups')}>
+                        バックアップを確認する
+                      </Button>
+                    ) : undefined,
+                }
+          }
+        />
+      )}
       {view.view === 'unknown' && (
         <>
           <h1 className={page.title}>ページが見つかりません</h1>

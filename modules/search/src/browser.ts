@@ -4,6 +4,7 @@ import {
   type BrowserModuleDefinition,
   codePointLength,
   codePointLimitMessage,
+  type ManuscriptReferenceRange,
   MODULE_SEARCH_QUERY_MAX_LENGTH,
   type SnapshotId,
 } from '@codexia/contracts';
@@ -14,7 +15,7 @@ import { readingsSection } from './readings-panel.js';
 type Data = Record<string, unknown>;
 const DOCUMENT_NAVIGATION_UNAVAILABLE = 'この表示からは文書へ移動できません。';
 
-type SearchBrowserContext = BrowserModuleContext & { navigateDocument?(path: string): Promise<void> };
+type SearchBrowserContext = BrowserModuleContext;
 
 async function invokeResult(context: BrowserModuleContext, id: string, input: unknown): Promise<Extract<ActionResult, { ok: true }>> {
   const result = await context.invoke(id, input);
@@ -85,8 +86,17 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
   };
   const useNlp = element('input');
   useNlp.type = 'checkbox';
-  const includeSemantic = element('input');
-  includeSemantic.type = 'checkbox';
+  const purpose = element('select');
+  for (const [value, label] of [
+    ['text', '文字・語句'],
+    ['meaning', '文字と意味の近さ'],
+    ['knowledge', '人物・設定'],
+  ]) {
+    const option = element('option', label);
+    option.value = value;
+    purpose.append(option);
+  }
+  purpose.value = 'text';
   const run = form.button('検索', 'primary');
   run.disabled = context.signal.aborted;
   const status = form.status();
@@ -125,6 +135,14 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       status.textContent = `検索語は${excess}`;
       return;
     }
+    if (purpose.value === 'knowledge') {
+      if (!context.openKnowledgeSearch) {
+        status.textContent = '人物・設定の検索はこの表示では利用できません。';
+        return;
+      }
+      context.openKnowledgeSearch(query.value.trim());
+      return;
+    }
     hasSearched = true;
     conditionsInvalidated = false;
     const current = ++generation;
@@ -135,7 +153,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       mode: mode.value,
       limit: 50,
       useNlp: useNlp.checked,
-      includeSemantic: includeSemantic.checked,
+      includeSemantic: purpose.value === 'meaning',
     };
     clearResults();
     // Keep keyboard focus on the action so the same button can retry after a failure.
@@ -158,27 +176,39 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       if (context.signal.aborted || current !== generation) return;
       const hits = Array.isArray(data.results) ? (data.results as Array<Record<string, unknown>>) : [];
       const warnings = Array.isArray(data.warnings) ? data.warnings.filter((value): value is string => typeof value === 'string') : [];
+      const staleIndex = indexDiffers(result.snapshot, data.indexSnapshot);
       const semanticAvailable = submitted.includeSemantic && !warnings.some(code => code.startsWith('semantic_unavailable:'));
       const documentRows = new Map<string, HTMLElement>();
-      const renderHit = (path: string, sourceTitle: string, snippet: unknown, kind: string) => {
+      const renderHit = (
+        path: string,
+        sourceTitle: string,
+        snippet: unknown,
+        kind: string,
+        range?: ManuscriptReferenceRange,
+        documentId?: string,
+      ) => {
         const item = element('li', undefined, 'item');
-        const targetTitle = path ? context.readDocumentTitle?.(path) : undefined;
+        const targetTitle = path ? context.readDocumentTitle?.(documentId ? `documents/${documentId}.md` : path) : undefined;
         const title = kind === '用語' || targetTitle === undefined ? sourceTitle : (targetTitle ?? '題名を確認できない文書');
         item.append(element('strong', title));
         if (typeof snippet === 'string' && snippet) item.append(element('p', snippet));
         const label = element('small', kind !== '意味検索' && targetTitle === undefined && path ? `${kind} · ${path}` : kind, 'help');
         item.append(label);
         if (path) {
-          const open = form.button(`この文書を開く: ${targetTitle ?? title}`);
+          const open = form.button(`${range ? '該当箇所を開く' : 'この文書を開く（位置未確認）'}: ${targetTitle ?? title}`);
           open.dataset.testid = 'search-result-open';
           const onOpen = async () => {
             if (context.signal.aborted || current !== generation) return;
+            if (staleIndex && kind !== '意味検索') {
+              status.textContent = '検索した版を確認できません。再検索してください。';
+              return;
+            }
             if (!context.navigateDocument) {
               status.textContent = DOCUMENT_NAVIGATION_UNAVAILABLE;
               return;
             }
             try {
-              await context.navigateDocument(path);
+              await context.navigateDocument(path, { range: range ?? null, keepReference: true, documentId, snapshot: result.snapshot });
             } catch (error) {
               if (!context.signal.aborted && current === generation)
                 status.textContent = error instanceof Error ? error.message : String(error);
@@ -195,7 +225,26 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
         const path = typeof hit.path === 'string' ? hit.path : '';
         const sourceTitle = typeof hit.title === 'string' ? hit.title : path;
         const term = hit.kind === 'term';
-        const label = renderHit(path, sourceTitle, hit.snippet, term ? '用語' : '文書');
+        const range =
+          !term &&
+          typeof hit.revision === 'string' &&
+          typeof hit.quote === 'string' &&
+          hit.range &&
+          typeof hit.range === 'object' &&
+          'start' in hit.range &&
+          typeof hit.range.start === 'number' &&
+          'end' in hit.range &&
+          typeof hit.range.end === 'number'
+            ? { revision: { kind: 'hash' as const, value: hit.revision }, start: hit.range.start, end: hit.range.end, quote: hit.quote }
+            : undefined;
+        const label = renderHit(
+          path,
+          sourceTitle,
+          hit.snippet,
+          term ? '用語' : '文書',
+          range,
+          typeof hit.documentId === 'string' ? hit.documentId : undefined,
+        );
         if (path && !term && !documentRows.has(path)) documentRows.set(path, label);
       }
       const semanticPaths = new Set<string>();
@@ -211,7 +260,14 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
           if (existing) existing.textContent += ' · 意味検索';
           else {
             const name = typeof hit.name === 'string' && hit.name.trim() ? hit.name : '題名を確認できない候補';
-            renderHit(path, name, hit.snippet ?? hit.text, '意味検索');
+            renderHit(
+              path,
+              name,
+              hit.snippet ?? hit.text,
+              '意味検索',
+              hit.manuscriptRange as ManuscriptReferenceRange | undefined,
+              typeof hit.documentId === 'string' ? hit.documentId : undefined,
+            );
           }
         }
       }
@@ -225,8 +281,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       if (semanticAvailable) summary.push(`意味検索 ${semanticCount} 件`);
       run.textContent = '検索';
       const notes = [...new Set(warnings.map(searchWarning))];
-      if (indexDiffers(result.snapshot, data.indexSnapshot))
-        notes.unshift('最新の変更が検索結果に反映されていない可能性があります。再検索してください。');
+      if (staleIndex) notes.unshift('最新の変更が検索結果に反映されていない可能性があります。再検索してください。');
       if (!hits.length) {
         notes.push(
           semanticCount > 0
@@ -260,7 +315,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
   drawScopes();
   mode.addEventListener('change', onConditionsChange);
   useNlp.addEventListener('change', onConditionsChange);
-  includeSemantic.addEventListener('change', onConditionsChange);
+  purpose.addEventListener('change', onConditionsChange);
   cleanup.push(
     () => run.removeEventListener('click', onSearch),
     () => query.removeEventListener('keydown', onKeyDown),
@@ -269,7 +324,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
     () => scope.removeEventListener('focus', drawScopes),
     () => mode.removeEventListener('change', onConditionsChange),
     () => useNlp.removeEventListener('change', onConditionsChange),
-    () => includeSemantic.removeEventListener('change', onConditionsChange),
+    () => purpose.removeEventListener('change', onConditionsChange),
   );
   const onAbort = () => {
     generation += 1;
@@ -282,10 +337,10 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
   root.append(
     form.stack(
       form.field('検索語', query),
+      form.field('探す対象', purpose),
       form.field('検索方法', mode),
       form.field('範囲', scope),
       form.consent('日本語の語として分けて探す', useNlp),
-      form.consent('意味の近さも使う', includeSemantic),
       form.actions(run),
       status,
       results,

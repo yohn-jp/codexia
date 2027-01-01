@@ -121,3 +121,26 @@ export function useStoryReferences(
     data: { backlinks: backlinks.data, appearances: appearances.state === 'ready' ? appearances.data : [] },
   };
 }
+
+/** The read-only scene evidence returned by the existing Story lifecycle action. */
+export interface StoryThreadEvidence {
+  readonly mentions: readonly { sceneId: string; matchedKeywords: readonly string[]; via: 'keyword' | 'embedding' }[];
+  readonly plantedSceneId?: string;
+  readonly resolvedSceneId?: string;
+}
+
+export function useStoryThreadEvidence(
+  projectId: string,
+  snapshot: SnapshotId | null,
+  threadId: string,
+  active: boolean,
+): StoryRead<StoryThreadEvidence | null> {
+  const usable = snapshot?.projectId === projectId ? snapshot : null;
+  const key = active && usable ? `${snapshotKey(usable)}:${threadId}:lifecycle` : '';
+  return useStoryRead(key, async signal => {
+    const result = dataOf<{ snapshots: Array<StoryThreadEvidence & { threadId: string }> }>(
+      await api.action(projectId, 'story.threads.lifecycle', { threadId }, signal, usable ?? undefined),
+    );
+    return result.snapshots.find(item => item.threadId === threadId) ?? null;
+  });
+}

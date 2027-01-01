@@ -2,7 +2,16 @@ flowchart TD
     ENTRY["選択node詳細"] --> AUTH{"projectとcurrentRevisionに合致?"}
     AUTH -->|いいえ| RECHECK["古い根拠として再確認"]
     AUTH -->|はい| DETAIL["属性・根拠・関係と状態"]
-    DETAIL -->|本文を開く| MANUSCRIPT["元の文書/selectionへ"]
+    DETAIL -->|関連場面・根拠を開く| MANUSCRIPT["正規文書へ / 位置は版照合後"]
+    DETAIL -->|短い設定変更| FACT["共通モーダルで項目と値を入力"]
+    FACT -->|確定済み設定| IMPACT["既存FactImpactPreviewで候補を確認"]
+    FACT -->|候補設定| PROPOSE
+    IMPACT -->|候補保存| PROPOSE
+    IMPACT -->|関連根拠を開く| MANUSCRIPT
+    DETAIL -->|伏線の経過を確認| THREAD["既存lifecycleを閲覧、登録と推定を区別"]
+    THREAD -->|場面を開く| MANUSCRIPT
+    DETAIL -->|対象の提案を確認| REVIEW["既存REV-02 / ChangeSet"]
+    REVIEW --> DETAIL
     MANUSCRIPT --> DETAIL
     DETAIL -->|Anchor/Relation変更| PROPOSE["versionと確認済み証拠を検査"]
     DETAIL -->|node統合| PREVIEW["統合先とpreviewDigestを提示"]

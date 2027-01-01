@@ -1,8 +1,9 @@
 import type { Assertion } from '@codexia/persistence-contracts';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { PersistenceAnchorView } from '../api';
 import { Button } from '../ui/Button';
 import { TextInput } from '../ui/Field';
+import { Modal } from '../ui/Modal';
 import { FactImpactPreview } from './FactImpactPreview';
 import { type FactDraft, factFields, reviseFact } from './fact-fields';
 import * as styles from './KnowledgeContextInspector.css';
@@ -32,7 +33,8 @@ export function FactEditor({
 }) {
   const fields = factFields(assertion.proposition);
   const confirmed = assertion.status === 'confirmed';
-  const [expanded, setExpanded] = useState(Boolean(draft?.preview));
+  const dialog = useRef<HTMLDialogElement>(null);
+  const formId = useId();
   const [showSaved, setShowSaved] = useState(false);
   const editable = canEdit && fields !== null && (confirmed || assertion.status === 'proposed');
   if (draft && (!editable || draft.version !== assertion.version))
@@ -51,94 +53,120 @@ export function FactEditor({
   const { name, value } = draft ?? fields;
   const next = reviseFact(assertion.proposition, name, value);
   return (
-    <details className="kci__edit-disclosure" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
-      <summary>
-        <span>項目と値を編集</span>
-        {draft ? '（下書きあり）' : ''}
-      </summary>
-      <form
-        className={styles.form}
-        onSubmit={event => {
-          event.preventDefault();
-          if (next && !busy && !confirmed) onSave(next);
-        }}
-      >
-        <label className={styles.field}>
-          設定項目
-          <TextInput
-            disabled={busy}
-            value={name}
-            placeholder="出生地"
-            required
-            onChange={event => onDraft({ version: assertion.version, name: event.currentTarget.value, value })}
-          />
-        </label>
-        <label className={styles.field}>
-          設定値
-          <TextInput
-            disabled={busy}
-            value={value}
-            placeholder="王都"
-            required
-            onChange={event => onDraft({ version: assertion.version, name, value: event.currentTarget.value })}
-          />
-        </label>
+    <>
+      <div className={styles.actions}>
+        <Button
+          type="button"
+          tone="outline"
+          size="compact"
+          disabled={busy}
+          aria-haspopup="dialog"
+          onClick={() => dialog.current?.showModal()}
+        >
+          項目と値を編集
+        </Button>
         {draft ? (
           <Button type="button" disabled={busy} tone="quiet" onClick={() => onDraft(null)}>
             入力を元に戻す
           </Button>
         ) : null}
-        <p className={styles.guidance}>現在の命題「{String(assertion.proposition.statement)}」</p>
-        {next ? (
-          <p className={styles.assertionSummary}>保存後「{next.statement}」</p>
-        ) : (
-          <p className={styles.guidance}>項目と値を入力してください。区切りを含めて4,000文字以内で変更できます。</p>
-        )}
-        {!draft && (
-          <FactImpactPreview
-            key="saved"
-            proposition={assertion.proposition}
-            projectId={assertion.projectId}
-            assertionId={assertion.id}
-            busy={busy}
-            active={showSaved}
-            onRequest={() => setShowSaved(true)}
-            evidenceVersion={evidenceVersion}
-            documentLabels={documentLabels}
-            onOpenEvidence={onOpenEvidence}
-          />
-        )}
-        {confirmed ? (
-          next && (
-            <FactImpactPreview
-              key={JSON.stringify([name, value])}
-              proposition={next}
-              projectId={assertion.projectId}
-              assertionId={assertion.id}
-              busy={busy}
-              active={Boolean(draft?.preview)}
-              onRequest={() => onDraft({ name, value, version: assertion.version, preview: true })}
-              evidenceVersion={evidenceVersion}
-              documentLabels={documentLabels}
-              onOpenEvidence={onOpenEvidence}
-              onSave={(reviews, reviewsVersion) => onSave(next, reviews, reviewsVersion)}
-              unsaved={{
-                reviews: draft?.reviews ?? noReviews,
-                version: draft?.reviewsVersion ?? null,
-                record: (review, reviewsVersion) => {
-                  if (!draft) return;
-                  const others = draft.reviews?.filter(item => item.evidenceId !== review.evidenceId) ?? [];
-                  onDraft({ ...draft, reviews: [...others, review], reviewsVersion });
-                },
-              }}
+      </div>
+      {draft ? (
+        <p className={styles.guidance}>
+          下書き: {name}：{value}
+        </p>
+      ) : null}
+      <Modal
+        ref={dialog}
+        title="項目と値を編集"
+        description={`現在の命題「${String(assertion.proposition.statement)}」`}
+        footer={
+          <>
+            <Button type="button" disabled={busy} tone="outline" onClick={() => dialog.current?.close()}>
+              閉じる（下書き保持）
+            </Button>
+            <Button type="submit" form={formId} disabled={busy || !next}>
+              {confirmed ? '変更の影響を確認' : '変更を候補として保存'}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id={formId}
+          className={styles.form}
+          onSubmit={event => {
+            event.preventDefault();
+            if (!next || busy) return;
+            if (confirmed) onDraft({ name, value, version: assertion.version, preview: true });
+            else onSave(next);
+            dialog.current?.close();
+          }}
+        >
+          <label className={styles.field}>
+            設定項目
+            <TextInput
+              disabled={busy}
+              value={name}
+              placeholder="出生地"
+              required
+              onChange={event => onDraft({ version: assertion.version, name: event.currentTarget.value, value })}
             />
-          )
-        ) : (
-          <Button type="submit" className={styles.button} disabled={busy || !next}>
-            変更を候補として保存
-          </Button>
-        )}
-      </form>
-    </details>
+          </label>
+          <label className={styles.field}>
+            設定値
+            <TextInput
+              disabled={busy}
+              value={value}
+              placeholder="王都"
+              required
+              onChange={event => onDraft({ version: assertion.version, name, value: event.currentTarget.value })}
+            />
+          </label>
+          {next ? (
+            <p className={styles.assertionSummary}>保存後「{next.statement}」</p>
+          ) : (
+            <p className={styles.guidance}>項目と値を入力してください。区切りを含めて4,000文字以内で変更できます。</p>
+          )}
+        </form>
+      </Modal>
+      {!draft && (
+        <FactImpactPreview
+          key="saved"
+          proposition={assertion.proposition}
+          projectId={assertion.projectId}
+          assertionId={assertion.id}
+          busy={busy}
+          active={showSaved}
+          onRequest={() => setShowSaved(true)}
+          evidenceVersion={evidenceVersion}
+          documentLabels={documentLabels}
+          onOpenEvidence={onOpenEvidence}
+        />
+      )}
+      {confirmed && next !== null && draft?.preview === true && (
+        <FactImpactPreview
+          key={JSON.stringify([name, value])}
+          proposition={next}
+          projectId={assertion.projectId}
+          assertionId={assertion.id}
+          busy={busy}
+          active
+          onRequest={() => onDraft({ name, value, version: assertion.version, preview: true })}
+          evidenceVersion={evidenceVersion}
+          documentLabels={documentLabels}
+          onOpenEvidence={onOpenEvidence}
+          onSave={(reviews, reviewsVersion) => onSave(next, reviews, reviewsVersion)}
+          unsaved={{
+            reviews: draft?.reviews ?? noReviews,
+            version: draft?.reviewsVersion ?? null,
+            record: (review, reviewsVersion) => {
+              if (!draft) return;
+              const others = draft.reviews?.filter(item => item.evidenceId !== review.evidenceId) ?? [];
+              onDraft({ ...draft, reviews: [...others, review], reviewsVersion });
+            },
+          }}
+        />
+      )}
+    </>
   );
 }

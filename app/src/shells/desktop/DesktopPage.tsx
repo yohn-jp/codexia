@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
-import { helpPath, LIBRARY_PATH } from '../../application/navigation';
+import { helpPath, LIBRARY_PATH, parseApplicationLocation } from '../../application/navigation';
 import { JobInbox } from '../../components/JobInbox';
 import { ThemeControl, useThemeSetting } from '../../components/ThemeControl';
-import { Button } from '../../ui/Button';
 import { DesktopLink } from '../../ui/DesktopLink';
 import { AccountActions } from './AccountActions';
 import * as styles from './DesktopPage.css';
@@ -20,13 +19,14 @@ export interface DesktopPageProps {
 
 export function DesktopPage({ current, navigate, returnPath, sessionBlocked, onSignOut, children }: DesktopPageProps) {
   const { theme, themeError, changeTheme } = useThemeSetting();
+  const helpHref = helpPath(undefined, returnPath ? parseApplicationLocation(returnPath)?.resource : null);
   return (
     <div className={styles.page}>
       <header className={shell.topbar}>
         <nav className={styles.nav} aria-label="Codexia">
-          <DesktopLink className={shell.wordmark} href={LIBRARY_PATH} onNavigate={navigate}>
+          <span className={shell.wordmark}>
             codexia<span className={shell.wordmarkMark}>.</span>
-          </DesktopLink>
+          </span>
           <DesktopLink
             className={styles.navLink}
             href={LIBRARY_PATH}
@@ -37,25 +37,22 @@ export function DesktopPage({ current, navigate, returnPath, sessionBlocked, onS
           </DesktopLink>
           <DesktopLink
             className={styles.navLink}
-            href={helpPath()}
+            href={helpHref}
             onNavigate={navigate}
             aria-current={current === 'help' ? 'page' : undefined}
           >
             ヘルプ
           </DesktopLink>
-          {returnPath !== null && (
+          {current !== 'help' && returnPath !== null && (
             <DesktopLink className={styles.navLink} href={returnPath} onNavigate={navigate}>
               原稿へ戻る
             </DesktopLink>
           )}
         </nav>
         <div className={shell.mastheadActions}>
-          <AccountActions />
+          <AccountActions onSignOut={onSignOut} helpHref={helpHref} onHelp={navigate} />
           <JobInbox sessionBlocked={sessionBlocked} />
           <ThemeControl mode={theme} placement="header" error={themeError} onChange={changeTheme} />
-          <Button type="button" tone="chrome" size="dense" onClick={onSignOut}>
-            ログアウト
-          </Button>
         </div>
       </header>
       <main className={styles.body}>
