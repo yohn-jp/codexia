@@ -82,7 +82,6 @@ const TRACE_INPUTS = [
   'scripts/strictdoc/verify.mjs',
   'scripts/strictdoc/test-sources.mjs',
   'scripts/strictdoc/test-source-path.mjs',
-  'scripts/strictdoc/ansible-source-graph.mjs',
   'scripts/strictdoc/obligation-trace.mjs',
   'scripts/strictdoc/reverse-trace.mjs',
   'scripts/strictdoc/case-results.mjs',

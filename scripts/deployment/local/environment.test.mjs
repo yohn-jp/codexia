@@ -318,9 +318,10 @@ describe('checkEnvironment', () => {
   });
 
   test('missing or unreadable packaged contract files point to the same signed APT repair as package integrity', async () => {
-    const contract = path.join(repositoryRoot, 'deploy/ansible/site.yml');
+    const contract = path.join(repositoryRoot, 'deploy/opentofu/cloudflare/versions.tf');
     for (const status of ['MISSING', 'UNKNOWN']) {
       const checks = await check({
+        fixture: { socket: false },
         fs: {
           ...defaultFs,
           lstat: file => {
