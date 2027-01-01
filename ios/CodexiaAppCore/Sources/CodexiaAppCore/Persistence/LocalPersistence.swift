@@ -78,7 +78,8 @@ public actor LocalPersistence {
     public nonisolated let journal: ProtectedDraftJournal
     private let databaseQueue: DatabaseQueue
 
-    public init(directory: URL? = nil, fileManager: FileManager = .default) throws {
+    public init(directory: URL? = nil) throws {
+        let fileManager = FileManager.default
         let root: URL
         if let directory { root = directory }
         else {
@@ -98,7 +99,7 @@ public actor LocalPersistence {
         #endif
         try Self.createSchema(in: queue)
         self.databaseQueue = queue
-        self.journal = try ProtectedDraftJournal(databaseQueue: queue, directory: root, fileManager: fileManager)
+        self.journal = try ProtectedDraftJournal(databaseQueue: queue, directory: root)
     }
 
     public func store(_ payload: Data, scope: LocalPersistenceScope, kind: LocalResourceKind,
