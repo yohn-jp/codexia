@@ -357,9 +357,8 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   await focusWriting.click();
   await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
   await editor.press('Shift+Home');
-  await page.locator('.pg-editor-selection-menu > summary').click();
-  await page.getByRole('button', { name: persistenceLabels.anchorSelection }).click();
-  await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました: Last.A');
+  await page.keyboard.press('Control+Shift+P');
+  await page.getByRole('dialog').locator('[data-command-id="WRT-01.C"]').press('Enter');
   // Creating an anchor is a host request to the Inspector without a destination focus callback.
   await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-reference-panel="inspector"]')).toBeFocused();

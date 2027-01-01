@@ -166,6 +166,25 @@ test('[TEST-UI-003-001] desktop tab guard denial retains selection and a delayed
   expect(await page.evaluate(() => document.activeElement?.id ?? '')).not.toBe(obsoleteTabId);
 });
 
+test('command search and panel controls obey the same guarded placement', async ({ page, transitionURL }) => {
+  await openDesktopTabsFixture(page, transitionURL);
+  await armDesktopTabsGuard(page, [false, true]);
+  await page.keyboard.press('Control+Shift+P');
+  const dialog = page.getByRole('dialog');
+  const search = dialog.getByRole('textbox');
+  await expect(search).toBeFocused();
+  await search.fill('Outline');
+  const command = dialog.locator('[data-command-id="DISPLAY-01.A"]');
+  await command.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => desktopTabsGuardCalls(page)).toBe(1);
+  await expect(page.getByTestId('fixture-inspector')).toBeVisible();
+  await openPanelMenu(page);
+  await workspaceToolbar(page).getByRole('button', { name: 'Outlineを開く' }).click();
+  await expect.poll(() => desktopTabsGuardCalls(page)).toBe(2);
+  await expect(page.getByTestId('fixture-outline')).toBeVisible();
+});
+
 test('placement mode uses the keyboard to detach a tab and persists only a committed move', async ({ page, transitionURL }) => {
   const { tabs } = await openDesktopTabsFixture(page, transitionURL);
   await page.addStyleTag({ content: '.st-workspace {height:650px}' });
@@ -754,6 +773,20 @@ async function floatOutlineFromList(page: Page) {
   await action.press('Enter');
   await expect(page.locator('[data-floating-panel="outline"]').getByRole('button', { name: '作品と構成をドックに戻す' })).toBeFocused();
 }
+
+test('command search opens the exact scene and retains the manuscript on return', async ({ page, authorizeAuthor }) => {
+  const fixture = await openFixtureScene(page, authorizeAuthor);
+  const next = fixture.scenes[1];
+  await page.keyboard.press('Control+Shift+P');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill(next.document.title);
+  await dialog.locator('[data-command-id="OUT-01.B"]').press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/scenes/${next.document.id}$`));
+  await expect.poll(() => readManuscriptMarkdown(page)).toContain('Lantern Harbor');
+  await page.locator(`.pg-outline-item[data-document-id="${fixture.scene.document.id}"] .pg-outline-document`).click();
+  await expect(page).toHaveURL(new RegExp(`/scenes/${fixture.scene.document.id}$`));
+  await expect.poll(() => readManuscriptMarkdown(page)).toContain('Beacon Quay');
+});
 
 test('writing keeps the outline and editor visible while tools share the right tab group', async ({ page, authorizeAuthor }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

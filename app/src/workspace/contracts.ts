@@ -1,4 +1,5 @@
 import type { ReactNode, Ref, RefObject } from 'react';
+import type { CommandSource } from '../ui/CommandSearch';
 
 /* Normal elements and editor adapters both own focus; a rich editor must synchronize its own selection. */
 type PanelFocusTarget = (panel: HTMLElement) => Pick<HTMLElement, 'focus'> | undefined;
@@ -54,4 +55,5 @@ export interface ApplicationShellProps {
   beforeLayoutChange?: () => Promise<boolean>;
   /** Filled with the workspace's commands once it is mounted (reveal and focus a panel, for example History). */
   commands?: Ref<WorkspaceCommands>;
+  commandSource?: CommandSource;
 }

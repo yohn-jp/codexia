@@ -42,6 +42,7 @@ import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../s
 import { themeVars } from '../theme.css';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { createCommandGate } from '../ui/command-contract';
 import { visuallyHidden } from '../ui/visually-hidden.css';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from '../workspace/contracts';
 import { panelGroupLabels } from '../workspace/labels';
@@ -159,6 +160,7 @@ export function PersistenceWorkspace({
   }, []);
   const proposalsNearSubject = usePendingProposals(projectId, !sessionBlocked);
   // The project an asynchronous result is applied for, compared after an await. It follows the committed project.
+  const commandGate = useMemo(createCommandGate, []);
   const projectIdRef = useRef(projectId);
   useLayoutEffect(() => {
     projectIdRef.current = projectId;
@@ -586,18 +588,37 @@ export function PersistenceWorkspace({
     ],
   );
 
-  // A manual save is a request to the machine. Whether it is accepted (protected generation, no conflict,
-  // not already saving, authenticated) is the machine's guard; the answer is read from its projection.
-  const saveDocument = useCallback(
-    (request: 'save' | 'retry'): void => {
-      const current = coordinator.readSession();
-      if (!current) return;
-      const identity = { projectId: current.document.projectId, documentId: current.document.id };
-      if (request === 'retry') coordinator.retrySave(identity);
-      else coordinator.saveManually(identity);
-    },
-    [coordinator],
-  );
+  // The machine still owns save admission and receipt. Both UI surfaces request this same event.
+  function saveCommand() {
+    const current = coordinator.readSession();
+    const projection = coordinator.readProjection();
+    const retry = projection.save === 'failed' && projection.operationPending;
+    const identity = { projectId: current?.document.projectId ?? '', documentId: current?.document.id ?? '' };
+    const capture = coordinator.capture();
+    return commandGate.bind({
+      id: retry ? 'REC-01.B' : 'WRT-01.A',
+      scope: { authorScope, ...identity, revisionId: current?.revision.id ?? '', generation: current?.generation ?? -1 },
+      args: { action: retry ? 'retry' : 'save' },
+      label: retry ? '保存結果を確認して再試行' : projection.save === 'failed' ? '作品への保存を再試行' : '今すぐ保存',
+      isCurrent: () => {
+        const live = coordinator.readSession();
+        return (
+          capture.isCurrent() &&
+          !!current &&
+          live?.document.id === identity.documentId &&
+          live.document.projectId === identity.projectId &&
+          live.revision.id === current.revision.id &&
+          live.generation === current.generation
+        );
+      },
+      blocked: () =>
+        coordinator.getSnapshot().can({ type: 'SAVE.MANUAL', identity }) &&
+        (!retry || coordinator.getSnapshot().can({ type: 'SAVE.RETRY', identity }))
+          ? null
+          : '現在の保存状態では操作できません。',
+      request: () => (retry ? coordinator.retrySave(identity) : coordinator.saveManually(identity)),
+    });
+  }
 
   const creation = useWorkCreation(
     coordinator,
@@ -620,7 +641,7 @@ export function PersistenceWorkspace({
     { protectTransition, setPageError, closeActiveDocument, commitSelection, setDocumentId, outline, refreshModules },
   );
 
-  async function createAnchor(): Promise<void> {
+  function readAnchorSelection() {
     const current = coordinator.readSession();
     const editorSelection = editorRef.current?.getSelection();
     const rememberedSelection = textSelectionRef.current;
@@ -629,25 +650,25 @@ export function PersistenceWorkspace({
       (rememberedSelection && current?.markdown.slice(rememberedSelection.from, rememberedSelection.to) === rememberedSelection.text
         ? rememberedSelection
         : null);
-    if (!project || !current || !selection) {
-      setNotice('本文の根拠にする本文範囲を選択してください。');
-      return;
-    }
+    return selection;
+  }
+
+  async function createAnchor(selection: NonNullable<ReturnType<typeof readAnchorSelection>>): Promise<boolean> {
     const created = await documentEvidence.createAnchor(selection);
     switch (created.kind) {
       case 'created':
         setSelectedEvidenceId(created.anchorId);
         setNotice(`本文の根拠を保存しました: ${created.quote}`);
         requestPanel({ id: 'inspector' });
-        return;
+        return true;
       case 'unsaved':
         setNotice('本文の根拠を作るには、先に本文をPostgreSQLへ保存してください。');
-        return;
+        return false;
       case 'failed':
         setPageError(created.error instanceof Error ? created.error.message : '本文の根拠を保存できませんでした。');
-        return;
+        return false;
       case 'no-document':
-        return;
+        return false;
     }
   }
 
@@ -1052,6 +1073,7 @@ export function PersistenceWorkspace({
           creation={creation}
           handle={outlineHandle}
           selectDocument={selectDocument}
+          openScene={id => void sceneCommand(id).request()}
           revealHeading={revealHeading}
           editStructure={editStructure}
         />
@@ -1070,18 +1092,74 @@ export function PersistenceWorkspace({
     restoring ||
     sessionBlocked ||
     saveProjection.protection === 'other-tab';
+  function sceneCommand(id: string, target = documents.find(item => item.id === id && item.projectId === projectId)) {
+    const capture = coordinator.capture();
+    return commandGate.bind({
+      id: 'OUT-01.B',
+      scope: { authorScope, projectId },
+      args: { documentId: id },
+      label: `${target?.title ?? '原稿'}を開く`,
+      isCurrent: () => capture.isCurrent() && projectIdRef.current === projectId && !!target,
+      blocked: () => (loading || !canWrite || coordinator.hasPendingSelection() ? '原稿を選択できる状態ではありません。' : null),
+      request: ({ documentId }) => selectDocument(documentId),
+    });
+  }
+
+  function anchorBlocked() {
+    if (!canWrite || coordinator.isSessionBlocked()) return '本文の根拠を変更する権限がありません。';
+    const projection = coordinator.readProjection();
+    return projection.dirty ||
+      projection.conflictRevisionId !== undefined ||
+      projection.save !== 'saved' ||
+      documentEvidence.loading ||
+      documentEvidence.issue
+      ? '保存済みの本文範囲が必要です。'
+      : null;
+  }
+
+  function anchorCommand() {
+    const current = coordinator.readSession();
+    const selection = readAnchorSelection();
+    const capture = coordinator.capture();
+    return commandGate.bind({
+      id: 'WRT-01.C',
+      scope: {
+        authorScope,
+        projectId,
+        documentId: current?.document.id ?? '',
+        revisionId: current?.revision.id ?? '',
+        generation: current?.generation ?? -1,
+      },
+      args: { from: selection?.from ?? -1, to: selection?.to ?? -1 },
+      label: persistenceLabels.anchorSelection,
+      isCurrent: () => {
+        const live = coordinator.readSession();
+        const selected = readAnchorSelection();
+        return (
+          capture.isCurrent() &&
+          projectIdRef.current === projectId &&
+          !!current &&
+          live?.document.id === current.document.id &&
+          live.revision.id === current.revision.id &&
+          live.generation === current.generation &&
+          selected?.from === selection?.from &&
+          selected?.to === selection?.to &&
+          selected?.text === selection?.text
+        );
+      },
+      blocked: () =>
+        anchorBlocked() ?? (!selection?.text.trim() || editorRef.current?.isComposing() ? '本文範囲を選択してください。' : null),
+      request: () => (selection ? createAnchor(selection) : false),
+    });
+  }
+
   const selectionActions: SelectionAction[] = [
     {
       label: persistenceLabels.anchorSelection,
       compactLabel: '根拠にする',
       control: 'WRT-01.C',
-      disabled:
-        saveProjection.dirty ||
-        hasConflict ||
-        saveProjection.save !== 'saved' ||
-        documentEvidence.loading ||
-        Boolean(documentEvidence.issue),
-      run: () => void createAnchor(),
+      disabled: anchorBlocked() !== null,
+      run: () => void anchorCommand().request(),
     },
     {
       label: '用語登録',
@@ -1172,7 +1250,7 @@ export function PersistenceWorkspace({
             reading={reading}
             toggleReading={toggleReading}
             editorRef={editorRef}
-            saveDocument={saveDocument}
+            saveCommand={saveCommand}
             requestPrint={requestPrint}
             selectionActions={selectionActions}
             reviewTools={reviewTools}
@@ -1557,8 +1635,8 @@ export function PersistenceWorkspace({
       ? '提案の基準版が現在の原稿と異なります。適用できません。'
       : undefined;
   };
-  const openReview = (changeSetId: string, invoker: HTMLElement) => {
-    const origin = invoker.parentElement?.closest<HTMLElement>('[data-subject-kind][data-subject-id]');
+  const openReview = (changeSetId: string, invoker?: HTMLElement) => {
+    const origin = invoker?.parentElement?.closest<HTMLElement>('[data-subject-kind][data-subject-id]');
     const subject = hub.subject;
     const returnTo =
       subject && origin?.dataset.subjectKind === subject.kind && origin.dataset.subjectId === subject.id
@@ -1572,6 +1650,24 @@ export function PersistenceWorkspace({
     }));
     requestPanel({ id: 'review', getFocusTarget: panel => panel });
   };
+  function reviewCommand(
+    changeSetId?: string,
+    invoker?: HTMLElement,
+    proposal = proposalsNearSubject.changeSets.find(item => item.id === changeSetId),
+  ) {
+    const capture = coordinator.capture();
+    const reason = proposal?.provenance.details.reason;
+    return commandGate.bind({
+      id: 'REV-01.A',
+      scope: { authorScope, projectId },
+      args: { changeSetId: changeSetId ?? null, version: proposal?.version ?? null },
+      label: proposal ? `変更提案 ${typeof reason === 'string' && reason ? reason : proposal.id}を確認` : '提案一覧を開く',
+      isCurrent: () => capture.isCurrent() && projectIdRef.current === projectId && (!changeSetId || !!proposal),
+      blocked: () => (projectId && !sessionBlocked ? null : '作品を確認できません。'),
+      request: () => (changeSetId ? openReview(changeSetId, invoker) : requestPanel({ id: 'review', getFocusTarget: panel => panel })),
+    });
+  }
+
   return (
     <SubjectProposalsProvider
       projectId={projectId}
@@ -1580,7 +1676,7 @@ export function PersistenceWorkspace({
       mounts={markerMounts}
       canWrite={canApprove}
       blockedReason={blockedReason}
-      onOpenReview={openReview}
+      onOpenReview={(id, invoker) => void reviewCommand(id, invoker).request()}
     >
       <div className={workspaceRoot}>
         <div className="pg-preserved-editor-parking" hidden inert aria-hidden="true" ref={attachEditorPortalParking} />
@@ -1638,7 +1734,7 @@ export function PersistenceWorkspace({
                 </Button>
               )}
               <JobInbox sessionBlocked={sessionBlocked} />
-              <ProposalReadStatus onOpenList={() => requestPanel({ id: 'review', getFocusTarget: panel => panel })} />
+              <ProposalReadStatus onOpenList={() => void reviewCommand().request()} />
               <ThemeControl mode={theme} placement="header" error={themeError} onChange={changeTheme} />
             </>
           }
@@ -1661,6 +1757,21 @@ export function PersistenceWorkspace({
           referenceScope={sessionBlocked ? undefined : projectId}
           panels={panels}
           commands={workspaceCommands}
+          commandSource={{
+            candidates: () => [
+              saveCommand(),
+              ...documents.filter(item => item.projectId === projectId).map(item => sceneCommand(item.id, item)),
+              anchorCommand(),
+              reviewCommand(),
+              ...proposalsNearSubject.changeSets.map(item => reviewCommand(item.id, undefined, item)),
+            ],
+            subscribe: listener => {
+              const subscription = coordinator.actor.subscribe(listener);
+              return () => subscription.unsubscribe();
+            },
+            snapshot: coordinator.getSnapshot,
+            composing: () => editorRef.current?.isComposing() ?? false,
+          }}
           beforeLayoutChange={protectTransition}
         />
       </div>

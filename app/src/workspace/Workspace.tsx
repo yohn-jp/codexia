@@ -17,6 +17,8 @@ import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resiz
 import type { UiMode } from '../application/navigation';
 import { Button } from '../ui/Button';
 import { buttonStyle } from '../ui/button.css';
+import { CommandSearch, type CommandSource } from '../ui/CommandSearch';
+import { createCommandGate } from '../ui/command-contract';
 import { StatusMessage } from '../ui/StatusMessage';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from './contracts';
 import { FrameActions } from './FrameActions';
@@ -55,6 +57,7 @@ interface WorkspaceProps {
   onActivePanelChange?: (panelId: string) => void;
   beforeLayoutChange?: () => Promise<boolean>;
   commands?: Ref<WorkspaceCommands>;
+  commandSource?: CommandSource;
 }
 
 function browserStorage(): WorkspaceStorage | null {
@@ -672,7 +675,9 @@ export function Workspace({
   onActivePanelChange,
   beforeLayoutChange,
   commands,
+  commandSource,
 }: WorkspaceProps): ReactNode {
+  const commandGate = useMemo(createCommandGate, []);
   const panelIds = useMemo(() => [...new Set(panels.map(panel => panel.id))], [panels]);
   const [initial] = useState(() => loadFor(scope, mode, panelIds));
   const [layout, setLayout] = useState<WorkspaceLayout>(initial.layout);
@@ -826,7 +831,7 @@ export function Workspace({
     (
       { id: panelId, getFocusTarget, keepReference }: WorkspacePanelRequest,
       source: 'host' | 'menu' | 'destination' | 'reference' = 'host',
-    ): void => {
+    ): Promise<boolean> | undefined => {
       const inPlace = source === 'destination';
       const fromMenu = source === 'menu';
       const temporary = !fromMenu && panelId !== 'editor' && panelId !== 'outline';
@@ -837,17 +842,17 @@ export function Workspace({
         setMessage(`${panelId}パネルを利用できません。`);
         return;
       }
-      const reveal = async (): Promise<void> => {
+      const reveal = async (): Promise<boolean> => {
         while (layoutChangeRef.current) await layoutChangeRef.current.catch(() => undefined);
-        if (!isCurrent()) return;
+        if (!isCurrent()) return false;
         const frame = displayedFrame(workspaceRef.current, panelId);
         const placed = !fromMenu && !frame?.dataset.referencePanel && !frame?.inert ? frame : undefined;
         if (temporary) {
           // A visible panel is already a suitable reference. Hidden, inactive and
           // maximization-covered panels use the nonpersistent side surface instead.
           const usable = frame && !frame.inert && !frame.dataset.referencePanel && panelId !== referenceId;
-          if ((!usable || !inPlace) && !(await changeLayout(current => current, isCurrent))) return;
-          if (!isCurrent()) return;
+          if ((!usable || !inPlace) && !(await changeLayout(current => current, isCurrent))) return false;
+          if (!isCurrent()) return false;
           if (!usable && !frame?.dataset.referencePanel && !referenceOrigin.current) {
             const focused = document.activeElement;
             referenceOrigin.current = focused instanceof HTMLElement ? focused : null;
@@ -863,7 +868,7 @@ export function Workspace({
           }
           onActivePanelChange?.(panelId);
           setPanelFocus({ panelId, getFocusTarget, preventScroll: false, isCurrent });
-          return;
+          return true;
         }
         // Focusing an already mounted surface cannot unmount the editor or write the journal.
         // A hidden panel or an inactive tab still goes through the guarded layout transaction.
@@ -873,7 +878,7 @@ export function Workspace({
               ? activateWorkspacePanel(current, panelId)
               : showWorkspacePanel(current, panelId);
           const allowed = await changeLayout(change, isCurrent);
-          if (!allowed || !isCurrent()) return;
+          if (!allowed || !isCurrent()) return false;
         }
         if (panelId === 'editor' && referenceId && (keepReference || referenceSuspended)) {
           setReferenceSuspended(true);
@@ -894,11 +899,28 @@ export function Workspace({
         }
         onActivePanelChange?.(panelId);
         setPanelFocus({ panelId, getFocusTarget, preventScroll: fromMenu, isCurrent });
+        return true;
       };
-      void reveal();
+      return reveal();
     },
     [catalog, changeLayout, mode, onActivePanelChange, referenceId, referenceSuspended, scope],
   );
+  function panelCommand(panel: WorkspacePanel) {
+    const identity = workspaceIdentityRef.current;
+    const token = revealTokenRef.current;
+    const isFloating = floating.some(item => item.panelId === panel.id);
+    const visible = visibleIds.includes(panel.id);
+    return commandGate.bind({
+      id: 'DISPLAY-01.A',
+      scope: { workspace: scope, project: referenceScope ?? null, mode },
+      args: { panelId: panel.id, action: isFloating ? 'dock' : 'show' },
+      label: isFloating ? `${panel.title}をドックに戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`,
+      isCurrent: () => workspaceIdentityRef.current === identity && revealTokenRef.current === token,
+      blocked: () => (changingRef.current ? '配置を変更中です。' : null),
+      request: ({ panelId }) => revealPanel({ id: panelId }, 'menu'),
+    });
+  }
+
   const focusDestination = useCallback(
     (id: string) => {
       const destination = catalog.get(id)?.destination;
@@ -1210,6 +1232,9 @@ export function Workspace({
           )}
         </nav>
       )}
+      {commandSource ? (
+        <CommandSearch source={{ ...commandSource, candidates: () => [...commandSource.candidates(), ...panels.map(panelCommand)] }} />
+      ) : null}
       {referenceSuspended && referencePanel ? (
         <Button type="button" tone="toolbar" size="toolbar" onClick={() => revealPanel({ id: referencePanel.id })}>
           参照へ戻る
@@ -1280,9 +1305,9 @@ export function Workspace({
                         tone="outline"
                         size="inline"
                         type="button"
-                        aria-label={isFloating ? `${panel.title}をドックに戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`}
-                        disabled={changing}
-                        onClick={() => revealPanel({ id: panel.id }, 'menu')}
+                        aria-label={panelCommand(panel).label}
+                        disabled={panelCommand(panel).admission().kind !== 'available'}
+                        onClick={() => void panelCommand(panel).request()}
                       >
                         {isFloating ? 'ドックに戻す' : visible ? '配置を開く' : '配置'}
                       </Button>
