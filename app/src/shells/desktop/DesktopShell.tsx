@@ -2,7 +2,7 @@ import { LIBRARY_PATH } from '../../application/navigation';
 import { DesktopLink } from '../../ui/DesktopLink';
 import type { ApplicationShellProps } from '../../workspace/contracts';
 import { Workspace } from '../../workspace/Workspace';
-import { AccountActions } from './AccountActions';
+import { AccountActions, type SecurityDialogEntry } from './AccountActions';
 import * as styles from './DesktopShell.css';
 
 /** Desktop manuscript surface; panels and commands remain owned by the shared workspace. */
@@ -21,7 +21,14 @@ export function DesktopShell({
   onHelp,
   helpHref,
   onSignOut,
-}: ApplicationShellProps & { onHome: () => void; onHelp: (path: string) => void; helpHref: string; onSignOut: () => void }) {
+  security,
+}: ApplicationShellProps & {
+  onHome: () => void;
+  onHelp: (path: string) => void;
+  helpHref: string;
+  onSignOut: () => void;
+  security: SecurityDialogEntry;
+}) {
   return (
     <div className={`${styles.shell} st-desktop-shell st-studio-shell`}>
       <div className={styles.main}>
@@ -54,7 +61,7 @@ export function DesktopShell({
             </nav>
           </div>
           <div className={styles.mastheadActions}>
-            <AccountActions onSignOut={onSignOut} helpHref={helpHref} onHelp={onHelp} />
+            <AccountActions security={security} onSignOut={onSignOut} helpHref={helpHref} onHelp={onHelp} />
             <div className={`${styles.headerSlot} st-studio-header-slot`}>{header}</div>
           </div>
         </div>

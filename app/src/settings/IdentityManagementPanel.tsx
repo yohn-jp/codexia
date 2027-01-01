@@ -1,8 +1,10 @@
 import { useActorRef, useSelector } from '@xstate/react';
-import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type Ref, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api';
 import { fetchAuthMethodAvailability } from '../oauth-login';
 import { Button } from '../ui/Button';
+import type { CommandCandidate } from '../ui/command-contract';
 import { formatDateTime } from '../ui/date-time';
 import { TextInput } from '../ui/Field';
 import { Modal } from '../ui/Modal';
@@ -64,7 +66,22 @@ async function isPasskeyAuthRuntimeAvailable(): Promise<boolean> {
   }
 }
 
-export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 'console' }) {
+/** What the workspace needs to offer the dialog from command search. Nothing inside the dialog is exposed. */
+export interface SecurityDialogHandle {
+  available(): boolean;
+  open(): boolean;
+}
+
+export function IdentityManagementPanel({
+  placement,
+  handle,
+  command,
+}: {
+  placement: 'desktop' | 'console';
+  handle?: Ref<SecurityDialogHandle>;
+  /** The workspace's candidate for opening the dialog; the button requests it like command search does. */
+  command?: () => CommandCandidate;
+}) {
   const [access, setAccess] = useState<OwnerAccess>({ status: 'checking' });
   const [dialogOpen, setDialogOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -325,10 +342,12 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
 
   const openDialog = () => {
     const dialog = dialogRef.current;
-    if (!dialog || dialog.open) return;
+    if (!dialog || dialog.open) return false;
     dialog.showModal();
     setDialogOpen(true);
+    return true;
   };
+  useImperativeHandle(handle, () => ({ available: () => access.status === 'ready', open: openDialog }));
 
   if (access.status === 'hidden') return null;
   if (access.status === 'checking') return placement === 'console' ? <p role="status">認証状態を確認しています。</p> : null;
@@ -542,24 +561,28 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
 
   return (
     <div className={styles.root}>
-      <Button tone="chrome" size="dense" type="button" onClick={openDialog}>
+      <Button tone="chrome" size="dense" type="button" onClick={() => void (command ? command().request() : openDialog())}>
         認証・セキュリティ
       </Button>
-      <Modal
-        ref={dialogRef}
-        className={styles.dialog}
-        size="settings"
-        title="認証とセキュリティ"
-        dismiss={busy ? 'none' : 'request'}
-        onClose={() => setDialogOpen(false)}
-        headerActions={
-          <Button tone="quiet" type="button" autoFocus disabled={busy} onClick={() => dialogRef.current?.close()}>
-            閉じる
-          </Button>
-        }
-      >
-        {content}
-      </Modal>
+      {/* Outside the account disclosure: a dialog inside a closed one is not rendered, and search opens it from elsewhere. */}
+      {createPortal(
+        <Modal
+          ref={dialogRef}
+          className={styles.dialog}
+          size="settings"
+          title="認証とセキュリティ"
+          dismiss={busy ? 'none' : 'request'}
+          onClose={() => setDialogOpen(false)}
+          headerActions={
+            <Button tone="quiet" type="button" autoFocus disabled={busy} onClick={() => dialogRef.current?.close()}>
+              閉じる
+            </Button>
+          }
+        >
+          {content}
+        </Modal>,
+        document.body,
+      )}
     </div>
   );
 }

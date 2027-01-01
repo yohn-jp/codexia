@@ -11,7 +11,7 @@ import { useCanCreateWork, useSessionPrincipal } from '../session-access';
 import { DesktopLink } from '../ui/DesktopLink';
 import * as page from '../ui/desktop-page.css';
 import { type HelpArticle, helpArticles } from './articles';
-import { article as articleStyle, list, summary } from './help.css';
+import { article as articleStyle, link, list, summary } from './help.css';
 
 function ArticleLinks({
   articles,
@@ -26,7 +26,7 @@ function ArticleLinks({
     <ul className={list}>
       {articles.map(item => (
         <li key={item.slug}>
-          <DesktopLink href={helpPath(item.slug, context)} onNavigate={navigate}>
+          <DesktopLink className={link} href={helpPath(item.slug, context)} onNavigate={navigate}>
             {item.title}
           </DesktopLink>
           <p className={summary}>{item.summary}</p>
@@ -59,7 +59,7 @@ export function HelpView({
   const workReturn = canReturn ? returnPath : null;
   const screens = (
     <p>
-      <DesktopLink href={workReturn ?? LIBRARY_PATH} onNavigate={navigate}>
+      <DesktopLink className={link} href={workReturn ?? LIBRARY_PATH} onNavigate={navigate}>
         {workReturn === null ? 'マイライブラリを開く' : '原稿へ戻る'}
       </DesktopLink>
     </p>
@@ -69,7 +69,7 @@ export function HelpView({
       <>
         <h1 className={page.title}>記事が見つかりません</h1>
         <p>
-          <DesktopLink href={helpPath(undefined, context)} onNavigate={navigate}>
+          <DesktopLink className={link} href={helpPath(undefined, context)} onNavigate={navigate}>
             利用ガイドの目次へ
           </DesktopLink>
         </p>
@@ -87,7 +87,7 @@ export function HelpView({
   return (
     <article className={articleStyle}>
       <p>
-        <DesktopLink href={helpPath(undefined, context)} onNavigate={navigate}>
+        <DesktopLink className={link} href={helpPath(undefined, context)} onNavigate={navigate}>
           利用ガイドの目次
         </DesktopLink>
       </p>
@@ -102,7 +102,7 @@ export function HelpView({
       ))}
       {article.slug === 'first-work' && canCreateWork && (
         <p>
-          <DesktopLink href={LIBRARY_CREATE_PATH} onNavigate={navigate}>
+          <DesktopLink className={link} href={LIBRARY_CREATE_PATH} onNavigate={navigate}>
             作品を作成する
           </DesktopLink>
         </p>
@@ -112,7 +112,11 @@ export function HelpView({
         <div>
           {featureActions?.googleConnection}
           <p>
-            <DesktopLink href={context?.projectId ? driveSyncPath(context.projectId, context.sceneId) : LIBRARY_PATH} onNavigate={navigate}>
+            <DesktopLink
+              className={link}
+              href={context?.projectId ? driveSyncPath(context.projectId, context.sceneId) : LIBRARY_PATH}
+              onNavigate={navigate}
+            >
               {context?.projectId ? 'この作品の公開設定を開く' : '公開する作品を選ぶ'}
             </DesktopLink>
           </p>

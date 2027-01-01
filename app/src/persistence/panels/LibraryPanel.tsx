@@ -1,7 +1,6 @@
 import { type ReactNode, type Ref, useImperativeHandle, useRef } from 'react';
 import { Button } from '../../ui/Button';
 import { Select } from '../../ui/Field';
-import { fieldHeading } from '../../ui/field.css';
 import { persistenceLabels } from '../labels';
 import * as libraryStyle from '../PersistenceLibrary.css';
 import type { Library } from '../useProjectLibrary';
@@ -20,7 +19,6 @@ export function LibraryPanel({
   projectId,
   library,
   selectProject,
-  openLibrary,
   handle,
   children,
 }: {
@@ -28,7 +26,6 @@ export function LibraryPanel({
   projectId: string;
   library: Library;
   selectProject: (projectId: string) => Promise<void>;
-  openLibrary: () => void;
   handle?: Ref<LibraryPanelHandle>;
   children?: ReactNode;
 }) {
@@ -39,14 +36,9 @@ export function LibraryPanel({
     <aside className={`pg-library ${libraryStyle.aside}`} aria-label="作品と文書">
       {(projects.length > 0 || projectId) && (
         <section className={libraryStyle.panel}>
-          <div className={fieldHeading}>
-            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project`}>
-              作品
-            </label>
-            <Button type="button" tone="ghost" size="inline" onClick={openLibrary}>
-              マイライブラリへ
-            </Button>
-          </div>
+          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project`}>
+            作品
+          </label>
           <Select
             className={libraryStyle.select}
             id={`${idPrefix}-pg-project`}

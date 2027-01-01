@@ -788,7 +788,8 @@ test('command search opens the exact scene and retains the manuscript on return'
   await page.keyboard.press('Control+Shift+P');
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('textbox').fill(next.document.title);
-  await dialog.locator('[data-command-id="OUT-01.B"]').press('Enter');
+  // Enter in the search box runs the narrowed result without leaving the keyboard.
+  await dialog.getByRole('textbox').press('Enter');
   await expect(page).toHaveURL(new RegExp(`/scenes/${next.document.id}$`));
   await expect.poll(() => readManuscriptMarkdown(page)).toContain('Lantern Harbor');
   await page.locator(`.pg-outline-item[data-document-id="${fixture.scene.document.id}"] .pg-outline-document`).click();
