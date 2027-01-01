@@ -7,6 +7,20 @@
       "sourceType": "github",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
       "computedHash": "08bd5bf141cb507f46bd8347890cd985865606f15adf88295ed3a73bc9ad5d96"
+    },
+    "ios-interface-design": {
+      "source": "tn/ios-interface-design",
+      "commit": "ea3c342b8cb58abe3258e88b0321eed4674a6f5d",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "9e61f1df379dfec11fdfa45b1b1a96aa1888a2641154959581d056c6800e51f6"
+    },
+    "swiftui-pro": {
+      "source": "twostraws/SwiftUI-Agent-Skill",
+      "commit": "f2920b63995263f57b3e198674e89a602efba6d2",
+      "sourceType": "github",
+      "skillPath": "swiftui-pro/SKILL.md",
+      "computedHash": "5ae476da16f2b0af60385b856cdcb121a4f4675ddc06c27e81259f12e987aeb1"
     }
   }
 }

@@ -11,7 +11,7 @@
 [文書索引](docs/README.md) から作業に関係する正本だけを読む。主な入口は次のとおり。
 
 - 製品・ドメイン：[システム設計](docs/architecture/SYSTEM-DESIGN.sdoc)、[データモデル](docs/architecture/DATA-MODEL.sdoc)、[MCP-first](docs/architecture/MCP-FIRST.sdoc)。
-- UI：[UX契約](docs/design/UX-CONTRACT.sdoc)、[利用者画面](docs/design/USER-SCREEN-FLOW.sdoc)、[管理画面](docs/design/ADMIN-SCREEN-FLOW.sdoc)、[Webデザインシステム](app/DESIGN.md)、[iOS設計](docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)。
+- UI：[UX契約](docs/design/UX-CONTRACT.sdoc)、[利用者画面](docs/design/USER-SCREEN-FLOW.sdoc)、[管理画面](docs/design/ADMIN-SCREEN-FLOW.sdoc)、[Webデザインシステム](app/DESIGN.md)、[iOS設計](docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)、[iOSデザインシステム](ios/DESIGN.md)。
 - 配備：[ライフサイクル](docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc)、[Bootstrap/OpenTofu](docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc)、[IaC](docs/deployment/IAC.sdoc)、[バックアップコンソール](docs/architecture/BACKUP-CONSOLE-CONTRACT.sdoc)。
 - 検証：[CI/CD](docs/verification/CI-CD.sdoc)、[テスト設計](docs/verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc)、[検証手順](docs/verification/VERIFICATION-REFERENCE.sdoc)、[実装契約](docs/architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc)。
 
@@ -45,8 +45,8 @@
 
 ## 作業別の参照
 
-日本語文書は [日本語文書執筆スキル](.agents/skills/japanese-documentation/SKILL.md) と [SDoc執筆規約](docs/architecture/SDOC-AUTHORING.sdoc) に従う。自前のエージェント指示・貢献規約・PRの人間向け記述も日本語を標準とし、機械識別子と固定形式は維持する。実質的なUI設計では有用な場合に [Impeccable](.agents/skills/impeccable/SKILL.md) を使い、対象画面サイズの実表示を確認する。不慣れなWeb標準機能は同梱の [Modern Web Guidance](.agents/skills/modern-web-guidance/guides) の該当資料を直接参照する。これは参考資料であり、スキルとして起動しない。iOS の画面を変更したら [Linux の画面プレビュー](.agents/skills/codexia-ios-preview/SKILL.md) で撮影して目視する。定型編集で検索や全体スキャンを強制しない。外部CLIは審査済みの固定版だけを使い、権限を拡大しない。プロジェクトの正本、対象範囲、依存・セキュリティ規約、PR報告規律を汎用スキルより優先する。必要な資料だけを読み、スキル利用の定型報告やセッションごとの報告は行わない。
+日本語文書は [日本語文書執筆スキル](.agents/skills/japanese-documentation/SKILL.md) と [SDoc執筆規約](docs/architecture/SDOC-AUTHORING.sdoc) に従う。自前のエージェント指示・貢献規約・PRの人間向け記述も日本語を標準とし、機械識別子と固定形式は維持する。Desktopの実質的なUI設計では有用な場合に [Impeccable](.agents/skills/impeccable/SKILL.md) を使い、対象画面サイズの実表示を確認する。iOSの視覚設計は [iOSデザインシステム](ios/DESIGN.md) と [iOS Interface Design](.agents/skills/ios-interface-design/SKILL.md)、SwiftUIの実装・レビューは [SwiftUI Pro](.agents/skills/swiftui-pro/SKILL.md) の該当資料を参照する。iOSでImpeccableのWeb指示を重ねず、両スキルの一般則よりiOSの正本、Appleの標準機能、既存のSDK・toolchainとTextKitの責務を優先する。不慣れなWeb標準機能は同梱の [Modern Web Guidance](.agents/skills/modern-web-guidance/guides) の該当資料を直接参照する。これは参考資料であり、スキルとして起動しない。iOS の画面を変更したら [Linux の画面プレビュー](.agents/skills/codexia-ios-preview/SKILL.md) で撮影して目視する。定型編集で検索や全体スキャンを強制しない。外部CLIは審査済みの固定版だけを使い、権限を拡大しない。プロジェクトの正本、対象範囲、依存・セキュリティ規約、PR報告規律を汎用スキルより優先する。必要な資料だけを読み、スキル利用の定型報告やセッションごとの報告は行わない。
 
-外部スキルの導入・更新は採用対象を個別指定し、配布元の全スキルを一括導入しない。Modern Web Guidanceの更新は [資料の取得規律](.agents/skills/modern-web-guidance/SOURCE.md) に従い、別の一時ディレクトリで選択取得する。更新後は `skills-lock.json` と実ファイルを照合し、対象外のスキルを残さない。
+外部スキルの導入・更新は採用対象を個別指定し、配布元の全スキルを一括導入しない。Modern Web Guidanceの更新は [資料の取得規律](.agents/skills/modern-web-guidance/SOURCE.md) に従い、別の一時ディレクトリで選択取得する。更新後は `skills-lock.json` と実ファイルを照合し、対象外のスキルを残さない。iOSの2スキルは同lockの固定commitから審査済みの対象スキルだけを取得し、`.agents/skills/` の原本を `.claude/skills/` から相対リンクで参照する。配布元のランタイムや任意のプラグイン・インストーラーを追加せず、[iOS Interface Design](.agents/skills/ios-interface-design/LICENSE) と [SwiftUI Pro](.agents/skills/swiftui-pro.LICENSE) のMIT Licenseを保持する。
 
 恒久的な実行規律は本書、製品の設計判断は各領域の正本に記載する。Auto memoryには再利用可能な運用知見だけを残し、作業履歴、CI状態、規律の複製、別仕様は保存しない。作業管理はIssue/PR、機械的な証拠はartifactに記録する。
