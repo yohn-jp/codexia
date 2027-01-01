@@ -11,6 +11,8 @@ export const layer = style({
   color: themeVars.ink,
   '@media': { print: { display: 'none' } },
 });
+/** scroll位置を失わないよう、配置を保ったまま見えなくする。 */
+export const suspended = style([layer, { visibility: 'hidden' }]);
 export const header = style({
   display: 'flex',
   flexShrink: 0,

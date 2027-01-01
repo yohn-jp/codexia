@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
+const PUSHED = 'changeSetWorkspace';
+
 export interface ChangeSetWorkspaceRoute {
   /** 空文字列は、対象を指定せず一覧を開く。 */
   changeSetId: string;
@@ -34,7 +36,7 @@ export function useChangeSetWorkspaceRoute() {
     return () => window.removeEventListener('popstate', sync);
   }, []);
   const open = useCallback((next: ChangeSetWorkspaceRoute) => {
-    window.history.pushState(window.history.state, '', routeUrl(next));
+    window.history.pushState({ ...window.history.state, [PUSHED]: true }, '', routeUrl(next));
     setRoute(next);
   }, []);
   /** 画面内で選んだ提案を、開き直しや再読み込みの起点にする。 */
@@ -42,9 +44,15 @@ export function useChangeSetWorkspaceRoute() {
     if (readRoute(window.location.href)?.changeSetId === changeSetId) return;
     window.history.replaceState(window.history.state, '', routeUrl({ changeSetId, operation: null }));
   }, []);
-  const close = useCallback(() => {
+  /** 別の画面へ移る直前に、履歴を戻らず現在のアドレスから外す。 */
+  const dismiss = useCallback(() => {
     window.history.replaceState(window.history.state, '', routeUrl(null));
     setRoute(null);
   }, []);
-  return { route, open, select, close };
+  /** 作者が閉じる。この画面が積んだ履歴は戻して、同じアドレスを二重に残さない。 */
+  const close = useCallback(() => {
+    if (window.history.state?.[PUSHED]) window.history.back();
+    else dismiss();
+  }, [dismiss]);
+  return { route, open, select, close, dismiss };
 }

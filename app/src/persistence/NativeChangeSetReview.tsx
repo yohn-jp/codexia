@@ -1,6 +1,6 @@
 import type { ChangeSet, SaveEvidenceAnchorCommand } from '@codexia/persistence-contracts';
 import { useSelector } from '@xstate/react';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { AuthorReviewFeedItem } from '../api';
 import { useSessionPrincipal } from '../session-access';
 import { Button } from '../ui/Button';
@@ -99,7 +99,7 @@ export function NativeChangeSetReview({
   workspace?: {
     view: DiffView;
     onViewChange(view: DiffView): void;
-    /** 開いたときに示す操作の順番。 */
+    /** 開く要求ごとに示す操作の順番。 */
     operation: number | null;
     onSelectedChange(changeSetId: string): void;
     onOpenTarget(changeSet: ChangeSet, index: number): void;
@@ -229,13 +229,21 @@ export function NativeChangeSetReview({
     element?.focus({ preventScroll: true });
   }, []);
   // 起点で指定された操作は、詳細を読み込んだ後に一度だけ示す。
-  const pendingOperation = useRef(workspace?.operation ?? null);
+  const pendingOperation = useRef<number | null>(null);
+  const requestedOperation = useEffectEvent(() => workspace?.operation ?? null);
+  // requestSequence の変化が新しい要求である。
+  useEffect(() => {
+    pendingOperation.current = requestedOperation();
+  }, [requestSequence]);
   const currentId = current?.id;
   useEffect(() => {
-    if (pendingOperation.current === null || !currentId || currentId !== requestedChangeSetId) return;
+    if (pendingOperation.current === null || busy || !currentId || currentId !== requestedChangeSetId) return;
+    // 読込要求を出した直後の描画は、読み直し前の詳細を示している。読込が終わるまで消費しない。
+    const live = reviewActor.getSnapshot();
+    if (live.matches('loading') || live.matches('inspecting')) return;
     revealOperation(pendingOperation.current);
     pendingOperation.current = null;
-  }, [currentId, requestedChangeSetId, revealOperation]);
+  }, [busy, currentId, requestedChangeSetId, requestSequence, revealOperation, reviewActor]);
   const onSelectedChange = workspace?.onSelectedChange;
   useEffect(() => {
     if (currentId && currentId === selectedId) onSelectedChange?.(currentId);
@@ -324,7 +332,7 @@ export function NativeChangeSetReview({
         )}
         {current.operations.map((operation, index) => (
           <section
-            className={styles.operation}
+            className={`${styles.operation} ${workspace ? styles.workspaceOperation : ''}`}
             key={operationIdentity(operation)}
             data-operation-index={index}
             tabIndex={-1}

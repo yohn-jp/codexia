@@ -978,6 +978,7 @@ test('the ChangeSet workspace reviews every change beside a protected manuscript
   expect(await readManuscriptMarkdown(page)).toBe(originalMarkdown);
   await page.getByRole('button', { name: 'ChangeSetレビューへ戻る' }).click();
   await expect(workspace.getByRole('radio', { name: '完成形' })).toBeChecked();
+  await expect(diff).toContainText('変更 2 / 2');
   await expect(workspace.locator('.native-changeset-card')).toContainText(data.changeSet.id);
 
   await page.setViewportSize({ width: 1024, height: 768 });
@@ -998,5 +999,75 @@ test('the ChangeSet workspace reviews every change beside a protected manuscript
     workspace.getByRole('region', { name: '履歴', exact: true }).locator('.native-changeset-select[data-status=rejected]'),
   ).toHaveCount(1);
   await workspace.getByRole('button', { name: '執筆に戻る' }).click();
+  expect(await readManuscriptMarkdown(page)).toBe(originalMarkdown);
+});
+
+test('one ChangeSet is reached from a character and a term and returns to each target', async ({ page, authorizeAuthor }) => {
+  expect(databaseUrl, 'native review browser checks require the disposable PostgreSQL fixture').toBeTruthy();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { project, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Native review targets', originalMarkdown);
+  const projectPath = `/api/v1/persistence/projects/${project.id}`;
+  const post = async (path: string, data: unknown) => {
+    const response = await author.fetch(path, {
+      method: 'POST',
+      headers: { Origin: author.origin, 'Idempotency-Key': crypto.randomUUID() },
+      data,
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return (await response.json()) as { changeSet: { id: string; version: number } };
+  };
+  const propose = async (operations: unknown[]) => {
+    const response = await author.fetch(projectPath);
+    const { project: current } = (await response.json()) as { project: { version: number } };
+    return (await post(`${projectPath}/changesets`, { projectVersion: current.version, operations })).changeSet;
+  };
+  const nodeId = crypto.randomUUID();
+  const node = { type: 'person', name: '灯台守', attributes: {}, status: 'confirmed' };
+  const saved = await author.fetch(`${projectPath}/nodes/${nodeId}`, {
+    method: 'PUT',
+    headers: { Origin: author.origin },
+    data: { ...node, expectedVersion: null },
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const termId = crypto.randomUUID();
+  const term = { type: 'term', name: '潮騒', attributes: {}, status: 'confirmed' };
+  const savedTerm = await author.fetch(`${projectPath}/nodes/${termId}`, {
+    method: 'PUT',
+    headers: { Origin: author.origin },
+    data: { ...term, expectedVersion: null },
+  });
+  expect(savedTerm.ok(), await savedTerm.text()).toBe(true);
+  const changeSet = await propose([
+    { type: 'knowledge.node.save', command: { projectId: project.id, id: nodeId, ...node, name: '老灯台守', expectedVersion: 1 } },
+    { type: 'knowledge.node.save', command: { projectId: project.id, id: termId, ...term, name: '波の音', expectedVersion: 1 } },
+  ]);
+  await page.reload();
+
+  const workspace = page.getByRole('region', { name: 'ChangeSet作業画面' });
+  const operation = (index: number) => workspace.locator(`[data-operation-index="${index}"]`);
+  const openFromMarker = async (label: string) => {
+    await page
+      .getByRole('button', { name: `${label}への提案1件を確認` })
+      .first()
+      .click();
+    await page
+      .getByRole('dialog', { name: `${label}への提案` })
+      .getByRole('button', { name: 'ChangeSetを開く' })
+      .click();
+    await expect(workspace.locator('.native-changeset-card')).toContainText(changeSet.id);
+  };
+
+  // Character: the knowledge screen's marker opens the same operation, and the target screen leads back.
+  await useLayoutControl(page, '調査');
+  await openFromMarker('灯台守');
+  await expect(operation(0)).toBeFocused();
+  await operation(0).getByRole('button', { name: '対象の画面で見る' }).click();
+  await expect(workspace).toBeHidden();
+  await page.getByRole('button', { name: 'ChangeSetレビューへ戻る' }).click();
+
+  // Terminology: the same ChangeSet leads to its other subject and back from that subject's marker.
+  await operation(1).getByRole('button', { name: '対象の画面で見る' }).click();
+  await openFromMarker('潮騒');
+  await expect(operation(1)).toBeFocused();
   expect(await readManuscriptMarkdown(page)).toBe(originalMarkdown);
 });

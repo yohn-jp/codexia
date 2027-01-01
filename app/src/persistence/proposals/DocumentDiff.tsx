@@ -72,7 +72,7 @@ export function DocumentDiff({
   const [position, setPosition] = useState(0);
   const reveal = (index: number) => {
     for (const anchor of container.current?.querySelectorAll(`[data-change="${index}"]`) ?? [])
-      anchor.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      anchor.scrollIntoView({ block: 'center', inline: 'nearest' });
   };
   // 表示方式を切り替えても、確認していた変更箇所を保つ。
   const revealCurrent = useEffectEvent(() => {

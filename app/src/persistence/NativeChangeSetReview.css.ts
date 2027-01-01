@@ -533,6 +533,11 @@ export const workspaceMain = style({
   minWidth: '0',
   '@container': { 'native-review (min-width: 70rem)': { order: 0, flex: '1 1 0' } },
 });
+/* 一列の配置では固定した決定欄が上に重なるため、移動先の操作はその下で止める。 */
+export const workspaceOperation = style({
+  scrollMarginBlockStart: '14rem',
+  '@container': { 'native-review (min-width: 70rem)': { scrollMarginBlockStart: 0 } },
+});
 export const workspaceAside = style({
   display: 'contents',
   '@container': {
