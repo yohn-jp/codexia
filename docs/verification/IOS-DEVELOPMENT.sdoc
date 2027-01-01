@@ -73,7 +73,7 @@ Macのない開発環境で、既存のSwiftUI画面の配置と操作を確認�
 
 | 項目 | 要件 |
 | --- | --- |
-| 基本ツール | `bash`、`git`、`curl`、`python3`（venvを作れること）、Chromium |
+| 基本ツール | `bash`、`git`、`curl`、`python3`（venvを作れること）、Chromium、撮影時は`ss`（iproute2） |
 | Node.jsとpnpm | `.node-version`と`package.json`の`packageManager`の版。依存は`pnpm install --frozen-lockfile`で導入する |
 | Swift | `scripts/ios/swift-linux-toolchain.json`の版。`swift`を`PATH`に置く。APIの生成に使う |
 | Peach | 確認した版は`0.1.4612` |
@@ -94,12 +94,14 @@ peach login --device   # 表示されたURLをブラウザーで承認する。�
 | コマンド | 内容 |
 | --- | --- |
 | `pnpm ios:preview` | APIを生成し、アプリを起動する。保存した変更は実行中の画面へ反映する。終了はCtrl+C |
-| `pnpm ios:preview --headless` | 画面のない環境で起動する。他の`peach open`の引数も渡せる |
-| `pnpm ios:preview capture <directory>` | `DebugLaunch.Screen`の8画面をlightとdarkで撮影する。保存先はリポジトリ外に限る |
+| `pnpm ios:preview --headless` | 画面のない環境で起動する。ローカル実行用の`peach open`の引数も渡せる（`--stream`、`--upload-source`は禁止） |
+| `pnpm ios:preview capture <directory>` | `DebugLaunch.Screen`の8画面をlightとdarkで撮影する。保存先はリポジトリ外の新規または空のディレクトリに限る |
 
-起動中の画面は、別の端末から`peach describe`で要素を読み、`peach do`で操作し、`peach screenshot`で撮影する。別の状態は`--arg --fixture-scenario --arg <名前>`で選ぶ。撮影の保存先には画像、Peachのログ、`source.txt`（HEADと`ios/`の未commit変更）を置く。変更前後を比べる場合は、比較するcommitを別のworktreeで撮影する。
+撮影は専用のloopback bridge（TCP 17668）を一時起動し、各画面をそのbridge上のsim IDで特定する。他のsimを操作しない。ポートが使用中なら撮影を中止する。
 
-`scripts/ios/preview.sh`はPeachの版を照合しない。実行時の自動更新は無効にする。版を上げる場合は、撮影の結果を確認してから本書の版を改める。
+起動中の画面は、別の端末から`peach list`で対象のsim IDを確認し、`peach describe --sim <ID>`で要素を読み、`peach do ... --sim <ID>`で操作し、`peach screenshot --sim <ID>`で撮影する。別の状態は`--arg --fixture-scenario --arg <名前>`で選ぶ。撮影の保存先には画像、Peachのログ、`source.txt`（HEADと`ios/`の未commit変更）を置く。変更前後を比べる場合は、比較するcommitを別のworktreeで撮影する。
+
+`scripts/ios/preview.sh`はPeachの版を照合しない。実行時の自動更新は無効にし、`--no-stream`を明示してローカル実行に限定する。版を上げる場合は、撮影の結果を確認してから本書の版を改める。
 
 **別の端末のブラウザーから操作する。** Peachのローカル画面は同じ端末からの接続だけに応答する。別の端末（スマートフォンを含む）から使う場合は、仮想画面でChromiumを動かし、その画面だけをnoVNCで送る。追加で`xvfb`、`x11vnc`、`novnc`、`websockify`が必要である。
 
@@ -109,7 +111,17 @@ pnpm ios:preview --headless --chromium   # 端末1。起動したままにする
 
 ```sh
 # 端末2
-url=$(peach list --json | sed -n 's/^ *"url": "\(.*\)",$/\1/p' | head -n 1 | sed 's/&inspectOpen=[^&]*//')
+peach list                         # 自分が起動したsimのIDを確認
+sim='対象のsim ID'                 # 対象のIDへ置き換える
+url=$(peach list --json | node -e '
+  const sims = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+  const matches = sims.filter(sim => sim.id === process.argv[1]);
+  if (matches.length !== 1 || !matches[0].url) process.exit(1);
+  const url = new URL(matches[0].url);
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) process.exit(1);
+  url.searchParams.delete("inspectOpen");
+  process.stdout.write(url.href);
+' "$sim")
 Xvfb :99 -screen 0 804x1748x24 &
 DISPLAY=:99 chromium --user-data-dir="$HOME/.cache/codexia-preview-chromium" --no-first-run \
   --ignore-certificate-errors --force-device-scale-factor=2 --window-size=402,874 --app="$url" &
