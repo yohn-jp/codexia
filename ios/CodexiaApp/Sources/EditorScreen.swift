@@ -514,7 +514,7 @@ private struct OnDeviceSummarySnapshot: Identifiable {
     let documentTitle: String
     let documentID: String
     let baseRevisionID: String
-    let draftVersion: Int
+    let draftVersion: UInt64
     let sourceText: String
 
     var evidenceText: String { String(sourceText.prefix(OnDeviceWritingAssistant.maximumSourceCharacters)) }

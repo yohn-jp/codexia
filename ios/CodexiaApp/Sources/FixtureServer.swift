@@ -31,6 +31,8 @@ enum FixtureScenario: String, CaseIterable, Sendable {
     case largeManuscript = "large-manuscript"
     /// One proposal waits for review, as in `normal`.
     case pendingReview = "pending-review"
+    /// Work and scene titles long enough to wrap or truncate, and a manuscript longer than one screen.
+    case longTitles = "long-titles"
 
     struct Unknown: Error, Equatable { let value: String }
 
@@ -137,6 +139,16 @@ actor FixtureServer: ClientTransport {
     private static let placeID = "99999999-9999-4999-8999-999999999999"
     private static let date = Date(timeIntervalSince1970: 1_798_000_000)
 
+    private var projects: [Schema.Project] {
+        guard scenario != .empty else { return [] }
+        let first = scenario == .longTitles
+            ? "霧の港の灯台守と、潮の匂いだけを頼りに帰ってくる船を三十年待ち続けた家族の長い記録"
+            : "霧の港の灯台守"
+        return [(Self.projectID, first), (Self.secondProjectID, "岬の郵便局")].map {
+            .init(id: $0.0, title: $0.1, settings: .init(), version: 1, createdAt: Self.date, updatedAt: Self.date)
+        }
+    }
+
     private static let writes: Set = [
         "persistence_document_patch", "persistence_document_restore_post", "persistence_changeset_approve_post",
         "persistence_changeset_reject_post", "persistence_changeset_apply_post",
@@ -164,6 +176,10 @@ actor FixtureServer: ClientTransport {
             (Self.secondSceneID, "手紙", "原稿のコピー 🌙"),
         ]
         if scenario == .largeManuscript { scenes[0].2 += manuscriptFixture(characterCount: 100_000) }
+        if scenario == .longTitles {
+            scenes[0].1 = "灯台の朝、誰も起きてこない食卓で澪がひとり古い航海日誌の続きを読みはじめる場面"
+            scenes[0].2 += manuscriptFixture(characterCount: 3_000)
+        }
         documents = [
             Self.document(Self.volumeID, parent: nil, kind: "volume", title: "第一巻", order: "a", head: nil),
             Self.document(Self.chapterID, parent: Self.volumeID, kind: "chapter", title: "第一章　霧の港", order: "a", head: nil),
@@ -237,12 +253,10 @@ actor FixtureServer: ClientTransport {
             return (.init(status: .ok, headerFields: [.contentType: "application/json"]),
                     .init(Data(#"{"userId":"fixture","authenticated":true,"authorScope":"owner","principal":{"role":"owner"}}"#.utf8)))
         case "projects_list_get":
-            return try json(Schema.ProjectPageResponse(projects: scenario == .empty ? [] : [
-                .init(id: Self.projectID, title: "霧の港の灯台守", settings: .init(), version: 1,
-                      createdAt: Self.date, updatedAt: Self.date),
-                .init(id: Self.secondProjectID, title: "岬の郵便局", settings: .init(), version: 1,
-                      createdAt: Self.date, updatedAt: Self.date),
-            ]))
+            return try json(Schema.ProjectPageResponse(projects: projects))
+        case "project_get":
+            guard let found = projects.first(where: { $0.id == project }) else { return notFound() }
+            return try json(Schema.ProjectReadBody(project: found))
         case "persistence_documents_get":
             return try json(Schema.PersistenceDocumentListResponse(documents: projectDocuments, projectVersion: 1))
         case "persistence_document_get":

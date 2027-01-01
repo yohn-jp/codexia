@@ -1,0 +1,300 @@
+[
+  {
+    "name": "library-to-writing",
+    "steps": [
+      {
+        "shot": "library",
+        "expect": [
+          "作品",
+          "霧の港の灯台守",
+          "岬の郵便局"
+        ]
+      },
+      {
+        "tap": {
+          "label": "設定"
+        },
+        "expect": [
+          "閉じる"
+        ]
+      },
+      {
+        "shot": "settings",
+        "expect": [
+          "閉じる"
+        ]
+      },
+      {
+        "tap": {
+          "label": "閉じる"
+        },
+        "expect": [
+          "霧の港の灯台守"
+        ],
+        "absent": [
+          "閉じる"
+        ]
+      },
+      {
+        "tap": {
+          "label": "霧の港の灯台守"
+        },
+        "expect": [
+          "第一章",
+          "灯台の朝",
+          "手紙"
+        ]
+      },
+      {
+        "shot": "project",
+        "expect": [
+          "第一章",
+          "灯台の朝",
+          "手紙"
+        ]
+      },
+      {
+        "tap": {
+          "label": "知識"
+        },
+        "expect": [
+          "澪",
+          "灯台"
+        ]
+      },
+      {
+        "shot": "knowledge",
+        "expect": [
+          "澪"
+        ]
+      },
+      {
+        "tap": {
+          "label": "Back"
+        },
+        "expect": [
+          "提案レビュー",
+          "手紙"
+        ]
+      },
+      {
+        "tap": {
+          "label": "提案レビュー"
+        },
+        "expect": [
+          "Back"
+        ],
+        "absent": [
+          "手紙"
+        ]
+      },
+      {
+        "shot": "review",
+        "expect": [
+          "Back"
+        ]
+      },
+      {
+        "tap": {
+          "label": "Back"
+        },
+        "expect": [
+          "提案レビュー",
+          "手紙"
+        ]
+      },
+      {
+        "tap": {
+          "label": "灯台の朝"
+        },
+        "expect": [
+          "参照",
+          "戻る"
+        ]
+      },
+      {
+        "shot": "writing",
+        "expect": [
+          "参照",
+          "戻る"
+        ]
+      },
+      {
+        "tap": {
+          "label": "参照"
+        },
+        "expect": [
+          "読む"
+        ]
+      },
+      {
+        "shot": "reference",
+        "expect": [
+          "読む"
+        ]
+      },
+      {
+        "tap": {
+          "label": "読む"
+        },
+        "expect": [
+          "閉じる"
+        ]
+      },
+      {
+        "shot": "reading",
+        "expect": [
+          "閉じる"
+        ]
+      }
+    ],
+    "query": {}
+  },
+  {
+    "name": "editing",
+    "query": {},
+    "steps": [
+      {
+        "tap": {
+          "label": "霧の港の灯台守"
+        },
+        "expect": [
+          "灯台の朝"
+        ]
+      },
+      {
+        "tap": {
+          "label": "灯台の朝"
+        },
+        "expect": [
+          "参照",
+          "保存済み"
+        ]
+      },
+      {
+        "tap": {
+          "label": "原稿本文"
+        },
+        "expect": [
+          "参照"
+        ]
+      },
+      {
+        "type": "追記",
+        "expect": [
+          "サーバーに保存済み"
+        ]
+      },
+      {
+        "shot": "writing-saved",
+        "expect": [
+          "サーバーに保存済み"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "signed-out",
+    "query": {},
+    "steps": [
+      {
+        "tap": {
+          "label": "設定"
+        },
+        "expect": [
+          "サインアウト"
+        ]
+      },
+      {
+        "tap": {
+          "label": "サインアウト"
+        },
+        "expect": [
+          "サインアウトしますか"
+        ]
+      },
+      {
+        "shot": "sign-out-confirmation",
+        "expect": [
+          "サインアウトしますか"
+        ]
+      },
+      {
+        "tap": {
+          "label": "サインアウト",
+          "nth": 1
+        },
+        "expect": [
+          "サインイン"
+        ],
+        "absent": [
+          "サインアウトしますか"
+        ]
+      },
+      {
+        "shot": "signed-out",
+        "expect": [
+          "サインイン"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "empty",
+    "query": {
+      "scenario": "empty"
+    },
+    "steps": [
+      {
+        "shot": "library-empty",
+        "expect": [
+          "作品はまだありません。"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "long-titles",
+    "query": {
+      "scenario": "long-titles"
+    },
+    "steps": [
+      {
+        "shot": "library-long-titles",
+        "expect": [
+          "霧の港の灯台守と"
+        ]
+      },
+      {
+        "tap": {
+          "label": "霧の港の灯台守と、潮の匂いだけを頼りに帰ってくる船を三十年待ち続けた家族の長い記録"
+        },
+        "expect": [
+          "手紙"
+        ]
+      },
+      {
+        "shot": "project-long-titles",
+        "expect": [
+          "手紙"
+        ]
+      },
+      {
+        "tap": {
+          "label": "灯台の朝、誰も起きてこない食卓で澪がひとり古い航海日誌の続きを読みはじめる場面"
+        },
+        "expect": [
+          "参照",
+          "戻る"
+        ]
+      },
+      {
+        "shot": "writing-long",
+        "expect": [
+          "参照",
+          "戻る"
+        ]
+      }
+    ]
+  }
+]

@@ -181,7 +181,7 @@ private func committed(_ outcome: DocumentSave.Outcome) throws -> Schema.SaveDoc
     }
     #expect(FixtureScenario.allCases.map(\.rawValue) == [
         "normal", "empty", "slow-network", "offline", "save-conflict", "session-expired",
-        "large-manuscript", "pending-review",
+        "large-manuscript", "pending-review", "long-titles",
     ])
     #expect(throws: FixtureScenario.Unknown(value: "slow")) {
         try FixtureScenario(arguments: ["--fixture-scenario", "slow"])
