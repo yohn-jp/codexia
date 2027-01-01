@@ -227,9 +227,22 @@ export function beginPanelDrag(
     },
     options,
   );
+  let geometry = { area, targets, ignoredSlots };
+  const liveDestination = () => {
+    geometry = collect(surface, source, title);
+    return geometry;
+  };
+  const currentDestination = (geometry: ReturnType<typeof collect>) => geometry.targets.find(target => sameDrop(target, current));
   const observer = new ResizeObserver(() => {
     const live = surface.getBoundingClientRect();
-    if (live.width !== area.width || live.height !== area.height || live.left !== area.left || live.top !== area.top) abort();
+    if (down) {
+      if (live.width !== area.width || live.height !== area.height || live.left !== area.left || live.top !== area.top) abort();
+    } else {
+      // The placement guide is a sibling notice in a flex column: showing it can shrink
+      // the workspace. Refresh geometry without canceling its semantic destination.
+      const liveTargets = liveDestination();
+      if (current) preview(currentDestination(liveTargets));
+    }
   });
   observer.observe(surface);
   session.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
@@ -263,10 +276,13 @@ export function beginPanelDrag(
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat && !event.key.startsWith('Arrow')) return;
+        const live = liveDestination();
+        const confirmed = currentDestination(live);
         if (event.key === 'Enter' || event.key === ' ') {
           abort();
-          if (current) commit(current);
-        } else preview(nextKeyboardDropTarget(current?.previewRect ?? origin, targets, event.key) ?? current);
+          if (confirmed && frame.isConnected) commit(confirmed);
+        } else
+          preview(nextKeyboardDropTarget(confirmed?.previewRect ?? frame.getBoundingClientRect(), live.targets, event.key) ?? confirmed);
       }
     },
     options,
@@ -279,7 +295,7 @@ export function beginPanelDrag(
       window.addEventListener(
         'pointermove',
         event => {
-          if (event.isPrimary && !pressed) preview(at(event.clientX, event.clientY));
+          if (event.isPrimary && !pressed) preview(at(event.clientX, event.clientY, geometry));
         },
         options,
       );
@@ -292,7 +308,7 @@ export function beginPanelDrag(
             abort();
             return;
           }
-          const target = at(event.clientX, event.clientY);
+          const target = at(event.clientX, event.clientY, liveDestination());
           if (target) {
             pressed = { pointer: event.pointerId, target, released: false };
             event.preventDefault();
@@ -304,7 +320,7 @@ export function beginPanelDrag(
         'pointerup',
         event => {
           if (!event.isPrimary || event.pointerId !== pressed?.pointer) return;
-          const target = at(event.clientX, event.clientY, collect(surface, source, title));
+          const target = at(event.clientX, event.clientY, liveDestination());
           if (!sameDrop(target, pressed.target)) {
             // Ignore only this gesture's trailing click, not the next deliberate press.
             suppressDragClick(event.pointerId);
@@ -320,7 +336,7 @@ export function beginPanelDrag(
         event => {
           const target =
             event instanceof PointerEvent && event.detail > 0 && pressed?.released && event.pointerId === pressed.pointer
-              ? at(event.clientX, event.clientY, collect(surface, source, title))
+              ? at(event.clientX, event.clientY, liveDestination())
               : undefined;
           const confirmed = sameDrop(target, pressed?.target);
           if (pressed) {
@@ -410,7 +426,7 @@ export function beginPanelDrag(
       if (event.pointerId !== down.pointerId) return;
       const target =
         active && frame.isConnected && workspace.isConnected && editing === (workspace.dataset.layoutEditing === 'true')
-          ? resolve(event, collect(surface, source, title))
+          ? resolve(event, liveDestination())
           : undefined;
       const confirmed = sameDrop(target, current);
       abort();
