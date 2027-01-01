@@ -104,7 +104,7 @@ const runtimeAssets = [
   'deploy/cloudflare/public-protocol-paths.json',
   'deploy/cloudflare/ui-routes.json',
   'deploy/postgres/010-create-app-role.sh',
-  'deploy/postgres/check-volume.py',
+  'deploy/postgres/check-volume.mjs',
   'deploy/postgres/provision-state-database.sql',
   'deploy/postgres/recover-app-role.sql',
   'deploy/postgres/reset-absent-app-database.py',

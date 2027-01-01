@@ -189,7 +189,7 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/deployment/lifecycle/fixture-report.mjs',
   'scripts/deployment/lifecycle/management-ready.py',
   'scripts/deployment/lifecycle/verify-publication-gate.py',
-  'deploy/ansible/test_postgres_volume_layout.py',
+  'deploy/postgres/check-volume.test.mjs',
   'deploy/backup/backup.sh',
   'deploy/cloudflare/public-protocol-paths.json',
   'docs/deployment/ACCESS-POLICY-MIGRATION.sdoc',
