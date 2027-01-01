@@ -10,7 +10,6 @@ import { OwnerOidcPanel } from '../settings/OwnerOidcPanel';
 import { signInLabels } from '../sign-in-labels';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
-import { CommandButton } from '../ui/CommandButton';
 import { DesktopLink } from '../ui/DesktopLink';
 import { StatusMessage } from '../ui/StatusMessage';
 import { useCommand } from '../ui/use-command';
@@ -114,10 +113,17 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
     };
   }, [inspect, route]);
 
-  function retry(): void {
-    focusAfterRetry();
-    void inspect();
-  }
+  // Both the Console action and the backup error recovery request the same owner session check.
+  const retry = useCommand({
+    id: 'CON-00.A',
+    action: 'recheck-session',
+    label: 'セッションを再確認',
+    blocked: busy || access === 'checking' ? '現在は実行できません。' : null,
+    request: async () => {
+      focusAfterRetry();
+      await inspect();
+    },
+  });
 
   async function signInWithPasskey(): Promise<void> {
     if (busy) return;
@@ -215,9 +221,9 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
               所有者セッションを確認できません。APIの接続状態を確認して、もう一度お試しください。
             </p>
             <div className={styles.actions}>
-              <CommandButton command="CON-00.A" action="retry" disabled={busy} onRequest={retry}>
+              <Button type="button" disabled={busy} onClick={retry}>
                 再試行
-              </CommandButton>
+              </Button>
             </div>
           </section>
         </div>
@@ -247,9 +253,9 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
                   サインイン方法を読み込めません。APIの接続を確認してください。
                 </p>
                 <div className={styles.actionRow}>
-                  <CommandButton command="CON-00.A" action="retry" disabled={busy} onRequest={retry}>
+                  <Button type="button" disabled={busy} onClick={retry}>
                     再試行
-                  </CommandButton>
+                  </Button>
                 </div>
               </>
             ) : methods ? (
@@ -359,7 +365,7 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
             ) : (
               <BackupConsole
                 href={consoleHref}
-                onReauthenticate={() => void inspect()}
+                onReauthenticate={retry}
                 helpLink={
                   <ConsoleHelpLink href={helpHref('save-and-recovery', consoleReturnTarget('preview'))}>
                     保存・復旧の利用ガイド
@@ -368,9 +374,9 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
               />
             )}
             <div className={styles.authActions}>
-              <CommandButton command="CON-00.A" action="recheck-session" tone="outline" disabled={busy} onRequest={retry}>
+              <Button type="button" tone="outline" disabled={busy} onClick={retry}>
                 セッションを再確認
-              </CommandButton>
+              </Button>
             </div>
           </section>
         </div>
