@@ -48,22 +48,32 @@ for name in "${managed_names[@]}" codexia-tunnel-token; do
   test "$rc" = 1
 done
 state_dir="$service_home/.local/state/codexia-deploy"
-helper="$service_home/.local/bin/codexia-bootstrap-secrets"
-as_service mkdir -p -m 0700 "$state_dir" "$service_home/.local/bin"
-as_service chmod 0700 "$service_home/.local" "$service_home/.local/state" "$state_dir" "$service_home/.local/bin"
-sudo install -o "$service_user" -g "$(id -gn "$service_user")" -m 0700 deploy/ansible/managed-bootstrap-secrets.py "$helper"
+repo_root=$(git rev-parse --show-toplevel)
 host_id=$(tr -d '\n' </etc/machine-id | sha256sum | cut -d' ' -f1)
-admission=$(jq -cn --arg host "$host_id" '{host:$host, hashes:{}}')
 receipt="$state_dir/bootstrap-secret-ids.json"
-test "$(as_service "$helper" "$admission" install)" = INITIALIZED
-admission=$(as_service cat "$receipt" | jq -c --arg host "$host_id" '{host:$host, hashes:.}')
-test "$(as_service "$helper" "$admission" adopt)" = VERIFIED
-as_service "$helper" auth-password | base64 -d | grep -qxE '[a-f0-9]{64}'
+managed_apply() {
+  jq -cn --arg host "$host_id" --argjson hashes "$1" --argjson installing "$2" \
+    '{target:{repository:"yohn-jp/codexia",repositoryId:1450072993,ownerId:405},hostId:$host,secretHashes:$hashes,installing:$installing}' |
+    as_service env CODEXIA_DISPOSABLE_HOST=base-integration node "$repo_root/scripts/deployment/host/main.mjs" managed-secrets
+}
+managed_apply '{}' true | jq -e '.changed == true' >/dev/null
+admission=$(as_service cat "$receipt")
+managed_apply "$admission" false | jq -e '.changed == false' >/dev/null
+as_service env CODEXIA_DISPOSABLE_HOST=base-integration node --input-type=module - "$repo_root" <<'NODE'
+import assert from 'node:assert/strict';
+import { userInfo } from 'node:os';
+import { pathToFileURL } from 'node:url';
+const root = process.argv[2];
+const { run } = await import(pathToFileURL(root + '/scripts/deployment/host/common.mjs'));
+const { withManagedAuthPassword } = await import(pathToFileURL(root + '/scripts/deployment/host/secrets.mjs'));
+await withManagedAuthPassword({ user: userInfo(), env: process.env, execute: run, lockHolderPid: null }, ({input}) => {
+  assert.ok(/^[a-f0-9]{64}$/u.test(Buffer.from(input.trim(), 'base64').toString('utf8')));
+});
+NODE
 for name in "${managed_names[@]}"; do podman secret rm "$name" >/dev/null; done
 as_service rm "$receipt"
 printf '%064d' 1 > "$tmp/admin"
 printf '%064d\n' 2 > "$tmp/app"
-repo_root=$(git rev-parse --show-toplevel)
 apply() {
   node --input-type=module - "$tmp/admin" "$tmp/app" <<'NODE' | as_service env CODEXIA_DISPOSABLE_HOST=base-integration node "$repo_root/scripts/deployment/host/main.mjs" base-secrets
 import assert from 'node:assert/strict';

@@ -49,7 +49,6 @@ const runtimeEntries = [
 const runtimeAssets = [
   ...[
     'host-lock-held.py',
-    'managed-bootstrap-secrets.py',
     'owner-setup.container.j2',
     'owner-setup.sh',
     'observe-postgres-cluster.sql',

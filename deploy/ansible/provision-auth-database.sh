@@ -103,11 +103,7 @@ require_clean_auth_database_target(){
 }
 
 read_auth_password(){
-  case "${CODEXIA_AUTH_PASSWORD_SOURCE:-stdin}" in
-    stdin) IFS= read -r auth_password_b64 || die 'Auth password input is missing' ;;
-    podman) auth_password_b64="$("$HOME/.local/bin/codexia-bootstrap-secrets" auth-password)" || die 'Cannot read the installed Auth database credential' ;;
-    *) die 'Unknown Auth database credential source' ;;
-  esac
+  IFS= read -r auth_password_b64 || die 'Auth password input is missing'
   [[ "$auth_password_b64" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || die 'Auth password input is invalid'
   auth_password="$(printf '%s' "$auth_password_b64" | base64 --decode)" || die 'Auth password input is invalid'
   [[ -n "$auth_password" && ! "$auth_password" =~ [[:cntrl:]] ]] || die 'Auth password input is invalid'

@@ -23,7 +23,7 @@ export function hostLockFile(stateDirectory) {
   assert.ok(path.isAbsolute(stateDirectory) && !stateDirectory.includes('\n'), 'Invalid deployment state directory');
   fs.mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
   const file = path.join(stateDirectory, 'host.lock');
-  fs.closeSync(fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600));
+  fs.closeSync(fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK, 0o600));
   assert.ok(regularPrivate(fs.lstatSync(file)), 'Host lock is not an owner-only regular file');
   return file;
 }
@@ -46,7 +46,8 @@ export const hostLockHeldHere = () => heldHere.size > 0;
 export function acquireHostLock(stateDirectory, { inherited, removing = removalStarted } = {}) {
   const file = hostLockFile(stateDirectory);
   // A parent that already holds the lock passes its open file description: flock on it succeeds without a second holder.
-  const fd = inherited ?? fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
+  const fd =
+    inherited ?? fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   const opened = fs.fstatSync(fd);
   const named = fs.lstatSync(file);
   assert.ok(opened.dev === named.dev && opened.ino === named.ino, 'The inherited descriptor is not the host lock');

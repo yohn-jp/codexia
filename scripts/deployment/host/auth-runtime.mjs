@@ -21,7 +21,13 @@ import {
 } from './common.mjs';
 import { databaseImage, verifyDatabaseContainer } from './db-container.mjs';
 import { runOwnerSetup, stageOwnerSetupUnit } from './owner-setup.mjs';
-import { convergeAuthSecrets, createPodmanSecret, secretNames } from './secrets.mjs';
+import {
+  convergeAuthSecrets,
+  createPodmanSecret,
+  validateAuthInputs,
+  verifyExplicitAuthSecrets,
+  withManagedAuthPassword,
+} from './secrets.mjs';
 
 const root = new URL('../../../', import.meta.url);
 const asset = name => new URL(name, root);
@@ -30,7 +36,6 @@ const authHelperSource = asset('deploy/ansible/provision-auth-database.sh');
 const cleanTargetSource = asset('deploy/ansible/require-clean-api-target.mjs');
 const recoverSource = asset('deploy/ansible/recover-passkey-owner.sh');
 const string = (value, pattern) => typeof value === 'string' && pattern.test(value);
-const secretNamesList = secretNames.auth;
 const isServiceUser = user =>
   user.username === 'codexia' || (process.env.CODEXIA_DISPOSABLE_HOST === 'base-integration' && user.username === 'codexia-phase-b-test');
 
@@ -100,38 +105,6 @@ function authSettings(variables, ownerSetup) {
     settings.push(`CODEXIA_API_AUDIENCE=${variables.codexia_api_audience}`);
   }
   return `${settings.join('\n')}\n`;
-}
-
-function authInputs(values, ownerSetup) {
-  check(values && typeof values === 'object', 'Protected Auth inputs are missing');
-  const url = values['codexia-auth-database-url'];
-  check(string(url, /^[!-~]+$/u), 'The Auth database credential is invalid');
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new HostFailure('The Auth database credential is invalid');
-  }
-  check(
-    ['postgres:', 'postgresql:'].includes(parsed.protocol) &&
-      parsed.username === 'codexia_auth_runtime' &&
-      parsed.password.length > 0 &&
-      parsed.hostname === 'codexia-db' &&
-      parsed.port === '5432' &&
-      parsed.pathname === '/codexia' &&
-      !parsed.search &&
-      !parsed.hash,
-    'The Auth database credential does not identify the dedicated runtime role',
-  );
-  check(string(values['codexia-auth-secret'], /^[!-~]{32,}$/u), 'The Auth secret is invalid');
-  check(
-    string(values['codexia-oauth-introspection-client-secret'], /^[!-~]+$/u) &&
-      values['codexia-oauth-introspection-client-secret'].length >= (ownerSetup ? 32 : 16),
-    'The OAuth client secret is invalid',
-  );
-  for (const name of secretNamesList)
-    check(typeof values[name] === 'string' && values[name].length <= 8192, 'Protected Auth inputs are incomplete');
-  return { password: decodeURIComponent(parsed.password), values };
 }
 
 function expectedResume(value, image) {
@@ -247,7 +220,7 @@ export async function prepareAuthRuntime(
   }
   const settings = authSettings(v, ownerSetup);
   let supplied = null;
-  if (!v.codexia_managed_bootstrap_secrets) supplied = authInputs(inputs, ownerSetup);
+  if (!v.codexia_managed_bootstrap_secrets) supplied = { values: inputs, password: validateAuthInputs(inputs, ownerSetup) };
   const dbState = JSON.parse((await runAuth('inspect', [image])).stdout);
   check(
     dbState &&
@@ -281,30 +254,15 @@ export async function prepareAuthRuntime(
     'Existing Auth schema ownership requires independent recovery',
   );
 
-  if (supplied) {
-    const existingSecretNames = [];
-    // Podman commands share the rootless libpod database lock; do not probe secrets concurrently.
-    for (const name of secretNamesList) {
-      const exists = (await execute('podman', ['secret', 'exists', name], { env, allow: [0, 1] })).code === 0;
-      if (exists) existingSecretNames.push(name);
-    }
-    check(
-      !dbState.schemaExists || existingSecretNames.length === secretNamesList.length,
-      'Missing Auth secrets for an existing schema require independent recovery',
-    );
-    for (const name of existingSecretNames) {
-      const result = await execute('podman', ['secret', 'inspect', '--showsecret', name], { env });
-      check(
-        JSON.parse(result.stdout)[0]?.SecretData === supplied.values[name],
-        'An existing Auth Podman secret differs from its protected input; implicit rotation is forbidden',
-      );
-    }
-  }
-  const authPasswordB64 = supplied ? Buffer.from(supplied.password).toString('base64') : undefined;
-  const passwordEnv = v.codexia_managed_bootstrap_secrets ? 'podman' : 'stdin';
-  const passwordInput = supplied ? `${authPasswordB64}\n` : undefined;
+  if (supplied) await verifyExplicitAuthSecrets(supplied.values, { execute, env, required: dbState.schemaExists });
+  const runAuthWithPassword = (operation, args = [], settings = {}) => {
+    const invoke = ({ execute, env, input }) => execute(helper, [operation, lockPath, ...args], { env: { ...env, ...settings }, input });
+    return supplied
+      ? invoke({ execute, env, input: `${Buffer.from(supplied.password).toString('base64')}\n` })
+      : withManagedAuthPassword({ user, env, execute, lockHolderPid }, invoke);
+  };
   if (dbState.roleExists) {
-    await runAuth('verify', [], { env: { ...env, CODEXIA_AUTH_PASSWORD_SOURCE: passwordEnv }, input: passwordInput });
+    await runAuthWithPassword('verify');
     await runAuth('verify-permissions');
   }
   if (!dbState.applicationConverged) {
@@ -319,13 +277,8 @@ export async function prepareAuthRuntime(
   const convergeArgs = resume
     ? [resume.image, `${resume.clusterId}:${resume.databaseOid}`, ...(resume.checkpoint === 'empty-auth-schema' ? [resume.checkpoint] : [])]
     : [];
-  await runAuth('converge', convergeArgs, {
-    env: {
-      ...env,
-      CODEXIA_AUTH_PASSWORD_SOURCE: passwordEnv,
-      CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: privateAuthBeforeConnector ? '1' : '0',
-    },
-    input: passwordInput,
+  await runAuthWithPassword('converge', convergeArgs, {
+    CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: privateAuthBeforeConnector ? '1' : '0',
   });
 
   const runtimeFile = join(config, 'runtime.env');
@@ -336,7 +289,12 @@ export async function prepareAuthRuntime(
     await installProtectedFile(runtimeFile, settings, 0o600, user.uid);
   }
   if (driveClient) await installDriveSyncClient(driveClient, { execute, env, home, uid: user.uid });
-  for (const name of ['codexia-register-auth', 'codexia-grant-passkey-owner', 'codexia-grant-passkey-recovery'])
+  for (const name of [
+    'codexia-register-auth',
+    'codexia-grant-passkey-owner',
+    'codexia-grant-passkey-recovery',
+    'codexia-bootstrap-secrets',
+  ])
     await removeRetired(join(bin, name), user.uid);
   for (const name of ['bootstrap.env', 'tls.crt', 'tls.key']) await removeRetired(join(config, name), user.uid);
   await installProtectedFile(join(bin, 'codexia-recover-passkey'), await readFile(recoverSource, 'utf8'), 0o700, user.uid);

@@ -285,11 +285,7 @@ test('actual approval-window predicate accepts both boundaries and rejects inval
   assert.throws(() => approvedWindow({ notBeforeMs: 0, notAfterMs: 2000 }, 1500));
 });
 
-test('Auth configuration is staged after canonical application initialization, with the runtime helper owning SQL', () => {
-  const authRuntime = readFileSync(new URL('../host/auth-runtime.mjs', import.meta.url), 'utf8');
-  const initialize = authRuntime.indexOf("runAuth('initialize-application'");
-  const converge = authRuntime.indexOf("runAuth('converge'");
-  assert.ok(initialize >= 0 && converge > initialize, 'application schema initialization must precede Better Auth convergence');
+test('the API Quadlet uses Better Auth and publishes only through the ingress socket', () => {
   const quadlet = readFileSync(new URL('../../../deploy/quadlet/codexia-api.container', import.meta.url), 'utf8');
   assert.match(quadlet, /^Environment=CODEXIA_AUTH_MODE=better-auth$/mu);
   assert.doesNotMatch(quadlet, /CODEXIA_AUTH_TOKEN|codexia-auth-token/u);

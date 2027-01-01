@@ -44,7 +44,6 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   ...[
     'host-lock-held.py',
     'lifecycle.mjs',
-    'managed-bootstrap-secrets.py',
     'observe-postgres-cluster.sql',
     'owner-setup.container.j2',
     'owner-setup.sh',
