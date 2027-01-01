@@ -142,6 +142,7 @@ Object.freeze(
     assertManagement: management.assertContinues,
     startManagement: management.start,
     cleanupManagement: management.cleanup,
+    removeFixtureAqua: management.removeFixtureAqua,
     runApplicationLifecycle: () => runApplicationLifecycle(ctx),
     schemaBindingsForDeploy: (key, sourceDirectory) => schemaBindingsForDeploy(ctx, key, sourceDirectory),
     seedDatabaseSentinel: () => seedDatabaseSentinel(ctx),

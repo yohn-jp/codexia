@@ -83,6 +83,8 @@ try {
       : error?.code === 'AQUA_BOOTSTRAP_REQUIRED'
         ? AQUA_BOOTSTRAP_REMEDY
         : `Unclassified host failure (${error?.code ?? error?.name ?? 'Error'})`;
-  process.stderr.write(`CODEXIA_FAILURE ${JSON.stringify({ message })}\n`);
+  process.stderr.write(
+    `CODEXIA_FAILURE ${JSON.stringify({ message, ...(error?.code === 'AQUA_BOOTSTRAP_REQUIRED' && { reason: error.reason }) })}\n`,
+  );
   process.exitCode = 1;
 }

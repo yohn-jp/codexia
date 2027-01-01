@@ -121,26 +121,39 @@ export async function prepareAquaBootstrap(rootDirectory) {
 
 // Host operations always use the single signed Bootstrap APT installation. Disposable fixtures stage
 // the same pinned executable at this root-owned path before invoking the host program.
-async function hostAqua() {
+async function hostAqua(rootDirectory) {
   const packageRoot = '/usr/lib/codexia-bootstrap';
   const binaryDirectory = join(packageRoot, 'bin');
   const executable = join(binaryDirectory, 'aqua');
-  try {
-    for (const directory of [packageRoot, binaryDirectory]) {
-      const metadata = await lstat(directory);
-      if (!metadata.isDirectory() || metadata.uid !== 0 || metadata.gid !== 0 || (metadata.mode & 0o022) !== 0) {
-        throw new Error('Unsafe Bootstrap package directory');
-      }
-    }
-    const info = await lstat(executable);
-    if (!info.isFile() || info.uid !== 0 || info.gid !== 0 || (info.mode & 0o777) !== 0o755) throw new Error('Unsafe packaged aqua');
-    const { stdout } = await execute(executable, ['--version'], { env: { PATH: '/usr/bin:/bin' }, timeout: 10000 });
-    if (stdout.trim() !== `aqua version ${bootstrap.version.replace(/^v/u, '')}`)
-      throw new Error('Packaged aqua version differs from its pin');
-  } catch {
-    throw Object.assign(new Error(AQUA_BOOTSTRAP_REMEDY), {
+  const unavailable = reason =>
+    Object.assign(new Error(AQUA_BOOTSTRAP_REMEDY), {
       code: 'AQUA_BOOTSTRAP_REQUIRED',
+      reason,
     });
+  for (const directory of [packageRoot, binaryDirectory]) {
+    const metadata = await lstat(directory).catch(() => {
+      throw unavailable('PACKAGE_DIRECTORY_UNAVAILABLE');
+    });
+    if (!metadata.isDirectory() || metadata.uid !== 0 || metadata.gid !== 0 || (metadata.mode & 0o022) !== 0) {
+      throw unavailable('PACKAGE_DIRECTORY_UNSAFE');
+    }
+  }
+  const info = await lstat(executable).catch(() => {
+    throw unavailable('EXECUTABLE_UNAVAILABLE');
+  });
+  if (!info.isFile() || info.uid !== 0 || info.gid !== 0 || (info.mode & 0o777) !== 0o755) {
+    throw unavailable('EXECUTABLE_UNSAFE');
+  }
+  // Match the explicit private acquisition context, rather than inheriting a remote controller's cwd.
+  const { stdout } = await execute(executable, ['--version'], {
+    cwd: rootDirectory,
+    env: { PATH: '/usr/bin:/bin', HOME: rootDirectory },
+    timeout: 10000,
+  }).catch(() => {
+    throw unavailable('VERSION_EXECUTION_FAILED');
+  });
+  if (stdout.trim() !== `aqua version ${bootstrap.version.replace(/^v/u, '')}`) {
+    throw unavailable('VERSION_PIN_MISMATCH');
   }
   return executable;
 }
@@ -160,7 +173,7 @@ export async function prepareAquaTools({ names, rootDirectory, platform = { os: 
   });
   if (previousRegistry && sha256(previousRegistry) !== lockDigest(registryId))
     throw aquaFailure('AQUA_REGISTRY_CHECKSUM_MISMATCH', 'Cached aqua registry checksum mismatch');
-  const aqua = await (host ? hostAqua() : prepareAquaBootstrap(rootDirectory));
+  const aqua = await (host ? hostAqua(rootDirectory) : prepareAquaBootstrap(rootDirectory));
   // Explicit cwd, configuration and private cache: never use ambient aqua config or proxies.
   const env = {
     ...Object.fromEntries(

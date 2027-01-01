@@ -84,7 +84,7 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
     // Exercise the same root-owned, fixed aqua path as the signed Bootstrap package. Acquire it once per fixture.
     const aqua = await prepareAquaBootstrap(join(tmp, 'aqua'));
     await writeFile(ownership, '{}\n', { flag: 'wx', mode: 0o600 });
-    await sudo(['install', '-d', '-o', 'root', '-g', 'root', '-m', '0755', join(bootstrapPackage, 'bin')]);
+    await sudo(['install', '-d', '-o', 'root', '-g', 'root', '-m', '0755', bootstrapPackage, join(bootstrapPackage, 'bin')]);
     await sudo(['install', '-o', 'root', '-g', 'root', '-m', '0755', aqua, join(bootstrapPackage, 'bin/aqua')]);
     await sudo(['groupadd', '--system', '--force', 'codexia-ingress']);
     await sudo(['install', '-m', '0644', join(sources, 'management-ready.py'), management]);
@@ -133,6 +133,33 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
     assert.equal((await sudo(['-u', serviceUser, 'sudo', '-n', gate, 'status'])).stdout.trim(), 'closed');
     await assertContinues();
   }
+  async function removeFixtureAqua() {
+    await assertRunner();
+    await access(ownership, constants.F_OK);
+    const binaryDirectory = join(bootstrapPackage, 'bin');
+    const binary = join(binaryDirectory, 'aqua');
+    const directories = [];
+    for (const directory of [bootstrapPackage, binaryDirectory]) {
+      const info = await lstat(directory).catch(error => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (!info) break;
+      assert.ok(info.isDirectory() && info.uid === 0 && info.gid === 0 && (info.mode & 0o022) === 0);
+      directories.push(directory);
+    }
+    if (directories.length === 2) {
+      const metadata = await lstat(binary).catch(error => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (metadata) {
+        assert.ok(metadata.isFile() && metadata.uid === 0 && metadata.gid === 0 && (metadata.mode & 0o777) === 0o755);
+        await sudo(['rm', '--', binary]);
+      }
+    }
+    for (const directory of directories.reverse()) await sudo(['rmdir', '--', directory]);
+  }
   async function cleanup() {
     const owned = await access(ownership, constants.F_OK).then(
       () => true,
@@ -144,10 +171,11 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
     if (!owned) return;
     await assertRunner();
     await sudo(['systemctl', 'stop', appSocket, appGate, connector], { allowFailure: true });
+    await removeFixtureAqua();
     const results = [];
     for (const args of [
       ['rm', '-f', '--', ...paths.filter(file => file !== overrideDir && file !== connectorCache && file !== bootstrapPackage), override],
-      ['rm', '-rf', '--', connectorCache, bootstrapPackage],
+      ['rm', '-rf', '--', connectorCache],
       ['rmdir', overrideDir],
       ['systemctl', 'daemon-reload'],
     ]) {
@@ -155,7 +183,7 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
     }
     for (const result of results) must(result, 'Publication fixture cleanup');
   }
-  return { start, assertContinues, verify, cleanup };
+  return { start, assertContinues, verify, cleanup, removeFixtureAqua };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
