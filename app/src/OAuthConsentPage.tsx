@@ -84,13 +84,15 @@ export function OAuthConsentPage() {
               ))}
             </ul>
           </>
-        ) : (
+        ) : context ? (
           <p role="alert">登録済みクライアントまたは対応する権限を確認できません。許可は実行できません。</p>
-        )}
+        ) : null}
         {message ? <p role="alert">{message}</p> : null}
-        <button type="button" disabled={busy || loading || !approvable} onClick={() => void decide(true)}>
-          {busy ? '処理しています…' : '許可して続ける'}
-        </button>
+        {loading || approvable ? (
+          <button type="button" disabled={busy || loading} onClick={() => void decide(true)}>
+            {busy ? '処理しています…' : '許可して続ける'}
+          </button>
+        ) : null}
         <button type="button" className="secondary" disabled={busy || loading} onClick={() => void decide(false)}>
           拒否して戻る
         </button>

@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { CheckInput } from '../ui/Field';
 import { PublicKeyLine } from './BackupSftpFields';
 import {
@@ -202,18 +203,18 @@ export function BackupVerification({ onReauthenticate, onEdit, onDone }: Props) 
             {current != null && (
               <>
                 <p role="status">設定は有効です。バックアップはまだ実行・確認されていない場合があります。</p>
-                <Button tone="quiet" type="button" onClick={onDone}>
+                <CommandButton command="CON-32.B" action="open-overview" tone="quiet" onRequest={onDone}>
                   保全状況で最初のバックアップを実行する
-                </Button>
+                </CommandButton>
               </>
             )}
           </>
         ) : (
           <>
             <p>保存済みの設定案がありません。</p>
-            <Button tone="quiet" type="button" onClick={onEdit}>
+            <CommandButton command="CON-31.A" action="open-destination" tone="quiet" onRequest={onEdit}>
               保存先の設定を始める
-            </Button>
+            </CommandButton>
           </>
         ))}
     </>

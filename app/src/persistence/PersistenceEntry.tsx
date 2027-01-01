@@ -10,6 +10,8 @@ import { type SessionPrincipal, SessionPrincipalContext } from '../session-acces
 import { signInLabels } from '../sign-in-labels';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
+import { useRetryFocus } from '../ui/use-retry-focus';
 import {
   createWorkspaceAuthoringCoordinator,
   receiveSessionInvalidation,
@@ -94,6 +96,7 @@ export function PersistenceEntry() {
   }, []);
   const reconfirmingRef = useRef(false);
   const [consoleNavigationError, setConsoleNavigationError] = useState('');
+  const { heading, request: focusAfterRetry } = useRetryFocus(!busy);
 
   const inspect = useCallback(async () => {
     const sequence = ++inspectSequenceRef.current;
@@ -313,9 +316,14 @@ export function PersistenceEntry() {
         {Boolean(consoleNavigationError) && (
           <div className={navError} role="alert">
             <p className={navErrorText}>{consoleNavigationError}</p>
-            <Button type="button" tone="quiet" onClick={() => setConsoleNavigationError('')}>
+            <CommandButton
+              command="ENTRY-01.A"
+              action="dismiss-navigation-error"
+              tone="quiet"
+              onRequest={() => setConsoleNavigationError('')}
+            >
               閉じる
-            </Button>
+            </CommandButton>
           </div>
         )}
         {Boolean(sessionBlocked) && (
@@ -328,9 +336,9 @@ export function PersistenceEntry() {
                 {message}
               </p>
               <p className={loginText}>編集中の原稿は現在の画面に保持しています。認証と接続を確認するまで編集を停止します。</p>
-              <Button type="button" disabled={busy} onClick={() => void inspect()}>
+              <CommandButton command="ENTRY-01.A" action="reconfirm-session" disabled={busy} onRequest={() => inspect()}>
                 再試行
-              </Button>
+              </CommandButton>
               <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
                 パスキーで再認証
               </Button>
@@ -342,22 +350,21 @@ export function PersistenceEntry() {
               <Button type="button" tone="outline" disabled={busy} onClick={() => void signOutOwnerSession()}>
                 ログアウトを再試行
               </Button>
-              <Button
-                type="button"
+              <CommandButton
+                command="ENTRY-01.A"
+                action="protected-reload"
                 tone="outline"
                 disabled={busy}
-                onClick={() =>
-                  void (async () => {
-                    if (!coordinatorRef.current || !(await coordinatorRef.current.protectTransition()).allowed) {
-                      setMessage('入力を保護できないため再読み込みを停止しました。接続を再確認してください。');
-                      return;
-                    }
-                    window.location.reload();
-                  })()
-                }
+                onRequest={async () => {
+                  if (!coordinatorRef.current || !(await coordinatorRef.current.protectTransition()).allowed) {
+                    setMessage('入力を保護できないため再読み込みを停止しました。接続を再確認してください。');
+                    return;
+                  }
+                  window.location.reload();
+                }}
               >
                 下書きを保護して再読み込み
-              </Button>
+              </CommandButton>
             </section>
           </main>
         )}
@@ -374,19 +381,33 @@ export function PersistenceEntry() {
       <main className={entry}>
         <section className={login} aria-labelledby={`${uniqueElementId}-pg-entry-title`}>
           <EntryBrand />
-          <h1 className={loginTitle} id={`${uniqueElementId}-pg-entry-title`}>
+          <h1 className={loginTitle} id={`${uniqueElementId}-pg-entry-title`} ref={heading} tabIndex={-1}>
             {failure?.title}
           </h1>
           <p className={loginText} role="alert">
             {failure?.message}
           </p>
           {Boolean(failure?.detail) && <p className={loginDetail}>{failure?.detail}</p>}
-          <Button type="button" disabled={busy} onClick={() => void inspect()}>
+          <CommandButton
+            command="ENTRY-01.A"
+            action="retry-entry"
+            disabled={busy}
+            onRequest={() => {
+              focusAfterRetry();
+              return inspect();
+            }}
+          >
             再試行
-          </Button>
-          <Button type="button" tone="outline" disabled={busy} onClick={() => window.location.reload()}>
+          </CommandButton>
+          <CommandButton
+            command="ENTRY-01.A"
+            action="reload-page"
+            tone="outline"
+            disabled={busy}
+            onRequest={() => window.location.reload()}
+          >
             ページを再読み込み
-          </Button>
+          </CommandButton>
           <a className={loginLink} href="/">
             トップへ戻る
           </a>
@@ -397,7 +418,7 @@ export function PersistenceEntry() {
     <main className={entry}>
       <section className={login} aria-labelledby={`${uniqueElementId}-pg-sign-in-title`}>
         <EntryBrand />
-        <h1 className={loginTitle} id={`${uniqueElementId}-pg-sign-in-title`}>
+        <h1 className={loginTitle} id={`${uniqueElementId}-pg-sign-in-title`} ref={heading} tabIndex={-1}>
           Codexiaへサインイン
         </h1>
         <p className={loginText}>パスキーまたは設定済みのIDプロバイダーでサインインします。</p>

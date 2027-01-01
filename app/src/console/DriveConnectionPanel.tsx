@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useId, useState } from 'react';
 import { ApiError, requestErrorMessage } from '../api-error';
 import { requireFreshOwnerPasskey } from '../settings/owner-reauthentication';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { formatDateTime } from '../ui/date-time';
 import { TextInput } from '../ui/Field';
@@ -123,7 +124,7 @@ function DriveConnectionSection({
 
   return (
     <section className={styles.panel} aria-labelledby={`${id}-title`}>
-      <h2 className={styles.heading} id={`${id}-title`}>
+      <h2 className={styles.panelHeading} id={`${id}-title`}>
         Googleアカウントの接続
       </h2>
       <p className={styles.setupHint}>この接続は全作品で共通です。公開する作品はマイライブラリで設定します。</p>
@@ -143,7 +144,7 @@ function DriveConnectionSection({
       {flow ? (
         <div className={styles.setupForm}>
           <p className={styles.setupHint} role="status">
-            <a href={flow.verificationUrl} target="_blank" rel="noreferrer">
+            <a className={styles.textLink} href={flow.verificationUrl} target="_blank" rel="noreferrer">
               {flow.verificationUrl}
             </a>{' '}
             を開き、次のコードを入力して許可してください（期限 {formatDateTime(flow.expiresAt)}）。
@@ -187,9 +188,16 @@ function DriveConnectionSection({
               </Button>
             )}
             {connection.state !== 'disconnected' && (
-              <Button type="button" tone="dangerOutline" size="control" disabled={disabled || busy} onClick={() => setConfirming(true)}>
+              <CommandButton
+                command="CON-23.B"
+                action="open-disconnect"
+                tone="dangerOutline"
+                size="control"
+                disabled={disabled || busy}
+                onRequest={() => setConfirming(true)}
+              >
                 接続を切断
-              </Button>
+              </CommandButton>
             )}
           </div>
         </form>
@@ -238,9 +246,9 @@ export function DriveConnectionPanel() {
         </StatusMessage>
       )}
       {Boolean(error) && (
-        <Button type="button" tone="outline" size="control" onClick={() => void reload()}>
+        <CommandButton command="CON-23.A" action="reload" tone="outline" size="control" onRequest={() => reload()}>
           再読み込み
-        </Button>
+        </CommandButton>
       )}
       {!connection && !error && <p role="status">接続状態を確認しています。</p>}
       {connection ? <DriveConnectionSection connection={connection} disabled={Boolean(error)} onChanged={() => void reload()} /> : null}

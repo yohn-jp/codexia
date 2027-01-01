@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { Modal, useShownModal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
 import { delegationSummary } from './delegation-editor';
@@ -92,9 +93,9 @@ export function McpClientPanel({ headingLevel = 2, helpLink }: { headingLevel?: 
           外部AIの許可
         </Heading>
         {loaded !== null && (
-          <Button ref={addButton} type="button" onClick={() => open({ type: 'add' })}>
+          <CommandButton command="CON-24" action="open-add" ref={addButton} onRequest={() => open({ type: 'add' })}>
             外部AIを追加
-          </Button>
+          </CommandButton>
         )}
       </div>
       <p className={styles.intro}>
@@ -112,16 +113,17 @@ export function McpClientPanel({ headingLevel = 2, helpLink }: { headingLevel?: 
           <StatusMessage tone="error" className={styles.errorBox} role="alert">
             {message}
           </StatusMessage>
-          <Button
+          <CommandButton
+            command="CON-24"
+            action="reload"
             tone="quiet"
-            type="button"
-            onClick={() => {
+            onRequest={() => {
               setMessage('');
-              void reload();
+              return reload();
             }}
           >
             外部AIの許可を再読み込み
-          </Button>
+          </CommandButton>
         </>
       )}
       {loaded && loaded.list.clients.length === 0 && (
@@ -144,15 +146,30 @@ export function McpClientPanel({ headingLevel = 2, helpLink }: { headingLevel?: 
                 </details>
               </div>
               <div className={styles.providerActions}>
-                <Button tone="quiet" type="button" onClick={() => open({ type: 'edit', clientId: client.clientId })}>
+                <CommandButton
+                  command="CON-24"
+                  action={`edit:${client.clientId}`}
+                  tone="quiet"
+                  onRequest={() => open({ type: 'edit', clientId: client.clientId })}
+                >
                   作品・権限を変更
-                </Button>
-                <Button tone="quiet" type="button" onClick={() => open({ type: 'guide', clientId: client.clientId })}>
+                </CommandButton>
+                <CommandButton
+                  command="CON-24"
+                  action={`guide:${client.clientId}`}
+                  tone="quiet"
+                  onRequest={() => open({ type: 'guide', clientId: client.clientId })}
+                >
                   接続方法を表示
-                </Button>
-                <Button tone="quiet" type="button" onClick={() => open({ type: 'remove', clientId: client.clientId })}>
+                </CommandButton>
+                <CommandButton
+                  command="CON-24"
+                  action={`open-remove:${client.clientId}`}
+                  tone="quiet"
+                  onRequest={() => open({ type: 'remove', clientId: client.clientId })}
+                >
                   許可を削除
-                </Button>
+                </CommandButton>
               </div>
             </li>
           ))}
@@ -213,9 +230,9 @@ function McpClientRemoveDialog({
       onClose={onClose}
       footer={
         <>
-          <Button tone="quiet" type="button" disabled={busy} onClick={() => dialog.current?.close()}>
+          <CommandButton command="CON-24" action="cancel-remove" tone="quiet" disabled={busy} onRequest={() => dialog.current?.close()}>
             キャンセル
-          </Button>
+          </CommandButton>
           <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => void remove()}>
             {busy ? '再認証・削除中…' : 'パスキーで認証して削除'}
           </Button>

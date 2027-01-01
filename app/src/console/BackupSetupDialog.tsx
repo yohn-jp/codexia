@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { CheckInput, Select, TextInput } from '../ui/Field';
 import { Modal, useShownModal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -223,21 +224,22 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
       onClose={onClose}
       footer={
         <>
-          <Button tone="quiet" type="button" disabled={busy} onClick={() => dialog.current?.close()}>
+          <CommandButton command="CON-31.A" action="close" tone="quiet" disabled={busy} onRequest={() => dialog.current?.close()}>
             {finished ? '閉じる' : 'キャンセル'}
-          </Button>
+          </CommandButton>
           {step > 0 && !finished && (
-            <Button
+            <CommandButton
+              command="CON-31.A"
+              action="previous-step"
               tone="outline"
-              type="button"
               disabled={busy}
-              onClick={() => {
+              onRequest={() => {
                 setMessage('');
                 setStep(step - 1);
               }}
             >
               戻る
-            </Button>
+            </CommandButton>
           )}
           {step < 3 && (
             <Button key="next" type="submit" form={formId} disabled={busy}>
@@ -565,10 +567,11 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
               ['プレフィックス', latest.draft?.prefix ?? '未設定'],
             ]}
           />
-          <Button
+          <CommandButton
+            command="CON-31.A"
+            action="use-latest-revision"
             tone="quiet"
-            type="button"
-            onClick={() => {
+            onRequest={() => {
               setRevision(latest.revision);
               mutation.reviewCurrent();
               setReviewError(null);
@@ -576,16 +579,16 @@ function SetupSteps({ config, start, onReauthenticate, onClose }: Props & { conf
             }}
           >
             このリビジョンに対して入力を使う
-          </Button>
+          </CommandButton>
         </div>
       )}
       {!saved && (
         <>
           <BackupFeedback error={reviewError ?? mutation.error} busy={mutation.busy || reviewLoading} onReauthenticate={onReauthenticate} />
           {reviewRequired && (
-            <Button tone="quiet" type="button" onClick={() => void reviewLatest()} disabled={reviewLoading}>
+            <CommandButton command="CON-31.A" action="review-latest" tone="quiet" onRequest={() => reviewLatest()} disabled={reviewLoading}>
               最新のリビジョンを確認
-            </Button>
+            </CommandButton>
           )}
         </>
       )}

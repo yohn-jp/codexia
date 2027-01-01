@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactNode, useCallback, useId, useState } from 'react';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { CheckInput, TextInput } from '../ui/Field';
 import { Modal, useShownModal } from '../ui/Modal';
 import type { BackupSetupStart } from './BackupSetupDialog';
@@ -215,38 +216,41 @@ export function BackupOverview({
             {Boolean(retryDisable) && <p role="status">無効化の受付結果を確認できません。同じ要求を再送できます。</p>}
             <div className={consoleStyles.actions}>
               {retryDisable ? (
-                <Button type="button" onClick={() => setActionDialog('disable')}>
+                <CommandButton command="CON-30.C" action="open-disable-retry" onRequest={() => setActionDialog('disable')}>
                   同じ無効化要求を再送
-                </Button>
+                </CommandButton>
               ) : null}
               {(active || unresolvedRun) && !runInProgress && (
-                <Button
+                <CommandButton
+                  command="CON-30.B"
+                  action="open-manual"
                   tone={retryDisable || (!unresolvedRun && pendingDraft) ? 'outline' : undefined}
-                  type="button"
                   disabled={!mutation.canStart('manual', manual)}
-                  onClick={() => setActionDialog('manual')}
+                  onRequest={() => setActionDialog('manual')}
                 >
                   {unresolvedRun ? '前回の要求を照合' : '手動バックアップ'}
-                </Button>
+                </CommandButton>
               )}
               {pendingDraft != null && (
-                <Button
+                <CommandButton
+                  command="CON-31.A"
+                  action="open-verification"
                   tone={unresolvedRun || retryDisable ? 'outline' : undefined}
-                  type="button"
                   disabled={mutation.busy}
-                  onClick={() => onSetup('verification')}
+                  onRequest={() => onSetup('verification')}
                 >
                   設定案の検証と有効化を続ける
-                </Button>
+                </CommandButton>
               )}
-              <Button
+              <CommandButton
+                command="CON-31.A"
+                action="open-destination"
                 tone={active || pendingDraft || unresolvedRun || retryDisable ? 'outline' : undefined}
-                type="button"
                 disabled={mutation.busy}
-                onClick={() => onSetup('destination')}
+                onRequest={() => onSetup('destination')}
               >
                 {active ? '設定を変更' : '保存先を設定'}
-              </Button>
+              </CommandButton>
             </div>
           </section>
           <details className={styles.section}>
@@ -310,14 +314,15 @@ export function BackupOverview({
                   />
                 )}
                 {active && !retryDisable && !disableUnavailable && (
-                  <Button
+                  <CommandButton
+                    command="CON-30.C"
+                    action="open-disable"
                     tone="quiet"
-                    type="button"
                     disabled={!mutation.canStart('disable', data.disable)}
-                    onClick={() => setActionDialog('disable')}
+                    onRequest={() => setActionDialog('disable')}
                   >
                     保存先を無効化
-                  </Button>
+                  </CommandButton>
                 )}
               </section>
             )}
@@ -325,6 +330,7 @@ export function BackupOverview({
           {actionDialog === 'manual' && (active || unresolvedRun) && !runInProgress && (
             <BackupActionDialog
               title="手動バックアップ"
+              command="CON-30.B"
               action="/api/console/backups/runs"
               formId={`${uniqueElementId}-backup-action`}
               onClose={() => setActionDialog(null)}
@@ -360,6 +366,7 @@ export function BackupOverview({
           {actionDialog === 'disable' && (active || retryDisable) && !disableUnavailable && (
             <BackupActionDialog
               title="保存先を無効化"
+              command="CON-30.C"
               action="/api/console/backups/config/disable"
               formId={`${uniqueElementId}-backup-action`}
               onClose={() => setActionDialog(null)}
@@ -393,6 +400,7 @@ export function BackupOverview({
 function BackupActionDialog({
   title,
   action,
+  command,
   formId,
   onClose,
   submitLabel,
@@ -402,6 +410,7 @@ function BackupActionDialog({
 }: {
   title: string;
   action: string;
+  command: string;
   formId: string;
   onClose: () => void;
   submitLabel: string;
@@ -418,9 +427,9 @@ function BackupActionDialog({
       onClose={onClose}
       footer={
         <>
-          <Button tone="quiet" type="button" onClick={() => dialog.current?.close()}>
+          <CommandButton command={command} action="cancel" tone="quiet" onRequest={() => dialog.current?.close()}>
             キャンセル
-          </Button>
+          </CommandButton>
           <Button type="submit" form={formId} disabled={disabled}>
             {submitLabel}
           </Button>

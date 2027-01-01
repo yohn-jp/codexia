@@ -85,11 +85,12 @@ export const sidebar = style({
   '@media': { '(max-width: 35rem)': { padding: '0.75rem' } },
 });
 
+/* Narrow or zoomed windows wrap the menu as a compact row, so the page's own content stays near the top. */
 export const sidebarNav = style({
   display: 'grid',
   gap: '0.25rem',
   '@media': {
-    '(max-width: 52rem)': { gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 7rem), 1fr))' },
+    '(max-width: 52rem)': { display: 'flex', flexWrap: 'wrap' },
   },
 });
 
@@ -207,6 +208,12 @@ export const authActions = style([actionRow, { marginBlockStart: '1.5rem' }]);
 export const formActions = style([actionRow, { marginBlockStart: '0.75rem' }]);
 
 export const setup = style([panel, { width: 'min(37rem, 100%)', marginInline: 'auto', marginBlockStart: 'clamp(1.5rem, 6vh, 4rem)' }]);
+
+/** The heading of a settings panel sits one level below the page title. */
+export const panelHeading = style({ margin: '0', fontSize: '1.2rem', lineHeight: '1.4', overflowWrap: 'anywhere' });
+
+/** A link inside running text; `link` is the standalone, control-height one. */
+export const textLink = style({ color: themeVars.accentStrong, overflowWrap: 'anywhere' });
 
 export const setupForm = style({ display: 'grid', gap: '.6rem', marginBlockStart: '1.5rem' });
 export const setupLabel = style({ marginBlockStart: '.35rem', fontWeight: '650' });
