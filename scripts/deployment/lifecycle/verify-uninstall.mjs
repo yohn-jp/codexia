@@ -1,19 +1,15 @@
 // Existing destructive acceptance runs only on the proven disposable lifecycle host, never on an installed Bootstrap.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { account, run } from '../host/common.mjs';
+import { account, readProtectedFile, run } from '../host/common.mjs';
 import { groupExclusive, readIdentity, rootRun } from '../local/operator.mjs';
 import { removeVm } from '../local/operator-uninstall.mjs';
 
 const proof = '/run/codexia-lifecycle-disposable';
-const info = fs.lstatSync(proof);
 const expected = { uid: Number(process.argv[2]), gid: Number(process.argv[3]) };
 assert.ok(
-  info.isFile() &&
-    info.uid === 0 &&
-    (info.mode & 0o777) === 0o600 &&
-    process.argv.length === 5 &&
-    fs.readFileSync(proof, 'utf8') === process.argv[4] &&
+  process.argv.length === 5 &&
+    (await readProtectedFile(proof, 0, 0o600)).toString('utf8') === process.argv[4] &&
     !fs.existsSync('/usr/lib/codexia-bootstrap'),
 );
 const service = await account('codexia');
