@@ -69,7 +69,7 @@ Macのない開発環境で、既存のSwiftUI画面の配置と操作を確認�
 
 TetherはGPL-3.0であり、リポジトリ外の作業領域へ取得してコマンドとして実行するだけにする。Tether本体、派生コード、生成WASM、撮影画像はcommitせず、製品依存とCIにも組み込まない。Apple SDK、Simulator runtime、Appleのフォントとsymbol資産は取得しない。
 
-取得する版は`scripts/ios/preview/pins.json`が定め、Tetherのbuild scriptが指定する版と一致しなければ停止する。前提はUbuntu 24.04かDebian 13のx86_64またはarm64、`curl`、`gpg`、`git`、`python3`、Node.js、pnpm、Chromiumである。依存は`pnpm install --frozen-lockfile`で先に導入する。APIの生成は既存の`generate-api.sh`を使う。`github.com`、`download.swift.org`、`www.swift.org`、`registry.npmjs.org`へ接続できる必要がある。
+取得する版は`scripts/ios/preview/pins.json`が定め、Tetherのbuild scriptが指定する版と一致しなければ停止する。前提はUbuntu 24.04かDebian 13のx86_64またはarm64、`curl`、`gpg`、`git`、`python3`、Node.js、pnpm、Chromiumである。依存は`pnpm install --frozen-lockfile`で先に導入する。APIの生成は既存の`generate-api.sh`を使う。`github.com`、`download.swift.org`、`www.swift.org`、`registry.npmjs.org`へ接続できる必要がある。`setup`の署名検証はgpg-agentのUnix socketを使うため、作業領域の絶対パスは短くする。
 
 | コマンド | 内容 |
 | --- | --- |
