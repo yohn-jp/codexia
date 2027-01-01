@@ -319,6 +319,17 @@ private struct LibraryView: View {
         if account.isLoadingProjects {
             ProgressView("作品を読み込んでいます")
                 .frame(maxWidth: .infinity)
+        } else if account.projectsAreOfflineSnapshot || (account.projectLoadFailed && account.isOfflineOnly) {
+            ContentUnavailableView {
+                Label("端末に取得済みの作品はありません", systemImage: "wifi.slash")
+            } description: {
+                Text("オフラインです。接続すると作品一覧を読み込めます。")
+            } actions: {
+                Button("接続を再確認", systemImage: "arrow.clockwise") {
+                    Task { await account.restoreSession() }
+                }
+                .buttonStyle(.borderedProminent)
+            }
         } else if account.projectLoadFailed {
             ContentUnavailableView {
                 Label("作品を読み込めません", systemImage: "exclamationmark.triangle")
@@ -327,17 +338,6 @@ private struct LibraryView: View {
             } actions: {
                 Button("再試行", systemImage: "arrow.clockwise") {
                     Task { await account.retryProjectLoad() }
-                }
-                .buttonStyle(.borderedProminent)
-            }
-        } else if account.isOfflineOnly {
-            ContentUnavailableView {
-                Label("端末に取得済みの作品はありません", systemImage: "wifi.slash")
-            } description: {
-                Text("オフラインです。接続すると作品一覧を読み込めます。")
-            } actions: {
-                Button("接続を再確認", systemImage: "arrow.clockwise") {
-                    Task { await account.restoreSession() }
                 }
                 .buttonStyle(.borderedProminent)
             }
