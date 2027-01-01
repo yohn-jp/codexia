@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { loadThemeMode, persistThemeMode } from './theme';
+import { applyThemeMode, loadThemeMode, persistThemeMode } from './theme';
 
 function browserTheme(t: TestContext) {
   const storage = new Map<string, string>();
@@ -46,7 +46,11 @@ test('stored appearance choices survive startup and override the system preferen
   ] as const) {
     browser.storage.set('arcadia-theme-mode', stored);
     browser.preferLight(prefersLight);
-    assert.equal(loadThemeMode(), stored);
+    const mode = loadThemeMode();
+    assert.equal(mode, stored);
+    applyThemeMode(mode);
+    assert.equal(browser.html.get('data-zp-theme'), stored === 'paper' ? 'light' : stored);
+    assert.equal(browser.storage.get('arcadia-theme-mode'), stored);
   }
 });
 
@@ -63,8 +67,8 @@ test('missing or unrecognized appearance choices follow the system preference', 
 
 test('applying an appearance updates the page and survives reload', t => {
   const browser = browserTheme(t);
-  persistThemeMode('paper');
-  assert.equal(browser.html.get('data-zp-theme'), 'paper');
+  persistThemeMode('dark');
+  assert.equal(browser.html.get('data-zp-theme'), 'dark');
   browser.preferLight(true);
-  assert.equal(loadThemeMode(), 'paper');
+  assert.equal(loadThemeMode(), 'dark');
 });

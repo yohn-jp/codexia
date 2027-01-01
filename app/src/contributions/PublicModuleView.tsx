@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ThemeControl } from '../components/ThemeControl';
 import { moduleBrowserLoaders } from '../generated/browser-modules';
 import { publicShareGet, publicShareSceneGet } from '../generated/http/client';
-import type { ThemeMode } from '../theme';
+import type { SelectableThemeMode, ThemeMode } from '../theme';
 import * as styles from './PublicModuleView.css';
 
 function publicShareSource(request: Request): PublicShareReaderSource | undefined {
@@ -76,7 +76,7 @@ export function PublicModuleView({
 }: {
   moduleId: ModuleId;
   themeMode: ThemeMode;
-  onThemeChange: (mode: ThemeMode) => void;
+  onThemeChange: (mode: SelectableThemeMode) => void;
   themeError: string;
 }) {
   const elementRef = useRef<HTMLDivElement>(null);

@@ -187,9 +187,7 @@ export async function captureAll({ browser, fixture, signInAuthorBrowser, artifa
         await visit(path);
         await editor.waitFor();
       });
-      for (const mode of ['dark', 'paper']) {
-        await capture('desktop', `writing-${mode}`, `執筆（${mode}）`, async () => theme(mode));
-      }
+      await capture('desktop', 'writing-dark', '執筆（暗い表示）', async () => theme('dark'));
       await capture('desktop', 'writing-narrow', '執筆（狭幅）', async () => {
         await theme('light');
         await page.setViewportSize(narrow);

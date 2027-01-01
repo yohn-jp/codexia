@@ -9,11 +9,11 @@ import { expect, test } from './author-oauth-fixture';
 import { manuscriptEditor, openRevisionHistory, useLayoutControl } from './postgres-fixture';
 import { buildManuscript, type CreatedDocument, createDocument } from './visual-manuscript-fixture';
 
-async function selectTheme(page: Page, mode: 'light' | 'dark' | 'paper'): Promise<void> {
+async function selectTheme(page: Page, mode: 'light' | 'dark'): Promise<void> {
   await page.getByLabel('外観').selectOption(mode);
 }
 
-test('renders and exercises the full Quiet Page authoring surfaces', async ({ page, authorizeAuthor }) => {
+test('renders and exercises the atelier authoring surfaces', async ({ page, authorizeAuthor }) => {
   test.setTimeout(42_000);
   const captureDirectory = process.env.CODEXIA_UI_REVIEW_CAPTURE_DIR;
   if (captureDirectory) await mkdir(captureDirectory, { recursive: true });
@@ -173,8 +173,6 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
   await selectTheme(page, 'light');
 
   await useLayoutControl(page, '執筆');
-  await selectTheme(page, 'paper');
-  await captureScreenshot('after-desktop-paper.png');
   await selectTheme(page, 'dark');
   await captureScreenshot('after-desktop-dark.png');
 

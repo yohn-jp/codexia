@@ -11,10 +11,10 @@ export const page = style({
   background: themeVars.canvas,
 });
 export const body = style({ overflow: 'auto', padding: '32px clamp(16px, 4vw, 48px) 64px' });
-export const column = style({ inlineSize: 'min(100%, 60rem)', marginInline: 'auto', display: 'grid', gap: '32px' });
+export const column = style({ inlineSize: 'min(100%, 60rem)', marginInline: 'auto', display: 'grid', gap: '2rem' });
 export const navLink = style({
   color: themeVars.ink,
-  fontSize: '0.875rem',
+  fontSize: themeVars.fontSizeBody,
   selectors: { '&[aria-current="page"]': { fontWeight: '700', color: themeVars.accentStrong } },
 });
-export const nav = style({ display: 'flex', flex: '1 1 14rem', flexWrap: 'wrap', alignItems: 'center', gap: '16px' });
+export const nav = style({ display: 'flex', flex: '1 1 14rem', flexWrap: 'wrap', alignItems: 'center', gap: themeVars.spaceLg });

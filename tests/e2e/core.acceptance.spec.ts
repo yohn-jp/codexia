@@ -297,20 +297,29 @@ for (const recoverPendingSave of [false, true]) {
   });
 }
 
-test('appearance modes follow system preference initially and persist explicit light, dark, and paper choices', async ({
-  page,
-  authorizeAuthor,
-}) => {
+test('appearance follows system preference and keeps explicit display choices through reload', async ({ page, authorizeAuthor }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await authorizeAuthor('desktop');
   await expect(page.locator('html')).toHaveAttribute('data-zp-theme', 'light');
-  for (const theme of ['dark', 'paper', 'light']) {
+  for (const theme of ['dark', 'light']) {
     await page.getByLabel('外観').selectOption(theme);
     await expect(page.locator('html')).toHaveAttribute('data-zp-theme', theme);
     await page.reload();
     await authorizeAuthor('desktop', page, { continueCurrentPage: true });
     await expect(page.getByLabel('外観')).toHaveValue(theme);
   }
+  // The previous paper choice is still acknowledged, but no retired palette is offered.
+  await page.evaluate(() => localStorage.setItem('arcadia-theme-mode', 'paper'));
+  await page.reload();
+  await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+  await expect(page.locator('html')).toHaveAttribute('data-zp-theme', 'light');
+  const appearance = page.getByLabel('外観');
+  await expect(appearance).toHaveValue('paper');
+  await expect(appearance.locator('option[value="paper"]')).toBeDisabled();
+  expect(await page.evaluate(() => localStorage.getItem('arcadia-theme-mode'))).toBe('paper');
+  await appearance.selectOption('light');
+  expect(await page.evaluate(() => localStorage.getItem('arcadia-theme-mode'))).toBe('light');
+  await expect(appearance.locator('option[value="paper"]')).toHaveCount(0);
 });
 
 preparedAuthorTest('revision history keeps immutable content through a foreground refresh', async ({ page, authorizeAuthor }) => {
