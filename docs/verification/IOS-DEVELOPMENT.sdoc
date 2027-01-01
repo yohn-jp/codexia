@@ -65,41 +65,62 @@ TITLE: Linuxの画面プレビュー
 [TEXT]
 MID: 8db97301c250033c980d28b6e2461ac4
 STATEMENT: >>>
-Macのない開発環境で、既存のSwiftUI画面の配置と操作を確認する補助手段である。外部ツールの[Tether](https://github.com/ldakhoa/tether)がSwiftをWebAssemblyへコンパイルし、Apple非公式の実装SwiftUIWebがブラウザーに描画する。L1からL4のどの段階の代替にもならず、IME、選択、Undo、TextKitの組版、認証、端末への保護は未検証として扱う。
+Macのない開発環境で、既存のSwiftUI画面の配置と操作を確認する補助手段である。外部ツールの[Peach](https://peachsim.com/docs/peach)がアプリのSwiftソースをWebAssemblyへコンパイルし、Apple非公式のSimulatorで実行する。アプリはDebug fixtureで動かすため、サーバー、認証、実データは使わない。L1からL4のどの段階の代替にもならない。
 
-TetherはGPL-3.0であり、リポジトリ外の作業領域へ取得してコマンドとして実行するだけにする。Tether本体、派生コード、生成WASM、撮影画像はcommitせず、製品依存とCIにも組み込まない。Apple SDK、Simulator runtime、Appleのフォントとsymbol資産は取得しない。
+**利用条件。** Peachは非公開ソースの製品で、利用にはアカウントが必要である。[ライセンス](https://peachsim.com/legal/license)は自組織の開発目的の利用に限り、第三者への提供、ランタイムの再配布を認めない。画面や実行結果をAIモデルの学習に使わない。Peach本体、取得物、撮影画像はcommitせず、製品依存とCIに組み込まない。
 
-取得する版は`scripts/ios/preview/pins.json`が定め、Tetherのbuild scriptが指定する版と一致しなければ停止する。前提はUbuntu 24.04かDebian 13のx86_64またはarm64、`curl`、`gpg`、`git`、`python3`、Node.js、pnpm、Chromiumである。依存は`pnpm install --frozen-lockfile`で先に導入する。APIの生成は既存の`generate-api.sh`を使う。`github.com`、`download.swift.org`、`www.swift.org`、`registry.npmjs.org`へ接続できる必要がある。`setup`の署名検証はgpg-agentのUnix socketを使うため、作業領域の絶対パスは短くする。
+**動作環境。** 次の要件は、Ubuntu 24.04のx86_64（4コア、メモリ16GB）で確認した。CPUとメモリの下限は測定していない。他のOSとCPUは未確認である。
+
+| 項目 | 要件 |
+| --- | --- |
+| 基本ツール | `bash`、`git`、`curl`、`python3`（venvを作れること）、Chromium |
+| Node.jsとpnpm | `.node-version`と`package.json`の`packageManager`の版。依存は`pnpm install --frozen-lockfile`で導入する |
+| Swift | `scripts/ios/swift-linux-toolchain.json`の版。`swift`を`PATH`に置く。APIの生成に使う |
+| Peach | 確認した版は`0.1.4612` |
+| 空き容量 | Peachの取得物（`~/.peach`）に約7GB、Swiftに約6.5GB。checkoutと依存は別に必要 |
+| 外向き通信 | `peachsim.com`とそのsubdomain、`download.swift.org`、`github.com`、`registry.npmjs.org`、リポジトリのnpm取得先 |
+
+**初回準備。**
+
+```sh
+curl -fsSL https://www.peachsim.com/install.sh | PEACH_VERSION=0.1.4612 PEACH_NO_SETUP=1 sh
+export PATH="$HOME/.local/bin:$PATH"
+peach config telemetry off
+peach login --device   # 表示されたURLをブラウザーで承認する。待機が切れた場合は再実行する
+```
+
+**実行。**
 
 | コマンド | 内容 |
 | --- | --- |
-| `pnpm ios:preview setup` | 固定版のTetherとSwiftを取得する |
-| `pnpm ios:preview build` | 現在のソースをコンパイルする。2回目以降は増分ビルド |
-| `pnpm ios:preview serve` | ビルドして`127.0.0.1`で配信する |
-| `pnpm ios:preview capture` | ビルド、操作、lightとdarkの撮影を行う |
-| `pnpm ios:preview compare --ref <commit>` | 指定commitと現在のソースを同じ条件で撮影する。API契約が異なるcommitは拒否する |
+| `pnpm ios:preview` | APIを生成し、アプリを起動する。保存した変更は実行中の画面へ反映する。終了はCtrl+C |
+| `pnpm ios:preview --headless` | 画面のない環境で起動する。他の`peach open`の引数も渡せる |
+| `pnpm ios:preview capture <directory>` | `DebugLaunch.Screen`の8画面をlightとdarkで撮影する。保存先はリポジトリ外に限る |
 
-| 環境変数 | 指定する値（省略時） |
-| --- | --- |
-| `CODEXIA_IOS_PREVIEW_HOME` | 取得物とビルドの作業領域（`~/.cache/codexia-ios-preview`） |
-| `CODEXIA_PREVIEW_ADAPTER` | WASMで使えない依存を置き換えるSwiftと`preview-sources.json`の場所（`scripts/ios/preview/adapter`） |
-| `CODEXIA_CHROMIUM` | Chromiumの実行ファイル（Playwrightの既定） |
+起動中の画面は、別の端末から`peach describe`で要素を読み、`peach do`で操作し、`peach screenshot`で撮影する。別の状態は`--arg --fixture-scenario --arg <名前>`で選ぶ。撮影の保存先には画像、Peachのログ、`source.txt`（HEADと`ios/`の未commit変更）を置く。変更前後を比べる場合は、比較するcommitを別のworktreeで撮影する。
 
-画面と状態は`scripts/ios/preview/flows.json`が定め、Debug fixtureのシナリオをページのqueryで選ぶ。操作は描画要素のラベルで指定し、座標を使わない。
+`scripts/ios/preview.sh`はPeachの版を照合しない。実行時の自動更新は無効にする。版を上げる場合は、撮影の結果を確認してから本書の版を改める。
 
-adapterは、WASMで使えない依存だけを次のように置き換える。置き換えた挙動は未検証である。
+**別の端末のブラウザーから操作する。** Peachのローカル画面は同じ端末からの接続だけに応答する。別の端末（スマートフォンを含む）から使う場合は、仮想画面でChromiumを動かし、その画面だけをnoVNCで送る。追加で`xvfb`、`x11vnc`、`novnc`、`websockify`が必要である。
 
-| 対象 | プレビューでの扱い |
-| --- | --- |
-| APIと認証 | アプリのDebug fixtureを使う。システム認証とURLSessionは常に失敗する代替 |
-| SQLite | 下書きjournalはメモリー内。オフライン用のsnapshotは保持しない |
-| CoreText | 読書面は横書きのsource表示。縦書きとルビは表示しない |
-| CryptoKit、NFKC | SHA-256は独自実装。互換文字の正規化はしない |
-| 一部のUIKitとSwiftUI API | `preview-sources.json`の`replace`が、対応していない呼び出しを置き換える |
+```sh
+pnpm ios:preview --headless --chromium   # 端末1。起動したままにする
+```
 
-描画はSwiftUIWebのものであり、実機と異なる。長いnavigation titleの省略、darkでのbarと確認ダイアログの配色は、実機かSimulatorで確認する。
+```sh
+# 端末2
+url=$(peach list --json | sed -n 's/^ *"url": "\(.*\)",$/\1/p' | head -n 1 | sed 's/&inspectOpen=[^&]*//')
+Xvfb :99 -screen 0 804x1748x24 &
+DISPLAY=:99 chromium --user-data-dir="$HOME/.cache/codexia-preview-chromium" --no-first-run \
+  --ignore-certificate-errors --force-device-scale-factor=2 --window-size=402,874 --app="$url" &
+x11vnc -storepasswd "$HOME/.cache/codexia-preview.pass"
+x11vnc -display :99 -rfbauth "$HOME/.cache/codexia-preview.pass" -localhost -forever -shared -add_keysyms -noxdamage &
+websockify --web /usr/share/novnc 127.0.0.1:6080 127.0.0.1:5900
+```
 
-成功した撮影の保存先には画像と`manifest.json`を置く。manifestはsource SHA、未commit変更の有無、取り込んだソースのハッシュ、固定版、build ID、ビルド時間、ブラウザー、表示条件を記録する。配信内容がbuild IDと一致しない場合は撮影しない。期待する文言がそろい画面が静止するまで待ち、失敗した実行は`<保存先>.failed`へ診断を残して成功の証跡と分ける。
+`--ignore-certificate-errors`は、Peachがloopbackで使う自己署名証明書のためである。このprofileで他のサイトを開かない。VNCとnoVNCはloopbackだけで待ち受ける。別の端末へ届ける経路は、利用者を認証する非公開の経路に限る。例えばTailscaleでは`tailscale serve --bg 6080`を実行し、`https://<host>.<tailnet>.ts.net/vnc.html?resize=scale`を開く。
+
+**確認していないこと。** 描画と入力は実機と異なる。IMEの変換中の表示、選択、Undo、TextKitの組版、認証、端末への保護は未検証として扱う。noVNCの構成は同一端末内で確認しており、Tailscale経由、回線越し、実機のSafari、スクロールは確認していない。
 <<<
 
 [[/SECTION]]
