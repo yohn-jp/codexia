@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // Disposable GitHub Actions fixture only: binds the run's image proof to the deployment variables, then runs the same
 // Backend deployment as production as the rootless fixture account.
-// Usage: fixture-deploy.mjs <inventory.yml> <variables.json> [overrides.json]
+// Usage: fixture-deploy.mjs <variables.json> [overrides.json]
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { deployBackendRelease } from '../engine/backend-deployment.mjs';
 import { outcomeMessage } from '../engine/backend-outcome.mjs';
-import { ansibleCommand } from '../engine/phases.mjs';
 
 const candidateKeys = [
   'head',
@@ -65,7 +64,7 @@ export function fixtureVariables(input, evidence, env) {
 async function main() {
   assert.equal(process.env.GITHUB_ACTIONS, 'true', 'The fixture deployment runs only in disposable GitHub Actions');
   assert.ok(['pull_request', 'workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME), 'Unsupported fixture event');
-  const [inventory, variablesFile, overridesFile] = process.argv.slice(2);
+  const [variablesFile, overridesFile] = process.argv.slice(2);
   const input = {
     ...JSON.parse(await readFile(variablesFile, 'utf8')),
     ...(overridesFile ? JSON.parse(await readFile(overridesFile, 'utf8')) : {}),
@@ -81,19 +80,6 @@ async function main() {
     // sudo's own secure PATH applies unless a fault binary is injected for this run.
     targetEnvironment: { CODEXIA_DISPOSABLE_HOST: 'push-app-lifecycle', ...(fault && { PATH: `${fault}:${process.env.PATH}` }) },
     onProgress: ({ task }) => console.log(`STEP [${task}]`),
-    provisionBackupRuntime: async () => {
-      assert.ok(inventory, 'Initial backup runtime provisioning requires the disposable fixture inventory');
-      const { spawn } = await import('node:child_process');
-      await new Promise((resolve, reject) => {
-        const { program, args, env } = ansibleCommand({ inventory, stage: 'backup-dormant', target });
-        const child = spawn(process.env.ANSIBLE_PLAYBOOK ?? program, [...args, '--extra-vars', 'codexia_lifecycle_profile_backup=true'], {
-          stdio: 'inherit',
-          env: { ...process.env, ...env },
-        });
-        child.on('error', reject);
-        child.on('close', code => (code === 0 ? resolve() : reject(new Error(`Initial backup runtime provisioning failed (${code})`))));
-      });
-    },
   });
   console.log(outcomeMessage(result));
 }

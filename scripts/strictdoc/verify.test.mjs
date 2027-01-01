@@ -5,7 +5,6 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
 import {
   checkPublishedLinks,
   collectTraceNodes,
@@ -267,93 +266,15 @@ test('requires explicit inventory classifications for native iOS and IaC surface
     databaseObjects: [],
     nativeIosViews: ['AuthoringView'],
     iacResources: ['cloudflareRoute.static:/*'],
-    ansibleFiles: ['deploy/ansible/site.yml'],
   };
   const missing = validateInventory(discovered, []);
   assert.ok(missing.some(item => item === 'Unclassified nativeIosView AuthoringView'));
   assert.ok(missing.some(item => item === 'Unclassified iacResource cloudflareRoute.static:/*'));
-  assert.ok(missing.some(item => item === 'Unclassified ansibleSource deploy/ansible/site.yml'));
-  const complete = validateInventory(
-    discovered,
-    [
-      { kind: 'nativeIosView', id: 'AuthoringView', classification: 'candidate REQ-UI-001; behavior unverified' },
-      { kind: 'iacResource', id: 'cloudflareRoute.static:/*', classification: 'candidate REQ-EXT-001; applied state unverified' },
-    ],
-    { surfaces: [{ id: 'deploy/ansible/site.yml' }], violations: [] },
-  );
+  const complete = validateInventory(discovered, [
+    { kind: 'nativeIosView', id: 'AuthoringView', classification: 'candidate REQ-UI-001; behavior unverified' },
+    { kind: 'iacResource', id: 'cloudflareRoute.static:/*', classification: 'candidate REQ-EXT-001; applied state unverified' },
+  ]);
   assert.deepEqual(complete, []);
-});
-
-test('Ansible projection follows parsed literal include graphs and rejects orphan YAML', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'strictdoc-ansible-graph-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const write = async (relative, source) => {
-    await mkdir(path.dirname(path.join(root, relative)), { recursive: true });
-    await writeFile(path.join(root, relative), source);
-  };
-  await write(
-    'deploy/ansible/site.yml',
-    [
-      '- name: Site stage',
-      '  hosts: all',
-      '  vars_files: [repository-vars.yml]',
-      '  tasks:',
-      '    - name: Include base tasks',
-      '      ansible.builtin.include_tasks:',
-      '        file: tasks/base.yml',
-    ].join('\n'),
-  );
-  await write('deploy/ansible/repository-vars.yml', 'deployment_repository: fixture/codexia\n');
-  await write(
-    'deploy/ansible/tasks/base.yml',
-    ['- name: Import nested tasks', '  ansible.builtin.import_tasks: nested/runtime.yml'].join('\n'),
-  );
-  await write('deploy/ansible/tasks/nested/runtime.yml', '- name: Runtime task\n  ansible.builtin.debug:\n    msg: ready\n');
-  await write('deploy/ansible/prepare-dormant-backup.yml', '- name: Dormant Backup setup\n  hosts: codexia\n  tasks: []\n');
-  await write('deploy/ansible/inventory.example.yml', 'all:\n  hosts: {}\n');
-  await write(
-    'deploy/ansible/roles/new-role/tasks/main.yml',
-    '- name: Unreferenced role task\n  ansible.builtin.debug:\n    msg: orphan\n',
-  );
-
-  const projection = await discoverAnsibleSourceGraph({
-    repositoryRoot: root,
-    groups: [
-      {
-        id: 'site',
-        entrypoint: 'deploy/ansible/site.yml',
-        mappingBasis: 'derivable',
-        classification: 'Candidate REQ-OPS-001 / REQ-OPS-002',
-      },
-      {
-        id: 'dormant-backup',
-        entrypoint: 'deploy/ansible/prepare-dormant-backup.yml',
-        mappingBasis: 'derivable',
-        classification: 'Candidate REQ-OPS-001 / REQ-OPS-002',
-      },
-    ],
-    overrides: [
-      {
-        id: 'example-inventory',
-        path: 'deploy/ansible/inventory.example.yml',
-        mappingBasis: 'semantic',
-        classification: 'Candidate REQ-OPS-001 / REQ-OPS-002; example only',
-      },
-    ],
-  });
-  assert.ok(projection.surfaces.find(item => item.id === 'deploy/ansible/tasks/nested/runtime.yml')?.inventoryGroups.includes('site'));
-  assert.ok(projection.surfaces.find(item => item.id === 'deploy/ansible/repository-vars.yml')?.inventoryGroups.includes('site'));
-  assert.ok(projection.surfaces.find(item => item.id === 'deploy/ansible/inventory.example.yml')?.mappingBasis === 'semantic');
-  assert.ok(
-    projection.violations.some(item => item.includes('not reachable') && item.endsWith('deploy/ansible/roles/new-role/tasks/main.yml')),
-  );
-
-  await write('deploy/ansible/dynamic.yml', '- name: Dynamic include\n  ansible.builtin.include_tasks: "{{ task_path }}"\n');
-  const dynamicProjection = await discoverAnsibleSourceGraph({
-    repositoryRoot: root,
-    groups: [{ id: 'site', entrypoint: 'deploy/ansible/site.yml', mappingBasis: 'derivable', classification: 'candidate REQ-OPS-001' }],
-  });
-  assert.ok(dynamicProjection.violations.some(item => item.includes('Unresolved ansible.builtin.include_tasks')));
 });
 
 test('[TEST-TRC-04-002] discovers an unclassified SQL object from source instead of trusting cached inventory data', async t => {
@@ -553,6 +474,6 @@ test('rejects an authored link that the published Pages layout cannot resolve', 
   const page = path.join(root, 'html', 'docs', 'A.sdoc.html');
   await writeFile(page, '<a href="https://yohn-jp.github.io/codexia/api/">API</a><a href="../../json/index.json">JSON</a>');
   await checkPublishedLinks(root);
-  await writeFile(page, '<a href="../../deploy/ansible/requirements.txt">requirements</a>');
-  await assert.rejects(checkPublishedLinks(root), /Broken internal link.*requirements\.txt/u);
+  await writeFile(page, '<a href="../../deploy/ansible/obsolete.yml">requirements</a>');
+  await assert.rejects(checkPublishedLinks(root), /Broken internal link.*obsolete\.yml/u);
 });

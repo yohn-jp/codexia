@@ -54,7 +54,7 @@ STATEMENT: >>>
 | 編集・読書位置、端末別順序・競合制御 | PostgreSQL の専用スキーマにユーザー状態として保持する |
 | Speaker の適用済み推論ルールと表示対象の評価結果 | PostgreSQL の Speaker スキーマに保持する。作者が採用したモデルや訂正の正本は既存の module record に置く |
 | モデルキャッシュ、検索 index、埋め込み、その他の派生 cache | 再取得または再計算を実証できるものを DB 外に置ける |
-| Git/Ansible管理の設定、OCI/配布物、OS/journaldログ、Podman secrets、復旧鍵、独立保全証拠 | 各既存の運用正本・保持方針で管理。アプリDBへの取り込みを要求しない |
+| Git/native host管理の設定、OCI/配布物、OS/journaldログ、Podman secrets、復旧鍵、独立保全証拠 | 各既存の運用正本・保持方針で管理。アプリDBへの取り込みを要求しない |
 | 未確定クライアントdraft・一時ファイル | 現行のローカル回復契約または一時領域。サーバー復旧対象外 |
 <<<
 

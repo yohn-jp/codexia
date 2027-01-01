@@ -266,7 +266,7 @@ test('iOS deployment documentation selects the root tests that assert its conten
   assert.deepEqual(selection.tasks, ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']);
 });
 
-test('the relocated Ansible runbook selects its direct root verification consumer', async () => {
+test('the native host runbook selects its direct root verification consumer', async () => {
   const file = 'docs/deployment/ANSIBLE-PUSH-DEPLOYMENT.sdoc';
   const selection = await plan([file]);
   assert.deepEqual(selection.tasks, ['unit-root', 'coverage', 'architecture-g5', 'requirements-trace']);
@@ -346,7 +346,7 @@ test('changes to trace inputs select the existing trace task without dropping do
     ['docs/design/INTERACTION-CONTRACT.sdoc', null],
     ['app/src/entries/desktop.tsx', 'unit-app'],
     ['scripts/deployment/host/base-runtime.mjs', 'unit-root'],
-    ['deploy/ansible/site.yml', 'unit-root'],
+    ['scripts/deployment/host/backup-runtime.mjs', 'unit-root'],
     ['deploy/cloudflare/ui-routes.json', 'unit-root'],
     ['deploy/cloudflare/public-protocol-paths.json', 'unit-root'],
     ['ios/CodexiaApp/Sources/CodexiaApp.swift', 'unit-root'],
@@ -360,10 +360,10 @@ test('changes to trace inputs select the existing trace task without dropping do
   assert.ok(!unrelated.tasks.includes('requirements-trace'));
 });
 
-test('a Mitogen strategy-only change does not select the native host workflow', () => {
+test('native host workflow selects host changes and omits unrelated documentation', () => {
   const { on } = parse(readFileSync(new URL('../../../.github/workflows/push-host.yml', import.meta.url), 'utf8'));
   assert.equal(on.push, undefined);
-  assert.equal(matchesWorkflowPaths(on.pull_request.paths, ['scripts/ci/ansible/strategy_env.py']), false);
+  assert.equal(matchesWorkflowPaths(on.pull_request.paths, ['scripts/deployment/host/backup-runtime.mjs']), true);
   assert.equal(matchesWorkflowPaths(on.pull_request.paths, ['docs/design/unrelated-note.md']), false);
 });
 
@@ -730,7 +730,7 @@ test('known operational inputs retain root proof and trace evidence for register
     'deploy/systemd/codexia-api.socket',
     'deploy/systemd/codexia-api-gate.service',
     'deploy/systemd/codexia-cloudflared.service',
-    'deploy/ansible/repository-vars.yml',
+    'scripts/deployment/host/backup-database.mjs',
     'deploy/product-contract.json',
     'deploy/postgres/recover-app-role.sql',
     'scripts/deployment/ssh/cloudflared-proxy.sh',
@@ -762,11 +762,8 @@ test('known operational inputs retain root proof and trace evidence for register
     )
       expected.push('requirements-trace');
     if (file.startsWith('scripts/architecture/')) expected.push('architecture-g5');
-    if (file.startsWith('deploy/ansible/') && /\.ya?ml$/u.test(file) && !expected.includes('requirements-trace'))
-      expected.push('requirements-trace');
     if (file === 'scripts/pages-ui/navigation.mjs') expected.push('requirements-trace');
     if (file === 'deploy/ansible/lifecycle.mjs' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
-    if (file === 'scripts/ci/ansible/strategy_env.py' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (isRequirementsTraceInput(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (isRegisteredTestFile(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (file === 'deploy/postgres/verify-roles.sql') expected.splice(1, 0, 'db-contract');
@@ -907,7 +904,7 @@ test('push backup changes and registered tests retain trace selection with indep
   );
   const source = [
     'deploy/backup/backup.sh',
-    'deploy/ansible/site.yml',
+    'scripts/deployment/host/backup-runtime.mjs',
     'scripts/deployment/recovery/restore-drill.mjs',
     'deploy/ansible/lifecycle.mjs',
     'scripts/deployment/recovery/backup.test.mjs',
@@ -920,7 +917,7 @@ test('push backup changes and registered tests retain trace selection with indep
     if (/\.[cm]?[jt]sx?$/u.test(file)) expected.push('biome-ci');
     if (
       [
-        'deploy/ansible/site.yml',
+        'scripts/deployment/host/backup-runtime.mjs',
         'scripts/deployment/recovery/restore-drill.mjs',
         '.github/workflows/push-backup.yml',
         'deploy/ansible/lifecycle.mjs',

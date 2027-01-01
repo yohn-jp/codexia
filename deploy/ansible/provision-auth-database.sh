@@ -14,7 +14,7 @@ reviewed_image() {
     return 0
   fi
   # Disposable integration fixtures build the exact checkout as a Full OCI image and pin it by local image ID.
-  # This path is unavailable unless a guarded CI fixture marker is passed through site.yml.
+  # This path is unavailable unless a guarded CI fixture marker is passed through the host operation.
   [[ "${CODEXIA_DISPOSABLE_HOST:-}" =~ ^(base-integration|push-app-lifecycle)$ && "$1" =~ ^sha256:[a-f0-9]{64}$ ]] &&
     podman image exists "$1"
 }

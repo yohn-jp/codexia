@@ -3,17 +3,14 @@ on:
   pull_request:
     branches: [main, dot/2435-current-candidate]
     paths:
-      - scripts/shared/python-env.sh
       - scripts/shared/podman.sh
       - deploy/backup/**
       - deploy/quadlet/codexia-db.container
       - packages/persistence-postgres/schema/backup/codexia_backup.sql
       - scripts/deployment/recovery/restore-drill.mjs
       - scripts/deployment/recovery/restore-drill.test.mjs
-      - deploy/ansible/site.yml
-      - deploy/ansible/repository-vars.yml
-      - deploy/ansible/requirements.txt
-      - deploy/ansible/backup-runtime.yml
+      - scripts/deployment/host/backup-runtime.mjs
+      - scripts/deployment/host/backup-database.mjs
       - scripts/deployment/host/backup-tools.mjs
       - deploy/tools/**
       - scripts/shared/aqua.mjs
@@ -27,17 +24,14 @@ on:
   push:
     branches: [main]
     paths:
-      - scripts/shared/python-env.sh
       - scripts/shared/podman.sh
       - deploy/backup/**
       - deploy/quadlet/codexia-db.container
       - packages/persistence-postgres/schema/backup/codexia_backup.sql
       - scripts/deployment/recovery/restore-drill.mjs
       - scripts/deployment/recovery/restore-drill.test.mjs
-      - deploy/ansible/site.yml
-      - deploy/ansible/repository-vars.yml
-      - deploy/ansible/requirements.txt
-      - deploy/ansible/backup-runtime.yml
+      - scripts/deployment/host/backup-runtime.mjs
+      - scripts/deployment/host/backup-database.mjs
       - scripts/deployment/host/backup-tools.mjs
       - deploy/tools/**
       - scripts/shared/aqua.mjs

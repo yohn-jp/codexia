@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,13 +8,12 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { saveDiagnostics } from './bootstrap.mjs';
 import {
-  bootstrapInventoryInputs,
+  bootstrapHostInputs,
   checkEnvironment,
   environmentExit,
   isEnvironmentReady,
   localHostObserver,
   localHostPin,
-  localInventory,
   nodeMinimumMajor,
   readAuthSchemaQuery,
   runCommand,
@@ -32,7 +30,7 @@ before(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'cxenv-'));
   fakeBin = path.join(root, 'bin');
   fs.mkdirSync(fakeBin, { mode: 0o700 });
-  for (const tool of ['ansible-playbook', 'podman', 'git', 'flock', 'gh', 'aqua', 'sudo']) {
+  for (const tool of ['podman', 'git', 'flock', 'gh', 'aqua', 'sudo']) {
     fs.writeFileSync(path.join(fakeBin, tool), `#!/bin/sh\necho "${tool} 1.0 (fake)"\nexit ${tool === 'sudo' ? 1 : 0}\n`, { mode: 0o700 });
   }
 });
@@ -298,7 +296,7 @@ describe('checkEnvironment', () => {
 
   test('reports every required condition with a Japanese detail and remedy, and the tools run through real spawn', async () => {
     const checks = await check();
-    for (const id of ['tool.ansible-playbook', 'tool.podman', 'tool.git', 'tool.flock', 'tool.gh', 'tool.aqua', 'privilege.become']) {
+    for (const id of ['tool.podman', 'tool.git', 'tool.flock', 'tool.gh', 'tool.aqua', 'privilege.become']) {
       assert.equal(byId(checks, id).status, 'OK', id);
     }
     assert.equal(byId(checks, 'state.credentials').status, 'OK');
@@ -320,9 +318,10 @@ describe('checkEnvironment', () => {
   });
 
   test('missing or unreadable packaged contract files point to the same signed APT repair as package integrity', async () => {
-    const contract = path.join(repositoryRoot, 'deploy/ansible/site.yml');
+    const contract = path.join(repositoryRoot, 'deploy/opentofu/cloudflare/versions.tf');
     for (const status of ['MISSING', 'UNKNOWN']) {
       const checks = await check({
+        fixture: { socket: false },
         fs: {
           ...defaultFs,
           lstat: file => {
@@ -444,46 +443,6 @@ describe('checkEnvironment', () => {
   });
 });
 
-describe('localInventory', () => {
-  const target = { repository: 'owner/codexia', repositoryId: 42, ownerId: 7 };
-  const scratch = () => fs.mkdtempSync(path.join(root, 'scratch-'));
-
-  test('writes a 0600 local-connection inventory without secrets or secret paths', () => {
-    const dir = scratch();
-    const file = localInventory({
-      scratch: dir,
-      target,
-      serviceUser: 'codexia',
-      serviceGroup: 'codexia',
-      serviceUid: 1001,
-      serviceGid: 1001,
-      serviceHome: '/home/codexia',
-      stage: 'base',
-      approvals: { codexia_base_approved: true },
-      uid,
-    });
-    assert.equal(path.dirname(file), dir);
-    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-    const text = fs.readFileSync(file, 'utf8');
-    assert.match(text, /ansible_connection: local/u);
-    assert.match(text, /codexia_stage: "base"/u);
-    assert.match(text, /codexia_target_repository_id: 42/u);
-    assert.match(text, /codexia_base_approved: true/u);
-    assert.doesNotMatch(text, /(?:password|secret|token)\s*:|_file:/iu);
-  });
-
-  test('refuses a shared scratch directory, a non-approval flag, an unknown stage and a non-absolute home', () => {
-    const dir = scratch();
-    const base = { scratch: dir, target, serviceUser: 'codexia', serviceUid: 1001, serviceGid: 1001, serviceHome: '/home/codexia', uid };
-    fs.chmodSync(dir, 0o755);
-    assert.throws(() => localInventory({ ...base }), /0700/u);
-    fs.chmodSync(dir, 0o700);
-    assert.throws(() => localInventory({ ...base, approvals: { codexia_postgres_admin_password_file: '/x' } }), /approval flags/u);
-    assert.throws(() => localInventory({ ...base, stage: 'deploy-everything' }), /stage/u);
-    assert.throws(() => localInventory({ ...base, serviceHome: 'home/codexia' }), /absolute/u);
-  });
-});
-
 describe('local host identity and auth catalog query', () => {
   test('localHostPin is the SHA-256 of the machine identity and rejects a malformed machine-id', () => {
     const id = '0123456789abcdef0123456789abcdef\n';
@@ -503,7 +462,6 @@ describe('local host identity and auth catalog query', () => {
     const calls = [];
     const observer = localHostObserver({
       context: { repository: 'owner/codexia', repositoryId: 42, ownerId: 7 },
-      inventory: path.join(root, 'inventory.yml'),
       scratchRoot: root,
       authSchemaQuery: 'SELECT 1',
       pin: 'a'.repeat(64),
@@ -520,7 +478,7 @@ describe('local host identity and auth catalog query', () => {
   });
 });
 
-describe('service identity and bootstrap inventory', () => {
+describe('service identity and native bootstrap inputs', () => {
   const group = 'codexia:x:1001:\n';
   const info = { username: 'codexia', uid: 1001, gid: 1001, homedir: '/home/codexia' };
   test('the service identity comes from the contract account, never guessed', () => {
@@ -543,73 +501,20 @@ describe('service identity and bootstrap inventory', () => {
     assert.throws(() => serviceIdentity({ userInfo: () => ({ ...info, uid: 1002 }), readGroups: () => group }), /product-contract/u);
     assert.throws(() => serviceIdentity({ userInfo: () => info, readGroups: () => 'other:x:5:\n' }), /主グループ/u);
   });
-  test('the approved run inventory carries approvals and public identity from the signed origin', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxinv-'));
-    fs.chmodSync(dir, 0o700);
-    try {
-      const inputs = bootstrapInventoryInputs({ origin: 'https://example.test' });
-      assert.deepEqual(inputs.variables, {
-        codexia_managed_bootstrap_secrets: true,
-        codexia_public_origin: 'https://example.test',
-        codexia_api_audience: 'https://example.test/api',
-        codexia_oauth_introspection_client_id: 'codexia-resource-server',
-        codexia_oauth_owner_client_ids: 'codexia-ios',
-      });
-      const file = localInventory({
-        scratch: dir,
-        target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
-        ...serviceIdentity({ userInfo: () => info, readGroups: () => group }),
-        stage: 'base',
-        ...inputs,
-        name: 'inventory-bootstrap-1.yml',
-      });
-      const text = fs.readFileSync(file, 'utf8');
-      for (const expected of [
-        'codexia_secrets_approved: true',
-        'codexia_public_origin: "https://example.test"',
-        'codexia_service_uid: 1001',
-        'codexia_stage: "base"',
-      ]) {
-        assert.ok(text.includes(expected), expected);
-      }
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('Ansible stage contract', () => {
-  test('generated inventory stages agree with the playbook admission guard', async () => {
-    const { parse } = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('yaml');
-    const { SITE_STAGES } = await import('../engine/phases.mjs');
-    const [play] = parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/site.yml'), 'utf8'));
-    const guard = play.tasks
-      .flatMap(task => task['ansible.builtin.assert']?.that ?? [])
-      .map(rule => /^codexia_stage\s+in\s+(\[[\s\S]*\])$/u.exec(rule.trim()))
-      .find(Boolean);
-    assert.ok(guard, 'site.yml must admit an explicit set of deployment stages');
-    const accepted = parse(guard[1]);
-    assert.deepEqual([...SITE_STAGES].sort(), accepted.sort());
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cxst-'));
-    fs.chmodSync(dir, 0o700);
-    try {
-      for (const stage of SITE_STAGES) {
-        const file = localInventory({
-          scratch: dir,
-          target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
-          serviceUser: 'codexia',
-          serviceGroup: 'codexia',
-          serviceUid: 1001,
-          serviceGid: 1001,
-          serviceHome: '/home/codexia',
-          stage,
-          name: `i-${stage}.yml`,
-        });
-        assert.equal(parse(fs.readFileSync(file, 'utf8')).all.children.codexia.vars.codexia_stage, stage);
-      }
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+  test('approved native host inputs carry run-scoped approvals and signed public identity', () => {
+    const inputs = bootstrapHostInputs({ origin: 'https://example.test' });
+    assert.deepEqual(inputs.approvals, {
+      codexia_secrets_approved: true,
+      codexia_base_approved: true,
+      codexia_auth_runtime_approved: true,
+    });
+    assert.deepEqual(inputs.variables, {
+      codexia_managed_bootstrap_secrets: true,
+      codexia_public_origin: 'https://example.test',
+      codexia_api_audience: 'https://example.test/api',
+      codexia_oauth_introspection_client_id: 'codexia-resource-server',
+      codexia_oauth_owner_client_ids: 'codexia-ios',
+    });
   });
 });
 
@@ -622,7 +527,6 @@ describe('observation under the engine host lock', () => {
     try {
       const observer = localHostObserver({
         context: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
-        inventory: path.join(dir, 'i.yml'),
         scratchRoot: dir,
         authSchemaQuery: 'select 1',
         pin: 'p'.repeat(64),
@@ -729,44 +633,6 @@ test('the exit of the checks is 2 with anything missing, 3 with only unobserved 
   assert.equal(environmentExit([ok, { id: 'c', status: 'UNKNOWN' }]), 3);
   assert.equal(environmentExit([ok, { id: 'c', status: 'UNKNOWN' }, { id: 'd', status: 'MISSING' }]), 2);
   assert.equal(environmentExit([]), 2);
-});
-
-describe('the inventory keeps identity, stage and approvals out of free variables', () => {
-  const base = () => ({
-    scratch: fs.mkdtempSync(path.join(root, 'inv-')),
-    target: { repository: 'o/r', repositoryId: 1, ownerId: 2 },
-    serviceUser: 'codexia',
-    serviceGroup: 'codexia',
-    serviceUid: 1001,
-    serviceGid: 1001,
-    serviceHome: '/home/codexia',
-    uid,
-  });
-  test('reserved keys and approval flags are refused in variables', () => {
-    for (const key of [
-      'codexia_target_repository',
-      'codexia_stage',
-      'codexia_service_user',
-      'codexia_service_home',
-      'codexia_host_approved',
-    ]) {
-      const options = base();
-      fs.chmodSync(options.scratch, 0o700);
-      assert.throws(() => localInventory({ ...options, variables: { [key]: 'x' } }), /Reserved inventory variable/u, key);
-    }
-  });
-  test('approvals come only from the approvals argument and ordinary variables pass', () => {
-    const options = base();
-    fs.chmodSync(options.scratch, 0o700);
-    const file = localInventory({
-      ...options,
-      approvals: { codexia_secrets_approved: true },
-      variables: { codexia_public_origin: 'https://example.test' },
-    });
-    const text = fs.readFileSync(file, 'utf8');
-    assert.match(text, /codexia_secrets_approved: true/u);
-    assert.match(text, /codexia_public_origin: "https:\/\/example.test"/u);
-  });
 });
 
 describe('the service home is the real home of the service account', () => {

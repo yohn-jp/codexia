@@ -15,10 +15,10 @@ export function check(condition, message) {
 export const step = name => process.stderr.write(`CODEXIA_STEP ${name}\n`);
 
 /** Fixed executable and argument array, no shell. `allow: null` returns every exit code to the caller. */
-export function run(file, args, { env = process.env, input, allow = [0], timeout = 0 } = {}) {
+export function run(file, args, { env = process.env, input, allow = [0], timeout = 0, lock } = {}) {
   const cwd = env.HOME ?? undefined;
   return new Promise((resolve, reject) => {
-    const child = spawn(file, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe'], timeout });
+    const child = spawn(file, args, { env, cwd, stdio: lock ? ['pipe', ...lock.stdio.slice(1)] : ['pipe', 'pipe', 'pipe'], timeout });
     const stdout = [];
     const stderr = [];
     child.stdout.on('data', part => stdout.push(part));

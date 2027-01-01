@@ -113,4 +113,4 @@ jobs:
           mkdir -p "$HOME/.local/share/codexia-dev"
           printf 'export CODEXIA_SETUP_SMOKE=1\n' > "$HOME/.local/share/codexia-dev/env.sh"
           bash scripts/dev/prepare-validation.sh
-          bash -c 'source "$HOME/.local/share/codexia-dev/env.sh"; [[ "$CODEXIA_SETUP_SMOKE" == 1 ]]; [[ -S "$XDG_RUNTIME_DIR/bus" ]]; systemctl --user is-active default.target; podman info --format "{{.Host.Security.Rootless}}" | grep -qx true; ansible-playbook --version'
+          bash -c 'source "$HOME/.local/share/codexia-dev/env.sh"; [[ "$CODEXIA_SETUP_SMOKE" == 1 ]]; [[ -S "$XDG_RUNTIME_DIR/bus" ]]; systemctl --user is-active default.target; podman info --format "{{.Host.Security.Rootless}}" | grep -qx true'

@@ -12,7 +12,7 @@ import { deployBackendRelease } from '../engine/backend-deployment.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { runHostProgram } from '../engine/host-program.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
-import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
+import { hostRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import {
   assertStateCredentials,
@@ -49,14 +49,12 @@ import {
 import { checkCredentialStorage, createCredentialStore } from './credential-store.mjs';
 import { createDiagnostics, describeFailure, redactText, writeReport } from './diagnostics.mjs';
 import {
-  bootstrapInventoryInputs,
+  bootstrapHostInputs,
   checkEnvironment,
   environmentExit,
   isEnvironmentReady,
   localHostObserver,
-  localInventory,
   readAuthSchemaQuery,
-  serviceIdentity,
 } from './environment.mjs';
 import { createLifecycle } from './lifecycle.mjs';
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
@@ -225,14 +223,13 @@ export const defaultSeams = Object.freeze({
   createTerminalApprover,
   createTerminalSelector,
   runDeployment,
+  hostRunner,
   createCloudflareSession,
   createCloudflareObserver,
   localHostObserver,
-  localInventory,
   readAuthSchemaQuery,
-  serviceIdentity,
   planSchema: planLifecycleSchema,
-  bootstrapInventoryInputs,
+  bootstrapHostInputs,
   prepareToolchain,
   checkEnvironment,
   createDeploymentEdge,
@@ -355,7 +352,7 @@ export async function buildDeps(
   let cloudflareSession = null;
   let runtime = null;
   const issued = new Map();
-  // Ansible task progress (task names only) is forwarded to whichever sink the session installs.
+  // Host task progress (task names only) is forwarded to whichever sink the session installs.
   const progress = { sink: null };
   const onProgress = event => progress.sink?.(event);
   const state = {
@@ -845,7 +842,7 @@ export async function buildDeps(
   };
   const observeWorld = async ({ skipSchemaPlan = false, inspectAdoption = false, assertResumable } = {}) => {
     state.edgeOptions = null;
-    // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
+    // The VM observation and the Cloudflare inventory are independent read-only observations: run them together.
     const reused = takePreflight({ skipSchemaPlan });
     const [host, { observer, observation }] = await Promise.all([
       reused ?? hostObserver({ skipSchemaPlan }),
@@ -1005,7 +1002,7 @@ export async function buildDeps(
     observe: observeWorld,
     ownerSetup: (request, { target: ownerTarget }) =>
       runHostProgram({ operation: 'owner', request, targetEnvironment: ownerTarget, env: baseEnvironment, onProgress }),
-    // The approvals and public identity exist only in the inventory written for the stage run the operator approved.
+    // Only the approved stage receives the corresponding credentials and public identity.
     host: {
       connector: request =>
         withStagePrivilege(
@@ -1014,12 +1011,12 @@ export async function buildDeps(
           { assertRunning: () => lifecycle.assertRunning() },
         ),
     },
-    ansible: {
+    hostStages: {
       run: (stage, options, lock) => {
         assert.ok(state.origin, 'The signed Frontend origin is required before host convergence');
-        const inputs = seam.bootstrapInventoryInputs({ origin: state.origin.origin });
+        const inputs = seam.bootstrapHostInputs({ origin: state.origin.origin });
         const run = () =>
-          ansibleRunner({ repositoryRoot, baseEnvironment, onProgress }).run(
+          seam.hostRunner({ baseEnvironment, onProgress }).run(
             stage,
             {
               ...options,
@@ -1032,14 +1029,11 @@ export async function buildDeps(
       // Initial dormant provisioning uses the same Backup entry as the protected SSH handoff.
       prepareDormantBackup: deploymentTarget => {
         stageRuns += 1;
-        const file = seam.localInventory({
-          scratch,
-          target,
-          ...seam.serviceIdentity({ userInfo: () => os.userInfo() }),
-          name: `inventory-backup-${stageRuns}.yml`,
-        });
-        return ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run('backup-dormant', {
-          target: deploymentTarget,
+        return runHostProgram({
+          operation: 'backup-runtime',
+          request: { target: deploymentTarget, provision: true, dormant: true },
+          env: baseEnvironment,
+          onProgress,
         });
       },
     },
@@ -1049,7 +1043,6 @@ export async function buildDeps(
         variables,
         env: baseEnvironment,
         onProgress,
-        provisionBackupRuntime: () => ports.ansible.prepareDormantBackup(deploymentTarget),
       }),
     lifecycle: lifecyclePort({
       stateDirectory,
@@ -1095,7 +1088,7 @@ export async function buildDeps(
     async followBackupRelease({ onStart }) {
       onStart();
       const followed = await runHostProgram({ operation: 'backup-release', request: { target }, env: baseEnvironment });
-      if (followed.provisioningPending && !followed.fenced) await ports.ansible.prepareDormantBackup(target);
+      if (followed.provisioningPending && !followed.fenced) await ports.hostStages.prepareDormantBackup(target);
       return true;
     },
     enableBackup: () =>
@@ -1106,16 +1099,8 @@ export async function buildDeps(
         approve: ui2.approve,
         notice: ui.notice,
         runStage: (stage, approvals, variables) => {
-          const inventory = seam.localInventory({
-            scratch,
-            target,
-            ...seam.serviceIdentity({ userInfo: () => os.userInfo() }),
-            stage,
-            approvals,
-            variables,
-          });
           lifecycle.assertRunning();
-          return ansibleRunner({ repositoryRoot, baseEnvironment, inventory, onProgress }).run(stage, {
+          return seam.hostRunner({ baseEnvironment, onProgress }).run(stage, {
             target,
             variables: { ...approvals, ...variables },
           });
@@ -1288,7 +1273,7 @@ export async function buildDeps(
               }),
               { mode: 0o600, flag: 'wx' },
             );
-            await ports.ansible.run('bootstrap', { target, extraVarsFile }, lock);
+            await ports.hostStages.run('bootstrap', { target, extraVarsFile }, lock);
           });
           assert.ok(hostReady((await hostObserver()).host), 'ローカル基盤・認定スキーマ・未登録状態を再確認できません');
         }

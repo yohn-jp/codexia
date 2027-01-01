@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { AnsibleFailure, ansibleRunner, summarizeAnsibleOutput } from '../engine/ports.mjs';
 import { createDiagnostics, DIAGNOSTICS_SCHEMA, EXIT_STATE, redactText, writeReport } from './diagnostics.mjs';
 import { EXIT, runLocalBootstrap } from './session.mjs';
 
@@ -57,45 +56,11 @@ test('the report is versioned, distinguishes ACTIVE from ACCEPTED, and maps ever
   }
 });
 
-test('an Ansible failure keeps the failing task and a redacted message instead of a generic stage failure', async () => {
-  const output = `PLAY [x]\nTASK [Gathering]\nok\nTASK [Install podman]\nfatal: [codexia]: FAILED! => {"changed": false, "msg": "No package matching podman; token=SUPERSECRETVALUEWITHLENGTH0123456789abcdef"}\n`;
-  const summary = summarizeAnsibleOutput(output);
-  assert.equal(summary.task, 'Install podman');
-  assert.match(summary.message, /No package matching podman/u);
-  assert.doesNotMatch(summary.message, /SUPERSECRET/u);
-  assert.equal(summarizeAnsibleOutput('TASK [Ping]\nfatal: [h]: UNREACHABLE! => {"msg": "ssh: connect timed out"}').unreachable, true);
-
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ans-'));
-  try {
-    const binary = path.join(dir, 'ansible-playbook');
-    fs.writeFileSync(
-      binary,
-      `#!/bin/sh\nprintf 'TASK [Create user]\\n'\nprintf 'fatal: [h]: FAILED! => {"msg": "uid 1001 is taken"}\\n' >&2\nexit 2\n`,
-      { mode: 0o700 },
-    );
-    const runner = ansibleRunner({
-      binary,
-      repositoryRoot: dir,
-      inventory: path.join(dir, 'inv.yml'),
-      baseEnvironment: { PATH: process.env.PATH },
-    });
-    await assert.rejects(runner.run('backup-dormant', { target: { repository: 'o/r', repositoryId: 1, ownerId: 2 } }), error => {
-      assert.ok(error instanceof AnsibleFailure);
-      assert.equal(error.code, 'ANSIBLE_STAGE_FAILED');
-      assert.equal(error.task, 'Create user');
-      assert.equal(error.diagnostic.exitCode, 2);
-      return true;
-    });
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test('the session records every stage result and its reason from the same typed observation, without hiding the failing task', async () => {
   const diagnostics = createDiagnostics({ clock: () => at, command: 'run' });
   const notices = [];
-  const failure = Object.assign(new Error('Ansible stage bootstrap failed at task "Create user": uid 1001 is taken'), {
-    code: 'ANSIBLE_STAGE_FAILED',
+  const failure = Object.assign(new Error('Host stage bootstrap failed at step "Create user": uid 1001 is taken'), {
+    code: 'HOST_OPERATION_FAILED',
     task: 'Create user',
   });
   const deps = {
@@ -133,7 +98,7 @@ test('the session records every stage result and its reason from the same typed 
   assert.equal(await runLocalBootstrap({ command: 'run', deps: failDeps }), EXIT.FAILED);
   const session = failing.records().find(entry => entry.id === 'session');
   assert.equal(session.status, 'FAILED');
-  assert.equal(session.reason, 'ANSIBLE_STAGE_FAILED');
+  assert.equal(session.reason, 'HOST_OPERATION_FAILED');
   assert.equal(session.evidence.failedTask, 'Create user');
   assert.ok(failing.records().some(entry => entry.id === 'cleanup' && entry.status === 'VERIFIED'));
 });

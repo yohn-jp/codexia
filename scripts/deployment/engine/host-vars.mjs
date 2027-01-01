@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 
 /**
- * Ansible variables derived only from admitted evidence. No caller supplies a separate image, source, certificate,
+ * Host variables derived only from admitted evidence. No caller supplies a separate image, source, certificate,
  * stage list or activation evidence: every value below comes from the Admission result, the reviewed plan or the
  * mode-specific Preflight evidence, so an execution cannot diverge from what was approved.
  */
 
 /** Variables carried to the native operations for the admitted R4 stages. */
-export function bootstrapAnsibleVariables({ admission, image, host, plan, candidateFrontend, edge }) {
+export function bootstrapHostVariables({ admission, image, host, plan, candidateFrontend, edge }) {
   assert.ok(Array.isArray(admission.stages), 'The bootstrap admission has no stages');
   assert.match(image ?? '', /^[^@\s]+@sha256:[a-f0-9]{64}$/u, 'The certified immutable Full image is required');
   const databaseApproved = Array.isArray(plan.requiredApprovals) && plan.requiredApprovals.includes('database-initialization');

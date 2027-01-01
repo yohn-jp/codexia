@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: a5db147bdcef449276fbf647de88e4f2
 STATEMENT: >>>
-**IaC採用決定:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計]に従い、初回配備にOSSの`OpenTofu`、`cloudflare/cloudflare` Provider、一時的なNode.js／TypeScript Bootstrapを採用する。Terraform CLIと旧Go製CLIを新実装で併用しない。実装PRではrelease版、署名／SHA、license、Provider互換性、State暗号化、pg Backend Unix Socket、cf token発行、共通Ansible Roleを検証する。旧実装の経緯はGit履歴で確認する。
+**IaC採用決定:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計]に従い、初回配備にOSSの`OpenTofu`、`cloudflare/cloudflare` Provider、一時的なNode.js／TypeScript Bootstrapを採用する。Terraform CLIと旧Go製CLIを新実装で併用しない。実装PRではrelease版、署名／SHA、license、Provider互換性、State暗号化、pg Backend Unix Socket、cf token発行、共通Node.js host operationを検証する。旧実装の経緯はGit履歴で確認する。
 
 **種別: 正本・規範的設計（normative）。** 本書はCodexia全体の外部依存の選定、バージョン管理、既存の独自実装の置換、および受入条件を定義する。[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]と[LINK: DOC-ARCHITECTURE-DOCUMENTATION-AUTHORITY, 設計書の正本]に従う。認証・永続化・UI・CIの個別仕様を上書きしない。
 <<<
@@ -54,7 +54,7 @@ STATEMENT: >>>
 - 公開元、ライセンス、メンテナンス・セキュリティポリシー、依存関係、インストール時実行、アーカイブ・通信・秘密情報の取扱いを確認する。`pnpm audit`等とCodeQLは相補的であり、依存パッケージのスキャンで実装上の安全性を保証したとみなさない。
 - 本書は採用するライブラリと互換性方針を決める。版・digestなど実際の選定値は宣言元のマニフェストとlockfileが所有し、ここには複製しない。
 - 依存する実行環境・peer API・型・生成物を切り離して更新しない。古い版が必要な場合は、再現できる阻害、保持範囲、解除条件を当該PRに記録し、継続的な採用条件だけを本書に残す。`--report`は正本とマニフェストから導出する出力であり、編集先ではない。
-- **非JS依存も対象**とする。SwiftPMのexact、Ansibleの`==`、GitHub Actions、OCIイメージdigest、Node/pnpmおよび複数のlockfileの整合を同様に審査する。
+- **非JS依存も対象**とする。SwiftPMのexact、GitHub Actions、OCIイメージdigest、Node/pnpmおよび複数のlockfileの整合を同様に審査する。
 - ローカル推論の中継で使うWebSocket serverはNode.jsの標準APIにないため、Station側で`ws`を使う。browser側の`eventsource-parser`は標準`fetch` streamから受けたSSEを解析する。直接依存と解決版は各package manifestとlockfileに置く。
 <<<
 

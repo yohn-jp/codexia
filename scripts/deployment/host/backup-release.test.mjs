@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { followBackupRelease } from './backup-release.mjs';
+import { provisionBackupRuntime } from './backup-runtime.mjs';
 import { HostFailure } from './common.mjs';
 
 test('dormant provisioning distinguishes interrupted installs from operator-disabled or recovered executors', async t => {
@@ -39,7 +40,7 @@ test('dormant provisioning distinguishes interrupted installs from operator-disa
       },
     );
   await writeFile(pathToRecord, JSON.stringify(record), { mode: 0o600 });
-  assert.equal((await probe('')).provisioningPending, true);
+  assert.equal((await probe('', 'absent')).provisioningPending, true);
   await symlink('releases/selected', path.join(runtime, 'current'));
   for (const [database, expected] of [
     ['t', true],
@@ -111,4 +112,30 @@ test('approved dormant provisioning delegates a missing release to the shared sy
   assert.equal(invocation[2].env.BACKUP_PROVISION, 'true');
   assert.equal(invocation[2].env.BACKUP_RESUME_ENABLED, 'false');
   assert.deepEqual(result, { selected: true, provisioningPending: false, changed: true, fenced: false });
+});
+
+test('the provisioning entry never writes on retired-journal, masked or invalid-policy admission', async t => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'codexia-backup-release-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const target = { repository: 'yohn-jp/codexia', repositoryId: 401, ownerId: 502 };
+  const state = path.join(home, '.local/state/codexia-deploy');
+  const config = path.join(home, '.config/codexia-backup');
+  await mkdir(state, { recursive: true, mode: 0o700 });
+  const retired = path.join(state, 'cutover-transaction.json');
+  await writeFile(retired, '{}', { mode: 0o600 });
+  const request = { target, home, provision: true, dormant: true };
+  const execute = async () => assert.fail('No host mutation or command is admitted');
+  const follow = async () => ({ selected: false, provisioningPending: false, fenced: true });
+  await assert.rejects(provisionBackupRuntime(request, { execute, follow }), HostFailure);
+  await rm(retired);
+  assert.deepEqual(await provisionBackupRuntime(request, { execute, follow }), { selected: false, fenced: true, changed: false });
+  await assert.rejects(lstat(config), { code: 'ENOENT' });
+  await mkdir(config, { recursive: true, mode: 0o700 });
+  const policy = path.join(config, 'policy.json');
+  await writeFile(policy, '{}', { mode: 0o600 });
+  await assert.rejects(
+    provisionBackupRuntime({ ...request, dormant: false, expectedPolicySha256: '0'.repeat(64) }, { execute, follow }),
+    HostFailure,
+  );
+  assert.equal((await lstat(policy)).mode & 0o777, 0o600);
 });

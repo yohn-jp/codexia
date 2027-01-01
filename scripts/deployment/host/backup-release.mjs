@@ -76,14 +76,26 @@ async function neverStarted(env, execute) {
 }
 
 export async function followBackupRelease(
-  { target, profile = false, resumeEnabled = true, provision = false, inspectDormant = false, home = process.env.HOME } = {},
+  {
+    target,
+    profile = false,
+    resumeEnabled = true,
+    provision = false,
+    inspectDormant = false,
+    dormant = false,
+    home = process.env.HOME,
+  } = {},
   { execute = run } = {},
 ) {
   const identity = targetEnvironment(target);
   check(process.getuid() === process.geteuid(), 'Backup release follow requires the rootless deployment identity');
   check(typeof home === 'string' && home.startsWith('/'), 'The rootless deployment home is unavailable');
   check(
-    typeof provision === 'boolean' && typeof inspectDormant === 'boolean' && !(inspectDormant && provision),
+    typeof provision === 'boolean' &&
+      typeof inspectDormant === 'boolean' &&
+      typeof dormant === 'boolean' &&
+      !(inspectDormant && provision) &&
+      (!dormant || provision),
     'Backup runtime provisioning must be an explicit boolean',
   );
   const state = stateDirectory(home);
@@ -120,8 +132,7 @@ export async function followBackupRelease(
   if (inspectDormant || (!provision && (enablement !== 'enabled' || !current))) {
     if (enablement === 'enabled') check(current, 'An enabled backup executor has no selected release');
     const pending =
-      record.recoveryOperationId == null &&
-      (enablement === '' || (enablement === 'disabled' && (await neverStarted(environment, execute))));
+      record.recoveryOperationId == null && ['', 'disabled'].includes(enablement) && (await neverStarted(environment, execute));
     return { selected: Boolean(current), provisioningPending: pending, changed: false, fenced: false };
   }
   step('Verify the committed Backend release and selected backup executor');
@@ -133,6 +144,8 @@ export async function followBackupRelease(
       BACKUP_RECORD_SHA: digest(recordBytes),
       BACKUP_RESUME_ENABLED: resumeEnabled ? 'true' : 'false',
       BACKUP_PROVISION: provision ? 'true' : 'false',
+      BACKUP_DORMANT: dormant ? 'true' : 'false',
+      BACKUP_DORMANT_SQL: asset('dormant-state.sql'),
       BACKUP_PROFILE: profile ? 'true' : 'false',
       BACKUP_EXTRACTOR: asset('backup-extract-runtime.sh'),
     },

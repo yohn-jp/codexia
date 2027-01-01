@@ -34,7 +34,7 @@ async function checkHost(ctx) {
   if ((await output(ctx.run('lsb_release', ['-rs'], { allowFailure: true }))) !== '26.04')
     await unavailable(ctx, 'runner is not Ubuntu 26.04');
   const commands =
-    'sudo podman systemctl loginctl ssh ssh-keygen ansible-playbook newuidmap newgidmap fuse-overlayfs slirp4netns pasta ip findmnt flock sha256sum sync stat getent curl lsb_release node';
+    'sudo podman systemctl loginctl ssh ssh-keygen newuidmap newgidmap fuse-overlayfs slirp4netns pasta ip findmnt flock sha256sum sync stat getent curl lsb_release node';
   for (const name of commands.split(' ')) {
     const candidates = (env.PATH ?? '')
       .split(delimiter)
@@ -88,7 +88,6 @@ async function markDisposable(ctx) {
 }
 
 async function grantTraversal(ctx) {
-  if (ctx.env.ANSIBLE_STRATEGY !== 'mitogen_linear') fail('Lifecycle CI must use the pinned mitogen_linear strategy');
   for (let path of [join(ctx.repoRoot, 'deploy/ansible'), ctx.tmp]) {
     for (; path !== '/' && path !== '/home'; path = dirname(path)) {
       const info = await lstat(path);
@@ -137,26 +136,6 @@ async function bootstrap(ctx) {
   const { state: s, tmp, fixtureHome: home, fixtureUser: user } = ctx;
   const uid = ctx.fixtureUid;
   const runtimeDir = `/run/user/${uid}`;
-  s.inventoryFile = join(tmp, 'inventory.yml');
-  await put(
-    s.inventoryFile,
-    [
-      'all:',
-      '  children:',
-      '    codexia:',
-      '      hosts:',
-      '        localhost:',
-      '          ansible_connection: local',
-      '          ansible_python_interpreter: /usr/bin/python3',
-      '      vars:',
-      `        codexia_service_user: ${user}`,
-      `        codexia_service_group: ${user}`,
-      `        codexia_service_uid: ${uid}`,
-      `        codexia_service_gid: ${ctx.fixtureGid}`,
-      `        codexia_service_home: ${home}`,
-      '',
-    ].join('\n'),
-  );
   s.managerConfigured = true;
   await sudo(ctx, ['install', '-d', '-m', '0755', s.managerDropinDir]);
   await sudo(ctx, ['tee', s.managerDropin], {
@@ -544,7 +523,7 @@ export async function cleanupHost(ctx) {
   }
   for (const directory of s.aclPaths ?? [])
     await check(
-      'Mitogen directory traversal ACL removal',
+      'fixture directory traversal ACL removal',
       async () => (await superuser(['setfacl', '-x', `u:${ctx.fixtureUid}`, directory])) === 0,
     );
   return { status: errors.length ? 1 : 0, errors };

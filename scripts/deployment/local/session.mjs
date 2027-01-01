@@ -29,7 +29,7 @@ export const stablePlanDigest = plan => digestEvidence({ ...plan, observation: {
  * The guided Local Bootstrap session. It owns only the operator-facing control flow: environment check, verified
  * Release, target identity, fresh observation and an independently approved engine operation at each stage. Every change goes through
  * the common deployment engine (`runDeployment`) or, for Cloudflare convergence, the engine's own OpenTofu transaction
- * functions under the engine's host lock. Host and Ansible operations remain injected `deps`, wired to their single
+ * functions under the engine's host lock. Host operations remain injected `deps`, wired to their single
  * implementations in `bootstrap.mjs`.
  */
 

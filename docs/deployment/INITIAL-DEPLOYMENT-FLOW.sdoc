@@ -14,9 +14,9 @@ MID: f979398981934da72a59e3ac11bf2ba8
 STATEMENT: >>>
 新規VMのhost基盤とConnectorをOS標準機能/Node.js host programで構成し、固定Node.js操作でsecrets・DB/Authを収束し、Cloudflare Workers の `/console/setup` から登録キーと Passkey で初回所有者を登録する。
 本書は、新規 VM の構築から PostgreSQL、本人認証、API の公開までの状態、遷移、停止条件を定める規範的設計である。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番Deploymentライフサイクル] が全状態の経路選択、初回Backend activation、保守・復旧・排他の横断契約を所有する。
-本番の初回登録は通常の HTTPS オリジンを使う。[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] [LINK: DOC-DEPLOYMENT-IAC, IaC] [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] [LINK: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT, Ansible 運用] [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, 認証初期化]
+本番の初回登録は通常の HTTPS オリジンを使う。[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] [LINK: DOC-DEPLOYMENT-IAC, IaC] [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment] [LINK: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT, ホスト配備運用] [LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, 認証初期化]
 
-初回認証、CloudflareのOpenTofu管理、Node.js host setupと残るローカルAnsible、認定成果物の取得・配備・検証は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] が所有する。R4〜R6はVMローカルのみで、Actions/GitHub App/Environmentを前提にしない。state machineとDB/Owner/activationの受入条件は維持する。
+初回認証、CloudflareのOpenTofu管理、Node.js host setup、認定成果物の取得・配備・検証は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] が所有する。R4〜R6はVMローカルのみで、Actions/GitHub App/Environmentを前提にしない。state machineとDB/Owner/activationの受入条件は維持する。
 <<<
 
 [[SECTION]]
@@ -77,7 +77,7 @@ STATEMENT: >>>
 | 順番 | 誰が | 実行・入力 | 誰に何を引き渡すか |
 | --- | --- | --- | --- |
 | 1 | インフラ管理者 | VMの独立SSH到達・sudo・ホスト鍵pinを確認し、公開鍵指紋を独立確認してAPT配布元を初回登録、`codexia-bootstrap`を導入。公開FQDN・TLS/Access経路と秘密の供給元を確認 | VMローカルBootstrapへ承認済み対象identity・製品配備Manifestを引き渡す。初回にGitHub保護環境を要求しない |
-| 2 | VMローカルBootstrap・Node.js host program・残るAnsible | 認定候補の準備と独立観測を並行し、実DBと意図を判定。承認済み差分と依存に従って基盤を収束 | 「初回登録待ち」「既存owner復旧待ち」「停止」の機械可読な結果 |
+| 2 | VMローカルBootstrap・Node.js host program | 認定候補の準備と独立観測を並行し、実DBと意図を判定。承認済み差分と依存に従って基盤を収束 | 「初回登録待ち」「既存owner復旧待ち」「停止」の機械可読な結果 |
 | 3A | 新規DBの場合: 固定Node.js host operationと既存 `owner-setup.sh` helper | ownerを**作成せず**、256-bit CSPRNG初期キーを一回だけ生成しハッシュを認証DBに記録。平文は保護された一回限りの配送経路で所有者本人に渡す | 本人に`/console/setup`、初期キー、有効期限。CIログやURLには載せない |
 | 3B | 既存DBの復旧の場合: R2の復旧担当（保護R3へ引渡し。初回登録へ進まない） | DB/原稿履歴、owner ID、Passkey/OAuth client、PostgreSQL role、Podman secretを独立バックアップ・秘密管理から復旧・検証 | ownerへ既存資格情報によるログイン確認。**新しい登録キーは発行しない** |
 | 4 | 初回owner本人 | Workersで配信される`/console/setup`からキー検証・Passkey登録 | Better Auth上の唯一のownerと登録消費の確定結果 |
@@ -96,7 +96,7 @@ STATEMENT: >>>
 | 管理元 | 登録・生成する情報 | 利用先と再実行時の扱い |
 | --- | --- | --- |
 | Git | サービスの UID/GID、Web・iOS・内省 client ID、callback、scope | exact-source の製品契約。 |
-| VMローカル配備入力 | `CODEXIA_PUBLIC_ORIGIN`、管理hostname | 運用者承認・実資源観測によるidentityと環境非依存Frontendの認定を分離し、OAuth/RP ID/Ansible設定を照合する |
+| VMローカル配備入力 | `CODEXIA_PUBLIC_ORIGIN`、管理hostname | 運用者承認・実資源観測によるidentityと環境非依存Frontendの認定を分離し、OAuth/RP ID/native host設定を照合する |
 | インフラ管理者 | VM管理先、独立確認済みSSH host key、Cloudflare製品Access/Tunnel資格 | 管理者sudo、配備rootless。Actions専用管理SSH/Service Tokenは後続R8復旧時のみ |
 | VM 上の R4 | PostgreSQL 管理・アプリ・認証ロールのパスワード、Better Auth secret、内省 secret | 生成を許すのは承認済みの新規状態に限る。PostgreSQL と Podman が同じ値を使い、再実行時は既存値を採用する。部分欠損や所有権の不一致は復旧へ戻す。 |
 | 復旧担当（ACTIVE後の運用受入、または既存環境の復旧） | 独立保管先・復旧権限・復号鍵・復元に必要なVM秘密 | 純新規R4〜R6の入力ではない。通常Consoleでバックアップを設定・実行し、復旧担当が独立ホストで復元試験を行う。既存環境の復旧ではR2で先に必要な情報を取得する。 |
@@ -112,7 +112,7 @@ STATEMENT: >>>
 
 R4の固定Node.js auth-runtimeが認証runtimeと既存helperを準備する。登録・有効化・中断再開は固定Node.js host operationから既存 `owner-setup.sh` helperへ直接委譲し、Ownerを作成しない。登録専用の公開と通常APIの有効化には別々の配備承認を要求する。
 
-**初回セットアップ画面:** UIの入口/画面/異常系の正本は [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面遷移] とする。キー入力、Passkey登録、完了確認、クライアント準備、初回公開待ちが連続したフローである。作業途中でSSHによる一時サーバー起動、SQL更新、owner IDの手転記を求めない。失敗・中断時はDB状態を再照合して続行または明示停止する。**UIがAnsibleやVM管理権限を取得して本番公開することはない。**
+**初回セットアップ画面:** UIの入口/画面/異常系の正本は [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面遷移] とする。キー入力、Passkey登録、完了確認、クライアント準備、初回公開待ちが連続したフローである。作業途中でSSHによる一時サーバー起動、SQL更新、owner IDの手転記を求めない。失敗・中断時はDB状態を再照合して続行または明示停止する。**UIがホスト配備やVM管理権限を取得して本番公開することはない。**
 <<<
 
 [[/SECTION]]

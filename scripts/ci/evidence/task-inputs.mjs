@@ -43,7 +43,6 @@ export function isDesignProjectionModel(file) {
 const rootVerificationDocuments = new Set(ROOT_VERIFICATION_DOCUMENTS);
 // These native bootstrap sources select both root verification and the requirements trace.
 export const BOOTSTRAP_TRACE_INPUTS = Object.freeze([
-  'deploy/ansible/repository-vars.yml',
   'deploy/ansible/host-lock-held.py',
   'deploy/postgres/010-create-app-role.sh',
   'deploy/postgres/check-volume.py',
@@ -69,6 +68,16 @@ export const BOOTSTRAP_TRACE_INPUTS = Object.freeze([
   'scripts/deployment/engine/host-program.mjs',
   'scripts/deployment/engine/ports.mjs',
   'scripts/deployment/host/base-runtime.mjs',
+  'scripts/deployment/host/backup-runtime.mjs',
+  'scripts/deployment/host/backup-database.mjs',
+  'scripts/deployment/engine/host-vars.mjs',
+  'deploy/backup/database-clock.sql',
+  'deploy/backup/database-login.sql',
+  'deploy/backup/database-socket-policy.sql',
+  'deploy/backup/database-state.sql',
+  'deploy/backup/prepare-console-roles.sql',
+  'deploy/backup/sealing-key-state.sql',
+  'deploy/backup/verify-heartbeat.sql',
   'scripts/deployment/host/configure.mjs',
   'scripts/deployment/host/auth-runtime.mjs',
   'scripts/deployment/host/secrets.mjs',
@@ -87,7 +96,6 @@ export const REQUIREMENTS_TRACE_SURFACE_FILES = Object.freeze([
   '.github/workflows/backend-release.yml',
   '.github/workflows/push-backup.yml',
   'deploy/ansible/lifecycle.mjs',
-  'scripts/ci/ansible/strategy_env.py',
   'scripts/deployment/recovery/restore-drill.mjs',
   'deploy/backup/backup.sh',
   'deploy/backup/backup-extract-runtime.sh',
@@ -124,7 +132,6 @@ export function isRequirementsTraceInput(file) {
     isFastifyGenerationInput(file) ||
     isTraceTestSource(file) ||
     (file.startsWith('ios/') && /\.swift$/u.test(file)) ||
-    (file.startsWith('deploy/ansible/') && /\.ya?ml$/u.test(file)) ||
     (/^app\/src\/.*\.[jt]sx?$/u.test(file) && !/\.test\./u.test(file))
   );
 }

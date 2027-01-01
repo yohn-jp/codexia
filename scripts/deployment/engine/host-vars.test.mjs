@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bootstrapAnsibleVariables } from './ansible-vars.mjs';
 import { deploymentVariables } from './deployment-variables.mjs';
+import { bootstrapHostVariables } from './host-vars.mjs';
 
 const image = `ghcr.io/o/codexia-backend@sha256:${'a'.repeat(64)}`;
 const base = ({ requiredApprovals, bootstrapResume }) => ({
@@ -14,7 +14,7 @@ const base = ({ requiredApprovals, bootstrapResume }) => ({
 });
 const vars = input => {
   try {
-    return bootstrapAnsibleVariables(input);
+    return bootstrapHostVariables(input);
   } catch (error) {
     return error;
   }

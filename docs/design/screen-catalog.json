@@ -875,7 +875,7 @@
       "label": "独立した復元証拠を表示",
       "prerequisite": "GET /api/console/backups/recovery、OWNER-SESSION",
       "success": "証拠と保護された運用手順を表示",
-      "recovery": "実本番restore/SSH/Ansibleを実行しない"
+      "recovery": "実本番restore/SSH/固定host operationを実行しない"
     },
     {
       "id": "OPS-01.A",

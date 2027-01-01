@@ -144,14 +144,6 @@ export function fixture() {
         }),
       };
     },
-    // The real localInventory runs; only the sandbox user identity (not the codexia account) is substituted.
-    serviceIdentity: () => ({
-      serviceUser: 'codexia',
-      serviceGroup: 'codexia',
-      serviceUid: 1001,
-      serviceGid: 1001,
-      serviceHome: '/home/codexia',
-    }),
     readAuthSchemaQuery: async () => 'select 1',
     localHostObserver: () => ({
       observe: async () => ({
