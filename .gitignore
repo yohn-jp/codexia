@@ -34,6 +34,9 @@ playwright-report/
 /app/src/generated/http/
 /app/src/generated/auth-methods/
 /ios/CodexiaTransport/Sources/CodexiaAPI/Generated/
+
+# Peach writes its build next to the app it runs.
+/ios/CodexiaApp/.build/
 /packages/http-contract/openapi/.generate-*/
 /packages/api/src/generated/.generate-*/
 /app/src/generated/.http-*/
