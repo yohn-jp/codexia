@@ -1114,11 +1114,12 @@ export function PersistenceWorkspace({
     const capture = coordinator.capture();
     return commandGate.bind({
       id: 'OUT-01.B',
-      scope: { authorScope, projectId },
+      scope: { authorScope, projectId, selectionIntent: coordinator.currentSelectionIntent() },
       args: { documentId: id },
       label: `${documentNames.get(id) ?? target?.title ?? '原稿'}を開く`,
       isCurrent: () => capture.isCurrent() && projectIdRef.current === projectId && !!target,
-      blocked: () => (loading || !canWrite || coordinator.hasPendingSelection() ? '原稿を選択できる状態ではありません。' : null),
+      // A fresh explicit selection supersedes an earlier read or creation. Navigation owns the guard.
+      blocked: () => null,
       request: ({ documentId }) => selectDocument(documentId),
     });
   }

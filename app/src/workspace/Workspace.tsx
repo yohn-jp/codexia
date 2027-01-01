@@ -1243,9 +1243,6 @@ export function Workspace({
           )}
         </nav>
       )}
-      {commandSource ? (
-        <CommandSearch source={{ ...commandSource, candidates: () => [...commandSource.candidates(), ...getPanelCommands()] }} />
-      ) : null}
       {referenceSuspended && referencePanel ? (
         <Button type="button" tone="toolbar" size="toolbar" onClick={() => revealPanel({ id: referencePanel.id })}>
           参照へ戻る
@@ -1354,6 +1351,9 @@ export function Workspace({
           ))}
         </div>
       </details>
+      {commandSource ? (
+        <CommandSearch source={{ ...commandSource, candidates: () => [...commandSource.candidates(), ...getPanelCommands()] }} />
+      ) : null}
       <div className={styles.layoutActions}>
         {!layoutEditing && mountedIds.has('editor') && catalog.get('editor')?.destination ? (
           <Button
