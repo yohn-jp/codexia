@@ -40,6 +40,8 @@ private struct LibraryView: View {
     @State private var path: [String] = []
     @State private var visibleAuthorID: String?
     @State private var showingAccount = false
+    /// Only for this launch: marks the work the author came back from.
+    @State private var lastProjectID: String?
 #if DEBUG
     @State private var holdsResponse = false
     @State private var holdRound = 0
@@ -101,6 +103,9 @@ private struct LibraryView: View {
                 .background(Color(uiColor: .systemBackground))
             }
         }
+        .onChange(of: path) { _, path in
+            if let projectID = path.last { lastProjectID = projectID }
+        }
         .onChange(of: account.pendingProjectID) { _, projectID in
             guard let projectID else { return }
             path = [projectID]
@@ -111,8 +116,12 @@ private struct LibraryView: View {
             case .signedOut, .signingIn:
                 path = []
                 visibleAuthorID = nil
+                lastProjectID = nil
             case .signedIn(let subject):
-                if let visibleAuthorID, visibleAuthorID != subject { path = [] }
+                if let visibleAuthorID, visibleAuthorID != subject {
+                    path = []
+                    lastProjectID = nil
+                }
                 visibleAuthorID = subject
             default:
                 break
@@ -254,56 +263,90 @@ private struct LibraryView: View {
 
     private var signedInLibrary: some View {
         List {
-            Section("作品") {
-                if account.projects.isEmpty {
-                    if account.isLoadingProjects {
-                        ProgressView("作品を読み込んでいます")
-                    } else {
-                        ContentUnavailableView {
-                            Label(
-                                account.projectLoadFailed ? "作品を読み込めません" : "作品はまだありません",
-                                systemImage: account.projectLoadFailed ? "wifi.exclamationmark" : "books.vertical"
-                            )
-                        } description: {
-                            Text(account.projectLoadMessage ?? "このアカウントに表示できる作品はありません。")
-                        } actions: {
-                            if account.projectLoadFailed {
-                                Button("再試行", systemImage: "arrow.clockwise") {
-                                    Task { await account.loadProjects() }
-                                }
-                                .buttonStyle(.bordered)
-                            }
+            if account.projects.isEmpty {
+                emptyLibrary
+                    .listRowSeparator(.hidden)
+            } else if !account.projectLoadFailed, let message = account.projectLoadMessage {
+                Label(message, systemImage: "wifi.slash")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            let titles = Dictionary(account.projects.map { ($0.title, 1) }, uniquingKeysWith: +)
+            ForEach(account.projects, id: \.id) { project in
+                NavigationLink(value: project.id) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(project.title)
+                            .font(.system(.title3, design: .serif, weight: .semibold))
+                        // The creation date is shown only where titles alone cannot tell works apart.
+                        if titles[project.title, default: 0] > 1 {
+                            Text("作成 \(project.createdAt.formatted(date: .long, time: .shortened))")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        if project.id == lastProjectID {
+                            Label("直前に開いた作品", systemImage: "bookmark.fill")
+                                .font(.footnote)
+                                .foregroundStyle(.tint)
                         }
                     }
+                    .padding(.vertical, 12)
                 }
-                ForEach(account.projects, id: \.id) { project in
-                    NavigationLink(value: project.id) {
-                        Label(project.title, systemImage: "book.closed")
-                            .font(.body.weight(.medium))
-                            .padding(.vertical, 4)
-                    }
-                    .accessibilityIdentifier("project.\(project.id)")
+                .accessibilityIdentifier("project.\(project.id)")
+            }
+            if !account.projects.isEmpty, account.isLoadingProjects {
+                ProgressView("作品を読み込んでいます")
+            }
+            if !account.projects.isEmpty, account.projectLoadFailed,
+               let message = account.projectLoadMessage {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.secondary)
+                Button("再試行", systemImage: "arrow.clockwise") {
+                    Task { await account.retryProjectLoad() }
                 }
-                if !account.projects.isEmpty, account.isLoadingProjects {
-                    ProgressView("作品を読み込んでいます")
+                .disabled(account.isLoadingProjects)
+            } else if account.projectNextCursor != nil {
+                Button("さらに作品を表示", systemImage: "chevron.down") {
+                    Task { await account.loadProjects(continuing: true) }
                 }
-                if !account.projects.isEmpty, account.projectLoadFailed,
-                   let message = account.projectLoadMessage {
-                    Text(message).foregroundStyle(.secondary)
-                    Button("再試行", systemImage: "arrow.clockwise") {
-                        Task { await account.loadProjects(continuing: account.projectNextCursor != nil) }
-                    }
-                    .disabled(account.isLoadingProjects)
-                }
-                if account.projectNextCursor != nil {
-                    Button("さらに作品を表示", systemImage: "chevron.down") {
-                        Task { await account.loadProjects(continuing: true) }
-                    }
-                    .disabled(account.isLoadingProjects)
-                }
+                .disabled(account.isLoadingProjects)
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .refreshable { await account.loadProjects() }
+    }
+
+    @ViewBuilder private var emptyLibrary: some View {
+        if account.isLoadingProjects {
+            ProgressView("作品を読み込んでいます")
+                .frame(maxWidth: .infinity)
+        } else if account.projectLoadFailed {
+            ContentUnavailableView {
+                Label("作品を読み込めません", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(account.projectLoadMessage ?? "接続を確認して再試行してください。")
+            } actions: {
+                Button("再試行", systemImage: "arrow.clockwise") {
+                    Task { await account.retryProjectLoad() }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        } else if account.isOfflineOnly {
+            ContentUnavailableView {
+                Label("端末に取得済みの作品はありません", systemImage: "wifi.slash")
+            } description: {
+                Text("オフラインです。接続すると作品一覧を読み込めます。")
+            } actions: {
+                Button("接続を再確認", systemImage: "arrow.clockwise") {
+                    Task { await account.restoreSession() }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        } else {
+            ContentUnavailableView {
+                Label("作品はまだありません", systemImage: "books.vertical")
+            } description: {
+                Text("このアカウントに表示できる作品はありません。")
+            }
+        }
     }
 }

@@ -18,6 +18,10 @@ struct ProjectScreen: View {
     @State private var section: ProjectSection?
     @State private var isPreparingEditorLeave = false
 
+    private var title: String {
+        account.projects.first(where: { $0.id == projectID })?.title ?? "作品"
+    }
+
     private var searchRequest: ProjectReadRequest {
         ProjectReadRequest(query: query, projectVersion: model.projectVersion,
             eventGeneration: account.projectEventGeneration, allowed: account.allows("read", projectID: projectID))
@@ -38,8 +42,8 @@ struct ProjectScreen: View {
             }
         }
         .accessibilityIdentifier("screen.project")
-        .listStyle(.insetGrouped)
-        .navigationTitle(account.projects.first(where: { $0.id == projectID })?.title ?? "作品")
+        .listStyle(.plain)
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "本文と構成を検索")
         .task {
@@ -107,77 +111,113 @@ struct ProjectScreen: View {
     }
 
     @ViewBuilder private var outline: some View {
-        Section {
-            Button("知識", systemImage: "person.2.crop.square.stack") {
-                section = .knowledge(query: "", version: model.projectVersion)
-            }
-                .accessibilityIdentifier("project.knowledge")
-            Button("提案レビュー", systemImage: "checkmark.bubble") { section = .review }
-                .accessibilityIdentifier("project.review")
-        }
+        workHeader
         failureSection
         if model.isLoading, model.chapters.isEmpty {
-            Section { ProgressView("構成を読み込んでいます") }
+            ProgressView("構成を読み込んでいます")
+                .frame(maxWidth: .infinity)
         } else if !model.loadFailed, model.chapters.isEmpty {
-            Section {
-                ContentUnavailableView {
-                    Label("構成は空です", systemImage: "text.book.closed")
-                } description: {
-                    Text(model.message ?? "この作品に表示できる原稿はありません。")
-                }
+            ContentUnavailableView {
+                Label("構成は空です", systemImage: "text.book.closed")
+            } description: {
+                Text(model.message ?? "この作品に表示できる原稿はありません。")
             }
+            .listRowSeparator(.hidden)
         }
         ForEach(model.chapters) { chapter in
-            Section(chapter.title) {
-                ForEach(chapter.scenes) { scene in
-                    HStack(spacing: 8) {
-                        Button { open(scene) } label: {
-                            HStack(spacing: 14) {
-                                Image(systemName: "doc.text")
-                                    .font(.body.weight(.medium))
-                                    .foregroundStyle(.tint)
-                                    .frame(width: 36, height: 36)
-                                    .background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                Text(scene.title)
-                                    .font(.body.weight(.medium))
-                                    .multilineTextAlignment(.leading)
-                                Spacer(minLength: 12)
-                                if model.openingSceneID == scene.id {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Image(systemName: "chevron.right")
-                                        .font(.footnote.weight(.semibold))
-                                        .foregroundStyle(.tertiary)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("scene.\(scene.id)")
-                        .disabled(model.openingSceneID != nil || isPreparingEditorLeave)
-                        Menu {
-                            sceneActions(scene)
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("\(scene.title)の操作")
-                        .accessibilityIdentifier("scene.actions.\(scene.id)")
+            Section {
+                ForEach(Array(chapter.scenes.enumerated()), id: \.element.id) { index, scene in
+                    sceneRow(scene, number: index + 1)
+                }
+            } header: {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let volume = chapter.volumeTitle {
+                        Text(volume).font(.footnote).foregroundStyle(.secondary)
                     }
-                    .contextMenu {
-                        if account.allows("write", projectID: projectID) {
-                            Button("執筆", systemImage: "square.and.pencil") { open(scene) }
+                    Text(chapter.title).font(.headline).foregroundStyle(.primary)
+                }
+                .textCase(nil)
+            }
+        }
+    }
+
+    /// The whole title of the work, with reference and review kept apart from the manuscripts.
+    private var workHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.system(.title2, design: .serif, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            if !account.allows("write", projectID: projectID) {
+                Label("閲覧のみできます", systemImage: "eye")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { referenceActions }
+                VStack(alignment: .leading, spacing: 8) { referenceActions }
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(.vertical, 8)
+        .listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder private var referenceActions: some View {
+        Button("知識", systemImage: "person.2.crop.square.stack") {
+            section = .knowledge(query: "", version: model.projectVersion)
+        }
+        .accessibilityIdentifier("project.knowledge")
+        Button("提案レビュー", systemImage: "checkmark.bubble") { section = .review }
+            .accessibilityIdentifier("project.review")
+    }
+
+    private func sceneRow(_ scene: ProjectScene, number: Int) -> some View {
+        HStack(spacing: 8) {
+            Button { open(scene) } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(number, format: .number)
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 20, alignment: .trailing)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(scene.title)
+                            .multilineTextAlignment(.leading)
+                        if model.currentSceneID == scene.id {
+                            Label("直前に開いた原稿", systemImage: "bookmark.fill")
+                                .font(.footnote)
+                                .foregroundStyle(.tint)
                         }
-                        sceneActions(scene)
                     }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        sceneActions(scene)
+                    Spacer(minLength: 12)
+                    if model.openingSceneID == scene.id {
+                        ProgressView().controlSize(.small)
                     }
                 }
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("scene.\(scene.id)")
+            .disabled(model.openingSceneID != nil || isPreparingEditorLeave)
+            Menu {
+                sceneActions(scene)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("\(scene.title)の操作")
+            .accessibilityIdentifier("scene.actions.\(scene.id)")
+        }
+        .contextMenu {
+            if account.allows("write", projectID: projectID) {
+                Button("執筆", systemImage: "square.and.pencil") { open(scene) }
+            }
+            sceneActions(scene)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            sceneActions(scene)
         }
     }
 
@@ -185,7 +225,7 @@ struct ProjectScreen: View {
     @ViewBuilder private func sceneActions(_ scene: ProjectScene) -> some View {
         Group {
             Button("読む", systemImage: "book") {
-                if model.openingSceneID == nil { reading = scene }
+                if model.openingSceneID == nil { read(scene) }
             }
             .tint(.indigo)
             Button("履歴", systemImage: "clock.arrow.circlepath") {
@@ -200,7 +240,8 @@ struct ProjectScreen: View {
             Section {
                 if model.chapters.isEmpty {
                     ContentUnavailableView {
-                        Label("構成を読み込めません", systemImage: "wifi.exclamationmark")
+                        Label(model.accessDenied ? "構成を表示できません" : "構成を読み込めません",
+                              systemImage: model.accessDenied ? "lock" : "exclamationmark.triangle")
                     } description: {
                         Text(message)
                     } actions: {
@@ -209,7 +250,7 @@ struct ProjectScreen: View {
                             .disabled(model.isLoading)
                     }
                 } else {
-                    Label(message, systemImage: "wifi.exclamationmark")
+                    Label(message, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)
                     Button("再試行", systemImage: "arrow.clockwise") { Task { await model.load() } }
                         .disabled(model.isLoading)
@@ -252,6 +293,9 @@ struct ProjectScreen: View {
                         Spacer()
                         Text(result.source.label).font(.caption).foregroundStyle(.secondary)
                     }
+                    if case .document = result.source, let location = model.location(ofScene: result.id) {
+                        Text(location).font(.caption).foregroundStyle(.secondary)
+                    }
                     if let snippet = result.snippet, !snippet.isEmpty {
                         Text(snippet).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
@@ -276,10 +320,15 @@ struct ProjectScreen: View {
     }
 #endif
 
+    private func read(_ scene: ProjectScene) {
+        model.markCurrent(scene.id)
+        reading = scene
+    }
+
     private func open(_ scene: ProjectScene, expectedProjectVersion: Int64? = nil) {
         // Without the write permission a scene opens for reading.
         guard account.allows("write", projectID: projectID) else {
-            reading = scene
+            read(scene)
             return
         }
         Task { await model.open(scene, expectedProjectVersion: expectedProjectVersion) { selectedEditorRoute = $0 } }
@@ -401,6 +450,7 @@ private struct ReadingDictionarySearchScreen: View {
 
 struct ProjectChapter: Identifiable {
     let id: String
+    let volumeTitle: String?
     let title: String
     let scenes: [ProjectScene]
 }
@@ -415,6 +465,9 @@ final class ProjectContentsModel: ObservableObject {
     @Published private(set) var chapters: [ProjectChapter] = []
     @Published private(set) var message: String?
     @Published private(set) var loadFailed = false
+    @Published private(set) var accessDenied = false
+    /// The manuscript last opened from this outline, for as long as the work stays open.
+    @Published private(set) var currentSceneID: String?
     @Published private var activeLoadID: UUID?
     var isLoading: Bool { activeLoadID != nil }
     @Published private(set) var openingSceneID: String?
@@ -433,6 +486,15 @@ final class ProjectContentsModel: ObservableObject {
         chapters = []
         projectVersion = nil
         loadFailed = false
+        accessDenied = false
+        currentSceneID = nil
+    }
+
+    func markCurrent(_ sceneID: String) { currentSceneID = sceneID }
+
+    func location(ofScene sceneID: String) -> String? {
+        chapters.first { $0.scenes.contains { $0.id == sceneID } }
+            .map { [$0.volumeTitle, $0.title].compactMap { $0 }.joined(separator: " › ") }
     }
 
     func load() async {
@@ -442,6 +504,7 @@ final class ProjectContentsModel: ObservableObject {
         defer { if activeLoadID == id { activeLoadID = nil } }
         var isCurrent: Bool { activeLoadID == id && !Task.isCancelled }
         loadFailed = false
+        accessDenied = false
         message = nil
         do {
             let loaded = try await account.loadProjectDocuments(projectID: projectID)
@@ -458,9 +521,12 @@ final class ProjectContentsModel: ObservableObject {
             }
             chapters = grouped.keys.sorted { order($0) < order($1) }.compactMap { parentID in
                 guard let scenes = grouped[parentID] else { return nil }
-                let title = documentByID[parentID]?.title ?? "原稿"
+                let parent = documentByID[parentID]
+                let title = parent?.title ?? "原稿"
+                let volume = parent?.parentId.flatMap { documentByID[$0] }
                 return ProjectChapter(
                     id: parentID,
+                    volumeTitle: volume?.kind == "volume" ? volume?.title : nil,
                     title: title,
                     scenes: scenes.sorted { ($0.orderKey, $0.id) < ($1.orderKey, $1.id) }
                         .map { ProjectScene(id: $0.id, title: $0.title) }
@@ -478,7 +544,9 @@ final class ProjectContentsModel: ObservableObject {
             loadFailed = true
         } catch {
             guard isCurrent else { return }
-            message = "構成を読み込めませんでした。再試行してください。"
+            accessDenied = (APIFailure.unwrap(error) as? APIFailure)?.status == 403
+            message = accessDenied
+                ? failureMessage(error) : "構成を読み込めませんでした。再試行してください。"
             loadFailed = true
         }
     }
@@ -502,6 +570,7 @@ final class ProjectContentsModel: ObservableObject {
             try Task.checkCancellation()
             let route = LoadedEditorRoute(document: document, prepared: prepared)
             editor = ProductEditorModel(route: route, account: account)
+            currentSceneID = scene.id
             onOpen(route)
         } catch is CancellationError {
             return

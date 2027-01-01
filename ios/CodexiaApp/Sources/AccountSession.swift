@@ -36,6 +36,8 @@ final class AccountSession: ObservableObject {
     @Published private(set) var projects: [Components.Schemas.Project] = []
     @Published private(set) var projectLoadMessage: String?
     @Published private(set) var projectLoadFailed = false
+    /// The failed read was the next page, so a retry continues instead of replacing the list.
+    private var projectLoadFailedContinuing = false
     @Published private(set) var projectNextCursor: String?
     @Published private(set) var isLoadingProjects = false
     @Published private(set) var accountNotice: String?
@@ -355,8 +357,13 @@ final class AccountSession: ObservableObject {
             } else {
                 projectLoadMessage = failureMessage(error)
                 projectLoadFailed = true
+                projectLoadFailedContinuing = continuing && projectNextCursor != nil
             }
         }
+    }
+
+    func retryProjectLoad() async {
+        await loadProjects(continuing: projectLoadFailedContinuing)
     }
 
     func allows(_ permission: String, projectID: String) -> Bool {
