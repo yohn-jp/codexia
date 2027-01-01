@@ -18,7 +18,7 @@ STATEMENT: >>>
 
 fixtureは専用bootstrap accountから固定Node.js host programを2回実行し、`codexia` UID/GIDとprivate home、systemd lingering、rootless Podmanを確認する。subuid/subgidの重複を拒否し、native convergenceのsource SHAとrunに結び付いたJSON evidenceを出力する。fixtureが作成したaccountとgroupの後始末も検証する。
 
-host fixtureはAnsibleや本番資格情報を導入せず、OS標準のshadow-utils、APT、loginctl、systemdと同じNode.js host programを使う。R4特権leaseやSSH接続方式を変更しない。
+host fixtureはAnsibleや本番資格情報を導入せず、OS標準のshadow-utils、APT、loginctl、systemdと同じNode.js host programを使う。R4の固定特権操作やSSH接続方式を変更しない。
 
 このworkflowは、本番配備、backup復元、application health、再起動後の復旧を受け入れる検証ではない。本番配備workflowとbackup/restore受入は、独立した証明範囲を持つ。
 

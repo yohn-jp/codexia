@@ -57,6 +57,7 @@ test('the host observation entrypoint loads from a clean checkout without eviden
       'scripts/deployment/engine/lock.mjs',
       'scripts/deployment/engine/target.mjs',
       'scripts/deployment/host/observe.mjs',
+      'scripts/deployment/host/root-operation.mjs',
       'scripts/deployment/host/common.mjs',
       'scripts/deployment/host/db-container.mjs',
       'deploy/ansible/lifecycle.mjs',

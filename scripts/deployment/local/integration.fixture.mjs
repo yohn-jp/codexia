@@ -285,6 +285,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
   const hostStages = hostRunner({
     baseEnvironment,
     hostProgram,
+    rootProgram: (operation, request) => hostProgram({ operation, request }),
   });
   const deployBackend = async vars => {
     const current = readWorld();

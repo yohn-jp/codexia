@@ -167,6 +167,16 @@ def verify_residue_repository(state):
 
 def take_host_lock(handle, lock_path):
     """Acquire the host lock, or verify the declared engine holder instead of deadlocking against it (never both skipped)."""
+    inherited = os.environ.get("CODEXIA_OPERATOR_HOST_LOCK_FD", "")
+    if inherited:
+        require(inherited.isdigit() and int(inherited) == handle, "Invalid inherited host lock")
+        named, opened = lock_path.lstat(), os.fstat(handle)
+        require(stat.S_ISREG(named.st_mode) and named.st_uid == os.getuid()
+                and stat.S_IMODE(named.st_mode) == 0o600
+                and (named.st_dev, named.st_ino) == (opened.st_dev, opened.st_ino),
+                "Inherited host lock differs")
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return
     holder = os.environ.get("CODEXIA_HOST_LOCK_HOLDER_PID", "")
     if holder:
         verifier = os.environ.get("CODEXIA_HOST_LOCK_VERIFIER", "")
@@ -185,7 +195,8 @@ def converge(expected, home):
     for path in (state, auth, units, wants):
         directory(path)
     lock = state / "host.lock"
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    inherited = os.environ.get("CODEXIA_OPERATOR_HOST_LOCK_FD", "")
+    fd = int(inherited) if inherited else os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         info = os.fstat(fd)
         require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid(), "Unexpected host lock")

@@ -30,7 +30,7 @@ TITLE: VMから管理者登録までの責務
 [TEXT]
 MID: 2c7df41b512a3e213c4ce342603c8f8a
 STATEMENT: >>>
-- **入力VMの基準:** Node.js host programから接続でき、期限付きの承認済み権限で構成変更できること。Ubuntu 26.04 x86-64、systemd/cgroup v2、UID/GIDと既存データの同一性はNode.js host programと各責務が検査する。VM提供基盤やTerraformを必須の前提としない。
+- **入力VMの基準:** Node.js host programから接続でき、承認済みの固定特権操作で構成変更できること。Ubuntu 26.04 x86-64、systemd/cgroup v2、UID/GIDと既存データの同一性はNode.js host programと各責務が検査する。VM提供基盤やTerraformを必須の前提としない。
 - **構成管理の責務:** R4 supervisorは明示承認の下でshadow-utilsを使い、固定service accountと空のprivate homeを作成する。Node.js host programはgetent、APT/dpkg、loginctl、systemdでidentityとhomeを検証し、packages、rootless mapping、linger、SSH、Connectorを収束する。secretsとauth-runtimeは固定Node.js host operationがPodman secretsと既存Auth helperへ委譲する。固定Node.js base operationは既存Quadlet、systemd、PostgreSQL SQL/helperを使ってPostgreSQL、State backend、閉鎖API gateを収束する。Ownerの承認済み操作は既存 `owner-setup.sh` へ委譲し、backup runtimeの初回構成は固定host operationが担う。初期登録操作の発行条件とOwner・Passkeyの成立は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]が所有し、配備host operationやSQLでOwnerを作らない。
 - **ブラウザーとAPIの責務:** Workers Static Assetsの`/console/setup`から、初期キー＋Better Auth WebAuthnでownerを一人だけ登録する。VMのFastify APIは本番展開前にsetup-only経路だけを許可し、原稿・MCPと一般登録を拒否する。管理者用のSSH一時登録サーバー起動は通常操作にしない。
 - **配備の責務:** setup成功後もWorkersの管理コンソールからインフラを変更しない。正本DB、owner、OAuth clients、証明済みdigest、公開経路を確認して承認済みローカルactivationへ移行する。既存データの保全は該当intentに従い、新規R4〜R6にバックアップを要求しない。初回は R5 で通常 Frontend を配備してから、R6 で Backend を起動する。

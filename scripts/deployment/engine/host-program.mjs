@@ -6,6 +6,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isRootOperation } from '../host/root-operation.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -26,6 +27,7 @@ export const HOST_PROGRAM_FILES = Object.freeze([
     'main',
     'observe',
     'owner-setup',
+    'root-operation',
     'schema-plan',
     'secrets',
     'state-backend',
@@ -150,9 +152,14 @@ export class HostProgramFailure extends Error {
   }
 }
 
-function spawnProgram({ program, args, env, input, operation, timeoutMs, onProgress }) {
+function spawnProgram({ program, args, env, input, operation, timeoutMs, onProgress, operatorLockFd }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { env, stdio: ['pipe', 'pipe', 'pipe'], detached: timeoutMs !== null });
+    const child = spawn(program, args, {
+      env,
+      ...(operatorLockFd !== null && { cwd: env.HOME }),
+      stdio: operatorLockFd === null ? ['pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe', ...Array(6).fill('ignore'), operatorLockFd],
+      detached: timeoutMs !== null,
+    });
     const stdout = [];
     let pending = '';
     let task = null;
@@ -257,6 +264,7 @@ export function remoteScript(operation) {
 }
 
 export async function remoteCommand({ connection, operation, env = {} }) {
+  if (isRootOperation(operation)) throw new Error('Root host operations are local operator-only');
   if (connection.kind === 'ssh') return { program: 'ssh', args: ['-F', connection.config, connection.host, remoteScript(operation)] };
   if (connection.kind === 'sudo')
     return {
@@ -286,9 +294,19 @@ export async function runHostProgram({
   targetEnvironment = {},
   timeoutMs = null,
   onProgress = null,
+  operatorLockFd = null,
 }) {
   if (!Object.hasOwn(labels, operation)) throw new Error('Unknown host operation');
-  const run = async options => spawnProgram({ operation, timeoutMs, onProgress, ...options });
+  if (
+    operatorLockFd !== null &&
+    (connection.kind !== 'local' ||
+      !isRootOperation(operation) ||
+      process.getuid?.() !== 0 ||
+      !Number.isSafeInteger(operatorLockFd) ||
+      operatorLockFd < 3)
+  )
+    throw new Error('Invalid local operator lock descriptor');
+  const run = async options => spawnProgram({ operation, timeoutMs, onProgress, operatorLockFd, ...options });
   let result;
   if (connection.kind === 'local') {
     result = await run({

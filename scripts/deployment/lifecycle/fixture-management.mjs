@@ -90,10 +90,18 @@ export function createManagementFixture({ run, env, repoRoot, tmp }) {
     await sudo(['install', '-m', '0644', join(sources, 'management-ready.py'), management]);
     await sudo(['install', '-d', '-m', '0755', overrideDir]);
     await sudo(['tee', override], { input: `[Service]\nLoadCredential=\nExecStart=\nExecStart=/usr/bin/python3 ${management}\n` });
-    const installed = await sudo([process.execPath, join(repoRoot, 'scripts/deployment/host/main.mjs'), 'connector'], {
-      input: JSON.stringify({ token: randomUUID() }),
-      allowFailure: true,
-    });
+    const installed = await sudo(
+      [
+        process.execPath,
+        '--input-type=module',
+        '-e',
+        `import { installConnector } from ${JSON.stringify(join(repoRoot, 'scripts/deployment/host/configure.mjs'))}; const parts=[];for await(const part of process.stdin)parts.push(part); await installConnector(JSON.parse(Buffer.concat(parts)));`,
+      ],
+      {
+        input: JSON.stringify({ token: randomUUID() }),
+        allowFailure: true,
+      },
+    );
     if (installed.code !== 0 || installed.signal || installed.error) {
       const detail = installed.stderr.trim().split(/\r?\n/u).slice(-12).join('\n');
       process.stderr.write(`${detail || installed.signal || installed.error?.code || installed.code}\n`);

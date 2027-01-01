@@ -12,10 +12,10 @@ if [[ "$(id -u)" == 0 ]]; then
     printf '特権が必要な run/uninstall は独立した運用者から sudo で実行してください。doctor/plan はサービスアカウントで実行します。\n' >&2
     exit 2
   }
-  entry=privilege-supervisor.py
-  [[ "$1" != uninstall ]] || entry=uninstall.py
-  shift
-  exec /usr/bin/python3 -I "$package/scripts/deployment/local/$entry" "$@"
+  terminal_type="${TERM:-dumb}"
+  [[ "$terminal_type" =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || terminal_type=dumb
+  exec /usr/bin/env -i PATH=/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin HOME=/root LANG=C.UTF-8 \
+    "SUDO_USER=$SUDO_USER" "TERM=$terminal_type" "$package/node/bin/node" "$package/scripts/deployment/local/operator.mjs" "$@"
 fi
 [[ "${1:-}" != uninstall ]] || { printf 'uninstall は独立した運用者から sudo で実行してください。\n' >&2; exit 2; }
 read -r expected_uid expected_gid < <(/usr/bin/env -i "$package/node/bin/node" --input-type=module -e 'import { readFileSync } from "node:fs"; const c=JSON.parse(readFileSync(process.argv[1])); console.log(c.serviceUid, c.serviceGid)' "$package/deploy/product-contract.json")

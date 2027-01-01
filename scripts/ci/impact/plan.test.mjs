@@ -67,9 +67,10 @@ test('PR paths and completed-Verify release impact retain component build inputs
   assert.equal(componentReleaseAffected('backend', ['scripts/performance/api-startup.mjs']), false);
   for (const file of [
     'scripts/deployment/lifecycle/fixture-host.mjs',
-    'scripts/deployment/local/uninstall.py',
-    'scripts/deployment/local/privilege-supervisor.py',
-    'scripts/deployment/lifecycle/verify-uninstall.py',
+    'scripts/deployment/local/operator-uninstall.mjs',
+    'scripts/deployment/local/operator.mjs',
+    'scripts/deployment/local/operator-protocol.mjs',
+    'scripts/deployment/lifecycle/verify-uninstall.mjs',
   ]) {
     assert.equal(matchesWorkflowPaths(releases[1].on.pull_request.paths, [file]), true, file);
     assert.equal(componentReleaseAffected('backend', [file]), false, file);
@@ -128,9 +129,10 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
     'deploy/quadlet/codexia-api.container',
     'scripts/deployment/host/deploy.mjs',
     'scripts/deployment/lifecycle/fixture.mjs',
-    'scripts/deployment/local/uninstall.py',
-    'scripts/deployment/local/privilege-supervisor.py',
-    'scripts/deployment/lifecycle/verify-uninstall.py',
+    'scripts/deployment/local/operator-uninstall.mjs',
+    'scripts/deployment/local/operator.mjs',
+    'scripts/deployment/local/operator-protocol.mjs',
+    'scripts/deployment/lifecycle/verify-uninstall.mjs',
     'deploy/backup/backup.sh',
     'scripts/deployment/lifecycle/app-update.mjs',
     'scripts/performance/api-startup.mjs',

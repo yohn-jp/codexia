@@ -36,6 +36,10 @@ test('Bootstrap invokes native host operations in the admitted order without Ans
     const hostCalls = [];
     const runner = hostRunner({
       baseEnvironment: { PATH: process.env.PATH, HOME: dir },
+      rootProgram: async (operation, request) => {
+        hostCalls.push({ operation, request });
+        return { verified: true };
+      },
       hostProgram: async ({ operation, request }) => {
         hostCalls.push({ operation, request });
         return { verified: true };
@@ -52,7 +56,7 @@ test('Bootstrap invokes native host operations in the admitted order without Ans
       ['configure-host', 'managed-secrets', 'base-runtime', 'auth-runtime'],
     );
     assert.equal(hostCalls[1].request.installing, true);
-    assert.equal(hostCalls[2].request.hostLockHolderPid, 1234);
+    assert.equal(hostCalls[2].request.hostLockHolderPid, undefined);
     assert.equal(hostCalls[2].request.baseRuntimeApproved, true);
     const backupVars = path.join(dir, 'backup-vars.json');
     fs.writeFileSync(

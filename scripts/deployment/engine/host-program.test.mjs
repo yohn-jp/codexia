@@ -20,13 +20,8 @@ test('rootless host commands preserve only their fixed service environment and k
       PG_STATE_PASSWORD: 'b'.repeat(64),
     },
   );
-  assert.equal(invocation.file, '/usr/bin/sudo');
-  assert.deepEqual(invocation.args.slice(0, 4), [
-    '-n',
-    '-H',
-    '--preserve-env=XDG_CONFIG_HOME,XDG_DATA_HOME,XDG_STATE_HOME,XDG_RUNTIME_DIR,DBUS_SESSION_BUS_ADDRESS,PGPASSWORD,PG_STATE_PASSWORD',
-    '-u',
-  ]);
+  assert.equal(invocation.file, '/usr/bin/setpriv');
+  assert.deepEqual(invocation.args.slice(0, 4), ['--reuid=901', '--regid=901', '--init-groups', '--']);
   assert.ok(!invocation.args.some(value => value.includes(password)));
   assert.equal(invocation.env.PGPASSWORD, password);
   assert.equal(invocation.env.HOME, '/home/codexia');
@@ -68,6 +63,8 @@ test('remote connections run only the fixed entry, with no request data on the c
   assert.match(ssh.args[3], /umask 077/u);
   assert.doesNotMatch(ssh.args[3], /chmod 0755/u);
   await assert.rejects(remoteCommand({ connection: { kind: 'telnet' }, operation: 'observe' }), /Unknown host connection/u);
+  for (const operation of ['configure-host', 'base-runtime', 'connector'])
+    await assert.rejects(remoteCommand({ connection: { kind: 'ssh', config: '/pinned', host: 'codexia-target' }, operation }));
   const directory = mkdtempSync(path.join(tmpdir(), 'codexia-host-diagnostic-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const executable = path.join(directory, 'ssh');

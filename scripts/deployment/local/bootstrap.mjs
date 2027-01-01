@@ -12,7 +12,7 @@ import { deployBackendRelease } from '../engine/backend-deployment.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { runHostProgram } from '../engine/host-program.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
-import { hostRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
+import { bootstrapRootOperations, hostRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import {
   assertStateCredentials,
@@ -57,8 +57,8 @@ import {
   readAuthSchemaQuery,
 } from './environment.mjs';
 import { createLifecycle } from './lifecycle.mjs';
+import { authorizeOperatorPlan, executeOperatorRoot, operatorRequest, withOperatorSlot } from './operator-protocol.mjs';
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
-import { exchange, withStagePrivilege } from './privilege.mjs';
 import { acquireBootstrapRelease, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
 import { convergeCloudflareWith, EXIT, NeedsAction, replacedBy, runLocalBootstrap, UnknownState } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
@@ -224,6 +224,7 @@ export const defaultSeams = Object.freeze({
   createTerminalSelector,
   runDeployment,
   hostRunner,
+  operator: { authorize: authorizeOperatorPlan, withSlot: withOperatorSlot, execute: executeOperatorRoot },
   createCloudflareSession,
   createCloudflareObserver,
   localHostObserver,
@@ -998,34 +999,45 @@ export async function buildDeps(
     )({ admitted, lock });
   };
 
+  const hostInputs = () => {
+    assert.ok(state.origin, 'The signed Frontend origin is required before host convergence');
+    const inputs = seam.bootstrapHostInputs({ origin: state.origin.origin });
+    return { ...inputs.approvals, ...inputs.variables };
+  };
+  const operatorLock = (plan, body) => seam.operator.withSlot(plan, fd => withHostLock(stateDirectory, body, { inherited: fd }));
+  const authorizeRoot = async plan => {
+    lifecycle.assertRunning();
+    let approved;
+    try {
+      approved = await seam.operator.authorize(plan);
+    } catch (error) {
+      if (error?.code === 'NOT_APPROVED') return false;
+      if (error?.code === 'R4_OPERATOR_REQUIRED')
+        throw new NeedsAction('R4_OPERATOR_REQUIRED', '基盤準備には運用者の端末が必要です', 'sudo codexia-bootstrap run');
+      throw error;
+    }
+    lifecycle.assertRunning();
+    return approved;
+  };
+
   const ports = {
     observe: observeWorld,
     ownerSetup: (request, { target: ownerTarget }) =>
       runHostProgram({ operation: 'owner', request, targetEnvironment: ownerTarget, env: baseEnvironment, onProgress }),
     // Only the approved stage receives the corresponding credentials and public identity.
     host: {
-      connector: request =>
-        withStagePrivilege(
-          'connector',
-          () => runHostProgram({ operation: 'connector', request, env: baseEnvironment, timeoutMs: 180_000, onProgress }),
-          { assertRunning: () => lifecycle.assertRunning() },
-        ),
+      connector: request => seam.operator.execute('connector', request),
+      authorizeRoot,
+      withRootLock: operatorLock,
     },
     hostStages: {
-      run: (stage, options, lock) => {
-        assert.ok(state.origin, 'The signed Frontend origin is required before host convergence');
-        const inputs = seam.bootstrapHostInputs({ origin: state.origin.origin });
-        const run = () =>
-          seam.hostRunner({ baseEnvironment, onProgress }).run(
-            stage,
-            {
-              ...options,
-              variables: { ...inputs.approvals, ...inputs.variables },
-            },
-            lock,
-          );
-        return withStagePrivilege(stage, run, { assertRunning: () => lifecycle.assertRunning() });
-      },
+      rootPlan: (target, variables) => bootstrapRootOperations(target, { ...hostInputs(), ...variables }),
+      authorizeRoot,
+      withRootLock: operatorLock,
+      run: (stage, options, lock) =>
+        seam
+          .hostRunner({ baseEnvironment, onProgress, rootProgram: seam.operator.execute })
+          .run(stage, { ...options, variables: hostInputs() }, lock),
       // Initial dormant provisioning uses the same Backup entry as the protected SSH handoff.
       prepareDormantBackup: deploymentTarget => {
         stageRuns += 1;
@@ -1100,7 +1112,7 @@ export async function buildDeps(
         notice: ui.notice,
         runStage: (stage, approvals, variables) => {
           lifecycle.assertRunning();
-          return seam.hostRunner({ baseEnvironment, onProgress }).run(stage, {
+          return seam.hostRunner({ baseEnvironment, onProgress, rootProgram: seam.operator.execute }).run(stage, {
             target,
             variables: { ...approvals, ...variables },
           });
@@ -1155,24 +1167,24 @@ export async function buildDeps(
               confirm,
             });
           },
-          confirm: expected =>
-            lifecycle.guard(() =>
-              presentation.text({
-                message: `撤去するには ${expected} と入力してください`,
-                purpose: '撤去の最終確認',
-                format: expected,
-                effect: '承認後に削除を始めます',
-                cancel: 'Ctrl+C で中止（何も削除しない）',
-              }),
-            ),
+          confirm: async expected => {
+            try {
+              await operatorRequest({ kind: 'approve-uninstall', expected });
+              return expected;
+            } catch (error) {
+              if (error?.code === 'R4_OPERATOR_REQUIRED')
+                throw new NeedsAction('NEEDS_TERMINAL', '撤去には運用者の端末が必要です', 'sudo codexia-bootstrap uninstall');
+              if (error?.code === 'NOT_APPROVED') return null;
+              throw error;
+            }
+          },
           stopConnector: async () => {
-            if (!(await exchange('S'))) throw new Error('connector の停止を確認できません');
+            await operatorRequest({ kind: 'stop-connector' });
           },
           assertNoConnectors: async (accountId, tunnelId) => (await observerNow()).assertTunnelConnectors(accountId, tunnelId),
         });
         lifecycle.assertRunning();
-        // Only this report lets the root parent remove the VM side.
-        if (process.env.CODEXIA_LEASE_REQUEST_FD && !(await exchange('D'))) throw new Error('撤去の完了を報告できません');
+        await operatorRequest({ kind: 'complete-uninstall' });
         return EXIT.OK;
       } finally {
         lock.release();
@@ -1218,8 +1230,8 @@ export async function buildDeps(
     cloudflare,
     observeWorld,
     interactiveAdoption: !nonInteractive && !values['auto-approve'],
-    async prepareStateForAdoption(binding) {
-      return withHostLock(stateDirectory, async lock => {
+    async prepareStateForAdoption(binding, { approval, showApproval }) {
+      const observeAdmission = async () => {
         const fresh = await observeWorld({ inspectAdoption: true });
         assert.deepEqual(fresh.adoption, binding, 'State取込みの承認後に対象が変わりました。変更せず停止します');
         const prepared = readAdoption(adoptionReceipt);
@@ -1244,6 +1256,37 @@ export async function buildDeps(
         const resume = authPending ? authResumeCheckpoint(database, image) : null;
         // Without that evidence an initialized application is never treated as one still to be initialized.
         assert.ok(!authPending || resume, '初期化済みデータベースの導入記録が一致しません。変更せず停止します');
+        const variables = needsHost
+          ? {
+              codexia_bootstrap_stages: ['secrets', 'base', 'auth-runtime'],
+              codexia_native_host_stage: true,
+              codexia_auth_bootstrap_image: state.release.admission.certificate.image,
+              codexia_bootstrap_host_id: binding.hostId,
+              codexia_bootstrap_secret_hashes: fresh.host.topology?.secretHashes ?? {},
+              codexia_managed_bootstrap_secrets: true,
+              codexia_secrets_approved: true,
+              codexia_base_approved: true,
+              codexia_auth_runtime_approved: true,
+              codexia_connector_deferred: true,
+              codexia_database_initialization_approved: !resume,
+              ...(resume ? { codexia_auth_continuation_approved: true, codexia_expected_bootstrap_resume: resume } : {}),
+              codexia_owner_setup_install_intent: true,
+              ...ownerSetupFrontendBindings(state.release.admission.frontend.identity, binding.origin),
+            }
+          : null;
+        return { fresh, prepared, needsHost, hostReady, variables };
+      };
+      const initial = await observeAdmission();
+      const operations = initial.needsHost ? ports.hostStages.rootPlan(target, initial.variables) : [];
+      const rootPlan = operations.length ? { stage: 'host-config', target, planSha256: digestEvidence(binding), operations } : null;
+      if (rootPlan) {
+        showApproval();
+        if (!(await authorizeRoot(rootPlan))) throw new NeedsAction('NOT_APPROVED', 'State の取り込みを中止しました', '変更はありません');
+      } else await approval();
+      const body = async lock => {
+        const { prepared, needsHost, hostReady, variables } = await observeAdmission();
+        assert.deepEqual(needsHost ? ports.hostStages.rootPlan(target, variables) : [], operations);
+        if (initial.needsHost !== needsHost) throw new Error('State adoption changed after approval');
         const recordFile = prepared ? adoptionReceipt : preparingReceipt;
         const recorded = prepared ?? readAdoption(preparingReceipt);
         // A new adoption starts with no creations of its own.
@@ -1252,27 +1295,10 @@ export async function buildDeps(
         if (needsHost) {
           await withPrivateDirectory('codexia-state-adoption-', async directory => {
             const extraVarsFile = path.join(directory, 'vars.json');
-            fs.writeFileSync(
-              extraVarsFile,
-              JSON.stringify({
-                codexia_bootstrap_stages: ['secrets', 'base', 'auth-runtime'],
-                codexia_native_host_stage: true,
-                codexia_host_lock_holder_pid: process.pid,
-                codexia_auth_bootstrap_image: state.release.admission.certificate.image,
-                codexia_bootstrap_host_id: binding.hostId,
-                codexia_bootstrap_secret_hashes: fresh.host.topology?.secretHashes ?? {},
-                codexia_managed_bootstrap_secrets: true,
-                codexia_secrets_approved: true,
-                codexia_base_approved: true,
-                codexia_auth_runtime_approved: true,
-                codexia_connector_deferred: true,
-                codexia_database_initialization_approved: !resume,
-                ...(resume ? { codexia_auth_continuation_approved: true, codexia_expected_bootstrap_resume: resume } : {}),
-                codexia_owner_setup_install_intent: true,
-                ...ownerSetupFrontendBindings(state.release.admission.frontend.identity, binding.origin),
-              }),
-              { mode: 0o600, flag: 'wx' },
-            );
+            fs.writeFileSync(extraVarsFile, JSON.stringify({ ...variables, codexia_host_lock_holder_pid: process.pid }), {
+              mode: 0o600,
+              flag: 'wx',
+            });
             await ports.hostStages.run('bootstrap', { target, extraVarsFile }, lock);
           });
           assert.ok(hostReady((await hostObserver()).host), 'ローカル基盤・認定スキーマ・未登録状態を再確認できません');
@@ -1287,7 +1313,8 @@ export async function buildDeps(
           created: readAdoption(creationsReceipt) ?? {},
           recordCreated: creations => writeAdoption(creationsReceipt, creations),
         });
-      });
+      };
+      return rootPlan ? operatorLock(rootPlan, body) : withHostLock(stateDirectory, body);
     },
     async completeStateAdoption(binding) {
       return withHostLock(stateDirectory, async () => {
@@ -1598,7 +1625,7 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
       const forced = new Promise(resolve => {
         force = () => resolve('FORCED');
       });
-      if (process.env.CODEXIA_LEASE_REQUEST_FD !== undefined && process.env.CODEXIA_LEASE_RESPONSE_FD !== undefined) {
+      if (process.env.CODEXIA_OPERATOR_REQUEST_FD !== undefined && process.env.CODEXIA_OPERATOR_RESPONSE_FD !== undefined) {
         // The root supervisor translates a signal to an idempotent stop request, never a second forced stop.
         // Ordinary terminal signals retain the existing first/second signal semantics below.
         const supervisorStop = () => deps.lifecycle.requestStop();

@@ -87,7 +87,10 @@ export const BOOTSTRAP_TRACE_INPUTS = Object.freeze([
   'scripts/deployment/host/observe.mjs',
   'scripts/deployment/local/bootstrap.mjs',
   'scripts/deployment/local/environment.mjs',
-  'scripts/deployment/local/privilege.mjs',
+  'scripts/deployment/local/operator.mjs',
+  'scripts/deployment/local/operator-protocol.mjs',
+  'scripts/deployment/local/operator-uninstall.mjs',
+  'scripts/deployment/host/root-operation.mjs',
   'scripts/deployment/package/build-deb.mjs',
 ]);
 export const REQUIREMENTS_TRACE_SURFACE_FILES = Object.freeze([

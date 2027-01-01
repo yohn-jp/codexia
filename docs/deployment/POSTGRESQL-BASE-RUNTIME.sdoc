@@ -16,7 +16,7 @@ STATEMENT: >>>
 
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
-hostを観測した後、アプリケーションを初期化する前に、既存のR4 root leaseの下で `scripts/deployment/host/base-runtime.mjs` がこのstageを実行する。既存host lockを保持して固定Node.js programを実行し、rootless Podmanとuser-systemdの操作はservice identityで行う。保護されたPostgreSQL初期化処理とhost gateの配置は既存のR4 root authorityで行う。[LINK: DOC-DEPLOYMENT-ANSIBLE-BASE-SECRETS, Node.js `secrets` operation]でsecretを先に準備し、private runtime inputと認定済みcheckoutを使う。
+hostを観測した後、アプリケーションを初期化する前に、R4の承認済み固定特権操作として `scripts/deployment/host/base-runtime.mjs` がこのstageを実行する。既存host lockを保持して固定Node.js programを実行し、rootless Podmanとuser-systemdの操作はservice identityで行う。保護されたPostgreSQL初期化処理とhost gateの配置はroot親が実行する。[LINK: DOC-DEPLOYMENT-ANSIBLE-BASE-SECRETS, Node.js `secrets` operation]でsecretを先に準備し、private runtime inputと認定済みcheckoutを使う。
 
 ```sh
 sudo codexia-bootstrap run

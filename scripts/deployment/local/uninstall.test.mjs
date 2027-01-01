@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { acquireHostLock, HostLockBusy } from '../engine/lock.mjs';
+import { createUninstallAdmission, validateRemovalMounts } from './operator-uninstall.mjs';
 import { unresumableInstallation } from './session.mjs';
 import { stateVolumeAbsent, uninstallCloudflare } from './uninstall.mjs';
 
@@ -143,145 +142,54 @@ test('the removal shares the parent lock and excludes every other holder', () =>
   }
 });
 
-// The root half runs against a temporary root with every system command faked.
-const rootHalf = `
-import contextlib, importlib.util, io, json, os, sys, tempfile
-from pathlib import Path
-from types import SimpleNamespace
-spec = importlib.util.spec_from_file_location("uninstall", sys.argv[1])
-module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
-module.time.sleep = lambda _: None
-identity = (os.getuid(), os.getgid())
+test('the fixed uninstall protocol does not authorize a root stop or removal from a successful child alone', async () => {
+  let stop = 0;
+  const denied = createUninstallAdmission({
+    confirm: async () => false,
+    stopConnector: async () => {
+      stop++;
+      return true;
+    },
+  });
+  assert.equal((await denied.handle({ kind: 'stop-connector' })).ok, false);
+  assert.equal((await denied.handle({ kind: 'approve-uninstall', expected: 'uninstall' })).ok, false);
+  assert.equal(denied.completed, false);
+  assert.equal(stop, 0);
+  const premature = createUninstallAdmission({ confirm: async () => true, stopConnector: async () => true });
+  assert.equal((await premature.handle({ kind: 'complete-uninstall' })).ok, false);
+  assert.equal((await premature.handle({ kind: 'approve-uninstall', expected: 'uninstall' })).ok, false);
+  assert.equal(premature.completed, false);
+  const allowed = createUninstallAdmission({
+    confirm: async (_message, expected) => expected === 'codexia.example.com',
+    stopConnector: async () => {
+      stop++;
+      return true;
+    },
+  });
+  assert.equal((await allowed.handle({ kind: 'approve-uninstall', expected: 'codexia.example.com' })).ok, true);
+  assert.equal(allowed.completed, false);
+  assert.equal((await allowed.handle({ kind: 'stop-connector' })).ok, true);
+  assert.equal(allowed.completed, false);
+  assert.equal((await allowed.handle({ kind: 'complete-uninstall' })).ok, true);
+  assert.equal(allowed.completed, true);
+  assert.equal((await allowed.handle({ kind: 'stop-connector' })).ok, false);
+  assert.equal(allowed.completed, false);
+  assert.equal(stop, 1);
+  const absent = createUninstallAdmission({ confirm: async () => true, stopConnector: async () => true });
+  assert.equal((await absent.handle({ kind: 'approve-uninstall', expected: 'uninstall' })).ok, true);
+  assert.equal((await absent.handle({ kind: 'complete-uninstall' })).ok, true);
+  assert.equal(absent.completed, true);
+});
 
-def machine(active="inactive", mount=None, owner=identity[0], filesystem="ext4", member=None, lingering=0):
-    root = Path(tempfile.mkdtemp())
-    for name in ("home/codexia", "etc/codexia", "var/lib/codexia-bootstrap", "var/lib/codexia-origin", "srv/shared", "usr/bin"):
-        (root / name).mkdir(parents=True)
-    # A stopped runtime may leave an inode in the dedicated origin directory.
-    (root / "var/lib/codexia-origin/api.sock").write_text("stale")
-    (root / "usr/bin/cloudflared").write_text("shared")
-    os.chmod(root / "home/codexia", 0o700)
-    accounts = {"codexia": SimpleNamespace(pw_dir=str(root / "home/codexia"), pw_uid=identity[0], pw_gid=identity[1])}
-    commands = []
-    remaining_processes = [lingering]
-    def run(argv, **kwargs):
-        name = argv[0].rsplit("/", 1)[1]
-        commands.append(name)
-        if name == "userdel":
-            accounts.clear()
-        if name == "systemctl" and argv[1] == "show":
-            return SimpleNamespace(returncode=0, stdout=active + chr(10))
-        if name == "passwd":
-            return SimpleNamespace(returncode=0, stdout="codexia L")
-        if name == "pgrep":
-            remaining_processes[0] -= 1
-            return SimpleNamespace(returncode=0 if remaining_processes[0] >= 0 else 1, stdout="")
-        return SimpleNamespace(returncode=0, stdout="")
-    table = f"1 0 8:1 / / rw - {filesystem} /dev/sda1 rw"
-    if mount is not None:
-        table += chr(10) + f"2 1 0:1 / {root / mount} rw - nfs server:/backup rw"
-    shared = SimpleNamespace(gr_gid=identity[1], gr_mem=[member] if member else [])
-    group = lambda _: shared
-    everyone = lambda: []
-    remove = lambda *args, **kwargs: module.remove_vm(*args, **kwargs, mountinfo=lambda: table, system_owner=owner,
-                                                     group=group, everyone=everyone)
-    inspect = lambda base: module.inspect_vm(base, lambda: table, owner)
-    return root, accounts, commands, run, remove, inspect, group
-
-def attempt(state, args=(), status=0, done=True, approve=False):
-    root, accounts, commands, run, remove, inspect, group = state
-    seen = []
-    def cloudflare(args, lock_fd):
-        seen.append("cloudflare")
-        return status, done
-    def ask(message, word):
-        assert word == "uninstall" and all(term in message for term in ("Cloudflare SSH", "切断", "別経路", "再実行"))
-        seen.append("ask")
-        return approve
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            code = module.uninstall(list(args), root=root, run=run, ask=ask, lookup=accounts.__getitem__,
-                                    cloudflare=cloudflare, lock=lambda *_: os.open(os.devnull, os.O_RDONLY),
-                                    identity=identity, remove=remove,
-                                    inspect=inspect, owner=identity[0], group=group,
-                                    everyone=lambda: [])
-    except RuntimeError:
-        code = "refused"
-    return {"code": code, "asked": seen, "accountRemoved": "userdel" in commands,
-            "left": module.remaining(root, accounts.__getitem__),
-            "originLeft": (root / "var/lib/codexia-origin").exists(),
-            "other": (root / "srv/shared").is_dir() and (root / "usr/bin/cloudflared").is_file(),
-            "commands": len(commands)}
-
-results = {
-    "help": attempt(machine(), args=["--help"]),
-    "unreported": attempt(machine(), done=False),
-    "failed": attempt(machine(), status=3),
-    "active": attempt(machine(active="active")),
-    "unknown": attempt(machine(active="")),
-    "mounted": attempt(machine(mount="home/codexia/backup")),
-    "originMounted": attempt(machine(mount="var/lib/codexia-origin")),
-    "exiting": attempt(machine(lingering=2)),
-    "surviving": attempt(machine(lingering=1000)),
-    "sharedHome": attempt(machine(mount="home")),
-    "remoteDisk": attempt(machine(filesystem="nfs4")),
-    "sharedGroup": attempt(machine(member="operator")),
-    "foreign": attempt(machine(owner=identity[0] + 1)),
-    "done": attempt(machine()),
-}
-orphaned = machine()
-orphaned[1].clear()
-results["orphaned"] = attempt(orphaned, approve=True)
-homeless = machine()
-(homeless[0] / "home/codexia").rmdir()
-results["homeless"] = attempt(homeless, approve=True)
-partial = machine()
-(partial[0] / module.supervisor.UNINSTALL_MARKER).write_text('{"uid":')
-results["partialMarker"] = attempt(partial, approve=True)
-# An interrupted record write leaves only its staged file, which never counts as a started removal.
-staged = machine()
-(staged[0] / (module.supervisor.UNINSTALL_MARKER + ".new")).write_text('{"uid":')
-results["staged"] = attempt(staged)
-interrupted = machine()
-marker = interrupted[0] / module.supervisor.UNINSTALL_MARKER
-marker.write_text(json.dumps({"uid": identity[0], "gid": identity[1]}))
-marker.chmod(0o600)
-results["markerRefused"] = attempt(interrupted)
-results["markerApproved"] = attempt(interrupted, approve=True)
-results["rerun"] = attempt(interrupted)
-
-print(json.dumps(results))
-`;
-
-test('the VM side is removed only after an approved completion, proven stops and clear mount boundaries', () => {
-  const script = fileURLToPath(new URL('./uninstall.py', import.meta.url));
-  const child = spawnSync('python3', ['-I', '-c', rootHalf, script], { encoding: 'utf8' });
-  assert.equal(child.status, 0, child.stderr);
-  const results = JSON.parse(child.stdout);
-  const outcome = name => {
-    const { code, asked, accountRemoved, left, other } = results[name];
-    assert.ok(other, name);
-    return [code, asked, accountRemoved, left];
-  };
-  const kept = (code, asked = ['cloudflare']) => [code, asked, false, true];
-  assert.deepEqual(outcome('help'), kept(0, []));
-  assert.equal(results.help.commands, 0);
-  assert.deepEqual(outcome('unreported'), kept(3));
-  assert.deepEqual(outcome('failed'), kept(3));
-  for (const name of ['active', 'unknown']) assert.deepEqual(outcome(name), kept('refused'), name);
-  // A preservation problem known in advance stops before anything in Cloudflare changes.
-  for (const name of ['mounted', 'sharedHome', 'remoteDisk', 'sharedGroup', 'foreign', 'orphaned', 'homeless', 'partialMarker'])
-    assert.deepEqual(outcome(name), kept('refused', []), name);
-  assert.deepEqual(outcome('done'), [0, ['cloudflare'], true, false]);
-  assert.equal(results.done.originLeft, false, 'a stale socket cannot be left for a new subordinate UID');
-  assert.deepEqual(outcome('originMounted'), kept('refused', []));
-  assert.equal(results.originMounted.originLeft, true);
-  assert.deepEqual(outcome('staged'), [0, ['cloudflare'], true, false]);
-  // A process that is still exiting is waited for; one that survives stops the removal before the account is deleted.
-  assert.deepEqual(outcome('exiting'), [0, ['cloudflare'], true, false]);
-  assert.deepEqual(outcome('surviving'), kept('refused'));
-  assert.deepEqual(outcome('markerRefused'), kept('refused', ['ask']));
-  assert.deepEqual(outcome('markerApproved'), [0, ['ask'], true, false]);
-  assert.deepEqual(outcome('rerun').slice(0, 2), [0, []]);
+test('removal preserves every mounted child and nonlocal or shadowed parent', () => {
+  const local = [{ target: '/', fstype: 'ext4' }];
+  const targets = ['/home/codexia', '/etc/codexia'];
+  assert.doesNotThrow(() => validateRemovalMounts(local, targets));
+  for (const mount of [
+    { target: '/home/codexia/external', fstype: 'tmpfs' },
+    { target: '/home/codexia', fstype: 'ext4' },
+    { target: '/home', fstype: 'nfs' },
+    { target: '/', fstype: 'nfs' },
+  ])
+    assert.throws(() => validateRemovalMounts([...local, mount], targets));
 });

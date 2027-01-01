@@ -8,6 +8,7 @@ import { inspectVolume } from '../../../deploy/postgres/check-volume.mjs';
 import { account, check, HostFailure, hostDirectory, installNewFile, run, statOf, step, userEnvironment } from './common.mjs';
 import { verifyConnector } from './configure.mjs';
 import { databaseImage } from './db-container.mjs';
+import { assertHeldSlot, rootOperation } from './root-operation.mjs';
 import { convergeStateBackend } from './state-backend.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -66,8 +67,7 @@ export function serviceInvocation(service, executable, args, envOverrides = {}) 
   const allowed = new Set([
     ...Object.keys(userEnvironment(service)),
     'CODEXIA_DB_IMAGE',
-    'CODEXIA_HOST_LOCK_HOLDER_PID',
-    'CODEXIA_HOST_LOCK_VERIFIER',
+    'CODEXIA_OPERATOR_HOST_LOCK_FD',
     'CODEXIA_IMAGE_REPOSITORY',
     'CODEXIA_TARGET_OWNER_ID',
     'CODEXIA_TARGET_REPOSITORY',
@@ -82,13 +82,10 @@ export function serviceInvocation(service, executable, args, envOverrides = {}) 
     Object.entries(env).every(([key, value]) => allowed.has(key) && typeof value === 'string'),
     'A rootless service environment key is not approved',
   );
-  const preserve = Object.keys(env)
-    .filter(key => key !== 'HOME')
-    .join(',');
   return {
-    file: '/usr/bin/sudo',
-    args: ['-n', '-H', `--preserve-env=${preserve}`, '-u', service.name, '--', executable, ...args],
-    env,
+    file: '/usr/bin/setpriv',
+    args: [`--reuid=${service.uid}`, `--regid=${service.gid}`, '--init-groups', '--', executable, ...args],
+    env: { PATH: '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin', LANG: 'C.UTF-8', ...env },
   };
 }
 
@@ -566,36 +563,10 @@ async function serviceAccount() {
   return service;
 }
 
-export async function convergeBaseRuntime(request) {
-  check(process.getuid?.() === 0, 'Base runtime convergence requires the existing approved R4 privilege lease');
-  check(
-    request && typeof request === 'object' && request.baseRuntimeApproved === true,
-    'Base runtime convergence requires the existing approved bootstrap operation',
-  );
-  check(typeof request.databaseInitializationApproved === 'boolean', 'The database initialization approval is missing');
-  check(typeof request.connectorDeferred === 'boolean', 'The management Tunnel verification decision is missing');
-  check(
-    Number.isSafeInteger(request.hostLockHolderPid) && request.hostLockHolderPid > 1,
-    'Base runtime convergence requires the existing deployment host lock',
-  );
-  const hasDatabaseRecovery = request.expectedAbsentDatabase !== null && request.expectedAbsentDatabase !== undefined;
-  if (hasDatabaseRecovery) {
-    check(
-      request.databaseInitializationApproved === true && request.authRuntimeApproved === true && request.ownerSetupInstallIntent === true,
-      'Missing application database recovery requires the existing approved R4 installation plan',
-    );
-    check(
-      /^(?:absent|[1-9][0-9]{0,19})$/u.test(String(request.expectedAbsentDatabase)),
-      'The approved PostgreSQL cluster identity is invalid',
-    );
-    check(
-      request.target &&
-        /^[A-Za-z0-9-]+\/codexia$/u.test(request.target.repository ?? '') &&
-        /^[1-9][0-9]*$/u.test(String(request.target.repositoryId)) &&
-        /^[1-9][0-9]*$/u.test(String(request.target.ownerId)),
-      'The approved repository identity is missing',
-    );
-  }
+export async function convergeBaseRuntime(request, { lockFd = Number(process.env.CODEXIA_OPERATOR_HOST_LOCK_FD) } = {}) {
+  check(process.getuid?.() === 0, 'Base runtime convergence requires the fixed local operator entry');
+  request = rootOperation('base-runtime', request).request;
+  const hasDatabaseRecovery = request.expectedAbsentDatabase !== null;
   const service = await serviceAccount();
   check(
     !(await statOf(path.join(service.home, '.local/state/codexia-deploy/cutover-transaction.json'))),
@@ -604,12 +575,7 @@ export async function convergeBaseRuntime(request) {
   const image = databaseImage(await readFile(path.join(repositoryRoot, 'deploy/quadlet/codexia-db.container'), 'utf8'));
   request = { ...request, databaseImage: image };
   const lockPath = path.join(service.home, '.local/state/codexia-deploy/host.lock');
-  await run('/usr/bin/python3', [
-    '-I',
-    path.join(repositoryRoot, 'deploy/ansible/host-lock-held.py'),
-    lockPath,
-    String(request.hostLockHolderPid),
-  ]);
+  assertHeldSlot(lockFd, lockPath, service.uid);
   step('inspect existing PostgreSQL resources without changing them');
   const secrets = await inspectDatabaseSecrets(service);
   let missingUnits = await observeDatabaseUnits(service, request);
@@ -627,9 +593,9 @@ export async function convergeBaseRuntime(request) {
           CODEXIA_TARGET_REPOSITORY_ID: String(request.target.repositoryId),
           CODEXIA_TARGET_OWNER_ID: String(request.target.ownerId),
           CODEXIA_IMAGE_REPOSITORY: `ghcr.io/${request.target.repository.split('/')[0].toLowerCase()}/codexia-backend`,
-          CODEXIA_HOST_LOCK_HOLDER_PID: String(request.hostLockHolderPid),
-          CODEXIA_HOST_LOCK_VERIFIER: path.join(repositoryRoot, 'deploy/ansible/host-lock-held.py'),
+          CODEXIA_OPERATOR_HOST_LOCK_FD: '9',
         },
+        lock: { stdio: ['pipe', 'pipe', 'pipe', ...Array(6).fill('ignore'), lockFd] },
       },
     );
   }

@@ -37,6 +37,7 @@ const prefix = 'usr/lib/codexia-bootstrap';
 // ディレクトリ全体のコピーは禁止。新しい資産は利用箇所を確認したうえで明示的に追加する。
 const runtimeEntries = [
   'scripts/deployment/local/bootstrap.mjs',
+  'scripts/deployment/local/operator.mjs',
   'deploy/ansible/lifecycle.mjs',
   'scripts/deployment/engine/schema-fingerprint.mjs',
   'scripts/deployment/host/main.mjs', // 対象VM上の秘密、Auth、基盤、観測、DB計画、配備。固定操作として起動する
@@ -124,8 +125,6 @@ const runtimeAssets = [
   'deploy/systemd/codexia-api.socket',
   'deploy/systemd/codexia-cloudflared.service',
   'scripts/deployment/local/prestart-pins.json',
-  'scripts/deployment/local/privilege-supervisor.py',
-  'scripts/deployment/local/uninstall.py',
   'scripts/deployment/lifecycle/runtime-continuity.policy.json',
   'scripts/deployment/ssh/cloudflared-proxy.sh',
   'scripts/deployment/package/package-integrity.sh',
@@ -326,7 +325,8 @@ writeFileSync(
 const hostLockGuard = readFileSync(path.join(here, 'host-lock-guard.sh'), 'utf8');
 for (const script of ['preinst', 'prerm']) {
   const hook = readFileSync(path.join(here, 'debian', script), 'utf8');
-  writeFileSync(path.join(stage, 'DEBIAN', script), `${hook + hostLockGuard}codexia_assert_host_lock_free\n`, { mode: 0o755 });
+  const recovery = script === 'preinst' ? 'codexia_reclaim_expired_legacy_lease "$@"\n' : '';
+  writeFileSync(path.join(stage, 'DEBIAN', script), `${hook + hostLockGuard}codexia_assert_host_lock_free\n${recovery}`, { mode: 0o755 });
 }
 writeFileSync(
   path.join(stage, 'DEBIAN/control'),

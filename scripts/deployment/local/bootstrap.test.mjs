@@ -276,7 +276,7 @@ test('an explicit --author-policy-id naming one observed candidate is not asked 
   }
 });
 
-test('run without a grant stops at the approval with the exact grant to pass, and changes nothing', async () => {
+test('run without the operator approval stops at the R4 plan and changes nothing', async () => {
   const f = fixture();
   const scopes = [];
   const createSession = f.seams.createCloudflareSession;
@@ -291,7 +291,7 @@ test('run without a grant stops at the approval with the exact grant to pass, an
   try {
     const status = await run(['run', ...flags, '--service-home', f.home], f.seams, lines);
     assert.equal(status, 2, lines.join(''));
-    assert.match(lines.join(''), /--approve r4@[a-f0-9]{64}/u);
+    assert.ok(!f.calls.some(call => call[0] === 'toolchain'));
     assert.ok(!f.calls.some(call => call[0] === 'toolchain'));
     for (const scope of ['access.write', 'access-tag.write', 'teams-connector-cloudflared.write']) {
       assert.ok(scopes.includes(scope), `run can delegate ${scope} to the approved infrastructure token`);
@@ -377,6 +377,7 @@ test('an unfinished installation plans R4 when the Worker or its deployment is p
 
 test('新 VM の既存 Frontend は不在と見なさず、plan と未承認 run は State 作成前に停止する', async () => {
   const f = fixture();
+  f.seams.operator.authorize = async () => true;
   const createHost = f.seams.localHostObserver;
   f.seams.localHostObserver = (...args) => ({
     observe: async options => {
@@ -423,6 +424,7 @@ test('建て直しはFrontendが未配備でも同じ経路で完了し、公開
 async function checkAdoption(t, deployed) {
   const tunnelConfig = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
   const f = fixture();
+  f.seams.operator.authorize = async () => true;
   const createHost = f.seams.localHostObserver;
   const createSession = f.seams.createCloudflareSession;
   f.seams.createCloudflareSession = () => ({
@@ -583,7 +585,7 @@ async function checkAdoption(t, deployed) {
       calls.push('plan');
       return { status: 'NOOP' };
     };
-    await assert.rejects(deps.prepareStateForAdoption(adoption), /Interrupted/u);
+    await assert.rejects(deps.prepareStateForAdoption(adoption, { approval: async () => {}, showApproval: () => {} }), /Interrupted/u);
     // A corrected package (different source) finishes the adoption the earlier one started.
     const preparing = path.join(deps.stateDirectory, 'state-adoption-preparing.json');
     fs.writeFileSync(preparing, JSON.stringify({ ...adoption, sourceSha: '0'.repeat(40) }));
@@ -591,11 +593,14 @@ async function checkAdoption(t, deployed) {
     // Evidence of another image never becomes a new initialization approval.
     const installedImage = interruptedImage;
     interruptedImage = `${installedImage}0`;
-    await assert.rejects(deps.prepareStateForAdoption(adoption), /初期化済みデータベースの導入記録が一致しません/u);
+    await assert.rejects(
+      deps.prepareStateForAdoption(adoption, { approval: async () => {}, showApproval: () => {} }),
+      /初期化済みデータベースの導入記録が一致しません/u,
+    );
     assert.deepEqual(calls, ['bootstrap']);
     assert.equal(JSON.parse(fs.readFileSync(preparing, 'utf8')).sourceSha, '0'.repeat(40), '拒否時は記録も変えない');
     interruptedImage = installedImage;
-    await deps.prepareStateForAdoption(adoption);
+    await deps.prepareStateForAdoption(adoption, { approval: async () => {}, showApproval: () => {} });
     assert.deepEqual(calls, ['bootstrap', 'bootstrap', 'import', 'plan']);
     const receipt = path.join(deps.stateDirectory, 'state-adoption.json');
     assert.ok(fs.existsSync(receipt));
@@ -1143,11 +1148,11 @@ test('supervisor internal signal requests graceful stop without consuming the fo
   const f = fixture();
   const output = [];
   const original = f.seams.acquireBootstrapRelease;
-  const priorRequest = process.env.CODEXIA_LEASE_REQUEST_FD;
-  const priorResponse = process.env.CODEXIA_LEASE_RESPONSE_FD;
+  const priorRequest = process.env.CODEXIA_OPERATOR_REQUEST_FD;
+  const priorResponse = process.env.CODEXIA_OPERATOR_RESPONSE_FD;
   const priorSignalListeners = process.listeners('SIGUSR2');
-  process.env.CODEXIA_LEASE_REQUEST_FD = '39';
-  process.env.CODEXIA_LEASE_RESPONSE_FD = '40';
+  process.env.CODEXIA_OPERATOR_REQUEST_FD = '39';
+  process.env.CODEXIA_OPERATOR_RESPONSE_FD = '40';
   f.seams.acquireBootstrapRelease = async args => {
     const release = await original(args);
     process.emit('SIGUSR2');
@@ -1160,10 +1165,10 @@ test('supervisor internal signal requests graceful stop without consuming the fo
     assert.doesNotMatch(output.join(''), /再度の中断要求/u);
     assert.deepEqual(process.listeners('SIGUSR2'), priorSignalListeners, 'internal signal listener must be removed on exit');
   } finally {
-    if (priorRequest === undefined) delete process.env.CODEXIA_LEASE_REQUEST_FD;
-    else process.env.CODEXIA_LEASE_REQUEST_FD = priorRequest;
-    if (priorResponse === undefined) delete process.env.CODEXIA_LEASE_RESPONSE_FD;
-    else process.env.CODEXIA_LEASE_RESPONSE_FD = priorResponse;
+    if (priorRequest === undefined) delete process.env.CODEXIA_OPERATOR_REQUEST_FD;
+    else process.env.CODEXIA_OPERATOR_REQUEST_FD = priorRequest;
+    if (priorResponse === undefined) delete process.env.CODEXIA_OPERATOR_RESPONSE_FD;
+    else process.env.CODEXIA_OPERATOR_RESPONSE_FD = priorResponse;
     f.cleanup();
   }
 });

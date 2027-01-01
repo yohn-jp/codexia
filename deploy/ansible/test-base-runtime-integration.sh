@@ -174,8 +174,7 @@ base_database_approval=true
 # The Bootstrap holds the host lock as the service account and R4 grants the root step; this disposable runner is that
 # root step, so the fixture account itself never receives sudo.
 apply_base() {
-  sudo env GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration /usr/bin/flock --exclusive --nonblock \
-    "$service_home/.local/state/codexia-deploy/host.lock" \
+  sudo env GITHUB_ACTIONS=true CODEXIA_DISPOSABLE_HOST=base-integration \
     "$node_executable" "$repo_root/scripts/deployment/lifecycle/fixture-base-runtime.mjs" "$base_database_approval"
 }
 diagnose_missing_database_unit() {
