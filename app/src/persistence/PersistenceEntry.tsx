@@ -316,9 +316,14 @@ export function PersistenceEntry() {
         {Boolean(consoleNavigationError) && (
           <div className={navError} role="alert">
             <p className={navErrorText}>{consoleNavigationError}</p>
-            <Button type="button" tone="quiet" onClick={() => setConsoleNavigationError('')}>
+            <CommandButton
+              command="ENTRY-01.A"
+              action="dismiss-navigation-error"
+              tone="quiet"
+              onRequest={() => setConsoleNavigationError('')}
+            >
               閉じる
-            </Button>
+            </CommandButton>
           </div>
         )}
         {Boolean(sessionBlocked) && (

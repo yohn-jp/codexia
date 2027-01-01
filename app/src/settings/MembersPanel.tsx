@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
-import { Button } from '../ui/Button';
 import { CommandButton } from '../ui/CommandButton';
 import { formatDateTime } from '../ui/date-time';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -154,14 +153,15 @@ export function MembersPanel({ identityHref }: { identityHref: string }) {
           <h2 className={styles.heading({ level: 'h2' })} id={`${id}-members`}>
             登録済みの利用者
           </h2>
-          <Button
+          <CommandButton
+            command="CON-22.A"
+            action="open-invite"
             ref={inviteButton}
-            type="button"
             disabled={!members || provider === undefined || provider.state === 'inactive'}
-            onClick={() => members && open({ type: 'invite', members })}
+            onRequest={() => members && open({ type: 'invite', members })}
           >
             利用者を招待
-          </Button>
+          </CommandButton>
         </div>
         <p className={styles.intro}>
           招待した相手だけがサインインできます。登録直後は何も利用できないため、作品ごとに権限を割り当ててください。
@@ -240,19 +240,31 @@ export function MembersPanel({ identityHref }: { identityHref: string }) {
                   </details>
                 </div>
                 <div className={styles.providerActions}>
-                  <Button tone="quiet" type="button" disabled={!works} onClick={() => works && open({ type: 'access', member, works })}>
+                  <CommandButton
+                    command="CON-22.B"
+                    action={`access:${member.userId}`}
+                    tone="quiet"
+                    disabled={!works}
+                    onRequest={() => works && open({ type: 'access', member, works })}
+                  >
                     {member.projects.length === 0 ? '作品権限を割り当てる' : '権限を変更'}
-                  </Button>
-                  <Button tone="quiet" type="button" onClick={() => open({ type: 'action', action: sessionsAction(member) })}>
+                  </CommandButton>
+                  <CommandButton
+                    command="CON-22.B"
+                    action={`open-sessions:${member.userId}`}
+                    tone="quiet"
+                    onRequest={() => open({ type: 'action', action: sessionsAction(member) })}
+                  >
                     セッションを失効
-                  </Button>
-                  <Button
+                  </CommandButton>
+                  <CommandButton
+                    command="CON-22.B"
+                    action={`open-status:${member.userId}`}
                     tone={member.active ? 'dangerOutline' : 'quiet'}
-                    type="button"
-                    onClick={() => open({ type: 'action', action: statusAction(member) })}
+                    onRequest={() => open({ type: 'action', action: statusAction(member) })}
                   >
                     {member.active ? '停止' : '再開'}
-                  </Button>
+                  </CommandButton>
                 </div>
               </li>
             ))}
@@ -276,10 +288,11 @@ export function MembersPanel({ identityHref }: { identityHref: string }) {
                     <p className={styles.meta}>未使用・期限 {formatDateTime(invitation.expiresAt)}</p>
                   </div>
                   <div className={styles.providerActions}>
-                    <Button
+                    <CommandButton
+                      command="CON-22.A"
+                      action={`open-revoke:${invitation.invitationId}`}
                       tone="dangerOutline"
-                      type="button"
-                      onClick={() =>
+                      onRequest={() =>
                         open({
                           type: 'action',
                           action: {
@@ -295,7 +308,7 @@ export function MembersPanel({ identityHref }: { identityHref: string }) {
                       }
                     >
                       取り消す
-                    </Button>
+                    </CommandButton>
                   </div>
                 </li>
               ))}

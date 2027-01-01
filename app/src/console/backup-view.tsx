@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { ApiError } from '../api-error';
-import { Button } from '../ui/Button';
 import { CommandButton } from '../ui/CommandButton';
 import { StatusMessage } from '../ui/StatusMessage';
 import { BackupPasskeyError } from './backup-actions';
@@ -85,9 +84,9 @@ export function BackupFeedback({ error, busy, onReauthenticate }: { error: unkno
             {backupErrorText(error)}
           </StatusMessage>
           {error instanceof ApiError && (error.status === 401 || error.status === 403) && (
-            <Button tone="quiet" type="button" onClick={onReauthenticate}>
+            <CommandButton command="CON-30.A" action="reauthenticate" tone="quiet" onRequest={onReauthenticate}>
               所有者セッションを再確認
-            </Button>
+            </CommandButton>
           )}
         </div>
       ) : null}

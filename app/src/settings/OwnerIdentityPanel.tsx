@@ -1,6 +1,5 @@
 import { useActorRef, useSelector } from '@xstate/react';
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Button } from '../ui/Button';
 import { CommandButton } from '../ui/CommandButton';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { formatDateTime } from '../ui/date-time';
@@ -195,17 +194,18 @@ export function OwnerIdentityPanel({
                         onConfirm={() => withdraw(consent)}
                       />
                     )}
-                    <Button
+                    <CommandButton
+                      command="CON-21.A"
+                      action={`open-withdraw:${consent.id}`}
                       tone="quiet"
-                      type="button"
                       disabled={revocationBusy}
-                      onClick={() => {
+                      onRequest={() => {
                         setMessage('');
                         setConfirmingId(consent.id);
                       }}
                     >
                       同意を取り消す
-                    </Button>
+                    </CommandButton>
                   </li>
                 );
               })}

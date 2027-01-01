@@ -188,9 +188,16 @@ function DriveConnectionSection({
               </Button>
             )}
             {connection.state !== 'disconnected' && (
-              <Button type="button" tone="dangerOutline" size="control" disabled={disabled || busy} onClick={() => setConfirming(true)}>
+              <CommandButton
+                command="CON-23.B"
+                action="open-disconnect"
+                tone="dangerOutline"
+                size="control"
+                disabled={disabled || busy}
+                onRequest={() => setConfirming(true)}
+              >
                 接続を切断
-              </Button>
+              </CommandButton>
             )}
           </div>
         </form>

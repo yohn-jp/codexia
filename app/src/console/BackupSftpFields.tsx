@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { CheckInput, TextArea, TextInput } from '../ui/Field';
 import { backupConsoleClient } from './backup-client';
 import * as styles from './backup-console.css';
@@ -210,9 +211,14 @@ export function PublicKeyLine({ publicKey, fingerprint }: { publicKey: string; f
         </p>
       ) : null}
       <div className={styles.inline}>
-        <Button tone="quiet" type="button" onClick={() => void navigator.clipboard.writeText(publicKey).then(() => setCopied(true))}>
+        <CommandButton
+          command="CON-31.A"
+          action="copy-public-key"
+          tone="quiet"
+          onRequest={() => navigator.clipboard.writeText(publicKey).then(() => setCopied(true))}
+        >
           公開鍵をコピー
-        </Button>
+        </CommandButton>
         <span role="status">{copied ? 'コピーしました' : ''}</span>
       </div>
     </>

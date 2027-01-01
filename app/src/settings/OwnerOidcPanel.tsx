@@ -166,19 +166,37 @@ export function OwnerOidcPanel({ onBusyChange }: { onBusyChange?: (busy: boolean
           </Button>
         )}
         {Boolean(candidate) && (
-          <Button tone="quiet" type="button" disabled={busy} onClick={() => setConfirming({ type: 'remove', target: 'candidate' })}>
+          <CommandButton
+            command="CON-20.A"
+            action="open-remove-candidate"
+            tone="quiet"
+            disabled={busy}
+            onRequest={() => setConfirming({ type: 'remove', target: 'candidate' })}
+          >
             候補を削除
-          </Button>
+          </CommandButton>
         )}
         {Boolean(active && !summary.disabled) && (
-          <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => setConfirming({ type: 'disable' })}>
+          <CommandButton
+            command="CON-20.A"
+            action="open-disable"
+            tone="dangerOutline"
+            disabled={busy}
+            onRequest={() => setConfirming({ type: 'disable' })}
+          >
             無効化
-          </Button>
+          </CommandButton>
         )}
         {Boolean(active && summary.disabled) && (
-          <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => setConfirming({ type: 'remove', target: 'active' })}>
+          <CommandButton
+            command="CON-20.A"
+            action="open-remove-active"
+            tone="dangerOutline"
+            disabled={busy}
+            onRequest={() => setConfirming({ type: 'remove', target: 'active' })}
+          >
             設定を削除
-          </Button>
+          </CommandButton>
         )}
       </div>
       {confirming != null && removal != null && (
@@ -192,14 +210,15 @@ export function OwnerOidcPanel({ onBusyChange }: { onBusyChange?: (busy: boolean
       )}
       {summary.allowedOrigins.length > 0 && (
         <>
-          <Button
+          <CommandButton
+            command="CON-20.A"
+            action="open-stage"
             tone={active || candidate ? 'outline' : undefined}
-            type="button"
             disabled={busy}
-            onClick={() => stageDialog.current?.showModal()}
+            onRequest={() => stageDialog.current?.showModal()}
           >
             {active || candidate ? '設定を変更' : 'ログイン方式を設定'}
-          </Button>
+          </CommandButton>
           <Modal
             ref={stageDialog}
             size="form"
@@ -210,9 +229,9 @@ export function OwnerOidcPanel({ onBusyChange }: { onBusyChange?: (busy: boolean
             }}
             footer={
               <>
-                <Button tone="quiet" type="button" onClick={() => stageDialog.current?.close()}>
+                <CommandButton command="CON-20.A" action="cancel-stage" tone="quiet" onRequest={() => stageDialog.current?.close()}>
                   キャンセル
-                </Button>
+                </CommandButton>
                 <Button type="submit" form={`${id}-stage-form`} disabled={busy}>
                   候補を登録
                 </Button>
