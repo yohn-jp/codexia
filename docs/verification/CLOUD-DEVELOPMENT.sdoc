@@ -104,7 +104,7 @@ DB、Auth、Browser、Web OAuth用URLは分離される。ブラウザーDBは�
 
 ブラウザー検証が必要な場合は `pnpm exec playwright install chromium` を使用し、OS依存の不足は利用可能な権限と既存検証手順で解消する。対話的Core previewは `pnpm ui:preview --profile core --port 3000 --no-capture` を使用する。既存previewが同じtaskのものか、health、正規認証を確認する。再起動前に停止し、preview DBは使い捨てとする。認証を無効化せず、本番DBを使用しない。
 
-配備検証にはUbuntu 26.04、systemd PID 1、cgroup v2、Podman 5.7以上、rootless user manager、Quadlet、SSHFS/FUSE、Ansibleと使い捨てPostgreSQL 18が必要である。通常の開発ホストがこれらを満たさない場合、ホストのOSを上書きせず、許可された隔離実行環境または専用VMを使用する。ホストの権限を広げたり、CIのsource/run認定情報を偽造したりしてはならない。配備検証ホストの準備に成功しても、実fixtureの成功とは区別する。
+配備検証にはUbuntu 26.04、systemd PID 1、cgroup v2、Podman 5.7以上、rootless user manager、Quadlet、SSHFS/FUSE、使い捨てPostgreSQL 18が必要である。通常の開発ホストがこれらを満たさない場合、ホストのOSを上書きせず、許可された隔離実行環境または専用VMを使用する。ホストの権限を広げたり、CIのsource/run認定情報を偽造したりしてはならない。配備検証ホストの準備に成功しても、実fixtureの成功とは区別する。
 
 単一のSetup入口が準備処理を所有する。エージェントに用途別プロファイルの選択や独自の環境構築を要求しない。依存は既存のCI、Compose、固定Python依存を参照し、配備時の製品設定と開発用の使い捨て環境を分離する。準備できない機能は理由とともに明示し、別環境で検証する。DB・配備環境の受入には両クラウドでのcold/warm起動、実PG18接続、rootless Podman・Quadletの実起動、既存配備fixtureの実行を含める。
 

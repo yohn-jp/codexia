@@ -45,7 +45,6 @@ test('reverse discovery records authority and provenance for HTTP, MCP, DB, UI a
       'ci-runtime',
       'native-ios-runtime',
       'iac-runtime',
-      'ansible-runtime',
       'deployment-runtime',
       'backup-receipt',
     ]),
@@ -113,7 +112,6 @@ test('reverse discovery inventories native iOS views and declared IaC resources'
   await mkdir(path.join(root, 'ios/CodexiaApp/Sources'), { recursive: true });
   await mkdir(path.join(root, 'ios/CodexiaEditor/Sources'), { recursive: true });
   await mkdir(path.join(root, 'deploy/cloudflare'), { recursive: true });
-  await mkdir(path.join(root, 'deploy/ansible'), { recursive: true });
   await writeFile(
     path.join(root, 'ios/CodexiaApp/Sources/EditorScreen.swift'),
     `import SwiftUI\nstruct EditorScreen: View { var body: some View { Text("Editor") } }\n`,
@@ -131,7 +129,6 @@ test('reverse discovery inventories native iOS views and declared IaC resources'
   await writeFile(path.join(root, 'app/src/generated/browser-modules.ts'), '// CTRL-PRJ-SOURCE');
   await writeFile(path.join(root, 'deploy/cloudflare/ui-routes.json'), JSON.stringify({ routes: ['/*'], originRoutes: ['/api*'] }));
   await writeFile(path.join(root, 'deploy/cloudflare/public-protocol-paths.json'), JSON.stringify({ mcp: { path: '/mcp' } }));
-  await writeFile(path.join(root, 'deploy/ansible/site.yml'), `- name: Configure Codexia\n  hosts: codexia\n  tasks: []\n`);
 
   const result = await discoverReverseSurfaces({ repositoryRoot: root });
   assert.ok(!result.surfaces.some(item => item.id === 'BuildProduct' || item.id === 'CTRL-PRJ-GENERATED'));
@@ -157,7 +154,6 @@ test('reverse discovery inventories native iOS views and declared IaC resources'
       ['cloudflareRoute.static:/*', 'deploy/cloudflare/ui-routes.json'],
     ],
   );
-  assert.ok(result.surfaces.some(item => item.kind === 'ansibleSource' && item.id === 'deploy/ansible/site.yml'));
   assert.ok(result.limitations.some(item => item.area === 'native-ios-runtime'));
   assert.ok(result.limitations.some(item => item.area === 'iac-runtime'));
 });
@@ -221,29 +217,6 @@ test('typed iOS and IaC identifiers reverse-map without certifying implementatio
   );
   assert.equal(result.gaps.filter(gap => gap.kind === 'UNVERIFIED').length, 2);
   assert.ok(result.rows.every(row => row.exactRuns.length === 0));
-});
-
-test('derivable Ansible source groups remain navigation metadata, not semantic obligation links', () => {
-  const result = buildReverseTrace({
-    discovered: [
-      {
-        kind: 'ansibleSource',
-        id: 'deploy/ansible/auth-runtime.yml',
-        source: { path: 'deploy/ansible/auth-runtime.yml' },
-        provenance: 'Ansible task include',
-        inventoryGroups: ['ansible-site'],
-        inventoryClassification: 'Candidate REQ-OPS-001 / REQ-OPS-002; derived from the site playbook include graph.',
-        candidateRequirementIds: ['REQ-OPS-001', 'REQ-OPS-002'],
-        mappingBasis: 'derivable',
-      },
-    ],
-    inventory: { classifications: [] },
-  });
-  assert.equal(result.rows[0].status, 'UNMAPPED');
-  assert.equal(result.rows[0].requirementId, undefined);
-  assert.equal(result.rows[0].mappingBasis, 'derivable');
-  assert.deepEqual(result.rows[0].inventoryGroups, ['ansible-site']);
-  assert.deepEqual(result.rows[0].candidateRequirementIds, ['REQ-OPS-001', 'REQ-OPS-002']);
 });
 
 test('rejects a typed implementation reference with no independently discovered surface', () => {

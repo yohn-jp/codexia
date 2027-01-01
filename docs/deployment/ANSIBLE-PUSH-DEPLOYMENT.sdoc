@@ -1,6 +1,6 @@
 [DOCUMENT]
 MID: 30558f359f46ec5de45bd4cae2c4b64d
-TITLE: CodexiaのAnsible push配備
+TITLE: Codexiaのnative push配備
 UID: DOC-DEPLOYMENT-ANSIBLE-PUSH-DEPLOYMENT
 OPTIONS:
   ENABLE_MID: True
@@ -18,25 +18,17 @@ STATEMENT: >>>
 
 規範となる状態機械は[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備の状態機械]と[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新・切戻しの状態機械]である。`bootstrap` は承認されたNode.js host setupと、Node.js secrets、PostgreSQL base operation、auth-runtimeを収束させる。Owner登録と、保護されたアプリケーション有効化は別の操作とする。
 
-保護されたGitHub Actions workflowは、Cloudflare Access Service AuthとTunnelを通じて、固定済みSSH hostへ接続する。Node.js host programはUbuntu標準機能でhostとConnectorを収束し、secretsとauth-runtimeは固定Node.js host operationがPodman secretsと既存helperへ委譲する。固定Node.js PostgreSQL base operationがPostgreSQL、State backend、閉鎖API gateを管理する。対象VM上のNode.jsプログラムがDB schema計画、状態観測、認定OCIの検証とBackend配備を実行する。Ownerの登録・有効化・中断再開は同じhost operationから既存 `owner-setup.sh` helperへ直接委譲する。Backup release selectionは同じtarget operation内でhost lockとsystemd executor状態を確認し、既存の抽出helperを使う。製品とは独立したhost公開ゲートも維持する。`site.yml`は廃止済みのpull-updater stageを拒否する。
+保護されたGitHub Actions workflowは、Cloudflare Access Service AuthとTunnelを通じて、固定済みSSH hostへ接続する。Node.js host programはUbuntu標準機能でhostとConnectorを収束し、secretsとauth-runtimeは固定Node.js host operationがPodman secretsと既存helperへ委譲する。固定Node.js PostgreSQL base operationがPostgreSQL、State backend、閉鎖API gateを管理する。対象VM上のNode.jsプログラムがDB schema計画、状態観測、認定OCIの検証とBackend配備を実行する。Ownerの登録・有効化・中断再開は同じhost operationから既存 `owner-setup.sh` helperへ直接委譲する。Backup release selectionは同じtarget operation内でhost lockとsystemd executor状態を確認し、既存の抽出helperを使う。製品とは独立したhost公開ゲートも維持する。固定操作以外は拒否する。
 
-本番Backend handoff、lifecycle Preflight、Bootstrapとbackup保守用controller runnerは同じAnsible依存宣言とstrategy設定を使う。使い捨てhost CIはNode.js host programを実行しAnsibleを導入しない。依存版の正本は [`deploy/ansible/requirements.txt`](https://github.com/yohn-jp/codexia/blob/main/deploy/ansible/requirements.txt)、strategyの設定とplugin解決は [`scripts/ci/ansible/strategy_env.py`](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/ansible/strategy_env.py) が所有する。これにより、各taskでSSH moduleを起動する方式を、接続を再利用するPython RPC方式に置き換える。正規Ansible playbook、承認済みSSH identity、Cloudflare Access境界、状態のadmission、host-lock transactionは維持する。使い捨てlifecycleの成功は互換性の証拠であり、本番Tunnel/SSHの遅延を測定した結果ではない。
+本番Backend handoff、Bootstrap、保護されたbackup保守と現行sourceの使い捨てhost検証は、同一の固定Node.js host operationを利用する。初回の未設定状態と承認済みACTIVE installationのBackup runtimeは `backup-runtime` が所有する。既存のpolicyは上書きせず、後者は対象とpolicy digestに拘束する。旧版からの更新検証に限り、署名済み旧imageと一致する旧sourceの固定依存を一時環境で使用する。現行の配備物・現行sourceのみのCIはAnsibleを導入しない。独立Restic復元訓練は `scripts/deployment/recovery/restore-drill.mjs` が所有する。
 
-保護されたcontrollerはinventoryを生成し、SSH接続先を固定する。stageを隔離して試す場合は、専用inventoryを使う。
-
-```bash
-ansible-playbook -i /private/codexia-inventory.yml deploy/ansible/site.yml -e codexia_stage=base
-```
-
-Ansible `site.yml`のstageは承認済みACTIVE installation向けbackup runtime専用の `base` と、未構成の初回Backup runtimeを収束する `backup-dormant` に限る。双方が同一の宣言的Backup runtime taskへ委譲し、既存policyを上書きしない。host setup、connector install・verification、`secrets`、`auth-runtime`、初回PostgreSQL base operationは固定Node.js host operationであり、Ansible stageとしては公開しない。独立Restic復元訓練は `scripts/deployment/recovery/restore-drill.mjs` が実行し、Ansibleのstageではない。
-
-**対象VM上のプログラム。** 秘密・Auth runtime・観測・DB schema計画・Backend配備・Owner helper委譲・Backup release追従はAnsibleのstageではなく、`scripts/deployment/host/main.mjs` の固定操作（`base-secrets`、`managed-secrets`、`state-backend`、`auth-runtime`、`observe`、`inspect`、`schema-plan`、`deploy`、`owner`、`backup-release`）が実行する。ローカルでは認定済みcheckoutを直接実行する。固定SSHと使い捨てfixtureでは、`engine/host-program.mjs` が固定の一覧にあるfileだけを対象の一時directoryへ標準入力で送り、同じ入口を実行して削除する。接続方法以外は共通である。要求は標準入力で渡し、外部processは固定executableと引数配列で起動する。失敗は固定の理由と開始したstep名だけを返し、command出力を返さない。汎用のremote実行は提供しない。配備の `disposable fixture` modeはGitHub Actionsの使い捨てhostだけで許可し、本番操作には使用しない。
+**対象VM上のプログラム。** 秘密・Auth runtime・観測・DB schema計画・Backend配備・Owner helper委譲・Backup release追従は`scripts/deployment/host/main.mjs` の固定操作（`base-secrets`、`managed-secrets`、`state-backend`、`auth-runtime`、`observe`、`inspect`、`schema-plan`、`deploy`、`owner`、`backup-release`、`backup-runtime`）が実行する。ローカルでは認定済みcheckoutを直接実行する。固定SSHと使い捨てfixtureでは、`engine/host-program.mjs` が固定の一覧にあるfileだけを対象の一時directoryへ標準入力で送り、同じ入口を実行して削除する。接続方法以外は共通である。要求は標準入力で渡し、外部processは固定executableと引数配列で起動する。失敗は固定の理由と開始したstep名だけを返し、command出力を返さない。汎用のremote実行は提供しない。配備の `disposable fixture` modeはGitHub Actionsの使い捨てhostだけで許可し、本番操作には使用しない。
 
 R4 supervisorは明示承認の下でshadow-utilsを使い、固定service accountと空のprivate homeを作成する。Node.js host setup operationはUbuntu 26.04、systemd、cgroup v2、UID/GID/name/home、rootless subordinate mappingsを検証し、既存accountとhomeを変更しない。UID衝突、mismatched group、既存homeは拒否する。Node.js `secrets` operationはPostgreSQLの2つのcredentialを導入し、暗黙のrotationは行わない。R4 base operationはQuadletとsystemdを通じてnetwork、volume、PostgreSQL 18を収束させ、既存ConnectorをNode.js host programで検証した後、初期状態の閉じた公開ゲートを設置する。これらのstageは新しいAPI imageを公開しない。base収束では、PostgreSQLの読取り専用application role、database owner、schema object数を認証済み `psql` queryで観測する。承認条件と空schemaの検査条件は変えない。
 
 **Quadletの所望状態の正本と実行境界。** レビュー対象repository内の `deploy/quadlet/*.network`、`*.volume`、`*.container` がPodman network、永続volume、container設定を宣言する。固定Node.js `host/base-runtime.mjs` は既存のvolume/data admissionを保ち、canonical Quadlet、SQL、helper、systemd unitを検証または安全に配置し、不足するnetwork/volume/DB resourceだけを対応するsystemd unit経由で有効化する。新しい状態管理・migration機構は追加しない。resourceを変更する前に、source Quadlet、PostgreSQL volume、credential、gateの既存状態を検証する。本番Preflightは対象VM上の観測プログラムがQuadletとsystem unitの正本digestを導入済みfileと照合する。sourceの不一致、fileの欠落、symlinkは従来どおりfail-closedで拒否する。
 
-**構成管理とは別に保つtransaction境界。** Ansible moduleや `block/rescue` では、複数のremote taskにわたって単一の `flock` を原子的に保持したり、CI jobの中断後もwrite-ahead recovery journalを維持したり、`SIGKILL`後の復元を保証したりできない。そのため、権限を限定したnative `lifecycle.mjs` は所望状態の第二正本とはしない。すでにadmissionされたBackend transaction境界とjournalを守り、公開ゲートを閉鎖・復元し、VM外backupとsystemd writerを調整し、承認済みreleaseのcommit/rollbackを原子的に行う範囲に限る。任意のhost package、account、network、volume、secret、正規Quadletの**定義**をこの処理へ移してはならない。Backup release followは独立のAnsible task列を使わず、固定Node.js host operationで committed release・health・executor unit・作業キューを確認し、既存抽出helperからprivate releaseを準備する。稼働中workerをsystemdで停止し、queueがidleと確認できた後にcurrent symlinkを原子的に切り替え、recoverとsystemd再開を行う。失敗時は直前symlinkへ戻してworkerを再開し、停止・masked状態は維持する。これをNode/systemd host operationのテストで検証し、release選択を無保護のAnsible task列へ戻さない。
+**構成管理とは別に保つtransaction境界。** 独立したremote操作では、複数のremote taskにわたって単一の `flock` を原子的に保持したり、CI jobの中断後もwrite-ahead recovery journalを維持したり、`SIGKILL`後の復元を保証したりできない。そのため、権限を限定したnative `lifecycle.mjs` は所望状態の第二正本とはしない。すでにadmissionされたBackend transaction境界とjournalを守り、公開ゲートを閉鎖・復元し、VM外backupとsystemd writerを調整し、承認済みreleaseのcommit/rollbackを原子的に行う範囲に限る。任意のhost package、account、network、volume、secret、正規Quadletの**定義**をこの処理へ移してはならない。Backup release followは固定Node.js host operationで committed release・health・executor unit・作業キューを確認し、既存抽出helperからprivate releaseを準備する。稼働中workerをsystemdで停止し、queueがidleと確認できた後にcurrent symlinkを原子的に切り替え、recoverとsystemd再開を行う。失敗時は直前symlinkへ戻してworkerを再開し、停止・masked状態は維持する。これをNode/systemd host operationのテストで検証し、release選択を無保護の操作列へ戻さない。
 
 **性能受入。** remote module呼出し数、外部subprocess呼出し数、繰返し行うnetwork検査、**保護された遷移全体**の所要時間は別々に測定する。Preflightの独立した読取りはまとめてもよいが、呼出し数の削減だけで壁時計時間の改善を証明したことにしない。初回有効化、no-op、互換更新、候補の切戻し、中断後の復旧を、cache状態を制御した同一の使い捨てhostで比較し、A/B順を交互にした反復測定を行う。phaseごとのhost monotonic時間、中央値、ばらつきを記録し、image pull、VM/Bootstrap準備、backup保管を別要因として扱う。異なるGitHub runnerで実行したことは、内部遷移を測定していない理由にも、新実装が速い証明にもならない。両方の比較対象でfail-closed制御、冪等性、source integrity、task evidenceを維持する。
 
@@ -54,13 +46,9 @@ intentが残る間は、backupを開始しない。定期backupのtimerはなく
 
 schema変更の保留中は、intent、直前のrelease snapshot、旧helperのsnapshotを保持する。承認した再開は、admissionが完了するまで導入済みhelperを置き換えず、DBとbackup run（明示省略時は省略の記録）の確認にはstage内容を導入せずに実行する。全admissionを通過した後に差し替える。`host/schema-plan.mjs` のmigration計画も、候補のsourceの認証helperを標準入力で実行し、VMへ導入しない。API slotが空の場合は、配備プログラムが直接配置する。
 
-AnsibleのPython依存をpinする正本は単一のrequirements fileとする。`scripts/ci/ansible/strategy_env.py` は導入済みversionを検証し、本番・隔離CIの双方で、導入済みdistributionからstrategy pluginを解決する。CIの性能profileはApp/Auth lifecycleとlock保持中のphase所要時間を実測し、記録する。異なるGitHub runner間の差だけをVM性能の証拠としない。
-
-**収束待ちの契約。** 実際のrootless Podmanはplaybookの1回の実行につき一度だけ検証し、同じ実行内の後続stageでは `podman info` を繰り返さず、先の観測を再利用する。readiness待ちはAnsibleの `until`/`retries` と、既存設定で定めた短い `delay` および合計待機上限を用いる。各待機値の正本はAnsible設定とし、文書内で個別の値を重ねて管理しない。固定sleepを追加してはならない。性能改善はCI profileの比較可能なtask単位の証拠で判断し、runner上の壁時計時間の差だけでは認めない。
-
 **API起動性能の統合計測。** 使い捨てApp/Auth lifecycle jobは、既存runtimeの継続性を検証した後に[LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, API起動性能の証拠]を収集する。[LINK: DOC-PERFORMANCE-PERFORMANCE-HARNESS, 性能計測harness]が収集方法と検証を所有する。workflowは、現在のsourceに対する観測が揃っていることとlifecycle受入を別々に検証し、診断artifactを分けてアップロードする。計測を理由に公開・admissionの権限を追加したり、readiness、backup、認証、復旧の検査を変更したりしない。
 
-**検証の正本と回帰防止。** source codeの表記、function signature、task名、function callの文字列上の出現順は、配備受入の契約ではない。配備testでは、外部から観測できる次の結果を証明する。(1) admissionされた署名付き入力が一つのnative host transactionへ到達する。(2) 初回有効化に承認済みidentityと有効な承認windowが必要である。(3) 公開ゲートが開いている間、またはbackup証明・明示省略承認前にwriterを置き換えない。(4) 候補が失敗したとき、直前のreleaseと単一writerを維持・復元する。(5) 復旧が完了しない場合もpending journalを保持し、次の実行で安全に再開できる。(6) 並行操作が同じkernel lockを迂回できない。`scripts/deployment/admission/contract.test.mjs` は宣言的なAnsible/authorization境界だけを検査し、実際のapproval-window predicateを呼び出す。制御flowの順序を推定する目的で `indexOf`、`slice`、regexを使ってJavaScriptを解析してはならない。`scripts/deployment/recovery/recovery.test.mjs` は隔離した外部serviceのmockに対して実際の復旧processを起動し、ゲート失敗、journalの保持、lock競合、冪等性、直前のwriterの復元を検証する。`Push deployment app lifecycle` は使い捨てrootless Podman上で、初回有効化、digest不変時の再適用とlink修復、互換更新、backup欠落時の拒否、候補の切戻し、中断復旧、PostgreSQL/writerの継続性を検証する。これらの検証をsource文字列の存在確認で置き換えてはならない。
+**検証の正本と回帰防止。** source codeの表記、function signature、task名、function callの文字列上の出現順は、配備受入の契約ではない。配備testでは、外部から観測できる次の結果を証明する。(1) admissionされた署名付き入力が一つのnative host transactionへ到達する。(2) 初回有効化に承認済みidentityと有効な承認windowが必要である。(3) 公開ゲートが開いている間、またはbackup証明・明示省略承認前にwriterを置き換えない。(4) 候補が失敗したとき、直前のreleaseと単一writerを維持・復元する。(5) 復旧が完了しない場合もpending journalを保持し、次の実行で安全に再開できる。(6) 並行操作が同じkernel lockを迂回できない。`scripts/deployment/admission/contract.test.mjs` は宣言的な配備/authorization境界だけを検査し、実際のapproval-window predicateを呼び出す。制御flowの順序を推定する目的で `indexOf`、`slice`、regexを使ってJavaScriptを解析してはならない。`scripts/deployment/recovery/recovery.test.mjs` は隔離した外部serviceのmockに対して実際の復旧processを起動し、ゲート失敗、journalの保持、lock競合、冪等性、直前のwriterの復元を検証する。`Push deployment app lifecycle` は使い捨てrootless Podman上で、初回有効化、digest不変時の再適用とlink修復、互換更新、backup欠落時の拒否、候補の切戻し、中断復旧、PostgreSQL/writerの継続性を検証する。これらの検証をsource文字列の存在確認で置き換えてはならない。
 
 保護された遷移の高速化を判断する前に、比較するphaseの境界が同等であることを確認する。承認、readiness、backupの観測点をcheckpoint間で移動した場合、区間時間の直接比較は成立しない。準備作業、無関係なrunner負荷、独立したsubprocessの呼出し数は、保護されたruntimeの短縮分と分けて扱う。
 
@@ -79,7 +67,7 @@ TITLE: 新しいVMの初期構成
 [TEXT]
 MID: 897ea1be07456f0b2531e9899cecc169
 STATEMENT: >>>
-新規導入では、独立して固定確認した管理者SSH sessionを使い、[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, VM内Node.js Bootstrap/OpenTofu]を起動する。Node.js host programがSSH鍵の正規managed blockを収束する。保護されたGitHub Actions runtimeの鍵が必要な場合は既存の認定・対象identity境界に従う。後続の保護controllerはinventoryを生成し、R6/R8でも同じ承認済みSSH identityを使用する。これは所望状態の別実装ではない。新規導入を承認したVMでは、rootless serviceがDBと認証credentialを生成する。R4はDBを構成する前に、これらの値を独立復旧用に暗号化する。[inventory例](https://github.com/yohn-jp/codexia/blob/main/deploy/ansible/inventory.example.yml)には、使い捨てhostおよび明示的な復旧操作で用いる各stageを示す。
+新規導入では、独立して固定確認した管理者SSH sessionを使い、[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, VM内Node.js Bootstrap/OpenTofu]を起動する。Node.js host programがSSH鍵の正規managed blockを収束する。保護されたGitHub Actions runtimeの鍵が必要な場合は既存の認定・対象identity境界に従う。後続の保護controllerは固定SSH設定を生成し、R6/R8でも同じ承認済みSSH identityを使用する。これは所望状態の別実装ではない。新規導入を承認したVMでは、rootless serviceがDBと認証credentialを生成する。R4はDBを構成する前に、これらの値を独立復旧用に暗号化する。
 
 新規R4の完了時にはDBと認証schemaが準備されている。認定済みfrontendが利用可能になった後、R5で権限を限定したAPIを開き、[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, ブラウザーでの引渡し]を行う。
 

@@ -9,7 +9,6 @@ on:
   pull_request:
     branches: [main, dot/2435-current-candidate]
     paths:
-      - 'scripts/shared/python-env.sh'
       - scripts/shared/podman.sh
       - 'Dockerfile.backend'
       - '.dockerignore'
@@ -187,18 +186,11 @@ jobs:
             record_unavailable 'runner could not provision required disposable host packages'
             exit 78
           fi
-          if ! sudo apt-get install -y --no-install-recommends podman uidmap netavark aardvark-dns passt slirp4netns fuse-overlayfs dbus-user-session python3-venv jq acl ca-certificates lsb-release iproute2 openssh-client curl openssl postgresql-client >>"$setup_log" 2>&1; then
+          if ! sudo apt-get install -y --no-install-recommends podman uidmap netavark aardvark-dns passt slirp4netns fuse-overlayfs dbus-user-session jq acl ca-certificates lsb-release iproute2 openssh-client curl openssl postgresql-client >>"$setup_log" 2>&1; then
             record_unavailable 'runner could not install required disposable host capabilities'
             exit 78
           fi
-          if ! bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ansible" -r deploy/ansible/requirements.txt >>"$setup_log" 2>&1; then
-            record_unavailable 'runner could not provision the Ansible deployment capability'
-            exit 78
-          fi
           rm -f "$setup_log"
-          "$RUNNER_TEMP/codexia-ansible/bin/python" scripts/ci/ansible/strategy_env.py --profile
-          echo "ANSIBLE_PLAYBOOK=$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" >> "$GITHUB_ENV"
-          echo "LIFECYCLE_ANSIBLE_PROFILE strategy=mitogen_linear callback=codexia_profile"
           node --check scripts/deployment/lifecycle/auth-flow.mjs
       - name: Run exact-source image selection and real app lifecycle fixture
         if: steps.baseline.outputs.covered != 'true'

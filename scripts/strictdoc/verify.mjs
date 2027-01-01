@@ -10,7 +10,6 @@ import { PAGES_ORIGIN } from '../audit/pages-origin.mjs';
 import { rewriteStrictDocViewLinks } from '../audit/specifications.mjs';
 import { primaryNavigationGroups, primaryRoute } from '../pages-ui/navigation.mjs';
 import { readRegularFile } from '../shared/read-regular-file.mjs';
-import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
 import { associateTraceCases } from './case-results.mjs';
 import { buildObligationTrace, TEST_ID } from './obligation-trace.mjs';
 import {
@@ -221,7 +220,7 @@ export function validateScenarioNodes(scenarios, requirements, testSources) {
   return [...new Set(violations)];
 }
 
-export function validateInventory(discovered, classifications, ansibleProjection = { surfaces: [], violations: [] }) {
+export function validateInventory(discovered, classifications) {
   const violations = [];
   const classificationByKey = new Map();
   for (const entry of classifications) {
@@ -259,17 +258,6 @@ export function validateInventory(discovered, classifications, ansibleProjection
     }
   }
 
-  const projectedAnsibleFiles = new Set((ansibleProjection.surfaces ?? []).map(surface => surface.id));
-  for (const file of discovered.ansibleFiles ?? []) {
-    if (!projectedAnsibleFiles.has(file)) violations.push(`Unclassified ansibleSource ${file}`);
-  }
-  for (const file of projectedAnsibleFiles) {
-    if (!(discovered.ansibleFiles ?? []).includes(file)) violations.push(`Stale Ansible source projection ${file}`);
-  }
-  violations.push(...(ansibleProjection.violations ?? []));
-  if (classifications.some(entry => entry.kind === 'ansibleSource')) {
-    violations.push('Per-file ansibleSource classifications are not supported; classify Ansible source groups instead.');
-  }
   return violations;
 }
 
@@ -413,22 +401,14 @@ async function readScopedSourceFiles(root, paths, kind) {
   return files;
 }
 
-export async function discoverSourceInventory(root, scope, inventory = {}) {
+export async function discoverSourceInventory(root, scope) {
   const routeFiles = await readScopedSourceFiles(root, scope?.routes, 'route');
   const toolFiles = await readScopedSourceFiles(root, scope?.tools, 'tool');
   const databaseFiles = await readScopedSourceFiles(root, scope?.databaseObjects, 'database object');
-  const ansibleProjection = await discoverAnsibleSourceGraph({
-    repositoryRoot: root,
-    ansibleRoot: scope?.ansible,
-    groups: inventory.ansibleGroups ?? [],
-    overrides: inventory.ansibleOverrides ?? [],
-  });
   const platform = await discoverPlatformSurfaces({
     repositoryRoot: root,
     nativeIosRoot: scope?.nativeIos,
     iacRoot: scope?.iac,
-    ansibleRoot: scope?.ansible,
-    ansibleProjection,
   });
   const discovered = {
     routes: routeFiles.flatMap(({ source }) => discoverGeneratedContractRoutes(source)),
@@ -436,19 +416,17 @@ export async function discoverSourceInventory(root, scope, inventory = {}) {
     databaseObjects: databaseFiles.flatMap(({ source }) => discoverSqlObjects(source)),
     nativeIosViews: platform.surfaces.filter(item => item.kind === 'nativeIosView').map(item => item.id),
     iacResources: platform.surfaces.filter(item => item.kind === 'iacResource').map(item => item.id),
-    ansibleFiles: ansibleProjection.surfaces.map(item => item.id),
   };
   for (const [bucket, values] of Object.entries(discovered)) {
     discovered[bucket] = [...new Set(values)].sort();
   }
-  return { ...discovered, ansibleProjection };
+  return discovered;
 }
 
 export async function verifySourceInventory(root, inventory) {
-  const sourceInventory = await discoverSourceInventory(root, inventory?.scope, inventory);
-  const { ansibleProjection, ...discovered } = sourceInventory;
-  const violations = validateInventory(discovered, inventory?.classifications ?? [], ansibleProjection);
-  return { discovered, ansibleProjection, violations };
+  const discovered = await discoverSourceInventory(root, inventory?.scope);
+  const violations = validateInventory(discovered, inventory?.classifications ?? []);
+  return { discovered, violations };
 }
 
 export function resolveRunIdentity(env) {
@@ -886,7 +864,7 @@ async function runVerifier(args) {
     if (designViolations.length > 0) throw new Error(designViolations.join('\n'));
 
     const inventory = JSON.parse(await readFile(inventoryPath, 'utf8'));
-    const { discovered, ansibleProjection, violations: inventoryViolations } = await verifySourceInventory(root, inventory);
+    const { discovered, violations: inventoryViolations } = await verifySourceInventory(root, inventory);
     if (inventoryViolations.length > 0) throw new Error(inventoryViolations.join('\n'));
     const determinism = await compareExports(run1, run2);
     if (determinism.violations.length > 0) throw new Error(determinism.violations.join('\n'));
@@ -998,7 +976,7 @@ async function runVerifier(args) {
       runEvidence,
     });
     if (obligationTrace.violations.length > 0) throw new Error(obligationTrace.violations.join('\n'));
-    const reverseDiscovery = await discoverReverseSurfaces({ repositoryRoot: root, boundedDiscovery: discovered, ansibleProjection });
+    const reverseDiscovery = await discoverReverseSurfaces({ repositoryRoot: root, boundedDiscovery: discovered });
     const reverseTrace = await buildReverseTrace({ discovered: reverseDiscovery, inventory, obligations: obligationTrace.rows });
     const reverseViolations = [...(await checkDispositionAuthorities(root, inventory.dispositions)), ...reverseTrace.violations];
     if (reverseViolations.length > 0) throw new Error(reverseViolations.join('\n'));

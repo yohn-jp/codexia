@@ -12,12 +12,9 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - scripts/shared/python-env.sh
       - .github/workflows/production-bootstrap.yml
       - deploy/product-contract.json
       - deploy/ansible/*managed*secret*
-      - deploy/ansible/prepare-production-bootstrap.py
-      - deploy/ansible/test_production_bootstrap.py
       - deploy/ansible/owner-setup*
       - deploy/ansible/test_owner_setup.py
       - scripts/deployment/engine/ports.mjs
@@ -30,7 +27,6 @@ on:
       - scripts/release/frontend/initial-publication*.mjs
       - scripts/deployment/bootstrap/**
       - scripts/deployment/preflight/**
-      - deploy/ansible/site.yml
       - deploy/systemd/codexia-cloudflared.service
       - deploy/tools/**
       - scripts/shared/aqua.mjs
@@ -57,55 +53,18 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
       - name: Install the frozen GitHub evidence reader
         run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
-      - name: Install pinned Ansible Python dependencies
-        run: |
-          set -euo pipefail
-          bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ansible" -r deploy/ansible/requirements.txt
-      - name: Verify protected controller inputs and Ansible syntax
+
+      - name: Verify protected controller inputs
         run: |
           set -euo pipefail
           node --test scripts/deployment/bootstrap/{activate-backend,admission}.test.mjs \
             scripts/deployment/preflight/{discover,observe,plan}.test.mjs
-          for fixture in test_production_bootstrap.py test_managed_bootstrap_secrets.py test_owner_setup.py test_preflight_observe.py; do
-            PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/codexia-ansible/bin/python" -m unittest discover -s deploy/ansible -p "$fixture" -v
+          for fixture in test_managed_bootstrap_secrets.py test_owner_setup.py test_preflight_observe.py; do
+            python3 -B -m unittest discover -s deploy/ansible -p "$fixture" -v
           done
-          "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i deploy/ansible/inventory.example.yml deploy/ansible/site.yml --syntax-check
 
       - name: Verify read-only writer observation
         run: bash deploy/ansible/test-preflight-writer-observe.sh
-
-      - name: Reject Backup maintenance when a retired transaction remains
-        run: |
-          set -euo pipefail
-          fixture=$(mktemp -d)
-          trap 'rm -rf "$fixture"' EXIT
-          mkdir -p "$fixture/.local/state/codexia-deploy"
-          printf '{}\n' > "$fixture/.local/state/codexia-deploy/cutover-transaction.json"
-          printf '[codexia]\nlocalhost ansible_connection=local\n' > "$fixture/inventory"
-          if "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i "$fixture/inventory" deploy/ansible/site.yml \
-            -e '{"codexia_stage":"base","codexia_backup_runtime_approved":true}' \
-            -e "codexia_service_home=$fixture codexia_service_user=$(id -un)" > "$fixture/result" 2>&1; then
-            cat "$fixture/result"
-            exit 1
-          fi
-          cat "$fixture/result"
-          printf '{}\n' | cmp - "$fixture/.local/state/codexia-deploy/cutover-transaction.json"
-          test ! -e "$fixture/.config"
-          test ! -e "$fixture/.local/share"
-      - name: Verify backup maintenance on an unconfigured host cannot enter a privileged stage
-        env:
-          ANSIBLE_DISPLAY_SKIPPED_HOSTS: 'false'
-        run: |
-          set -euo pipefail
-          fixture=$(mktemp -d)
-          trap 'rm -rf -- "$fixture"' EXIT
-          printf '[codexia]\nlocalhost ansible_connection=local\n' > "$fixture/inventory"
-          if "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i "$fixture/inventory" deploy/ansible/site.yml \
-            -e '{"codexia_stage":"base","codexia_backup_runtime_approved":true,"codexia_database_initialization_approved":false}' \
-            -e "codexia_service_home=$fixture codexia_service_user=$(id -un)" > "$fixture/result" 2>&1; then
-            echo 'Missing VM policy unexpectedly admitted backup provisioning.' >&2; exit 1
-          fi
-          test -z "$(find "$fixture" -mindepth 1 ! -name inventory ! -name result -print -quit)"
 
   preflight:
     name: Protected read-only SSH preflight
@@ -138,48 +97,36 @@ jobs:
           CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/deployment/bootstrap/public-env.mjs
-      - name: Install the pinned Ansible control environment
-        run: |
-          set -euo pipefail
-          bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ansible" -r deploy/ansible/requirements.txt
-          "$RUNNER_TEMP/codexia-ansible/bin/python" scripts/ci/ansible/strategy_env.py
-          echo "$RUNNER_TEMP/codexia-ansible/bin" >> "$GITHUB_PATH"
+
       - name: Install checksum-pinned cloudflared client
         run: bash scripts/deployment/ssh/install-cloudflared.sh
-      - name: Prepare private inventory and pinned SSH identity
+      - name: Prepare pinned SSH identity
         id: control
         env:
-          CODEXIA_BOOTSTRAP_HOST: ${{ vars.CODEXIA_BOOTSTRAP_HOST }}
-          CODEXIA_BOOTSTRAP_SSH_USER: ${{ vars.CODEXIA_BOOTSTRAP_SSH_USER }}
-          CODEXIA_BOOTSTRAP_SSH_KNOWN_HOSTS: ${{ vars.CODEXIA_BOOTSTRAP_SSH_KNOWN_HOSTS }}
+          CODEXIA_DEPLOY_HOST: ${{ vars.CODEXIA_BOOTSTRAP_HOST }}
+          CODEXIA_PREFLIGHT_SSH_USER: ${{ vars.CODEXIA_BOOTSTRAP_SSH_USER }}
+          CODEXIA_DEPLOY_SSH_KNOWN_HOSTS: ${{ vars.CODEXIA_BOOTSTRAP_SSH_KNOWN_HOSTS }}
           CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
           CODEXIA_MANAGEMENT_HOSTNAME: ${{ env.CODEXIA_MANAGEMENT_HOSTNAME }}
-          CODEXIA_BOOTSTRAP_SSH_PRIVATE_KEY: ${{ secrets.CODEXIA_BOOTSTRAP_SSH_PRIVATE_KEY }}
-        run: |
-          "$RUNNER_TEMP/codexia-ansible/bin/python" deploy/ansible/prepare-production-bootstrap.py
+          CODEXIA_DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.CODEXIA_BOOTSTRAP_SSH_PRIVATE_KEY }}
+        run: bash deploy/ansible/prepare-deploy-ssh.sh --preflight-admin
       - name: Verify the independent bootstrap identity and noninteractive sudo
         env:
-          CONTROL_SSH_CONFIG: ${{ steps.control.outputs.ssh_config }}
+          CONTROL_SSH_CONFIG: ${{ runner.temp }}/codexia-ssh/config
           EXPECTED_USER: ${{ steps.control.outputs.user }}
           TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CODEXIA_SSH_ACCESS_CLIENT_ID }}
           TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CODEXIA_SSH_ACCESS_CLIENT_SECRET }}
         run: |
           set -euo pipefail
-          actual=$(ssh -F "$CONTROL_SSH_CONFIG" codexia-bootstrap-target 'id -un')
+          actual=$(ssh -F "$CONTROL_SSH_CONFIG" codexia-target 'id -un')
           [[ "$actual" == "$EXPECTED_USER" ]] || { echo 'The VM returned an unexpected SSH identity.' >&2; exit 1; }
-          ssh -F "$CONTROL_SSH_CONFIG" codexia-bootstrap-target 'sudo -n true'
-      - name: Verify read-only controller inventory and Ansible syntax
-        env:
-          CONTROL: ${{ steps.control.outputs.control }}
-        run: |
-          set -euo pipefail
-          ansible-playbook -i "$CONTROL/inventory.yml" deploy/ansible/site.yml --extra-vars "@$CONTROL/runtime-vars.json" --syntax-check
-          ansible-playbook -i "$CONTROL/inventory.yml" deploy/ansible/site.yml --extra-vars "@$CONTROL/runtime-vars.json" --list-hosts
+          ssh -F "$CONTROL_SSH_CONFIG" codexia-target 'sudo -n true'
+
       - name: Remove private controller inputs from the runner
         if: always()
         run: |
           set -euo pipefail
-          controller="$RUNNER_TEMP/codexia-bootstrap"
+          controller="$RUNNER_TEMP/codexia-ssh"
           if [[ -d "$controller" && ! -L "$controller" ]]; then
             rm -rf -- "$controller"
           fi
@@ -216,8 +163,6 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
-          bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ansible" -r deploy/ansible/requirements.txt
-          "$RUNNER_TEMP/codexia-ansible/bin/python" scripts/ci/ansible/strategy_env.py
       - name: Install checksum-pinned cloudflared client
         run: bash scripts/deployment/ssh/install-cloudflared.sh
       - name: Prepare existing protected runtime SSH identity
@@ -232,14 +177,12 @@ jobs:
       - name: Provision the VM-local backup runtime on the existing writer
         env:
           GH_TOKEN: ${{ github.token }}
-          ANSIBLE_HOST_KEY_CHECKING: 'True'
           TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CODEXIA_SSH_ACCESS_CLIENT_ID }}
           TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CODEXIA_SSH_ACCESS_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           umask 077
           control="$RUNNER_TEMP/codexia-ssh"
-          export ANSIBLE_SSH_COMMON_ARGS="-F $control/config"
           [[ "$(ssh -F "$control/config" codexia-target 'id -un')" == codexia ]]
           node --input-type=module - "$control/config" <<'NODE'
           import { runHostProgram } from './scripts/deployment/engine/host-program.mjs';
@@ -249,10 +192,20 @@ jobs:
             env: process.env, timeoutMs: 90_000,
           });
           NODE
-          printf 'codexia ansible_host=codexia-target ansible_user=codexia\n' > "$control/inventory"
+          policy_sha=$(ssh -F "$control/config" codexia-target 'sha256sum -- /home/codexia/.config/codexia-backup/policy.json')
+          policy_sha=${policy_sha%% *}
+          [[ "$policy_sha" =~ ^[a-f0-9]{64}$ ]]
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
-          "$RUNNER_TEMP/codexia-ansible/bin/ansible-playbook" -i "$control/inventory" deploy/ansible/site.yml \
-            --limit codexia --extra-vars '{"codexia_stage":"base","codexia_service_user":"codexia","codexia_service_home":"/home/codexia","codexia_backup_runtime_approved":true,"codexia_database_initialization_approved":false}'
+          node --input-type=module - "$control/config" "$policy_sha" <<'NODE'
+          import { runHostProgram } from './scripts/deployment/engine/host-program.mjs';
+          import { actionsRepository } from './scripts/github/repository.mjs';
+          await runHostProgram({
+            operation: 'backup-runtime',
+            request: { target: actionsRepository(), provision: true, dormant: false, expectedPolicySha256: process.argv[3] },
+            connection: { kind: 'ssh', config: process.argv[2], host: 'codexia-target' },
+            env: process.env, timeoutMs: 600_000,
+          });
+          NODE
       - name: Remove the temporary runtime identity
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/codexia-ssh"

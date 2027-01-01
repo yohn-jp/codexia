@@ -21,7 +21,7 @@ import {
 } from './common.mjs';
 import { databaseImage, verifyDatabaseContainer } from './db-container.mjs';
 import { runOwnerSetup, stageOwnerSetupUnit } from './owner-setup.mjs';
-import { convergeAuthSecrets, secretNames } from './secrets.mjs';
+import { convergeAuthSecrets, createPodmanSecret, secretNames } from './secrets.mjs';
 
 const root = new URL('../../../', import.meta.url);
 const asset = name => new URL(name, root);
@@ -54,10 +54,7 @@ async function installDriveSyncClient({ id, secret }, { execute, env, home, uid 
     const current = await execute('podman', ['secret', 'inspect', '--showsecret', '--format', '{{.SecretData}}', driveSecretName], { env });
     check(current.stdout === secret, 'The installed Drive sync client secret differs; rotate it under protected maintenance');
   } else {
-    // `podman secret create NAME -` rejects Node's socket stdin, so the value travels in this child's environment only.
-    await execute('podman', ['secret', 'create', '--env', driveSecretName, 'CODEXIA_SECRET_VALUE'], {
-      env: { ...env, CODEXIA_SECRET_VALUE: secret },
-    });
+    await createPodmanSecret(driveSecretName, secret, { execute, env });
   }
   // Staged for the next API start; this operation never starts or restarts the API.
   const dropIn = join(home, '.config/containers/systemd/codexia-api.container.d');

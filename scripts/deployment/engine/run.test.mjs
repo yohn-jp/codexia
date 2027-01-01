@@ -298,16 +298,16 @@ function ports(s, calls, hooks = {}) {
       return s.observation();
     },
     async deployBackend(variables) {
-      await this.ansible.run('deploy', { variables }, null);
+      await this.hostStages.run('deploy', { variables }, null);
     },
     async ownerSetup(ownerRequest, { lock }) {
       calls.push(`owner:${ownerRequest.operation}:${lock ? 'locked' : 'unlocked'}`);
       await hooks.ownerSetup?.(ownerRequest);
     },
-    ansible: {
+    hostStages: {
       run: async (stage, { extraVarsFile, variables }, lock) => {
         const vars = variables ?? JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
-        calls.push(`${stage === 'deploy' ? '' : 'ansible:'}${stage}:${lock ? 'locked' : 'unlocked'}`);
+        calls.push(`${stage === 'deploy' ? '' : 'host:'}${stage}:${lock ? 'locked' : 'unlocked'}`);
         hooks.vars?.(stage, vars);
         await hooks[stage]?.(lock, vars);
         const { certificate, installedIdentity, world } = s;
@@ -803,7 +803,7 @@ test('the bootstrap route needs neither a running Backend nor a deployed UI and 
       },
     });
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
-    assert.deepEqual(effects(calls), ['ansible:bootstrap:locked']);
+    assert.deepEqual(effects(calls), ['host:bootstrap:locked']);
     assert.deepEqual(captured.vars.codexia_bootstrap_stages, ['secrets', 'base', 'auth-runtime']);
     assert.equal(captured.vars.codexia_native_host_stage, true);
     // the bootstrap route cannot activate the ordinary Backend, and an update cannot configure the host
@@ -1329,8 +1329,8 @@ test('host configuration converges only when every admitted stage is observed do
   try {
     const calls = [];
     const stalled = ports(s, calls);
-    const original = stalled.ansible.run;
-    stalled.ansible.run = async (stage, details, lock) => {
+    const original = stalled.hostStages.run;
+    stalled.hostStages.run = async (stage, details, lock) => {
       await original(stage, details, lock);
       s.world.host.topology = {
         ...s.world.host.topology,
@@ -1377,8 +1377,8 @@ test('host configuration rejects a newly observed, unapproved bootstrap checkpoi
     assert.equal(plan.candidateRoute, 'R4');
     s.approved = { plan, planSha256, approval: { planSha256, grants: plan.requiredApprovals } };
     const edge = ports(s, []);
-    const original = edge.ansible.run;
-    edge.ansible.run = async (...args) => {
+    const original = edge.hostStages.run;
+    edge.hostStages.run = async (...args) => {
       await original(...args);
       s.world.host.database = {
         ...s.world.host.database,
@@ -1582,8 +1582,8 @@ test('a stage cannot report VERIFIED if Owner readiness or the certified Auth ca
         try {
           const calls = [];
           const fixturePorts = ports(s, calls);
-          const apply = fixturePorts.ansible.run;
-          fixturePorts.ansible.run = async (stage, details, lock) => {
+          const apply = fixturePorts.hostStages.run;
+          fixturePorts.hostStages.run = async (stage, details, lock) => {
             await apply(stage, details, lock);
             if (authState === 'wrong-catalog') {
               // A planned Auth change is only permission to apply it, not evidence of successful convergence.

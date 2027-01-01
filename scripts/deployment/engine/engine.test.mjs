@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { admitCertifiedDeployment, assertBootstrapRelease } from './admission.mjs';
 import { acquireHostLock, HostLockBusy, hostLockFile, hostLockFree, withHostLock } from './lock.mjs';
-import { ansibleCommand, PHASES, reconcileLifecycle, runPhases, StateUnknown, selectPhases } from './phases.mjs';
+import { PHASES, reconcileLifecycle, runPhases, StateUnknown, selectPhases } from './phases.mjs';
 import { targetFromEnvironment } from './target.mjs';
 import {
   assertCreatesObservedAbsent,
@@ -181,16 +181,6 @@ test('phases keep the fixed order and at least one change is required', () => {
   ]);
   assert.throws(() => selectPhases({ changes: {} }), /No deployment change/u);
   assert.deepEqual([...PHASES], ['host-config', 'backend-hold', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
-});
-
-test('Ansible receives the target without GitHub variables', () => {
-  const command = ansibleCommand({ inventory: '/i.yml', stage: 'base', target });
-  assert.deepEqual(command.args.slice(-2), ['-e', 'codexia_stage=base']);
-  assert.deepEqual(Object.keys(command.env).sort(), [
-    'CODEXIA_TARGET_OWNER_ID',
-    'CODEXIA_TARGET_REPOSITORY',
-    'CODEXIA_TARGET_REPOSITORY_ID',
-  ]);
 });
 
 test('phases observe first, skip converged work, stop on unknown and never retry a failure', async () => {

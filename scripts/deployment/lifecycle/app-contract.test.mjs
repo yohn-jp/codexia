@@ -365,6 +365,10 @@ test('interrupted Backup API attachment restores its prior publication before sa
     image,
     identity,
   });
+  const policy = JSON.stringify({ version: 'fixture approved backup policy' });
+  const policySha = createHash('sha256').update(policy).digest('hex');
+  const recordSha = createHash('sha256').update(releaseRecord).digest('hex');
+  let attachment = ['attach-backup', image, policySha, recordSha];
   const unit =
     '[Container]\nImage=' +
     image +
@@ -380,9 +384,10 @@ test('interrupted Backup API attachment restores its prior publication before sa
     [release, releaseRecord],
     [authFile, settings],
     [join(quadlet, 'codexia-api.container'), unit],
-    [join(backup, 'api-quadlet.conf'), '[Container]\n'],
+    [join(backup, 'api-quadlet.conf'), `# Operator policy SHA-256 ${policySha}\n[Container]\n`],
   ];
   await Promise.all(files.map(([path, value]) => writeFile(path, value, { mode: 0o600 })));
+  await writeFile(join(backup, 'policy.json'), policy, { mode: 0o644 });
   // Keep real processes and flock, substituting only host operations.
   const fake = join(bin, 'fixture-command');
   await writeFile(
@@ -463,7 +468,7 @@ switch (basename(process.argv[1])) {
       },
     });
 
-  const interrupted = run(['attach-backup', image], { INJECT_KILL: '1' });
+  const interrupted = run(attachment, { INJECT_KILL: '1' });
   assert.equal(interrupted.signal, 'SIGKILL', interrupted.stderr);
   assert.equal(await readFile(gate, 'utf8'), 'closed');
   await readFile(intent);
@@ -479,7 +484,20 @@ switch (basename(process.argv[1])) {
   await assert.rejects(readFile(intent), { code: 'ENOENT' });
   await assert.rejects(readFile(dropin), { code: 'ENOENT' });
   assert.equal(await readFile(release, 'utf8'), releaseRecord);
-  const reapplied = run(['attach-backup', image]);
+  // A new approval after recovery replaces only the inert staged settings. The old approval remains unusable.
+  const revisedPolicy = JSON.stringify({ version: 'fixture revised approved backup policy' });
+  const revisedSha = createHash('sha256').update(revisedPolicy).digest('hex');
+  await writeFile(join(backup, 'policy.json'), revisedPolicy, { mode: 0o644 });
+  assert.notEqual(run(attachment).status, 0);
+  assert.equal(await readFile(gate, 'utf8'), 'open');
+  await assert.rejects(readFile(intent), { code: 'ENOENT' });
+  const { installProtectedFile } = await import('../host/common.mjs');
+  const staged = join(backup, 'api-quadlet.conf');
+  const revisedStage = `# Operator policy SHA-256 ${revisedSha}\n[Container]\n`;
+  assert.equal(await installProtectedFile(staged, revisedStage, 0o600), true);
+  assert.equal(await installProtectedFile(staged, revisedStage, 0o600), false);
+  attachment = ['attach-backup', image, revisedSha, recordSha];
+  const reapplied = run(attachment);
   assert.equal(reapplied.status, 0, reapplied.stderr);
   assert.equal(await readFile(gate, 'utf8'), 'open');
   await readFile(join(state, 'fixture-attached'));
@@ -491,7 +509,7 @@ switch (basename(process.argv[1])) {
   await writeFile(gate, 'closed');
   await writeFile(join(state, 'backup-attach-intent.tmp'), '{"partial":', { mode: 0o600 });
   await writeFile(join(state, 'rollback-api.container'), unit.slice(0, 30), { mode: 0o600 });
-  assert.equal(run(['attach-backup', image], { INJECT_KILL: '1' }).signal, 'SIGKILL');
+  assert.equal(run(attachment, { INJECT_KILL: '1' }).signal, 'SIGKILL');
   const closed = run(['recover-backup']);
   assert.equal(closed.status, 0, closed.stderr);
   assert.equal(await readFile(gate, 'utf8'), 'closed');

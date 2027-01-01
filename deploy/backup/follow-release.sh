@@ -8,10 +8,12 @@ umask 077
 : "${BACKUP_RECORD_SHA:?}"
 : "${BACKUP_RESUME_ENABLED:?}"
 : "${BACKUP_PROVISION:=false}"
+: "${BACKUP_DORMANT:=false}"
 : "${BACKUP_PROFILE:=false}"
 : "${BACKUP_EXTRACTOR:?}"
 [[ "$BACKUP_RESUME_ENABLED" == true || "$BACKUP_RESUME_ENABLED" == false ]]
 [[ "$BACKUP_PROVISION" == true || "$BACKUP_PROVISION" == false ]]
+[[ "$BACKUP_DORMANT" == false || ( "$BACKUP_DORMANT" == true && "$BACKUP_PROVISION" == true ) ]]
 
 state="$HOME/.local/state/codexia-deploy"
 record="$state/deployed-release.json"
@@ -65,13 +67,31 @@ timed() {
     "$@"
   fi
 }
-backup_query() {
+backup_psql() {
   local password
   password="$(podman secret inspect --showsecret --format '{{.SecretData}}' codexia-postgres-admin-password)" || return 1
   [[ "$password" =~ ^[a-fA-F0-9]{64}$ ]] || return 1
   PGPASSWORD="$password" psql -X -qAtw -v ON_ERROR_STOP=1 \
-    -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia -c "$1"
+    -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia "$@"
 }
+backup_query() { backup_psql -c "$1"; }
+# Re-admit a first installation under this release transition's own lock.
+# An explicitly stopped or restored runtime must never be treated as a dormant installation.
+if [[ "$BACKUP_DORMANT" == true ]]; then
+  [[ "$unit_state" == disabled || -z "$unit_state" ]] || { echo BACKUP_EXECUTOR_FENCED; exit 0; }
+  jq -e '.recoveryOperationId == null' "$record" >/dev/null || { echo BACKUP_EXECUTOR_FENCED; exit 0; }
+  observed="$(backup_psql -f "${BACKUP_DORMANT_SQL:?}")"
+  case "$observed" in
+    t) ;;
+    f) echo BACKUP_EXECUTOR_FENCED; exit 0 ;;
+    absent)
+      status=0
+      podman secret exists codexia-backup-api-database-url || status=$?
+      [[ "$status" == 1 && ! -e "$HOME/.config/codexia-backup/database.env" && ! -L "$HOME/.config/codexia-backup/database.env" ]]
+      ;;
+    *) exit 1 ;;
+  esac
+fi
 ensure_restore_reconciled() {
   [[ "$(backup_query "SELECT NOT EXISTS (SELECT 1 FROM codexia_backup.runs
           WHERE state = 'UNKNOWN' AND reason_code = 'restored_outcome_unknown')")" == t ]] ||

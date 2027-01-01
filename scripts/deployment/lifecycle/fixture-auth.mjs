@@ -248,7 +248,7 @@ export async function runBetterAuthLifecycle(ctx) {
   ]);
   const record = JSON.parse(seeded.stdout);
   assert.deepEqual([record.iosClientId, record.introspectionClientId, record.ownerSubject], [ios, introspection, owner]);
-  const matchesLog = async (name, condition) => assert.ok(condition.test(await log(name)), `Unexpected Ansible output at ${name}`);
+  const matchesLog = async (name, condition) => assert.ok(condition.test(await log(name)), `Unexpected deployment output at ${name}`);
   if (scenario === 'auth') {
     const existingDatabase = await observeDatabase();
     const runtimeEnv = path.join(authDir, 'runtime.env');

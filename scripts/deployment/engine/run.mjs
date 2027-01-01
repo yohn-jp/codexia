@@ -16,9 +16,9 @@ import {
 } from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertDeploymentPlanBinding, deferredBackend } from '../preflight/plan.mjs';
 import { admitCertifiedDeployment } from './admission.mjs';
-import { bootstrapAnsibleVariables } from './ansible-vars.mjs';
 import { admitBackendActivation, admitBackendAdoption, admitBackendRecovery } from './backend-admission.mjs';
 import { deploymentVariables } from './deployment-variables.mjs';
+import { bootstrapHostVariables } from './host-vars.mjs';
 import { withHostLock } from './lock.mjs';
 import { PHASES, reconcileLifecycle, runPhases, StateUnknown, selectPhases } from './phases.mjs';
 import { withPrivateDirectory } from './tofu.mjs';
@@ -150,7 +150,7 @@ export const ownerSetupVerdict = (state, host, edge, enrollment) => {
  *   re-observe and re-admit, change, re-observe, verify the expected change, record the checkpoint → verdict.
  *
  * request: { admission (incl. mode), preflight, changes, stateDirectory }
- * ports:   { observe() → {host, edge, hostPinSha256, authSchemaQuery?}, ansible: { run(stage, {target, extraVarsFile}, lock?) },
+ * ports:   { observe() → {host, edge, hostPinSha256, authSchemaQuery?}, hostStages: { run(stage, {target, extraVarsFile}, lock?) },
  *            deployBackend(variables, {target}), lifecycle: { journalPresent(), recover(), observeRelease() },
  *            publishFrontend({admitted, lock}) }
  * The Frontend candidate, the Backend image, the certificate, the native host setup, remaining Ansible stages and activation evidence are
@@ -450,13 +450,13 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     checkpoint = after;
   };
 
-  const runAnsible = (stage, vars, lock) =>
-    withPrivateDirectory('codexia-ansible-', async directory => {
+  const runHostStage = (stage, vars, lock) =>
+    withPrivateDirectory('codexia-host-', async directory => {
       const extraVarsFile = path.join(directory, 'vars.json');
-      // The engine owns the host lock for this run: nested Ansible tasks verify this holder and never take a second lock.
+      // The engine owns the host lock for this run: nested host operations verify this holder and never take a second lock.
       const held = lock ? { codexia_host_lock_holder_pid: process.pid } : {};
       fs.writeFileSync(extraVarsFile, JSON.stringify({ ...vars, ...held }), { mode: 0o600, flag: 'wx' });
-      await ports.ansible.run(stage, { target, extraVarsFile }, lock);
+      await ports.hostStages.run(stage, { target, extraVarsFile }, lock);
     });
 
   // One host-lock transaction: re-observe and re-admit under the lock, change, observe again, verify, checkpoint.
@@ -541,9 +541,9 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
       'host-config': {
         observe: observedPhase('host-config'),
         apply: transaction('host-config', ({ lock, fresh }) =>
-          runAnsible(
+          runHostStage(
             'bootstrap',
-            bootstrapAnsibleVariables({
+            bootstrapHostVariables({
               admission: fresh.admission,
               image: admitted.certificate.image,
               host: fresh.host,

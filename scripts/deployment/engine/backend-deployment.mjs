@@ -15,7 +15,6 @@ export async function deployBackendRelease({
   env,
   targetEnvironment,
   onProgress = null,
-  provisionBackupRuntime,
 }) {
   const result = await runHostProgram({
     operation: 'deploy',
@@ -35,7 +34,21 @@ export async function deployBackendRelease({
       onProgress,
     });
     // An absent or incomplete runtime is finished by the existing provisioning transaction, not by release-follow.
-    if (followed.provisioningPending && !followed.fenced) await provisionBackupRuntime();
+    if (followed.provisioningPending && !followed.fenced) {
+      await runHostProgram({
+        operation: 'backup-runtime',
+        request: {
+          target,
+          provision: true,
+          dormant: true,
+          profile: variables.codexia_lifecycle_fixture === true || variables.codexia_lifecycle_profile_backup === true,
+        },
+        connection,
+        env,
+        targetEnvironment,
+        onProgress,
+      });
+    }
   }
   return result;
 }

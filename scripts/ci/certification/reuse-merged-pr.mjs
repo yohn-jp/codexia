@@ -451,8 +451,8 @@ export const DEDICATED_PROOFS = Object.freeze({
     ],
   },
   '.github/workflows/deployment-config.yml': {
-    job: 'Verify Ansible configuration',
-    steps: ['Check remaining Ansible configuration and native host contracts'],
+    job: 'Verify native host configuration',
+    steps: ['Check native host contracts'],
   },
   '.github/workflows/full-model-oci-acceptance.yml': {
     job: FULL_MODEL_JOB,

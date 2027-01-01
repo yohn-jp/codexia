@@ -13,8 +13,7 @@
     "method": "The verifier reads method/path operation registrations from the generated Fastify HTTP contract artifact. Tool names and named SQL objects remain source-derived from the listed files.",
     "discovery": "Read from the Fastify route artifact generated from the current TypeSpec source and compared to classifications in this manifest.",
     "nativeIos": "ios",
-    "iac": "deploy/cloudflare",
-    "ansible": "deploy/ansible"
+    "iac": "deploy/cloudflare"
   },
   "classifications": [
     {
@@ -624,22 +623,6 @@
     "SQL discovery covers named top-level tables, functions, triggers, indexes, and ALTER TABLE ADD CONSTRAINT declarations in the listed declarative public schema. Other schemas, inline table constraints, and runtime-generated objects remain outside the current bounded scan and are reported as discovery limitations; unsupported DDL fails closed.",
     "Candidate requirement links are navigation aids and do not establish implementation coverage or conformance."
   ],
-  "ansibleGroups": [
-    {
-      "id": "entry-site",
-      "entrypoint": "deploy/ansible/site.yml",
-      "mappingBasis": "derivable",
-      "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; source membership follows literal playbook includes; host execution remains unverified."
-    }
-  ],
-  "ansibleOverrides": [
-    {
-      "id": "source-example-inventory",
-      "path": "deploy/ansible/inventory.example.yml",
-      "mappingBasis": "semantic",
-      "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; example inventory only, not evidence of a production target or host execution."
-    }
-  ],
   "dispositions": [
     {
       "id": "DSP-CI-FROZEN-IOS",
@@ -769,24 +752,6 @@
         "docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc"
       ],
       "tracker": "#168"
-    },
-    {
-      "id": "DSP-ANSIBLE-SOURCE",
-      "kinds": [
-        "ansibleSource"
-      ],
-      "disposition": "EVIDENCE_INSUFFICIENT",
-      "rationale": "Source reachable from a declared playbook entrypoint and a candidate of REQ-OPS-001/REQ-OPS-002. Playbook source does not prove host execution or desired-state convergence.",
-      "authority": [
-        "docs/deployment/IAC.sdoc",
-        "docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc"
-      ],
-      "tracker": "#168",
-      "ids": [
-        "deploy/ansible/backup-database.yml",
-        "deploy/ansible/backup-runtime.yml",
-        "deploy/ansible/repository-vars.yml"
-      ]
     }
   ]
 }

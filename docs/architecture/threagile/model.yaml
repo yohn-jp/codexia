@@ -20,7 +20,7 @@ technical_overview:
     Desktop Webとnative iOSはCloudflare edgeと認証済みFastify APIを利用する。
     外部AIは機能制限したMCP adapterを使用する。単一Cloudflare Tunnel上に
     製品通信と将来の管理Access Service Auth入口を分離する。R4〜R6は
-    独立SSH・VM内Bootstrap・OpenTofu・共通Ansibleで実行する。
+    独立SSH・VM内Bootstrap・OpenTofu・共通host operationで実行する。
     R8はローカル優先とし、将来Actionsは同じ処理を起動する。
   images:
 questions:
@@ -48,7 +48,7 @@ abuse_cases:
     not commit the corresponding revision and receipt.
   Edge and operator plane confusion: >
     Product ingress is confused with dedicated Access Service Auth management
-    ingress on the shared Cloudflare Tunnel, SSH, Ansible or host operations.
+    ingress on the shared Cloudflare Tunnel, SSH or host operations.
   Backup key or restore compromise: >
     Ciphertext, object identity, age recovery keys, credentials or independent
     restore receipts are exposed or confused.
@@ -68,7 +68,7 @@ security_requirements:
     the revision and its durable receipt.
   Separate edge and operations planes: >
     Cloudflare UI/API routing does not grant project authorization or host
-    administration. Keep the dedicated management ingress and pinned SSH/Ansible
+    administration. Keep the dedicated management ingress and pinned SSH/固定host operation
     path protected; block product traffic independently while management remains reachable.
   Backup separation: >
     Encrypt backup artifacts with age before off-VM transfer. Keep recovery keys
@@ -758,7 +758,7 @@ technical_assets:
     confidentiality: restricted
     integrity: mission-critical
     availability: important
-    justification_cia_rating: GitHub Actionsは不変成果物を認定し、後続R8の起動アダプターはVM内の共通入場検査とAnsibleを利用する。
+    justification_cia_rating: GitHub Actionsは不変成果物を認定し、後続R8の起動アダプターはVM内の共通入場検査と固定host operationを利用する。
     multi_tenant: false
     redundant: true
     custom_developed_parts: false
@@ -841,9 +841,9 @@ technical_assets:
         data_assets_sent:
         data_assets_received:
 
-  Operator SSH and Ansible host path:
+  Operator SSH and native host path:
     id: operator-host-path
-    description: 独立認証済みSSHとVMローカル共通配備・Ansible。将来のActions R8も同じ処理を起動する。
+    description: 独立認証済みSSHとVMローカル共通native配備。将来のActions R8も同じ処理を起動する。
     type: process
     usage: devops
     used_as_client_by_human: false
@@ -1074,7 +1074,7 @@ trust_boundaries:
     trust_boundaries_nested:
   Protected host operations:
     id: host-operations
-    description: Pinned SSH, native Node host and Connector operations, retained Ansible roles, and host-locked backup executor on the Codexia VM
+    description: Pinned SSH, native Node host and Connector operations, and host-locked backup executor on the Codexia VM
     type: execution-environment
     tags:
       - codexia
@@ -1248,7 +1248,7 @@ individual_risk_categories:
     check: EXT-EDGE-001; EXT-EDGE-002; EXT-OPS-001; REQ-EXT-001; REQ-OPS-001; REQ-OPS-002; AUTH-07; G5 rejects public client or API relations into protected operations; production policy remains unchecked.
     function: architecture
     stride: elevation-of-privilege
-    detection_logic: Check for any route from public UI/MCP to SSH, Ansible, backup executor or the dedicated management ingress. Verify that closing the product gate never closes management SSH.
+    detection_logic: Check for any route from public UI/MCP to SSH, host operations, backup executor or the dedicated management ingress. Verify that closing the product gate never closes management SSH.
     risk_assessment: Edge configuration and production network policies require separate runtime evidence.
     false_positives: HTTPS API forwarding does not itself grant a host command or owner permission.
     model_failure_possible_reason: false

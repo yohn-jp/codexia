@@ -16,6 +16,13 @@ import {
   userEnvironment,
 } from './common.mjs';
 
+// Podman rejects Node's socket stdin for secret creation. Only its child environment carries the value.
+export function createPodmanSecret(name, value, { execute = run, env }) {
+  return execute('podman', ['secret', 'create', '--env', name, 'CODEXIA_SECRET_VALUE'], {
+    env: { ...env, CODEXIA_SECRET_VALUE: value },
+  });
+}
+
 const baseNames = ['codexia-postgres-admin-password', 'codexia-postgres-app-password'];
 const authNames = ['codexia-auth-database-url', 'codexia-auth-secret', 'codexia-oauth-introspection-client-secret'];
 const helperSource = new URL('../../../deploy/ansible/managed-bootstrap-secrets.py', import.meta.url);

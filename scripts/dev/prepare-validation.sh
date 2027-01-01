@@ -53,7 +53,7 @@ fi
 # Use the existing lifecycle workflow's package set. No upgrades of installed packages.
 if [[ "$host_ready" == true ]]; then
   packages=(podman uidmap netavark aardvark-dns passt slirp4netns
-    fuse-overlayfs dbus-user-session age sshfs fuse3 python3-venv jq acl
+    fuse-overlayfs dbus-user-session age sshfs fuse3 jq acl
     ca-certificates lsb-release iproute2 openssh-client curl openssl)
   missing=()
   for package in "${packages[@]}"; do
@@ -89,21 +89,7 @@ if [[ "$host_ready" == true ]]; then
   else
     report_blocked 'deployment: rootless Podman >=5.7, Quadlet, FUSE or user manager unavailable'
   fi
-  venv="$HOME/.local/share/codexia-dev/ansible"
-  if command -v python3 >/dev/null &&
-    bash scripts/shared/python-env.sh ensure python3 "$venv" -r deploy/ansible/requirements.txt >"$state/ansible-setup.log" 2>&1 &&
-    "$venv/bin/ansible-playbook" --version >/dev/null 2>&1 &&
-    command -v sshfs >/dev/null; then
-    # Setup has already published its toolchain env. Add the tested Ansible path
-    # for subsequent independent shells, without modifying the host-wide PATH.
-    envfile="$HOME/.local/share/codexia-dev/env.sh"
-    if [[ -f "$envfile" && ! -L "$envfile" ]]; then
-      printf 'case ":$PATH:" in *:%q:*) ;; *) export PATH=%q:"$PATH" ;; esac\n' "$venv/bin" "$venv/bin" >> "$envfile"
-    fi
-    echo 'CODEXIA_VALIDATION_ANSIBLE_READY'
-  else
-    report_blocked "deployment: Ansible or SSHFS unavailable (see $state/ansible-setup.log)"
-  fi
+  command -v sshfs >/dev/null || report_blocked "deployment: SSHFS unavailable"
 fi
 if (( blocked )); then exit 78; fi
 echo 'CODEXIA_VALIDATION_HOST_PREREQUISITES_READY (lifecycle acceptance must run separately)'

@@ -82,7 +82,6 @@ const TRACE_INPUTS = [
   'scripts/strictdoc/verify.mjs',
   'scripts/strictdoc/test-sources.mjs',
   'scripts/strictdoc/test-source-path.mjs',
-  'scripts/strictdoc/ansible-source-graph.mjs',
   'scripts/strictdoc/obligation-trace.mjs',
   'scripts/strictdoc/reverse-trace.mjs',
   'scripts/strictdoc/case-results.mjs',
@@ -123,7 +122,6 @@ const SURFACE_AREAS = [
   [/^uiControl/u, 'UI'],
   [/^nativeIos/u, 'IOS'],
   [/^iacResource$/u, 'EXT'],
-  [/^ansibleSource$/u, 'OPS'],
   [/^ciWorkflow$/u, 'QUAL'],
   [/^(?:backup|deployment)/u, 'OPS'],
 ];
@@ -289,7 +287,6 @@ const traceStates = new Map(
 );
 const surfaceLabels = new Map(
   Object.entries({
-    ansibleSource: 'Ansibleソース',
     backupInterface: 'バックアップ接続口',
     ciWorkflow: 'CIワークフロー',
     databaseMigrationObject: 'DB移行対象',

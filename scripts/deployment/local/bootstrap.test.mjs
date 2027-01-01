@@ -547,7 +547,7 @@ async function checkAdoption(t, deployed) {
     delete existing['cloudflare_zero_trust_access_application.native[0]'];
     const { adoption } = await deps.observeWorld({ inspectAdoption: true });
     const calls = [];
-    deps.ports.ansible.run = async (stage, { extraVarsFile }, lock) => {
+    deps.ports.hostStages.run = async (stage, { extraVarsFile }, lock) => {
       const vars = JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
       assert.ok(lock.held());
       assert.equal(vars.codexia_host_lock_holder_pid, process.pid);
@@ -1705,27 +1705,24 @@ test('enable-backup runs the base stage from the verified deployment set with on
     fs.mkdirSync(config, { recursive: true });
     fs.writeFileSync(path.join(state, 'deployed-release.json'), '{}');
     fs.writeFileSync(path.join(config, 'policy.json'), '{}');
-    const inventories = [];
+    const calls = [];
     let expected;
     const seams = {
       ...f.seams,
       createTerminalApprover: () => async () => true,
-      localInventory: options => {
-        inventories.push({ stage: options.stage, approvals: options.approvals, repository: options.target.repository });
-        expected = options.variables;
-        throw new Error('stop before spawning Ansible');
-      },
+      hostRunner: () => ({
+        run: async (stage, options) => {
+          calls.push({ stage, repository: options.target.repository });
+          expected = options.variables;
+        },
+      }),
     };
     const source = flags.slice(flags.indexOf('--repository'), flags.indexOf('--repository') + 2);
     const release = flags.slice(flags.indexOf('--release-dir'), flags.indexOf('--release-dir') + 2);
     await run(['enable-backup', ...source, ...release, '--service-home', f.home], seams, lines);
-    assert.deepEqual(inventories, [
-      {
-        stage: 'base',
-        approvals: { codexia_backup_runtime_approved: true, codexia_database_initialization_approved: false },
-        repository: source[1],
-      },
-    ]);
+    assert.deepEqual(calls, [{ stage: 'base', repository: source[1] }]);
+    assert.equal(expected.codexia_backup_runtime_approved, true);
+    assert.equal(expected.codexia_database_initialization_approved, false);
     assert.match(expected.codexia_backup_expected_policy_sha256, /^[a-f0-9]{64}$/u);
   } finally {
     f.cleanup();

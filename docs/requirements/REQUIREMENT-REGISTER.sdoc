@@ -1228,34 +1228,33 @@ UID: REQ-OPS-001
 TITLE: 初回セットアップと所有者登録の段階化
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; scripts/deployment/engine/ports.mjs; scripts/deployment/host/auth-runtime.mjs; scripts/deployment/host/secrets.mjs; scripts/deployment/host/state-backend.mjs
+IMPLEMENTATION_IDENTIFIERS: scripts/deployment/host/backup-runtime.mjs; scripts/deployment/engine/ports.mjs; scripts/deployment/host/auth-runtime.mjs; scripts/deployment/host/secrets.mjs; scripts/deployment/host/state-backend.mjs
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う。R4〜R6は専用VMローカルのみ。
 RELATIONS:
 - TYPE: File
   PATH: docs/deployment/INITIAL-DEPLOYMENT-FLOW.sdoc
 - TYPE: File
-  PATH: deploy/ansible/site.yml
+  PATH: scripts/deployment/host/backup-runtime.mjs
 
 [OBLIGATION]
 MID: b1a5dc144cb722c750aeea9c4cb2f85f
 UID: OBL-REQ-OPS-001-O01
 TITLE: REQ-OPS-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/ansible/site.yml; scripts/deployment/local/bootstrap.mjs; scripts/deployment/engine/host-program.mjs; scripts/deployment/host/main.mjs; scripts/deployment/host/base-runtime.mjs; scripts/deployment/host/db-container.mjs; scripts/deployment/host/secrets.mjs; scripts/deployment/host/auth-runtime.mjs; scripts/deployment/host/state-backend.mjs; deploy/ansible/host-lock-held.py; deploy/ansible/repository-vars.yml; deploy/product-contract.json; deploy/postgres/010-create-app-role.sh; deploy/postgres/provision-state-database.sql; deploy/postgres/state-backend-files.py; deploy/postgres/check-volume.py; deploy/postgres/reset-absent-app-database.py; deploy/postgres/verify-roles.sql; deploy/postgres/recover-app-role.sql; deploy/quadlet/codexia.network; deploy/quadlet/codexia-data.network; deploy/quadlet/codexia-postgres.volume; deploy/quadlet/codexia-data.volume; deploy/quadlet/codexia-db.container; deploy/systemd/codexia-api-gate; deploy/systemd/codexia-api.socket; deploy/systemd/codexia-api-gate.service; deploy/systemd/codexia-cloudflared.service; scripts/deployment/host/configure.mjs; deploy/tools/aqua.yaml; scripts/deployment/host/owner-setup.mjs; scripts/deployment/host/backup-release.mjs
-SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/inventory.example.yml; ansibleSource=deploy/ansible/site.yml
+IMPLEMENTATION_IDENTIFIERS: scripts/deployment/host/backup-runtime.mjs; scripts/deployment/host/backup-database.mjs; scripts/deployment/local/bootstrap.mjs; scripts/deployment/engine/host-program.mjs; scripts/deployment/host/main.mjs; scripts/deployment/host/base-runtime.mjs; scripts/deployment/host/db-container.mjs; scripts/deployment/host/secrets.mjs; scripts/deployment/host/auth-runtime.mjs; scripts/deployment/host/state-backend.mjs; deploy/ansible/host-lock-held.py; deploy/product-contract.json; deploy/postgres/010-create-app-role.sh; deploy/postgres/provision-state-database.sql; deploy/postgres/state-backend-files.py; deploy/postgres/check-volume.py; deploy/postgres/reset-absent-app-database.py; deploy/postgres/verify-roles.sql; deploy/postgres/recover-app-role.sql; deploy/quadlet/codexia.network; deploy/quadlet/codexia-data.network; deploy/quadlet/codexia-postgres.volume; deploy/quadlet/codexia-data.volume; deploy/quadlet/codexia-db.container; deploy/systemd/codexia-api-gate; deploy/systemd/codexia-api.socket; deploy/systemd/codexia-api-gate.service; deploy/systemd/codexia-cloudflared.service; scripts/deployment/host/configure.mjs; deploy/tools/aqua.yaml; scripts/deployment/host/owner-setup.mjs; scripts/deployment/host/backup-release.mjs
 TEST_IDS: TEST-OPS-001-001
 STATEMENT: 新規VMのbootstrap、owner登録、公開、復旧を明示した別状態として扱う
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-001
 - TYPE: File
-  PATH: deploy/ansible/site.yml
+  PATH: scripts/deployment/host/backup-runtime.mjs
 - TYPE: File
   PATH: scripts/deployment/host/configure.mjs
 - TYPE: File
   PATH: deploy/tools/aqua.yaml
 - TYPE: File
-  PATH: deploy/ansible/inventory.example.yml
+  PATH: scripts/deployment/host/backup-database.mjs
 - TYPE: File
   PATH: scripts/deployment/engine/ports.mjs
 - TYPE: File
@@ -1274,8 +1273,6 @@ RELATIONS:
   PATH: scripts/deployment/host/db-container.mjs
 - TYPE: File
   PATH: deploy/ansible/host-lock-held.py
-- TYPE: File
-  PATH: deploy/ansible/repository-vars.yml
 - TYPE: File
   PATH: deploy/product-contract.json
 - TYPE: File
@@ -1531,7 +1528,7 @@ UID: TEST-OPS-001-004
 TITLE: 端末内の公開手順とOwner handoff
 EXECUTION_SCOPE: PRODUCT
 STATEMENT: >>>
-Owner handoffで停止し、準備と有効化を独立した承認で再開することを確認する。証明範囲は、実際の端末内セッションとengineのAdmission・Preflight・host lock・段階順序、Ansible・lifecycle・Frontendのadapterまでとする。Release取得と認定検証、Cloudflare、ansible-playbook、Frontend upload、Passkey登録、承認操作は代替実装であり、実署名・実SSH・Passkeyの受入は認定しない。
+Owner handoffで停止し、準備と有効化を独立した承認で再開することを確認する。証明範囲は、実際の端末内セッションとengineのAdmission・Preflight・host lock・段階順序、固定host operation・lifecycle・Frontendのadapterまでとする。Release取得と認定検証、Cloudflare、固定host operationの実行、Frontend upload、Passkey登録、承認操作は代替実装であり、実署名・実SSH・Passkeyの受入は認定しない。
 <<<
 RELATIONS:
 - TYPE: Parent
@@ -1754,7 +1751,7 @@ TITLE: 実装面の逆引き一覧
 DESIGN_REFERENCE: docs/requirements/STRICTDOC-TRACEABILITY.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/verify.mjs: verifySourceInventory; scripts/strictdoc/reverse-trace.mjs: discoverReverseSurfaces
 TEST_IDS: TEST-TRC-04-001; TEST-TRC-04-002, TEST-TRC-04-003
-STATEMENT: 逆引き一覧では、分類または要求との対応付けが欠けているHTTP route、MCP tool、DB object、Desktop UI control、Native iOS view、IaC resource、Ansible sourceも確認できる状態に保つ。
+STATEMENT: 逆引き一覧では、分類または要求との対応付けが欠けているHTTP route、MCP tool、DB object、Desktop UI control、Native iOS view、IaC resourceも確認できる状態に保つ。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
@@ -1948,7 +1945,7 @@ MID: f0fa01e090c0dd89617942f1bf473c0d
 UID: TEST-TRC-04-001
 TITLE: 未分類の実装面を一覧に残す
 EXECUTION_SCOPE: TRACE_NODE
-STATEMENT: HTTP route、MCP tool、DB object、Desktop UI control、Native iOS view、Cloudflare edge contract、Ansible sourceを発見した状態のまま一覧に保つ。根拠のある要求対象または対象外の分類が付くまでは未分類として示す。
+STATEMENT: HTTP route、MCP tool、DB object、Desktop UI control、Native iOS view、Cloudflare edge contractを発見した状態のまま一覧に保つ。根拠のある要求対象または対象外の分類が付くまでは未分類として示す。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001

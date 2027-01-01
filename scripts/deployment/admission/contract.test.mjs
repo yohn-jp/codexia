@@ -70,7 +70,7 @@ test('the convergence step forwards the certified identity, certificate and type
   );
   const directory = mkdtempSync(path.join(tmpdir(), 'codexia-handoff-converge-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const bin = path.join(directory, 'codexia-ansible', 'bin');
+  const bin = path.join(directory, 'bin');
   const invocation = path.join(directory, 'deploy-invocation');
   mkdirSync(bin, { recursive: true });
   mkdirSync(path.join(directory, 'scripts', 'deployment', 'handoff'), { recursive: true });
@@ -153,12 +153,9 @@ test('the convergence step forwards the certified identity, certificate and type
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
     const args = readFileSync(invocation, 'utf8').split('\n');
-    assert.equal(args.length, 2);
-    const inventory = parse(readFileSync(args[0], 'utf8'));
-    assert.equal(inventory.all.hosts.codexia.ansible_user, 'codexia');
-    assert.equal(inventory.all.hosts.codexia.codexia_service_uid, 1001);
-    const variables = JSON.parse(readFileSync(args[1], 'utf8'));
-    assert.equal(statSync(args[1]).mode & 0o777, 0o600);
+    assert.equal(args.length, 1);
+    const variables = JSON.parse(readFileSync(args[0], 'utf8'));
+    assert.equal(statSync(args[0]).mode & 0o777, 0o600);
     assert.deepEqual(variables, {
       codexia_image: digest,
       codexia_source_sha: producer,
@@ -456,51 +453,52 @@ test('the declared VM must resolve to a protected SSH pin in both diagnosis and 
   assert.notEqual(spawnSync('bash', [script], { encoding: 'utf8', env: targetEnvironment }).status, 0);
 });
 
-test('an ordinary protected update resumes an interrupted backup runtime with the prepared Ansible environment', t => {
-  const { steps } = handoff.jobs['deploy-production'];
-  const prepare = steps.find(step => step.run?.includes('deploy/ansible/requirements.txt'));
-  const converge = steps.find(step => step.run?.includes('scripts/deployment/handoff/deploy-backend.mjs'));
-  // Resume does not need a first-install approval, so neither may the environment it runs in.
-  assert.equal(prepare.if, converge.if);
-
+test('an ordinary protected update resumes interrupted backup runtime through the pinned SSH host program', t => {
   const directory = mkdtempSync(path.join(tmpdir(), 'codexia-handoff-resume-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const invocation = path.join(directory, 'playbook-invocation');
+  const target = { repository: 'yohn-jp/codexia', repositoryId: 401, ownerId: 502 };
+  const initial = { codexia_initial_install_approved: false };
   // The pinned target answers an applied update whose selected release still has no built executor.
   writeFileSync(
     path.join(directory, 'ssh'),
     `#!/bin/sh
-cat >/dev/null
-case "$*" in
-  *'main.mjs" backup-release'*) echo '{"provisioningPending":true,"changed":false}' ;;
-  *) echo '{"outcome":"UPDATED","image":"fixture","apiPresent":true,"backupRuntimeSelected":true}' ;;
+set -eu
+test "$1" = '-F'
+test "$2" = "$RUNNER_TEMP/codexia-ssh/config"
+test "$3" = 'codexia-target'
+case "$4" in
+  *'main.mjs" deploy '*) operation=deploy; result='{"outcome":"UPDATED","image":"fixture","apiPresent":true,"backupRuntimeSelected":true}' ;;
+  *'main.mjs" backup-release '*) operation=backup-release; result='{"provisioningPending":true,"changed":false}' ;;
+  *'main.mjs" backup-runtime '*) operation=backup-runtime; result='{"changed":true}' ;;
+  *) exit 1 ;;
 esac
+tar -xOf - request.json > "$RUNNER_TEMP/$operation.json"
+printf '%s\n' "$operation" >> "$RUNNER_TEMP/operations"
+printf '%s\n' "$result"
 `,
     { mode: 0o700 },
   );
-  writeFileSync(path.join(directory, 'ansible-playbook'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$RUNNER_TEMP/playbook-invocation"\n', {
-    mode: 0o700,
-  });
   const variables = path.join(directory, 'vars.json');
-  writeFileSync(variables, JSON.stringify({ codexia_initial_install_approved: false }));
-  const root = new URL('../../../', import.meta.url).pathname;
-  const result = spawnSync(process.execPath, ['scripts/deployment/handoff/deploy-backend.mjs', 'inventory.yml', variables], {
-    cwd: root,
+  writeFileSync(variables, JSON.stringify(initial));
+  const result = spawnSync(process.execPath, ['scripts/deployment/handoff/deploy-backend.mjs', variables], {
+    cwd: new URL('../../../', import.meta.url).pathname,
     encoding: 'utf8',
     env: {
       PATH: `${directory}:${process.env.PATH}`,
       RUNNER_TEMP: directory,
-      GITHUB_REPOSITORY: 'yohn-jp/codexia',
-      GITHUB_REPOSITORY_ID: '401',
-      GITHUB_REPOSITORY_OWNER_ID: '502',
+      GITHUB_REPOSITORY: target.repository,
+      GITHUB_REPOSITORY_ID: String(target.repositoryId),
+      GITHUB_REPOSITORY_OWNER_ID: String(target.ownerId),
     },
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(readFileSync(invocation, 'utf8').trim().split('\n'), [
-    '-i',
-    'inventory.yml',
-    'deploy/ansible/site.yml',
-    '-e',
-    'codexia_stage=backup-dormant',
+  assert.deepEqual(readFileSync(path.join(directory, 'operations'), 'utf8').trim().split('\n'), [
+    'deploy',
+    'backup-release',
+    'backup-runtime',
   ]);
+  const request = operation => JSON.parse(readFileSync(path.join(directory, `${operation}.json`), 'utf8'));
+  assert.deepEqual(request('deploy'), { target, variables: initial, lockHolderPid: null });
+  assert.deepEqual(request('backup-release'), { target, profile: false });
+  assert.deepEqual(request('backup-runtime'), { target, provision: true, dormant: true, profile: false });
 });

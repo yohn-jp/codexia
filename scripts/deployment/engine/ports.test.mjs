@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { acquireHostLock } from './lock.mjs';
-import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from './ports.mjs';
+import { hostRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from './ports.mjs';
 import { zipOf } from './zip-fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -16,13 +16,6 @@ const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'engine-ports-'));
 test('Bootstrap invokes native host operations in the admitted order without Ansible', async () => {
   const dir = scratch();
   try {
-    const record = path.join(dir, 'record.json');
-    const fake = path.join(dir, 'fake-ansible');
-    fs.writeFileSync(
-      fake,
-      `#!${process.execPath}\nconst fs=require('fs'); const file=process.argv[process.argv.indexOf('--extra-vars')+1].slice(1); fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(2), vars: JSON.parse(fs.readFileSync(file)), env: process.env, lock: fs.existsSync('/proc/self/fd/9') })+'\\n');\n`,
-      { mode: 0o755 },
-    );
     const vars = path.join(dir, 'vars.json');
     fs.writeFileSync(
       vars,
@@ -41,10 +34,7 @@ test('Bootstrap invokes native host operations in the admitted order without Ans
       { mode: 0o600 },
     );
     const hostCalls = [];
-    const runner = ansibleRunner({
-      binary: fake,
-      repositoryRoot: dir,
-      inventory: '/inv.yml',
+    const runner = hostRunner({
       baseEnvironment: { PATH: process.env.PATH, HOME: dir },
       hostProgram: async ({ operation, request }) => {
         hostCalls.push({ operation, request });
@@ -57,7 +47,6 @@ test('Bootstrap invokes native host operations in the admitted order without Ans
     } finally {
       lock.release();
     }
-    assert.equal(fs.existsSync(record), false);
     assert.deepEqual(
       hostCalls.map(item => item.operation),
       ['configure-host', 'managed-secrets', 'base-runtime', 'auth-runtime'],
@@ -66,12 +55,17 @@ test('Bootstrap invokes native host operations in the admitted order without Ans
     assert.equal(hostCalls[2].request.hostLockHolderPid, 1234);
     assert.equal(hostCalls[2].request.baseRuntimeApproved, true);
     const backupVars = path.join(dir, 'backup-vars.json');
-    fs.writeFileSync(backupVars, JSON.stringify({ codexia_backup_runtime_approved: true }), { mode: 0o600 });
+    fs.writeFileSync(
+      backupVars,
+      JSON.stringify({ codexia_backup_runtime_approved: true, codexia_backup_expected_policy_sha256: 'a'.repeat(64) }),
+      { mode: 0o600 },
+    );
     await runner.run('base', { target, extraVarsFile: backupVars }, null);
-    assert.equal(hostCalls.length, 4, 'backup-runtime stage does not re-run the initial base convergence');
-    assert.equal(JSON.parse(fs.readFileSync(record, 'utf8')).vars.codexia_backup_runtime_approved, true);
-    fs.writeFileSync(fake, '#!/bin/sh\nexit 2\n', { mode: 0o755 });
-    await assert.rejects(runner.run('base', { target, extraVarsFile: backupVars }, null), { code: 'ANSIBLE_STAGE_FAILED' });
+    assert.equal(hostCalls.length, 5);
+    assert.deepEqual(hostCalls[4], {
+      operation: 'backup-runtime',
+      request: { target, provision: true, expectedPolicySha256: 'a'.repeat(64) },
+    });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -1,5 +1,5 @@
 // Local execution environment of the dedicated VM (docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc).
-// Everything here is read-only except the explicit inventory file in a caller-owned private scratch directory.
+// Everything here is read-only.
 // Checks report OK / MISSING / UNKNOWN with Japanese detail and remedy; they never repair the host.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -11,21 +11,18 @@ import { fileURLToPath } from 'node:url';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA } from '../../../packages/api/src/auth-schema.ts';
 import { observeLifecycleHost } from '../engine/host-observation.mjs';
 import { hostLockHeldHere } from '../engine/lock.mjs';
-import { SITE_STAGES } from '../engine/phases.mjs';
 import { assertStateCredentials } from '../engine/tofu.mjs';
 import { redactText } from './diagnostics.mjs';
 
 export const SAFE_PATH = '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin';
 // Pre-start preconditions the Node entry cannot create itself (the codexia-bootstrap package and the installer provide them). Podman is not one of them:
 // the native R4 host program installs and verifies it, so its absence on an empty VM is PENDING, never a blocker for R4.
-export const REQUIRED_TOOLS = Object.freeze(['ansible-playbook', 'git', 'flock', 'gh', 'aqua']);
+export const REQUIRED_TOOLS = Object.freeze(['git', 'flock', 'gh', 'aqua']);
 export const R4_PROVIDED_TOOLS = Object.freeze(['podman']);
 const INITIAL_HOST_REMEDY = '新規VMでは独立した運用者が sudo codexia-bootstrap run を実行し、起動前提の準備を承認してください。';
 export const PREPARE_HOST_REMEDY =
   '署名検証済みの .deb を排他付きで apt により再導入する（README の同一版の再導入手順: apt-get install --reinstall codexia-bootstrap=<導入済み版>）';
-const ANSIBLE_STAGES = SITE_STAGES;
 const REPOSITORY_CONTRACT_FILES = Object.freeze([
-  'deploy/ansible/site.yml',
   'deploy/opentofu/cloudflare/versions.tf',
   'deploy/opentofu/cloudflare/import-contract.json',
   'deploy/opentofu/supply/manifest.json',
@@ -261,8 +258,7 @@ export async function checkEnvironment({
       if (result.code === 0) add(id, 'OK', redactText(result.stdout.split('\n')[0]) || `${tool} が利用できます。`);
       else add(id, 'UNKNOWN', failedProbe(tool, result), `${tool} の導入状態を確認してください。`);
     } catch (error) {
-      if (error?.code === 'ENOENT')
-        add(id, 'MISSING', `${tool} が見つかりません。`, tool === 'ansible-playbook' ? INITIAL_HOST_REMEDY : PREPARE_HOST_REMEDY);
+      if (error?.code === 'ENOENT') add(id, 'MISSING', `${tool} が見つかりません。`, PREPARE_HOST_REMEDY);
       else unknownError(id, error, `${tool} の導入状態を確認してください。`);
     }
   }
@@ -278,7 +274,7 @@ export async function checkEnvironment({
     }
   }
 
-  // The R4 privilege lease is granted only at the admitted Ansible port, never during diagnosis or planning.
+  // The R4 privilege lease is granted only for admitted host operations, never during diagnosis or planning.
   try {
     const result = await probe('sudo', ['-n', '-k', '-u', 'root', '--', '/usr/bin/true']);
     if (result.code === 0)
@@ -498,7 +494,7 @@ export async function checkEnvironment({
       ? 'PGPASSFILE だけがあり State passphrase がありません。作成途中とは判断せず停止します（State 喪失の疑い）。'
       : 'PostgreSQL は稼働していますが State（資格・host.lock の証拠）がありません。新規配備とは判断せず停止します（State 喪失の疑い）。';
     const remedy =
-      '既存 State の消失・移動・権限変更を調査し、バックアップからの復旧手順で復旧してください。Ansible host/secretsとPostgreSQL base operationを新規に収束させてStateを作り直さないでください（既存 DB の資格を失います）。';
+      '既存 State の消失・移動・権限変更を調査し、バックアップからの復旧手順で復旧してください。host/secretsとPostgreSQL base operationを新規に収束させてStateを作り直さないでください（既存 DB の資格を失います）。';
     for (const check of [credentials, ...(directory?.status === 'MISSING' ? [directory] : [])]) {
       check.detail = `${check.detail} ${note}`;
       check.remedy = remedy;
@@ -527,98 +523,9 @@ export const environmentExit = checks =>
       ? 3
       : 0;
 
-const assertPrivateDirectory = (directory, uid) => {
-  assert.ok(path.isAbsolute(directory ?? '') && !directory.includes('\n'), 'A private scratch directory must be absolute');
-  const stat = fs.lstatSync(directory, { throwIfNoEntry: false });
-  assert.ok(
-    stat?.isDirectory() && ownedBy(stat, uid) && modeOf(stat) === 0o700,
-    'The scratch directory must be an owner-only (0700) directory',
-  );
-};
-
-const quote = value => JSON.stringify(value);
-
-/**
- * Writes the one-host Ansible inventory (`ansible_connection=local`) into the caller's private scratch directory.
- * Only identity, stage, service account and boolean approval flags are written; no secret or secret path is.
- * Returns the inventory file path (mode 0600). The caller removes the scratch directory.
- */
-export function localInventory({
-  scratch,
-  target,
-  serviceUser,
-  serviceGroup,
-  serviceUid,
-  serviceGid,
-  serviceHome,
-  stage,
-  approvals = {},
-  variables = {},
-  name = 'inventory.yml',
-  uid = process.getuid?.(),
-}) {
-  assertPrivateDirectory(scratch, uid);
-  assert.ok(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(target?.repository ?? ''), 'target.repository must be owner/name');
-  assert.ok(
-    Number.isSafeInteger(target.repositoryId) && target.repositoryId > 0 && Number.isSafeInteger(target.ownerId) && target.ownerId > 0,
-    'target repository and owner IDs must be positive integers',
-  );
-  assert.ok(/^[a-z_][a-z0-9_-]{0,31}$/u.test(serviceUser ?? ''), 'serviceUser is invalid');
-  assert.ok(path.isAbsolute(serviceHome ?? '') && !serviceHome.includes('\n'), 'serviceHome must be absolute');
-  assert.ok(
-    Number.isSafeInteger(serviceUid) && serviceUid > 0 && Number.isSafeInteger(serviceGid) && serviceGid > 0,
-    'service uid/gid are invalid',
-  );
-  assert.ok(stage === undefined || ANSIBLE_STAGES.includes(stage), `Unknown Ansible stage ${stage}`);
-  for (const [name, value] of Object.entries(approvals)) {
-    assert.ok(
-      /^codexia_[a-z0-9_]+_approved$/u.test(name) && typeof value === 'boolean',
-      `Only boolean approval flags are allowed: ${name}`,
-    );
-  }
-  for (const [key, value] of Object.entries(variables)) {
-    assert.ok(/^codexia_[a-z0-9_]+$/u.test(key) && !/_(file|path)$/u.test(key), `Invalid inventory variable: ${key}`);
-    assert.ok(
-      typeof value === 'boolean' || typeof value === 'string' || (Array.isArray(value) && value.every(item => typeof item === 'string')),
-      `Inventory variable ${key} must be a boolean, string or string list`,
-    );
-  }
-  // The identity, stage and service keys and every approval flag are fixed by this function's own arguments: `variables` can
-  // neither override them nor smuggle an approval (approvals only come through `approvals`).
-  const identity = {
-    codexia_target_repository: target.repository,
-    codexia_target_repository_id: target.repositoryId,
-    codexia_target_owner_id: target.ownerId,
-    ...(stage && { codexia_stage: stage }),
-    codexia_service_user: serviceUser,
-    codexia_service_group: serviceGroup ?? serviceUser,
-    codexia_service_uid: serviceUid,
-    codexia_service_gid: serviceGid,
-    codexia_service_home: serviceHome,
-  };
-  for (const key of Object.keys(variables)) {
-    assert.ok(!(key in identity) && key !== 'codexia_stage' && !/_approved$/u.test(key), `Reserved inventory variable: ${key}`);
-  }
-  const vars = { ...identity, ...variables, ...approvals };
-  const lines = [
-    'all:',
-    '  children:',
-    '    codexia:',
-    '      hosts:',
-    '        node:',
-    '          ansible_connection: local',
-    '      vars:',
-  ];
-  for (const [name, value] of Object.entries(vars)) lines.push(`        ${name}: ${quote(value)}`);
-  assert.ok(/^[a-z0-9-]+\.yml$/u.test(name), 'Invalid inventory file name');
-  const file = path.join(scratch, name);
-  fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600, flag: 'wx' });
-  return file;
-}
-
 /**
  * The identity of the account this process runs as, which is the rootless service account of the deployment: it owns the
- * State directory, host lock and OpenTofu credentials, and Ansible's `deploy` stage requires the name `codexia`. The ids must
+ * State directory, host lock and OpenTofu credentials, and deployment requires the name `codexia`. The ids must
  * equal the product contract; anything else cannot be a valid service account and is reported, never guessed.
  */
 export function serviceIdentity({
@@ -643,10 +550,10 @@ export function serviceIdentity({
 }
 
 /**
- * The approved R4 run's Ansible inputs: run-scoped approvals plus public identity taken from the signed Frontend origin and
- * the product contract. The approvals exist only in the inventory written for the run the operator already approved.
+ * The approved R4 run's native host inputs: run-scoped approvals plus public identity taken from the signed Frontend origin and
+ * the product contract. The approvals exist only for the run the operator already approved.
  */
-export function bootstrapInventoryInputs({
+export function bootstrapHostInputs({
   origin,
   contractFile = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../deploy/product-contract.json'),
 }) {

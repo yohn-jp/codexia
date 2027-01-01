@@ -8,7 +8,6 @@ from pathlib import Path
 import pwd
 import re
 import select
-import shutil
 import signal
 import stat
 import subprocess
@@ -257,41 +256,11 @@ def ensure_linger(*, run=subprocess.run, identity=service_identity):
         run(["/usr/bin/loginctl", "enable-linger", service["username"]], check=True)
 
 
-def ensure_ansible(*, run=subprocess.run):
-    """Ansible comes from the existing checksum-pinned supply mechanism at the version pinned in requirements.txt."""
-    requirements = Path(PACKAGE) / "deploy/ansible/requirements.txt"
-    pinned = re.search(r"^ansible-core==(\S+)$", requirements.read_text(), re.M)
-    if not pinned:
-        raise RuntimeError("ansible-core の固定版を特定できない")
-    parent = Path("/opt/codexia")
-    parent.mkdir(mode=0o755, exist_ok=True)
-    info = parent.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
-        raise RuntimeError("Ansible の導入先は root が管理するディレクトリでなければならない")
-    environment = parent / "ansible"
-    if os.path.lexists(environment):
-        info = environment.lstat()
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
-            raise RuntimeError("既存の Ansible 環境の所有・権限が不正")
-    playbook = environment / "bin/ansible-playbook"
-    expected = f"ansible-playbook [core {pinned[1]}]"
-    banner = run([str(playbook), "--version"], capture_output=True, text=True, check=False) if playbook.exists() else None
-    if banner is None or banner.returncode != 0 or not banner.stdout.startswith(expected):
-        # An interrupted installation or a previous pin: this root-owned environment holds nothing but the pinned supply.
-        if os.path.lexists(environment):
-            shutil.rmtree(environment)
-        run(["/bin/bash", f"{PACKAGE}/scripts/shared/python-env.sh", "create", "python3", str(environment), "-r", str(requirements)], check=True)
-        banner = run([str(playbook), "--version"], capture_output=True, text=True, check=True)
-    if not banner.stdout.startswith(expected):
-        raise RuntimeError("Ansible の version が固定値と一致しない")
-
-
 def prepare_host():
     """Everything the unprivileged Bootstrap needs before it can start, behind explicit approval. The package install itself changes
     none of this; nothing here is changed before the matching approval."""
     ensure_original_sudo()
     ensure_service_account()
-    ensure_ansible()
 
 
 class Lease:
@@ -413,7 +382,7 @@ def supervise(args, lease, *, service, launch=subprocess.Popen, confirm=approve)
         # The original signal may also reach the child via sudo / the terminal process group.
         # Forward only the internal, idempotent graceful-stop signal. Re-sending SIGINT/TERM/HUP
         # would count as a second interruption in the canonical Node lifecycle and force cleanup
-        # while an Ansible transaction still owns the host lock.
+        # while a host operation still owns the host lock.
         if child is not None and child.poll() is None:
             child.send_signal(signal.SIGUSR2)
 

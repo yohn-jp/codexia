@@ -135,7 +135,7 @@ STATEMENT: >>>
 | ドメイン | `packages/core`、`packages/contracts`、`packages/persistence-contracts` | Domain ID・snapshot・提案・操作の規約。任意実装へ依存しない |
 | 永続化 | `packages/persistence-postgres` | SQL・スキーマ・履歴・冪等処理・トランザクション |
 | 任意機能 | `packages/module-runtime`、`modules/*` | 宣言された capability の範囲内での遅延起動と監督された計算 |
-| デプロイ | `deploy/ansible`、`deploy/postgres`、`deploy/quadlet`、`deploy/systemd`、`scripts/deployment/host/base-runtime.mjs`、`.github/workflows` | host/secrets/auth/OwnerはNode host program、Backupの宣言的構成のみAnsible、PostgreSQL/State/API gate基盤はNode adapterから既存SQL/helperとQuadlet/systemdへ委譲、検証済みイメージは承認済み適用 |
+| デプロイ | `deploy/ansible`、`deploy/postgres`、`deploy/quadlet`、`deploy/systemd`、`scripts/deployment/host/base-runtime.mjs`、`.github/workflows` | host/secrets/auth/Owner/Backupは固定Node host program、PostgreSQL/State/API gate基盤はNode adapterから既存SQL/helperとQuadlet/systemdへ委譲、検証済みイメージは承認済み適用 |
 <<<
 
 [[/SECTION]]
@@ -152,8 +152,8 @@ STATEMENT: >>>
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/system-2.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=system-2)
 
-- **本番アプリ更新の単一配備制御プレーン:** VM内共通配備入口 → Node.js host program／残るAnsible → rootless Podman Quadlet（採用済み目標）。後続ActionsはCloudflare Access Service Auth → Tunnel → pinned SSHから同一入口を起動する。初回専用VM/bootstrapとCloudflare資源の管理は別責務としてローカルNode/OpenTofu/Ansibleが所有する。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 管理通信と製品公開の分離] に従い、Tailscale を廃止する。VM 上の polling updater、pull timer、別のリリース選択器、MCP によるデプロイは設けない。
-- VMの最小前提はNode.js host program/残るAnsibleからの到達と承認済み権限での構成変更。OSの適合性は読取り専用の観測（`inspect`）と`bootstrap`で検証する。初期導入では新規DBと既存DBの復旧を分け、固定Node.js操作から呼ぶ既存helperは256-bitの登録キー発行を管理するがownerを作成しない。本人はWorkersの`/console/setup`でPasskey登録を行い、保護された本番`deploy`の承認は別操作とする。`bootstrap`の構成収束、setup-only API、本人登録と本番activationは個別の段階であり、全経路の実装・受入を一括して完了扱いしない。
+- **本番アプリ更新の単一配備制御プレーン:** VM内共通配備入口 → Node.js host program → rootless Podman Quadlet（採用済み目標）。後続ActionsはCloudflare Access Service Auth → Tunnel → pinned SSHから同一入口を起動する。初回専用VM/bootstrapとCloudflare資源の管理は別責務としてローカルNode/OpenTofu/固定host operationが所有する。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 管理通信と製品公開の分離] に従い、Tailscale を廃止する。VM 上の polling updater、pull timer、別のリリース選択器、MCP によるデプロイは設けない。
+- VMの最小前提はNode.js host programからの到達と承認済み権限での構成変更。OSの適合性は読取り専用の観測（`inspect`）と`bootstrap`で検証する。初期導入では新規DBと既存DBの復旧を分け、固定Node.js操作から呼ぶ既存helperは256-bitの登録キー発行を管理するがownerを作成しない。本人はWorkersの`/console/setup`でPasskey登録を行い、保護された本番`deploy`の承認は別操作とする。`bootstrap`の構成収束、setup-only API、本人登録と本番activationは個別の段階であり、全経路の実装・受入を一括して完了扱いしない。
 - 通常更新は **候補schema source identity、実DBから最新宣言へのplan、persistence format、API epoch、Full profile、認証スキーマ互換性** を検証する。schema差分がある場合は既存の明示承認・データ保全・排他の経路で適用する。
 - 変更前バックアップ、host lock、停止、適用、health、失敗時の既知良好イメージへの復帰を一つのトランザクションとして扱う。コンテナーだけを戻してデータ変更が巻き戻ったと主張しない。
 

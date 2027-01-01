@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { hostLockHeldHere, withHostLock } from '../engine/lock.mjs';
-import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
+import { hostRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import { changeInfrastructure, importObservedResources, withPrivateDirectory } from '../engine/tofu.mjs';
 import { zipOf } from '../engine/zip-fixture.mjs';
@@ -282,10 +282,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     fs.writeFileSync(world, JSON.stringify(current));
     return { verified: true, completed: true };
   };
-  const ansible = ansibleRunner({
-    binary: '/usr/bin/false', // These scenarios must not fall back to a playbook.
-    repositoryRoot: dir,
-    inventory: path.join(dir, 'inventory.yml'),
+  const hostStages = hostRunner({
     baseEnvironment,
     hostProgram,
   });
@@ -337,7 +334,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     engine: { runDeployment, withHostLock, changeInfrastructure, importObservedResources, withPrivateDirectory },
     ports: {
       observe: observeWorld,
-      ansible,
+      hostStages,
       host: {
         connector: async ({ token }) => {
           assert.equal(token, 'tunnel-secret-token', 'the connector operation receives only the approved State output');
