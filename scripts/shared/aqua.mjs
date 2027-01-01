@@ -170,26 +170,31 @@ async function normalizePackageExecutable(binary, name) {
     if (!info.isFile()) throw unsafe('TYPE_UNSAFE');
     if (process.getuid && info.uid !== process.getuid()) throw unsafe('OWNER_MISMATCH');
   };
-  const info = await lstat(binary);
-  validate(info);
-  if (!process.getuid || (info.mode & 0o022) === 0) return;
+  if (!process.getuid) {
+    validate(await lstat(binary));
+    return;
+  }
 
-  // The private cache may inherit a default ACL that overrides umask during extraction.
-  // Normalize only the verified regular file owned by the caller, never a symlink or another inode.
-  const file = await open(binary, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => {
-    throw unsafe('MODE_NORMALIZATION_FAILED');
+  // Open first, then validate and normalize the same descriptor. A private cache may inherit
+  // a default ACL that overrides umask during extraction.
+  const file = await open(binary, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => {
+    throw unsafe('EXECUTABLE_OPEN_FAILED');
   });
   try {
     const current = await file.stat();
     validate(current);
-    if (current.dev !== info.dev || current.ino !== info.ino) throw unsafe('FILE_CHANGED');
-    await file.chmod(current.mode & 0o777 & ~0o022).catch(() => {
-      throw unsafe('MODE_NORMALIZATION_FAILED');
-    });
-    const normalized = await lstat(binary);
+    if ((current.mode & 0o022) !== 0) {
+      await file.chmod(current.mode & 0o777 & ~0o022).catch(() => {
+        throw unsafe('MODE_NORMALIZATION_FAILED');
+      });
+    }
+    const normalized = await file.stat();
     validate(normalized);
-    if (normalized.dev !== info.dev || normalized.ino !== info.ino) throw unsafe('FILE_CHANGED');
     if ((normalized.mode & 0o022) !== 0) throw unsafe('MODE_UNSAFE');
+    const resolved = await lstat(binary);
+    if (resolved.dev !== normalized.dev || resolved.ino !== normalized.ino) throw unsafe('FILE_CHANGED');
+    validate(resolved);
+    if ((resolved.mode & 0o022) !== 0) throw unsafe('MODE_UNSAFE');
   } finally {
     await file.close();
   }
