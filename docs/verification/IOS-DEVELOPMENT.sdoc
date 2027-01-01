@@ -58,6 +58,39 @@ LinuxでのSwiftの版は`scripts/ios/swift-linux-toolchain.json`に合わせる
 [[/SECTION]]
 
 [[SECTION]]
+MID: 5a34f23f978f787b6efb37b6f2ba0cf1
+UID: DOC-VERIFICATION-IOS-DEVELOPMENT-linux-preview
+TITLE: Linuxの画面プレビュー
+
+[TEXT]
+MID: 8db97301c250033c980d28b6e2461ac4
+STATEMENT: >>>
+Macのない開発環境で、既存のSwiftUI画面の配置と操作を確認する補助手段である。外部ツールの[Tether](https://github.com/ldakhoa/tether)がSwiftをWebAssemblyへコンパイルし、Apple非公式の実装SwiftUIWebがブラウザーに描画する。L1からL4のどの段階の代替にもならず、IME、選択、Undo、TextKitの組版、認証、端末への保護は未検証として扱う。
+
+TetherはGPL-3.0であり、リポジトリ外の作業領域へ取得してコマンドとして実行するだけにする。Tether本体、派生コード、生成WASM、撮影画像はcommitせず、製品依存とCIにも組み込まない。Apple SDK、Simulator runtime、Appleのフォントとsymbol資産は取得しない。
+
+取得する版は`scripts/ios/preview/pins.json`が定め、Tetherのbuild scriptが指定する版と一致しなければ停止する。前提はUbuntu 24.04かDebian 13のx86_64またはarm64、`curl`、`gpg`、`git`、`python3`、Node.js、pnpm、Chromiumである。`github.com`、`download.swift.org`、`www.swift.org`、`registry.npmjs.org`へ接続できる必要がある。
+
+| コマンド | 内容 |
+| --- | --- |
+| `pnpm ios:preview setup` | 固定版のTetherとSwiftを取得する |
+| `pnpm ios:preview build` | 現在のソースをコンパイルする。2回目以降は増分ビルド |
+| `pnpm ios:preview serve` | ビルドして`127.0.0.1`で配信する |
+| `pnpm ios:preview capture` | ビルド、操作、lightとdarkの撮影を行う |
+| `pnpm ios:preview compare --ref <commit>` | 指定commitと現在のソースを同じ条件で撮影する |
+
+| 環境変数 | 指定する値（省略時） |
+| --- | --- |
+| `CODEXIA_IOS_PREVIEW_HOME` | 取得物とビルドの作業領域（`~/.cache/codexia-ios-preview`） |
+| `CODEXIA_PREVIEW_ADAPTER` | WASMで使えない依存を置き換えるSwiftと`preview-sources.json`の場所（`scripts/ios/preview/adapter`） |
+| `CODEXIA_CHROMIUM` | Chromiumの実行ファイル（Playwrightの既定） |
+
+成功した撮影の保存先には画像と`manifest.json`を置く。manifestはsource SHA、未commit変更の有無、取り込んだソースのハッシュ、固定版、build ID、ビルド時間、ブラウザー、表示条件を記録する。配信内容がbuild IDと一致しない場合は撮影しない。期待する文言がそろい画面が静止するまで待ち、失敗した実行は`<保存先>.failed`へ診断を残して成功の証跡と分ける。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: 3212983788b4483ba0e22089a7117529
 UID: DOC-VERIFICATION-IOS-DEVELOPMENT-setup
 TITLE: Macの初回準備

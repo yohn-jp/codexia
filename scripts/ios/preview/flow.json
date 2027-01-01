@@ -1,0 +1,93 @@
+{
+  "name": "library-to-writing",
+  "steps": [
+    {
+      "shot": "library",
+      "expect": [
+        "ライブラリ",
+        "霧の港の灯台守",
+        "岬の郵便局"
+      ]
+    },
+    {
+      "tap": {
+        "label": "設定"
+      },
+      "expect": [
+        "閉じる"
+      ]
+    },
+    {
+      "shot": "settings",
+      "expect": [
+        "閉じる"
+      ]
+    },
+    {
+      "tap": {
+        "label": "閉じる"
+      },
+      "expect": [
+        "霧の港の灯台守"
+      ],
+      "absent": [
+        "閉じる"
+      ]
+    },
+    {
+      "tap": {
+        "label": "霧の港の灯台守"
+      },
+      "expect": [
+        "第一章　霧の港",
+        "執筆"
+      ]
+    },
+    {
+      "shot": "project",
+      "expect": [
+        "第一章　霧の港",
+        "執筆"
+      ]
+    },
+    {
+      "tap": {
+        "label": "執筆",
+        "nth": 0
+      },
+      "expect": [
+        "参照",
+        "戻る"
+      ]
+    },
+    {
+      "shot": "writing",
+      "expect": [
+        "参照",
+        "戻る"
+      ]
+    },
+    {
+      "tap": {
+        "label": "参照"
+      },
+      "expect": [
+        "読む"
+      ]
+    },
+    {
+      "tap": {
+        "label": "読む"
+      },
+      "expect": [
+        "閉じる"
+      ]
+    },
+    {
+      "shot": "reading",
+      "expect": [
+        "閉じる"
+      ]
+    }
+  ]
+}
