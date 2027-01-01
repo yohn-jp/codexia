@@ -5,7 +5,15 @@ import { type CommandCandidate, commandKey } from './command-contract';
 import { assistanceRadius, type Direction, directionCandidate, nearCandidate, type Point } from './input-assistance';
 
 export type DirectionalCommand = { direction: Direction; command: CommandCandidate };
-type Hold = { pointer: number; origin: Point; marking: boolean; key?: string; identity: string; focus: Element | null };
+type Hold = {
+  pointer: number;
+  origin: Point;
+  marking: boolean;
+  key?: string;
+  identity: string;
+  focus: Element | null;
+  session: AbortController;
+};
 const point = (event: ReactPointerEvent): Point => ({ x: event.clientX, y: event.clientY });
 
 /** Explicitly opened small local command cluster. Native buttons remain the ordinary path.
@@ -29,6 +37,7 @@ export function CommandCluster({ commands, assistance = true }: { commands: read
   function cancel(restore = false) {
     const current = hold.current;
     hold.current = undefined;
+    current?.session.abort();
     latest.current = undefined;
     paint();
     if (current && root.current?.hasPointerCapture(current.pointer)) root.current.releasePointerCapture(current.pointer);
@@ -82,7 +91,9 @@ export function CommandCluster({ commands, assistance = true }: { commands: read
     if (!button && !candidate) return;
     event.preventDefault();
     event.stopPropagation();
+    const session = new AbortController();
     hold.current = {
+      session,
       pointer: event.pointerId,
       origin: point(event),
       marking: !!button,
@@ -92,6 +103,21 @@ export function CommandCluster({ commands, assistance = true }: { commands: read
     };
     (button ?? candidate)?.focus({ preventScroll: true });
     paint(candidate);
+    const options = { signal: session.signal };
+    window.addEventListener(
+      'blur',
+      event => {
+        if (event.target === window) cancel();
+      },
+      options,
+    );
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) cancel();
+      },
+      options,
+    );
     event.currentTarget.setPointerCapture(event.pointerId);
   }
   function move(event: ReactPointerEvent<HTMLFieldSetElement>) {

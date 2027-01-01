@@ -187,6 +187,7 @@ export function beginPanelDrag(
   const focus = document.activeElement;
   let current: DropTarget | undefined;
   let active = false;
+  let pressed: { pointer: number; target: DropTarget; released: boolean } | undefined;
   let shownRect: Rect | undefined;
   function preview(target?: DropTarget) {
     current = target;
@@ -236,9 +237,15 @@ export function beginPanelDrag(
     'keydown',
     event => {
       if (event.isComposing) return;
+      if (pressed && event.key !== 'Escape') {
+        suppressDragClick(pressed.pointer);
+        abort();
+        return;
+      }
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
+        if (pressed) suppressDragClick(pressed.pointer);
         abort();
         if (!down && focus instanceof HTMLElement) focus.focus();
       } else if (!down) {
@@ -269,7 +276,6 @@ export function beginPanelDrag(
     if (input === 'keyboard') {
       window.addEventListener('pointerdown', abort, options);
     } else {
-      let pressed: { pointer: number; target: DropTarget } | undefined;
       window.addEventListener(
         'pointermove',
         event => {
@@ -280,11 +286,32 @@ export function beginPanelDrag(
       window.addEventListener(
         'pointerdown',
         event => {
-          const target = event.isPrimary && event.button === 0 ? at(event.clientX, event.clientY) : undefined;
-          if (target) {
-            pressed = { pointer: event.pointerId, target };
-            event.preventDefault();
+          if (!event.isPrimary || event.button !== 0) return;
+          // A previous pointer-up can legitimately have no click. A new press is not its confirmation.
+          if (pressed) {
+            abort();
+            return;
           }
+          const target = at(event.clientX, event.clientY);
+          if (target) {
+            pressed = { pointer: event.pointerId, target, released: false };
+            event.preventDefault();
+          } else abort();
+        },
+        options,
+      );
+      window.addEventListener(
+        'pointerup',
+        event => {
+          if (!event.isPrimary || event.pointerId !== pressed?.pointer) return;
+          const target = at(event.clientX, event.clientY, collect(surface, source, title));
+          if (!sameDrop(target, pressed.target)) {
+            // Ignore only this gesture's trailing click, not the next deliberate press.
+            suppressDragClick(event.pointerId);
+            abort();
+            return;
+          }
+          pressed.released = true;
         },
         options,
       );
@@ -292,7 +319,7 @@ export function beginPanelDrag(
         'click',
         event => {
           const target =
-            event instanceof PointerEvent && event.detail > 0 && event.pointerId === pressed?.pointer
+            event instanceof PointerEvent && event.detail > 0 && pressed?.released && event.pointerId === pressed.pointer
               ? at(event.clientX, event.clientY, collect(surface, source, title))
               : undefined;
           const confirmed = sameDrop(target, pressed?.target);

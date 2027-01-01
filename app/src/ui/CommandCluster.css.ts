@@ -2,6 +2,7 @@ import { style, styleVariants } from '@vanilla-extract/css';
 import { themeVars } from '../theme.css';
 import { MIN_CLUSTER_WIDTH } from './input-assistance';
 
+const narrowViewport = '(max-width: 480px)';
 export const cluster = style({
   display: 'grid',
   containerType: 'inline-size',
@@ -16,7 +17,7 @@ export const cluster = style({
     '&[data-assistance="off"]': { gridTemplateColumns: 'minmax(0, 1fr)' },
   },
   '@media': {
-    '(max-width: 480px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
+    [narrowViewport]: { gridTemplateColumns: 'minmax(0, 1fr)' },
   },
 });
 const collapsed = { gridColumn: '1 / -1', gridRow: 'auto' };
@@ -25,8 +26,14 @@ export const positions = styleVariants({ north: [2, 1], east: [3, 2], south: [2,
   gridColumn: column,
   gridRow: row,
   '@container': { [narrow]: collapsed },
+  '@media': { [narrowViewport]: collapsed },
 }));
-export const origin = style({ gridColumn: 2, gridRow: 2, '@container': { [narrow]: { display: 'none' } } });
+export const origin = style({
+  gridColumn: 2,
+  gridRow: 2,
+  '@container': { [narrow]: { display: 'none' } },
+  '@media': { [narrowViewport]: { display: 'none' } },
+});
 export const action = style({
   minInlineSize: 0,
   overflowWrap: 'anywhere',
