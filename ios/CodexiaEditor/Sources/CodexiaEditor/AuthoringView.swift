@@ -1,5 +1,6 @@
 #if canImport(UIKit) && canImport(SwiftUI)
 import SwiftUI
+import UIKit
 
 public typealias EditorProtectionHandler = @Sendable (EditorState.Snapshot) async throws -> Void
 
@@ -26,7 +27,6 @@ public enum ReferenceScreen: String, CaseIterable, Identifiable {
 /// An editor surface that delegates durable protection to its host before leaving.
 public struct AuthoringView: View {
     @Binding private var state: EditorState
-    private let onLeave: () -> Void
     private let onProtect: EditorProtectionHandler?
     private let readingDictionary: ReadingDictionary
     private let latestReading: () -> Int
@@ -40,14 +40,12 @@ public struct AuthoringView: View {
 
     public init(
         state: Binding<EditorState>,
-        onLeave: @escaping () -> Void,
         onProtect: EditorProtectionHandler? = nil,
         readingDictionary: ReadingDictionary = .disabled,
         latestReading: @escaping () -> Int = { 0 },
         referenceContent: ((ReferenceScreen) -> AnyView)? = nil
     ) {
         self._state = state
-        self.onLeave = onLeave
         self.onProtect = onProtect
         self.readingDictionary = readingDictionary
         self.latestReading = latestReading
@@ -56,10 +54,13 @@ public struct AuthoringView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            Text(protectionStatus)
-                .font(.caption)
+            Label(protectionStatus, systemImage: protectionSymbol)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Color(uiColor: .secondarySystemBackground))
                 .accessibilityIdentifier("editor.protection-status")
             if let recovered = state.recoveredComposition {
                 VStack(spacing: 8) {
@@ -81,7 +82,7 @@ public struct AuthoringView: View {
             }
         }
         .navigationTitle("原稿")
-        .navigationBarBackButtonHidden(true)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu("参照") {
@@ -92,12 +93,6 @@ public struct AuthoringView: View {
                 }
                 .disabled(state.isComposing)
             }
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button("戻る") {
-                    leaveOrProtect()
-                }
-                .disabled(isProtecting)
-            }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button("作品補完") { Task { await completion.request() } }
                     .disabled(state.isComposing || state.recoveredComposition != nil)
@@ -105,7 +100,7 @@ public struct AuthoringView: View {
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 if onProtect != nil {
-                    Button("保護") { protectCurrentSnapshot(thenLeave: false) }
+                    Button("保護") { protectCurrentSnapshot() }
                         .disabled(state.isCurrentVersionProtected || isProtecting)
                         .accessibilityIdentifier("editor.protect")
                 }
@@ -139,24 +134,6 @@ public struct AuthoringView: View {
         }
     }
 
-    private func leaveOrProtect() {
-        if state.canLeave {
-            onLeave()
-        } else if state.isComposing {
-            showProtectionNotice(
-                title: "日本語入力が確定していません",
-                message: "変換中の文字を確定または取り消してから、原稿を保護してください。"
-            )
-        } else if onProtect != nil {
-            protectCurrentSnapshot(thenLeave: true)
-        } else {
-            showProtectionNotice(
-                title: "原稿はまだ保護されていません",
-                message: "保存機能はまだ利用できません。この画面を離れると入力内容が失われる可能性があります。"
-            )
-        }
-    }
-
     private var protectionStatus: String {
         if isProtecting { return "端末に保護中…" }
         if state.isComposing {
@@ -172,7 +149,14 @@ public struct AuthoringView: View {
         return onProtect == nil ? "未編集" : "保存済み"
     }
 
-    private func protectCurrentSnapshot(thenLeave: Bool) {
+    private var protectionSymbol: String {
+        if isProtecting { return "lock.fill" }
+        if state.isComposing { return "keyboard" }
+        if state.hasLocalEdits { return state.canLeave ? "lock.fill" : "lock.open" }
+        return onProtect == nil ? "pencil.line" : "checkmark.circle.fill"
+    }
+
+    private func protectCurrentSnapshot() {
         guard let onProtect else { return }
         let snapshot = state.snapshot
         isProtecting = true
@@ -190,16 +174,6 @@ public struct AuthoringView: View {
                 var current = state
                 current.markProtected(snapshot)
                 state = current
-                if thenLeave {
-                    if current.canLeave {
-                        onLeave()
-                    } else {
-                        showProtectionNotice(
-                            title: "追加の入力があります",
-                            message: "保護処理中に追加された入力が残っています。もう一度保護してから移動してください。"
-                        )
-                    }
-                }
             } catch {
                 showProtectionNotice(
                     title: "原稿を保護できませんでした",

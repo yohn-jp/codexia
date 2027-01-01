@@ -16,6 +16,7 @@ struct ProjectScreen: View {
     @State private var results: [ProjectSearchItem] = []
     @State private var searchMessage: String?
     @State private var section: ProjectSection?
+    @State private var isPreparingEditorLeave = false
 
     private var searchRequest: ProjectReadRequest {
         ProjectReadRequest(query: query, projectVersion: model.projectVersion,
@@ -37,7 +38,9 @@ struct ProjectScreen: View {
             }
         }
         .accessibilityIdentifier("screen.project")
+        .listStyle(.insetGrouped)
         .navigationTitle(account.projects.first(where: { $0.id == projectID })?.title ?? "作品")
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "本文と構成を検索")
         .task {
             await model.load()
@@ -88,14 +91,13 @@ struct ProjectScreen: View {
         }
         .navigationDestination(isPresented: Binding(
             get: { selectedEditorRoute != nil },
-            set: { if !$0, model.editorCanLeave { closeEditor() } }
+            set: { if !$0 { requestEditorLeave() } }
         )) {
             if let route = selectedEditorRoute {
                 if let editor = model.makeEditor(route: route) {
                     ProductEditorScreen(
                         model: editor,
-                        onLeave: closeEditor,
-                        onCanLeaveChanged: model.updateEditorLeaveState
+                        onLeave: closeEditor
                     )
                 } else {
                     ProgressView("下書きを復元しています")
@@ -116,22 +118,44 @@ struct ProjectScreen: View {
         failureSection
         if model.isLoading, model.chapters.isEmpty {
             Section { ProgressView("構成を読み込んでいます") }
+        } else if !model.loadFailed, model.chapters.isEmpty {
+            Section {
+                ContentUnavailableView {
+                    Label("構成は空です", systemImage: "text.book.closed")
+                } description: {
+                    Text(model.message ?? "この作品に表示できる原稿はありません。")
+                }
+            }
         }
         ForEach(model.chapters) { chapter in
             Section(chapter.title) {
                 ForEach(chapter.scenes) { scene in
                     HStack(spacing: 8) {
                         Button { open(scene) } label: {
-                            HStack {
-                                Text(scene.title).multilineTextAlignment(.leading)
-                                Spacer()
-                                if model.openingSceneID == scene.id { ProgressView() }
+                            HStack(spacing: 14) {
+                                Image(systemName: "doc.text")
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(.tint)
+                                    .frame(width: 36, height: 36)
+                                    .background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                Text(scene.title)
+                                    .font(.body.weight(.medium))
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 12)
+                                if model.openingSceneID == scene.id {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Image(systemName: "chevron.right")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
                             }
-                            .frame(minHeight: 44)
+                            .padding(.vertical, 4)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("scene.\(scene.id)")
+                        .disabled(model.openingSceneID != nil || isPreparingEditorLeave)
                         Menu {
                             sceneActions(scene)
                         } label: {
@@ -172,10 +196,29 @@ struct ProjectScreen: View {
     }
 
     @ViewBuilder private var failureSection: some View {
-        if let message = model.message {
+        if model.loadFailed, let message = model.message {
             Section {
-                Text(message).foregroundStyle(.secondary)
-                Button("再読み込み") { Task { await model.load() } }.disabled(model.isLoading)
+                if model.chapters.isEmpty {
+                    ContentUnavailableView {
+                        Label("構成を読み込めません", systemImage: "wifi.exclamationmark")
+                    } description: {
+                        Text(message)
+                    } actions: {
+                        Button("再試行", systemImage: "arrow.clockwise") { Task { await model.load() } }
+                            .buttonStyle(.bordered)
+                            .disabled(model.isLoading)
+                    }
+                } else {
+                    Label(message, systemImage: "wifi.exclamationmark")
+                        .foregroundStyle(.secondary)
+                    Button("再試行", systemImage: "arrow.clockwise") { Task { await model.load() } }
+                        .disabled(model.isLoading)
+                }
+            }
+        } else if !model.chapters.isEmpty, let message = model.message {
+            Section {
+                Label(message, systemImage: "info.circle")
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -274,6 +317,16 @@ struct ProjectScreen: View {
         selectedEditorRoute = nil
         model.closeEditor()
     }
+
+    private func requestEditorLeave() {
+        guard !isPreparingEditorLeave else { return }
+        isPreparingEditorLeave = true
+        Task { @MainActor in
+            defer { isPreparingEditorLeave = false }
+            guard await model.prepareEditorForLeave() else { return }
+            closeEditor()
+        }
+    }
 }
 
 private enum ProjectSection: Hashable {
@@ -361,7 +414,7 @@ struct ProjectScene: Identifiable, Hashable {
 final class ProjectContentsModel: ObservableObject {
     @Published private(set) var chapters: [ProjectChapter] = []
     @Published private(set) var message: String?
-    @Published private(set) var editorCanLeave = true
+    @Published private(set) var loadFailed = false
     @Published private var activeLoadID: UUID?
     var isLoading: Bool { activeLoadID != nil }
     @Published private(set) var openingSceneID: String?
@@ -379,6 +432,7 @@ final class ProjectContentsModel: ObservableObject {
         activeLoadID = nil
         chapters = []
         projectVersion = nil
+        loadFailed = false
     }
 
     func load() async {
@@ -387,6 +441,8 @@ final class ProjectContentsModel: ObservableObject {
         activeLoadID = id
         defer { if activeLoadID == id { activeLoadID = nil } }
         var isCurrent: Bool { activeLoadID == id && !Task.isCancelled }
+        loadFailed = false
+        message = nil
         do {
             let loaded = try await account.loadProjectDocuments(projectID: projectID)
             guard isCurrent, account.allows("read", projectID: projectID) else { return }
@@ -413,14 +469,17 @@ final class ProjectContentsModel: ObservableObject {
             message = loaded.isOfflineSnapshot
                 ? "オフラインです。端末に取得済みの構成を表示しています。"
                 : (chapters.isEmpty ? "この作品には表示できる原稿がありません。" : nil)
+            loadFailed = false
         } catch is CancellationError {
             return
         } catch OAuthError.signInRequired {
             guard isCurrent else { return }
             message = "再認証が必要です。未保護の入力は端末に保存されていません。"
+            loadFailed = true
         } catch {
             guard isCurrent else { return }
             message = "構成を読み込めませんでした。再試行してください。"
+            loadFailed = true
         }
     }
 
@@ -430,6 +489,7 @@ final class ProjectContentsModel: ObservableObject {
         openingSceneID = scene.id
         defer { openingSceneID = nil }
         message = nil
+        loadFailed = false
         do {
             try await account.waitForSave(projectID: projectID, documentID: scene.id)
             let prepared = try await account.prepareCoordinator(projectID: projectID)
@@ -442,7 +502,6 @@ final class ProjectContentsModel: ObservableObject {
             try Task.checkCancellation()
             let route = LoadedEditorRoute(document: document, prepared: prepared)
             editor = ProductEditorModel(route: route, account: account)
-            editorCanLeave = false
             onOpen(route)
         } catch is CancellationError {
             return
@@ -459,10 +518,11 @@ final class ProjectContentsModel: ObservableObject {
 
     func closeEditor() {
         editor = nil
-        editorCanLeave = true
     }
 
-    func updateEditorLeaveState(_ canLeave: Bool) {
-        editorCanLeave = canLeave
+    func prepareEditorForLeave() async -> Bool {
+        guard let editor else { return true }
+        return await editor.prepareForNavigation()
     }
+
 }

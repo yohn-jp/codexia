@@ -12,6 +12,7 @@ final class ProductEditorModel: ObservableObject {
     @Published var state: EditorState
     @Published private(set) var saveMessage = ""
     @Published private(set) var saveIsInFlight = false
+    @Published private(set) var isPreparingNavigation = false
     enum Recovery { case checking, ready, failed }
     @Published private(set) var recovery: Recovery = .checking
     private var restoreInFlight = false
@@ -294,6 +295,30 @@ final class ProductEditorModel: ObservableObject {
         }
     }
 
+    func prepareForNavigation() async -> Bool {
+        guard !isPreparingNavigation else { return false }
+        isPreparingNavigation = true
+        defer { isPreparingNavigation = false }
+        if saveIsInFlight {
+            saveMessage = "保存の確認中です。処理が終わってから戻ってください。"
+            return false
+        }
+        if recovery == .checking || recovery == .failed { return true }
+        guard !state.isComposing else {
+            saveMessage = "日本語入力を確定または取り消してから戻ってください。"
+            return false
+        }
+        guard !state.canLeave else { return true }
+        saveMessage = "入力を端末に保護しています…"
+        do {
+            try await protectBeforeNavigation()
+            return true
+        } catch {
+            saveMessage = "入力を端末に保護できませんでした。本文を確認してからもう一度戻ってください。"
+            return false
+        }
+    }
+
     func cancelPendingProtection() { protectionTask?.cancel() }
 
     func loadConflictComparison() async {
@@ -366,16 +391,14 @@ final class ProductEditorModel: ObservableObject {
 struct ProductEditorScreen: View {
     @StateObject var model: ProductEditorModel
     let onLeave: () -> Void
-    let onCanLeaveChanged: (Bool) -> Void
     @Environment(\.scenePhase) private var scenePhase
     @State private var navigationGuardID: UUID?
     @State private var showingConflict = false
     @State private var summarySnapshot: OnDeviceSummarySnapshot?
 
-    init(model: ProductEditorModel, onLeave: @escaping () -> Void, onCanLeaveChanged: @escaping (Bool) -> Void) {
+    init(model: ProductEditorModel, onLeave: @escaping () -> Void) {
         _model = StateObject(wrappedValue: model)
         self.onLeave = onLeave
-        self.onCanLeaveChanged = onCanLeaveChanged
     }
 
     var body: some View {
@@ -392,7 +415,6 @@ struct ProductEditorScreen: View {
             case .ready:
                 AuthoringView(
                     state: $model.state,
-                    onLeave: onLeave,
                     onProtect: { snapshot in try await model.protect(snapshot) },
                     readingDictionary: model.readingDictionary,
                     latestReading: { [weak model] in model?.readingGeneration ?? -1 },
@@ -410,35 +432,16 @@ struct ProductEditorScreen: View {
                                 .accessibilityIdentifier("save.offline-source")
                         }
                         if !model.saveMessage.isEmpty {
-                            Text(model.saveMessage)
-                                .font(.caption)
-                                .accessibilityIdentifier("save.status")
-                        }
-                        HStack {
-                            Button("サーバーへ保存") { Task { await model.save() } }
-                                .disabled(model.saveIsInFlight || model.state.isComposing || !model.state.hasLocalEdits || model.pendingState == .conflict)
-                            Button("AI要約", systemImage: "sparkles") {
-                                summarySnapshot = OnDeviceSummarySnapshot(
-                                    projectTitle: model.account.projects.first(where: { $0.id == model.projectID })?.title ?? "作品",
-                                    projectID: model.projectID,
-                                    documentTitle: model.documentTitle,
-                                    documentID: model.documentID,
-                                    baseRevisionID: model.summarySourceRevisionID,
-                                    draftVersion: model.state.snapshot.version,
-                                    sourceText: model.state.text
-                                )
-                            }
-                            .accessibilityLabel("Apple Foundation Modelsで原稿を要約")
-                            .disabled(model.state.text.isEmpty || model.state.isComposing)
-                            if model.canReconcile {
-                                Button("保存結果を照合") { Task { await model.reconcile() } }
-                                    .disabled(model.saveIsInFlight || model.state.isComposing)
-                            }
-                            if model.saveIsInFlight { ProgressView() }
-                            if model.pendingState == .conflict {
-                                Button("競合を確認") { showingConflict = true }
+                            HStack(spacing: 8) {
+                                Image(systemName: "lock.shield")
+                                    .foregroundStyle(.secondary)
+                                Text(model.saveMessage)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("save.status")
                             }
                         }
+                        saveControls
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 8)
@@ -450,7 +453,6 @@ struct ProductEditorScreen: View {
         .task { await model.restore() }
         .task { await model.loadReadingDictionary() }
         .onAppear { navigationGuardID = model.registerNavigationGuard() }
-        .onChange(of: model.recovery != .checking && model.state.canLeave) { _, value in onCanLeaveChanged(value) }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 Task { await model.protectBeforeBackground() }
@@ -481,13 +483,67 @@ struct ProductEditorScreen: View {
                         Text(model.saveMessage).font(.caption)
                     }
                 }
-                .navigationTitle("revision競合")
+                .navigationTitle("保存内容を比較")
                 .task { await model.loadConflictComparison() }
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { showingConflict = false } } }
             }
         }
         .sheet(item: $summarySnapshot) { snapshot in
             OnDeviceSummarySheet(snapshot: snapshot)
+        }
+    }
+
+    @ViewBuilder private var saveControls: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                saveButton
+                summaryButton
+                optionalSaveActions
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    saveButton
+                    summaryButton
+                }
+                HStack(spacing: 8) { optionalSaveActions }
+            }
+        }
+    }
+
+    private var saveButton: some View {
+        Button("サーバーへ保存", systemImage: "icloud.and.arrow.up") { Task { await model.save() } }
+            .disabled(model.saveIsInFlight || model.isPreparingNavigation || model.state.isComposing || !model.state.hasLocalEdits || model.pendingState == .conflict)
+            .buttonStyle(.borderedProminent)
+    }
+
+    private var summaryButton: some View {
+        Button("AI要約", systemImage: "sparkles") {
+            summarySnapshot = OnDeviceSummarySnapshot(
+                projectTitle: model.account.projects.first(where: { $0.id == model.projectID })?.title ?? "作品",
+                projectID: model.projectID,
+                documentTitle: model.documentTitle,
+                documentID: model.documentID,
+                baseRevisionID: model.summarySourceRevisionID,
+                draftVersion: model.state.snapshot.version,
+                sourceText: model.state.text
+            )
+        }
+        .accessibilityLabel("Apple Foundation Modelsで原稿を要約")
+        .disabled(model.state.text.isEmpty || model.state.isComposing || model.isPreparingNavigation)
+        .buttonStyle(.bordered)
+    }
+
+    @ViewBuilder private var optionalSaveActions: some View {
+        if model.canReconcile {
+            Button("保存結果を照合", systemImage: "arrow.clockwise") { Task { await model.reconcile() } }
+                .disabled(model.saveIsInFlight || model.state.isComposing || model.isPreparingNavigation)
+                .buttonStyle(.bordered)
+        }
+        if model.saveIsInFlight { ProgressView().controlSize(.small) }
+        if model.pendingState == .conflict {
+            Button("競合を確認", systemImage: "arrow.left.arrow.right") { showingConflict = true }
+                .disabled(model.isPreparingNavigation)
+                .buttonStyle(.bordered)
         }
     }
 
