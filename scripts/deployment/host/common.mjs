@@ -140,7 +140,7 @@ export async function privateDirectory(path, uid) {
 export async function readProtectedFile(file, uid, mode) {
   let handle;
   try {
-    handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch (error) {
     if (error.code === 'ELOOP') throw new HostFailure('A protected file is a symlink');
     throw new HostFailure('A protected file cannot be opened');

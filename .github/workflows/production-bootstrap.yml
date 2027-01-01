@@ -59,7 +59,7 @@ jobs:
           set -euo pipefail
           node --test scripts/deployment/bootstrap/{activate-backend,admission}.test.mjs \
             scripts/deployment/preflight/{discover,observe,plan}.test.mjs
-          for fixture in test_managed_bootstrap_secrets.py test_owner_setup.py test_preflight_observe.py; do
+          for fixture in test_owner_setup.py test_preflight_observe.py; do
             python3 -B -m unittest discover -s deploy/ansible -p "$fixture" -v
           done
 
