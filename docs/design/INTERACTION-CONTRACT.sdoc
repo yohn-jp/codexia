@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 7bf494217319e64d0f7c4f0dfaf88657
 STATEMENT: >>>
-画面遷移は [LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面遷移] が所有し、本書は保存・競合・作者切替時の表示・操作詳細を所有する。原稿の保存成功は DB receipt と対応する local journal の確定でのみ表示する。
+画面遷移は [LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用画面遷移] と [LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面遷移] が所有する。本書はすべての製品画面で共通の意味操作・操作補助・状態・復旧の契約を所有する。原稿の保存成功はDB receiptと対応するlocal journalの確定でのみ表示する。
 <<<
 
 [[SECTION]]
@@ -24,6 +24,51 @@ TITLE: 位置付け
 MID: aa42b4712198851a19fa44394778b06f
 STATEMENT: >>>
 [LINK: DOC-DESIGN-UX-CONTRACT, UX契約] の状態・遷移を具体化する採用済みの設計契約。画面上の言葉や状態表示を規定するが、保存、認可、提案、正本を定める既存のCore／API／journalの契約が優先される。新たな保存プロトコルやデータ正本を導入しない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 4609f3a2fa1c1a98204c7bda68a62b7c
+UID: DOC-DESIGN-INTERACTION-CONTRACT-semantic-command
+TITLE: 意味操作の共通契約
+
+[TEXT]
+MID: 38e8244bd36d8dec93a914c57d1a7b94
+STATEMENT: >>>
+画面の意味操作は入力方法から独立した型付きCommandとして扱う。操作の識別は [LINK: DOC-DESIGN-SCREEN-CONTROL-CATALOG, 画面操作カタログ] の安定IDを起点とする。既存IDが複数の意味操作を束ねる場合は、一意の操作を識別できるよう所有カタログとの対応を明らかにする。操作名・ラベルだけを根拠に実行しない。
+
+一つの意味操作は、一つの契約から次の情報を得られること。
+
+- 安定した操作ID、意味・表示ラベル、型付き引数とその検証、対象の種類・principal・作品・文書・Revision等の必要なscope。
+- 実行可能条件と無効理由、確認・取消の条件、実行先の既存所有者、成功・失敗・応答不明時の結果と復帰。
+- 対象を特定した候補の列挙と、確定時の最新状態による実行条件・対象・引数・権限の再検証。未知・不正引数・無効・対象消失・古い対象・権限変更・二重確定は拒否する。処理結果を確認できない場合は既存照合経路を用い、別操作への代替や重複書込みをしない。
+
+ボタン、局所メニュー、円形メニュー、コマンド検索、キーボードは同じ契約の対象・実行条件・結果を利用し、同じ既存handlerに委譲する。guard・副作用・保存・認可の別実装を持たない。複雑なWeb状態遷移とguardの所有境界は [LINK: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT, XState状態機械設計] に従う。iOSも同じ意味上の操作品質を独立したSwiftUIのModel・handlerで満たし、Webのruntimeは共有しない。文字入力・IME、pointer移動、連続drag中の座標、視覚補助の内部状態は一律にCommand化しない。
+
+将来の内部AIからも同じ契約を利用できる境界とする。候補抽出と実行可能性は既存状態・契約から決定論的に判定する。人間用の円形階層では方向を固定し、実行不能は理由付きで無効化する。機械向け候補は実行不能を除外できるが、該当なし・不可能・曖昧な指示を別の有効操作へ強制変換しない。音声処理や推論実装は対象としない。認証・資格情報・管理権限や明示承認をAIに公開・委譲しない。
+
+クライアント内操作はクライアントで完結し、作品の意味操作には既存Core/API/MCP契約を使う。外部MCPへUI Commandや作者承認権限を公開しない。外部MCPから利用する音声UIは外部AIの責務とする。UIの実行可否はサーバーの認可を代替せず、Revision・receipt・journal・鮮度・既存の明示承認を保持する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 0d85f31e23dbb1c8d049eeadc343de1a
+UID: DOC-DESIGN-INTERACTION-CONTRACT-input-assistance-motion
+TITLE: 操作補助と動きの契約
+
+[TEXT]
+MID: 8e9c7832e0dbbc5dcfce4525b4e694aa
+STATEMENT: >>>
+操作補助は対象選択、意図の判別、誤操作の抑制、疲労の軽減、前後の空間的な連続性のために設計する。以下の不変条件のもとで採用済みの補助と動きを共通部品として提供する。
+
+- 候補の強調・選択支援・配置の予告は見た目または候補判定に限る。確定はクリック・解放・キーボード等の明示入力を経る。OSカーソルを勝手に移動せず、hoverだけで不可逆な操作を起動しない。補助を外しても同等の操作ができること。
+- 動きは現在の入力で中断・再指示・取消できる。Escape・pointer cancel・フォーカス復帰・画面サイズ変更等で古い候補を確定しない。動きの終わりを業務処理の成功とみなさない。
+- pointer移動や各フレームで業務状態・保存・API通信を更新しない。候補・アニメーション状態の寿命を対象画面に閉じ、取消・離脱時に解放する。キーボード・ARIA・VoiceOver・Reduce Motion・IME・選択・Undoを維持する。
+- 補助技法・ライブラリ・調整値は比較試作で採否を判断する。同一課題で補助あり／なしの時間・誤操作・取消・操作手数・移動距離・境界の揺れを観測し、フレーム性能とアクセシビリティを確認する。研究上の効果を製品実測と混同しない。既存標準・採用済み依存で足りる場合は追加しない。採用の根拠と適用条件は所有契約へ、候補・観測結果はIssue・PRへ置く。
+
+適用対象に対応する共通部品と動きの視覚設計は [Webデザインシステム](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md) またはネイティブの [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS設計] に従う。全画面に同じ補助やメニューを強制しない。
 <<<
 
 [[/SECTION]]
@@ -152,7 +197,9 @@ STATEMENT: >>>
 | 根拠 | 確定・古い・曖昧・孤立anchor、同名ノード | 正確な対象、偽の位置確定なし |
 | レビュー | 未承認、承認のみ、適用、stale、応答損失、replay | 正本とreceipt一致、許可されない変更なし |
 | iOSネイティブ | SwiftUI sheet、TextKit IME、戻る操作、背景からの復帰、長文編集 | editor/draft/selection保持、receipt/guard、実機iPhone受入 |
-| 表示 | 長い日本語、3テーマ、Core/Full、module無効 | 実レンダリングで視覚的重心、コントラスト、focus、はみ出しを確認 |
+| 表示 | 長い日本語、提供テーマ、Core/Full、module無効 | 実レンダリングで視覚的重心、コントラスト、focus、はみ出しを確認 |
+| 意味操作 | 代表操作を通常UI・メニュー・検索・キーボードから実行、状態・scope・引数・権限変更、取消・再入 | 同一handlerと同じ実行可否・確認・結果、古い対象の拒否。既存receipt・IME・選択・Undoを保持 |
+| 操作補助 | 補助有無、長い名称、画面端、拡大、連続入力、中断・再入・取消、keyboard、Reduce Motion | 同等操作、誤確定なし、元の対象へ復帰、補助状態の解放、業務状態やAPIの不要更新なし |
 
 この表は独立して検証すべき受入義務を列挙し、テストファイルとの対応は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ登録簿] が所有する。全体の受入ではUX-CONTRACTのS-A各条件と[検証文書](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md)を維持する。ブラウザーの実操作、DB状態・receipt、スクリーンショットは別種の証拠として確認する。外部IdP・本番Tunnel、物理端末・実IME等の環境固有要件はシミュレーション結果と区別する。
 <<<

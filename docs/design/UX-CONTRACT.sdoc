@@ -23,7 +23,7 @@ TITLE: 1. この文書の位置付け
 [TEXT]
 MID: 2bc567acc61ad8445266789306f33c05
 STATEMENT: >>>
-本書はCodexiaが作者に保証する体験の正本であり、実装済み機能や本番受入の報告ではない。MUST／禁止は受入条件、SHOULDは例外理由と代替の証拠を要する設計原則とする。画像モックや外部製品の外観は仕様ではない。ビジュアルデザインの方向と合意事項は [アプリのデザインシステム](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md) を参照する。具体的な過去の再設計案・比較は [Issue #1480](https://github.com/yohn-jp/codexia/issues/1480)（未採用のDesktop・Knowledge再設計）、[過去の視覚設計履歴](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc)、[LINK: DOC-DESIGN-MOBILE-AUTHORING, iOS執筆・読書設計]、[LINK: DOC-DESIGN-INTERACTION-CONTRACT, 操作・状態・復旧の詳細設計] を参照する。本書のUX・操作・アクセシビリティ契約が優先される。
+本書はCodexiaがすべての製品画面で利用者に保証する体験の正本であり、実装済み機能や本番受入の報告ではない。MUST／禁止は受入条件、SHOULDは例外理由と代替の証拠を要する設計原則とする。画像モックや外部製品の外観は仕様ではない。Webのビジュアルデザインは [Webデザインシステム](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md) を参照し、iOSはクライアント専用の設計に従う。具体的な過去の再設計案・比較は [Issue #1480](https://github.com/yohn-jp/codexia/issues/1480)（未採用のDesktop・Knowledge再設計）、[過去の視覚設計履歴](https://github.com/yohn-jp/codexia/blob/8ab5bf6803c5d39399119bdf9e8d234e80a7d087/docs/design/VISUAL-SYSTEM.sdoc)、[LINK: DOC-DESIGN-MOBILE-AUTHORING, iOS執筆・読書設計]、[LINK: DOC-DESIGN-INTERACTION-CONTRACT, 操作・状態・復旧の詳細設計] を参照する。本書のUX・操作・アクセシビリティ契約が優先される。
 
 最新の明示的なオーナー指示と受入済み製品契約を優先する。本書は情報設計・表示・操作の判断を固定し、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES, 内部境界契約]、[LINK: DOC-ARCHITECTURE-MODULAR-WORKSPACE, モジュール式ワークスペース]、[LINK: DOC-ARCHITECTURE-MODULES, モジュール契約]の正本・保存・認可の意味を変更しない。[LINK: DOC-AUTHORING, 執筆設計]と[LINK: DOC-ARCHITECTURE-MOBILE-INTERACTION-UX, モバイル操作設計]も併読する。
 
@@ -53,7 +53,7 @@ Codexiaは、巻・章・シーンと日本語原稿を中心とするPostgreSQL
 | 調べながら書く | 現在の本文と参照箇所の関係 | 検索、用語、関連する文書、任意の解析 |
 | 変更を確かめる | 変更対象、差分、適用先、保存範囲 | 提案レビュー、履歴、Revision履歴、保存と復元 |
 
-最初から執筆できる完成した初期配置を提供し、設定やパネル組立てを利用開始の前提にしない。一方で、熟練者の任意配置・分割・複数パネルを制限して「シンプルさ」を作らない。
+Desktopは原稿を主役とした創作アトリエとする。最初から執筆できる完成した初期配置を提供し、設定やパネル組立てを利用開始の前提にしない。一方で、熟練者の任意配置・分割・複数パネルを制限して「シンプルさ」を作らない。階層化した円形操作入口と、通常の画面上の操作で効率よく道具を呼び出せるようにする。任意機能がなくても執筆できること。
 <<<
 
 [[/SECTION]]
@@ -332,7 +332,7 @@ STATEMENT: >>>
 
 認証状態は「未登録」「利用可能」「検証中」「失敗」「再認証が必要」「回復が必要」を区別する。未検証のOIDC設定を利用可能と表示しない。Client Secretと回復用grantは再表示・永続ブラウザー保存せず、最後の利用可能な本人認証手段を削除させない。セキュリティ操作はサーバーでowner確認、fresh reauthentication、CSRF対策を強制し、非ownerはUIを迂回しても変更できない。
 
-Desktopでは設定から作業位置へ復帰でき、iOSではsafe area、Dynamic Type、VoiceOver、keyboard/focusを保つ。OS認証ダイアログのキャンセル／未対応やリダイレクト後の状態不明を失敗・成功と混同しない。製品のトーンとコントロールは [アプリのデザインシステム](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md) に従い、スクリーンショットやプロトタイプは仕様の代替としない。
+Desktopでは設定から作業位置へ復帰でき、iOSではsafe area、Dynamic Type、VoiceOver、keyboard/focusを保つ。OS認証ダイアログのキャンセル／未対応やリダイレクト後の状態不明を失敗・成功と混同しない。製品のトーンとコントロールは各クライアント専用の視覚設計（Webは [Webデザインシステム](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md)）に従い、スクリーンショットやプロトタイプは仕様の代替としない。
 <<<
 
 [[/SECTION]]
@@ -401,7 +401,7 @@ TITLE: 8. 視覚デザインとアクセシビリティ
 [TEXT]
 MID: 18716ff3db09b8ab562b6a77f9865666
 STATEMENT: >>>
-**原稿と現在位置が第一の視覚的重心であり、道具と保存状態は必要な時に確実に見つかる。** これをCodexiaのデザイン命題とする。
+**現在の仕事と判断対象が第一の視覚的重心であり、必要な道具と状態・次の行動が確実に見つかる。** これをCodexiaのデザイン命題とする。執筆では原稿と現在位置、調査・レビューでは根拠や差分、書庫では作品、認証・管理では確認対象と回復・再試行手順、公開Readerでは公開版の本文を中心にする。principalごとの境界を保ち、認証・管理・公開Readerへ作者の円形メニュー、資格情報、権限を持ち込まない。
 
 大きなロゴ、全機能toolbar、均等なcard群、常時点滅する保存表示で本文と競合しない。本文の読み幅・行間を軸に、構成、参照、状態の階層を作る。余白は読み順と集中のために使い、原稿を小さな中央枠へ追いやらない。
 
@@ -409,7 +409,7 @@ STATEMENT: >>>
 
 配色は作業の視覚的階層を伝えるために用いる。原稿・比較対象など現在の仕事を中心に据え、周辺の面は落ち着いた色で構成し、強い色は主要操作、現在位置、重要な状態など意味のある対象に絞る。色の面積・彩度だけに頼らず、文字の強弱、配置、余白、境界を組み合わせる。ブランド、操作、選択、フォーカス、警告、エラー、成功、差分の意味を混同しない。保存済みRevision、端末内の下書き、保存中、競合、応答不明は実際の状態に対応する文言や記号でも区別し、色や装飾から成功・保護・操作可否を誤認させない。
 
-テーマごとに実際の前景と背景、隣接色、操作状態を評価する。暗色テーマは単純な色反転で作らない。操作できる要素と静的な装飾、通常・hover・押下・フォーカス・選択・無効の各状態を、該当する操作と意味に応じて識別できること。Web固有の色値、トークンの所有、配色の設計・検証手法は [アプリのデザインシステム](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md) に従い、iOSにはその色値や部品を強制しない。
+提供する各テーマで実際の前景と背景、隣接色、操作状態を評価する。初期提供テーマ数やパレット設計はWebデザインシステムが所有し、色値や状態表現を画面ごとに作らない。操作できる要素と静的な装飾、通常・hover・押下・フォーカス・選択・無効の各状態を、該当する操作と意味に応じて識別できること。Web固有の色値、トークンの所有、配色の設計・検証手法は [アプリのデザインシステム](https://github.com/yohn-jp/codexia/blob/main/app/DESIGN.md) に従い、iOSにはその色値や部品を強制しない。
 
 適用可能なWCAG 2.2 A／AAを基準とする。ラベル、文書構造、キーボード操作、読み順、フォーカス、エラー通知、コントラストを確認し、色やhoverだけに意味を置かない。200%文字拡大と320 CSS px相当のreflowを扱い、本質的な二次元比較／組版の例外は説明する。[R1]
 
@@ -419,7 +419,7 @@ STATEMENT: >>>
 
 原稿の現在位置、保存状態、主要な作業の切替は通常の執筆画面で見つけられるようにする。文書や選択範囲に固有の操作は、対象の近くから呼び出せるようにする。右クリック、ダブルクリック、修飾キー、ホバーを知らなくても、画面上のボタンやメニューから同じ操作に到達できること。ホバーで現れる操作はキーボードでフォーカスしたときにも示し、メニューへ移る途中で消さない。
 
-同じ操作は、どの入口からでも対象、実行条件、確認の要否、結果を揃える。操作を選ぶ間に対象が変わった場合は、別の文書や選択範囲に適用しない。アプリが提供する文書の並べ替えやパネルの移動は、ドラッグせずにクリックだけで同じ移動先と挿入位置を指定でき、キーボードだけでも完了できること。[R1]
+同じ操作は、どの入口からでも [LINK: DOC-DESIGN-INTERACTION-CONTRACT-semantic-command, 意味操作の共通契約] を使う。対象を選びやすくする補助と動きには [LINK: DOC-DESIGN-INTERACTION-CONTRACT-input-assistance-motion, 操作補助と動きの契約] を適用する。アプリが提供する文書の並べ替えやパネルの移動は、ドラッグせずにクリックだけで同じ移動先と挿入位置を指定でき、キーボードだけでも完了できること。[R1]
 
 本文の選択に応じて操作を表示する場合は、選択の確定を待ち、選択範囲とブラウザー標準のコピー操作を妨げない。IME変換中は変換の確定や取消しをアプリの操作として扱わない。選択に伴うメニューをEscで閉じたときは本文を変更せず、元の選択範囲から編集を再開できること。
 
@@ -462,13 +462,13 @@ STATEMENT: >>>
 | S-A16 | Desktop Webで本文を選択し、選択範囲の操作を開いてEscで閉じる。日本語変換中にも確定と取消しを試す | 元の選択範囲からコピーや編集を再開でき、変換操作で文書の変更コマンドが起動しない | S-02,12,13 |
 | S-A17 | 作品補完を明示起動し、採用、取消し、Undo／Redo、再読込を行う。IME変換中、読取専用、画面外の選択、遅れて届いた結果、別の文書への切替えも試す | 選んだ語だけが1回のUndoで戻る形で反映される。表示と取消しでは原稿と下書きが変わらず、古い結果や禁止条件では適用されない | S-02,06,14 |
 
-Desktop WebはWindows Chromiumを対象とし、1440／1920を基本にブラウザーのzoom/リサイズとアクセシビリティを検証する。Mobile React 320／375／390／430 CSS pxとemulated Mobile WebKitの製品受入は撤廃する。iOSはSimulatorと物理iPhoneで画面サイズ・Dynamic Type・IME・keyboard・VoiceOver・長文を検証する。Webの/console・公開readerの必要なアクセシビリティ検証まで免除するものではない。旧Mobileの移行ゲート、公開reader/外部認証の独立契約および実Windows受入は [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計] に従う。
+Desktop WebはWindows Chromiumを対象とし、1440／1920 CSS px幅を基本条件とする。代表的な画面比較には1440×900、1024×768を用いる。200%拡大および長い日本語、ブラウザーのzoom/リサイズ、キーボード、Reduce Motion、アクセシビリティを確認する。Mobile React 320／375／390／430 CSS pxとemulated Mobile WebKitの製品受入は撤廃する。iOSはSimulatorと物理iPhoneで画面サイズ・Dynamic Type・IME・keyboard・VoiceOver・長文を検証する。Webの/console・公開readerの必要なアクセシビリティ検証まで免除するものではない。旧Mobileの移行ゲート、公開reader/外部認証の独立契約および実Windows受入は [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計] に従う。
 
 検証は **視覚・情報階層／操作・accessibility／入力・保存・認可** の別gateで報告する。fixtureで失敗状態を再現することと、正規Core／journal／PostgreSQLを通した保存の成功は別の証拠。テストは生成した作品・隔離browserで行い、作者の実原稿や本番remoteへ書き込まない。
 
 Playwright CLIで画面を開き、操作前・受付・遅延・結果・復帰を観察し、回帰条件は既存Playwright Testへ残す。画像の存在だけで合格にしない。DOM／操作／networkの確認、画像の目視、keyboard・支援技術による評価を組み合わせる。[R12][R13]
 
-WebのSynthetic composition eventやMobile WebKit emulationは、物理iPhoneのSwiftUI/TextKit、日本語IME、native keyboard、long pressを検証したことにはならない。実機未確認はNOT_CHECKEDとし、そのために独立した検証や実装を停止しない。原稿保護が未確認なら全体を完了と主張しない。
+WebのSynthetic composition event、Mobile WebKit emulation、LinuxのiOS画面プレビューは、物理iPhoneのSwiftUI/TextKit、日本語IME、native keyboard、long pressを検証したことにはならない。実機未確認はNOT_CHECKEDとし、そのために独立した検証や実装を停止しない。原稿保護が未確認なら全体を完了と主張しない。
 
 結果にはrevision、profile、browser／viewport、fixture、操作、期待／実際、PASS／FAIL／BLOCKED／NOT_CHECKED、artifactを記録する。原稿本文や認証済みstorageを公開せず、実行結果はPR・machine artifactに置く。[検証の案内](https://github.com/yohn-jp/codexia/blob/main/docs/verification/README.md)の正規gateを省略しない。
 <<<
@@ -485,7 +485,7 @@ MID: 1ef48cef02448047bec496b98bdb924c
 STATEMENT: >>>
 WebのSharedApplicationはDesktop Reactの作業状態とcommandを調整する。iOSは独立したSwift native authoring coordinatorと保護された端末内永続化を持つ。取得済みデータのオフライン利用と同期は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-6-draft-journal-and-recovery-contract, 端末内永続化・同期と復旧]に従う。両者ともサーバー側CoreStore/HTTP admissionと同じRevision・冪等・receipt契約を守るが、UI/クライアント実装を共有しない。サーバーに第二のwriterやDB正本を作らない。
 
-本書は新規NLP機能、任意外部plugin sandbox、Git互換運用、別のcloud同期、共同編集、完全offline保証、CI省略、公開・本番デプロイを追加しない。既存能力の不足は最小の正規境界の差分として示し、モックの成功値や架空の操作で埋めない。
+本書は音声・推論実装、新規NLP機能、任意外部plugin sandbox、Git互換運用、別のcloud同期、共同編集、完全offline保証、CI省略、公開・本番デプロイを追加しない。既存能力の不足は最小の正規境界の差分として示し、モックの成功値や架空の操作で埋めない。
 <<<
 
 [[/SECTION]]
