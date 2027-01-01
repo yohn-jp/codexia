@@ -97,11 +97,38 @@ sudo install -d -o "$service_user" -g "$service_user" -m 0700 "$service_home"
 for entry in "${skeleton_entries[@]}"; do
   [[ ! -e "$service_home/$entry" && ! -L "$service_home/$entry" ]] || fail 'The service home inherited a distribution skeleton entry.'
 done
+# The disposable account owns its canonical host lock, just as the normal operator entry requires.
+lock_dir="$service_home/.local/state/codexia-deploy"
+lock_file="$lock_dir/host.lock"
+sudo -H -u "$service_user" -- /usr/bin/mkdir -p -m 0700 "$lock_dir"
+sudo -H -u "$service_user" -- /usr/bin/install -m 0600 /dev/null "$lock_file"
 run_host() {
   local node_bin
   node_bin=$(command -v node)
   [[ -x "$node_bin" && "$node_bin" = /* ]] || fail 'Node.js must resolve to an executable absolute path.'
-  sudo "$node_bin" "$source_dir/scripts/deployment/host/main.mjs" configure-host < /dev/null
+  # The fixed host program still verifies the actual exclusive lock and service-owned inode itself.
+  sudo "$node_bin" --input-type=module - "$source_dir" "$lock_file" <<'NODE'
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+const [source, file] = process.argv.slice(2);
+const fd = fs.openSync(file, fs.constants.O_RDWR | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+try {
+  const lock = spawnSync('/usr/bin/flock', ['--exclusive', '--nonblock', '9'], {
+    stdio: [...Array(9).fill('ignore'), fd],
+  });
+  assert.equal(lock.status, 0);
+  const result = spawnSync(process.execPath, [path.join(source, 'scripts/deployment/host/main.mjs'), 'configure-host'], {
+    env: { ...process.env, CODEXIA_OPERATOR_HOST_LOCK_FD: '9' },
+    stdio: ['ignore', 'inherit', 'inherit', ...Array(6).fill('ignore'), fd],
+  });
+  if (result.error) throw result.error;
+  process.exitCode = result.status ?? 1;
+} finally {
+  fs.closeSync(fd);
+}
+NODE
 }
 first=$(run_host | tee "$evidence_dir/host-convergence.log")
 second=$(run_host)
