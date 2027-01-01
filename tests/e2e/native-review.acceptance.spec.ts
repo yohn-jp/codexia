@@ -166,6 +166,9 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
 
   await page.keyboard.press('Control+Shift+P');
   const commandSearch = page.getByRole('dialog');
+  // Search shares the toolbar button's condition: history stays closed while the manuscript is unsaved.
+  await commandSearch.getByRole('textbox').fill('Revision履歴');
+  await expect(commandSearch.locator('[data-command-id="WRT-02.A"]')).toBeDisabled();
   await commandSearch.getByRole('textbox').fill('提案一覧');
   await commandSearch.locator('[data-command-id="REV-01.A"]').press('Enter');
   await expect(page.locator('.native-changeset-card')).toContainText(proposal.changeSetId);

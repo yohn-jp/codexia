@@ -36,7 +36,8 @@ import type { EvidenceRangeRequest, ManuscriptInputHandle } from '../editor/Manu
 import type { SelectionAction } from '../editor/MarkupCommands';
 import { loadTypographySettings } from '../editor/typography';
 import { loadWritingResume, type WritingResumePosition } from '../resume/continueCandidates';
-import { useWorkAccess } from '../session-access';
+import { useSessionPrincipal, useWorkAccess } from '../session-access';
+import type { SecurityDialogHandle } from '../settings/IdentityManagementPanel';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
 import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../styles.css';
 import { themeVars } from '../theme.css';
@@ -161,6 +162,8 @@ export function PersistenceWorkspace({
   const proposalsNearSubject = usePendingProposals(projectId, !sessionBlocked);
   // The project an asynchronous result is applied for, compared after an await. It follows the committed project.
   const currentCommands = useRef<() => readonly CommandCandidate[]>(() => []);
+  const securityDialog = useRef<SecurityDialogHandle>(null);
+  const principal = useSessionPrincipal();
   const commandGate = useMemo(() => createCommandGate(() => currentCommands.current()), []);
   const projectIdRef = useRef(projectId);
   useLayoutEffect(() => {
@@ -1261,15 +1264,13 @@ export function PersistenceWorkspace({
             coordinator={coordinator}
             documentKey={`${active.document.projectId}:${active.document.id}`}
             reading={reading}
-            toggleReading={toggleReading}
+            readingCommand={() => manuscriptViewCommand('WRT-01.B')}
+            historyCommand={() => manuscriptViewCommand('WRT-02.A')}
             editorRef={editorRef}
             saveCommand={saveCommand}
             requestPrint={requestPrint}
             selectionActions={selectionActions}
             reviewTools={reviewTools}
-            saveProjection={saveProjection}
-            hasConflict={hasConflict}
-            revisionHistory={revisionHistory}
             typography={typography}
             setTypography={setTypography}
             readingDirection={readingDirection}
@@ -1678,60 +1679,59 @@ export function PersistenceWorkspace({
     });
   }
 
-  // Each runs the handler of the button that already offers it; search is a second entry, not a second operation.
-  function manuscriptViewCommands() {
+  // The toolbar buttons and command search request these same candidates, so availability cannot differ between them.
+  function manuscriptViewCommand(control: 'WRT-01.B' | 'WRT-02.A') {
     const capture = coordinator.capture();
     const document = active?.document;
-    const binding = {
+    const history = control === 'WRT-02.A';
+    return commandGate.bind({
+      id: control,
       scope: { authorScope, projectId, documentId: document?.id ?? '' },
+      args: { action: history ? (revisionHistory.open ? 'close' : 'open') : reading ? 'edit' : 'read' },
+      label: history
+        ? `${persistenceLabels.revisionHistory}を${revisionHistory.open ? '閉じる' : '開く'}`
+        : reading
+          ? persistenceLabels.backToEditing
+          : persistenceLabels.read,
       isCurrent: () => capture.isCurrent() && projectIdRef.current === projectId && !!document,
-      blocked: () => (document && !loadingDocument && !sessionBlocked ? null : '原稿を開いてください。'),
-    };
-    const showEditor = () => requestPanel({ id: 'editor' }) ?? false;
-    return [
-      commandGate.bind({
-        ...binding,
-        id: 'WRT-01.B',
-        args: { reading: !reading },
-        label: reading ? persistenceLabels.backToEditing : persistenceLabels.read,
-        request: () => {
-          toggleReading();
-          return showEditor();
-        },
-      }),
-      commandGate.bind({
-        ...binding,
-        id: 'WRT-02.A',
-        args: { history: true },
-        label: '版の履歴を開く',
-        request: () => {
-          if (!revisionHistory.open) revisionHistory.toggle();
-          return showEditor();
-        },
-      }),
-    ];
+      blocked: () => {
+        if (!document || loadingDocument || sessionBlocked) return '原稿を開いてください。';
+        const projection = coordinator.readProjection();
+        return history && (projection.dirty || projection.conflictRevisionId !== undefined)
+          ? '未保存の変更や競合を解消してから開いてください。'
+          : null;
+      },
+      request: (_, context) => {
+        if (history) revisionHistory.toggle();
+        else toggleReading();
+        // Search has no invoking control in the manuscript, so the result must be brought into view.
+        return context?.invoker ? true : (requestPanel({ id: 'editor' }) ?? false);
+      },
+    });
   }
 
-  function libraryCommand() {
+  function securityCommand() {
     return commandGate.bind({
-      id: 'LIB-01.A',
+      id: 'PREF-01.A',
       scope: { authorScope },
-      args: { destination: 'library' },
-      label: 'マイライブラリを開く',
+      args: { destination: 'dialog' },
+      label: '認証・セキュリティを開く',
       isCurrent: () => true,
-      blocked: () => null,
-      request: () => goHome(),
+      // The panel shows its own button only for a confirmed owner session; search follows the same condition.
+      blocked: () => (securityDialog.current?.available() ? null : '所有者の認証を確認できません。'),
+      request: () => securityDialog.current?.open() ?? false,
     });
   }
 
   function getAuthorCommands() {
     return [
       saveCommand(),
-      ...manuscriptViewCommands(),
+      manuscriptViewCommand('WRT-01.B'),
+      manuscriptViewCommand('WRT-02.A'),
       anchorCommand(),
       reviewCommand(),
       ...proposalsNearSubject.changeSets.map(item => reviewCommand(item.id, item)),
-      libraryCommand(),
+      ...(principal?.role === 'owner' ? [securityCommand()] : []),
       ...documents.filter(item => item.projectId === projectId).map(item => sceneCommand(item.id, item)),
     ];
   }
@@ -1778,6 +1778,7 @@ export function PersistenceWorkspace({
           )}
         <DesktopShell
           onHome={goHome}
+          security={{ handle: securityDialog, command: securityCommand }}
           helpHref={helpPath(undefined, { projectId, sceneId: documentId || undefined })}
           onHelp={path => void navigateAway(path)}
           onSignOut={() =>

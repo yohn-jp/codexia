@@ -11,8 +11,6 @@ import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
 import { persistenceLabels } from '../labels';
 import * as editorStyle from '../PersistenceEditor.css';
 import { ManualSaveButton } from '../SaveStateDisclosure';
-import type { WorkspaceSaveProjection } from '../useAuthoringProjection';
-import type { RevisionHistory } from '../useRevisionHistory';
 
 /**
  * The commands and display settings above the manuscript. A save, a Revision history, an anchor and a change of
@@ -22,13 +20,11 @@ export function EditorActions({
   coordinator,
   documentKey,
   reading,
-  toggleReading,
+  readingCommand,
+  historyCommand,
   editorRef,
   saveCommand,
   requestPrint,
-  saveProjection,
-  hasConflict,
-  revisionHistory,
   typography,
   setTypography,
   readingDirection,
@@ -41,13 +37,11 @@ export function EditorActions({
   coordinator: WorkspaceAuthoringCoordinator;
   documentKey: string;
   reading: boolean;
-  toggleReading: () => void;
+  readingCommand: () => CommandCandidate;
+  historyCommand: () => CommandCandidate;
   editorRef: RefObject<ManuscriptInputHandle | null>;
   saveCommand: () => CommandCandidate;
   requestPrint: () => void;
-  saveProjection: WorkspaceSaveProjection;
-  hasConflict: boolean;
-  revisionHistory: Pick<RevisionHistory, 'toggle'>;
   typography: TypographySettings;
   setTypography: Dispatch<SetStateAction<TypographySettings>>;
   readingDirection: 'horizontal' | 'vertical';
@@ -65,7 +59,14 @@ export function EditorActions({
     <fieldset className={`pg-editor-actions ${reading ? editorStyle.readingActions : editorStyle.actions}`} aria-label="原稿の操作">
       <legend className={visuallyHidden}>原稿の操作</legend>
       <ManualSaveButton coordinator={coordinator} className={editorStyle.actionButton} command={saveCommand} />
-      <button className={editorStyle.actionButton} type="button" data-ux-control="WRT-01.B" aria-pressed={reading} onClick={toggleReading}>
+      <button
+        className={editorStyle.actionButton}
+        type="button"
+        data-ux-control="WRT-01.B"
+        aria-pressed={reading}
+        disabled={readingCommand().admission().kind !== 'available'}
+        onClick={event => void readingCommand().request({ invoker: event.currentTarget })}
+      >
         {reading ? persistenceLabels.backToEditing : persistenceLabels.read}
       </button>
       {!reading && (
@@ -151,8 +152,8 @@ export function EditorActions({
             className={editorStyle.actionButton}
             type="button"
             data-ux-control="WRT-02.A"
-            onClick={revisionHistory.toggle}
-            disabled={saveProjection.dirty || hasConflict}
+            onClick={event => void historyCommand().request({ invoker: event.currentTarget })}
+            disabled={historyCommand().admission().kind !== 'available'}
           >
             {persistenceLabels.revisionHistory}
           </button>
