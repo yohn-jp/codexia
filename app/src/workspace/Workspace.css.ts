@@ -622,6 +622,8 @@ export const floatContent = style({ minWidth: '0', minHeight: '0', overflow: 'au
 /** Hit-testing is derived from the same layout as this pointer-transparent return target. */
 export const dragHint = style({
   position: 'fixed',
+  left: 0,
+  top: 0,
   zIndex: '36',
   pointerEvents: 'none',
   display: 'grid',

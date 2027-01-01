@@ -1,3 +1,4 @@
+import { assistanceRadius, nearCandidate } from '../ui/input-assistance';
 import type { FloatingPanelLayout } from './floating';
 import type { DockSide, WorkspaceNode, WorkspacePlacement } from './layout';
 
@@ -125,6 +126,14 @@ export function nextKeyboardDropTarget<T extends Preview>(from: Rect, targets: T
 function contains(box: Rect, x: number, y: number) {
   return x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height;
 }
+function sameDrop(a: DropTarget | undefined, b: DropTarget | undefined): boolean {
+  if (!a || !b || a.kind !== b.kind) return false;
+  return (
+    a.kind === 'float' ||
+    a.kind === 'dock' ||
+    ('targetId' in b && a.targetId === b.targetId && JSON.stringify(a.placement) === JSON.stringify(b.placement))
+  );
+}
 export type PlacementInput = PointerEvent | 'keyboard' | 'destination';
 
 /** A processed drag must not send a trailing click to a tab even when Esc released pointer capture. */
@@ -169,21 +178,29 @@ export function beginPanelDrag(
   const surface = workspace.querySelector<HTMLElement>('.st-workspace-layout') ?? workspace;
   const { area, targets, ignoredSlots } = collect(surface, source, title);
   const down = typeof input === 'string' ? undefined : input;
-  const isIgnored = (x: number, y: number) => ignoredSlots.some(box => contains(box, x, y));
-  const at = (x: number, y: number) => (contains(area, x, y) && !isIgnored(x, y) ? targets.find(t => contains(t.hit, x, y)) : undefined);
+  const at = (x: number, y: number, geometry = { area, targets, ignoredSlots }) =>
+    contains(geometry.area, x, y) && !geometry.ignoredSlots.some(box => contains(box, x, y))
+      ? geometry.targets.find(t => contains(t.hit, x, y))
+      : undefined;
   const bounds = workspace.getBoundingClientRect();
   const origin = frame.getBoundingClientRect();
   const focus = document.activeElement;
   let current: DropTarget | undefined;
   let active = false;
+  let shownRect: Rect | undefined;
   function preview(target?: DropTarget) {
     current = target;
     hint.hidden = !target;
     if (target) {
       const { left, top, width, height } = target.previewRect;
-      Object.assign(hint.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
-      hint.dataset.slot = String(target.kind === 'tab-slot');
-      hint.textContent = target.kind === 'tab-slot' ? '' : target.label;
+      if (!shownRect || shownRect.left !== left || shownRect.top !== top) hint.style.transform = `translate(${left}px, ${top}px)`;
+      if (!shownRect || shownRect.width !== width || shownRect.height !== height)
+        Object.assign(hint.style, { width: `${width}px`, height: `${height}px` });
+      shownRect = target.previewRect;
+      const slot = String(target.kind === 'tab-slot');
+      if (hint.dataset.slot !== slot) hint.dataset.slot = slot;
+      const label = target.kind === 'tab-slot' ? '' : target.label;
+      if (hint.textContent !== label) hint.textContent = label;
     }
     if (!down)
       guide(`「${title(source)}」を移動中（${target?.label ?? '移動先を選択'}）。矢印キーで移動先を選び、Enterで確定・Escで取消。`);
@@ -202,6 +219,19 @@ export function beginPanelDrag(
     options,
   );
   window.addEventListener('resize', abort, options);
+  surface.addEventListener(
+    'scroll',
+    event => {
+      if (event.target === surface) abort();
+    },
+    options,
+  );
+  const observer = new ResizeObserver(() => {
+    const live = surface.getBoundingClientRect();
+    if (live.width !== area.width || live.height !== area.height || live.left !== area.left || live.top !== area.top) abort();
+  });
+  observer.observe(surface);
+  session.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   window.addEventListener(
     'keydown',
     event => {
@@ -239,23 +269,46 @@ export function beginPanelDrag(
     if (input === 'keyboard') {
       window.addEventListener('pointerdown', abort, options);
     } else {
-      window.addEventListener('pointermove', event => preview(at(event.clientX, event.clientY)), options);
+      let pressed: { pointer: number; target: DropTarget } | undefined;
+      window.addEventListener(
+        'pointermove',
+        event => {
+          if (event.isPrimary && !pressed) preview(at(event.clientX, event.clientY));
+        },
+        options,
+      );
       window.addEventListener(
         'pointerdown',
         event => {
-          if (event.button === 0 && at(event.clientX, event.clientY)) event.preventDefault();
+          const target = event.isPrimary && event.button === 0 ? at(event.clientX, event.clientY) : undefined;
+          if (target) {
+            pressed = { pointer: event.pointerId, target };
+            event.preventDefault();
+          }
         },
         options,
       );
       window.addEventListener(
         'click',
         event => {
-          const target = event.detail > 0 ? at(event.clientX, event.clientY) : undefined;
+          const target =
+            event instanceof PointerEvent && event.detail > 0 && event.pointerId === pressed?.pointer
+              ? at(event.clientX, event.clientY, collect(surface, source, title))
+              : undefined;
+          const confirmed = sameDrop(target, pressed?.target);
+          if (pressed) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
           abort();
-          if (!target || !frame.isConnected) return;
-          event.preventDefault();
-          event.stopPropagation();
-          commit(target);
+          if (target && confirmed && frame.isConnected) commit(target);
+        },
+        options,
+      );
+      workspace.addEventListener(
+        'pointercancel',
+        event => {
+          if (event.pointerId === pressed?.pointer) abort();
         },
         options,
       );
@@ -263,12 +316,24 @@ export function beginPanelDrag(
     return session;
   }
   const editing = workspace.dataset.layoutEditing === 'true';
-  const resolve = (event: PointerEvent): DropTarget | undefined => {
+  let radius = 0;
+  let previous = { x: down.clientX, y: down.clientY, time: down.timeStamp };
+  const resolve = (event: PointerEvent, geometry = { area, targets, ignoredSlots }): DropTarget | undefined => {
     const { clientX: x, clientY: y } = event;
-    if (!contains(area, x, y)) return;
-    if (editing && isIgnored(x, y)) return;
-    const target = editing && at(x, y);
+    if (!contains(geometry.area, x, y)) return;
+    if (editing && geometry.ignoredSlots.some(box => contains(box, x, y))) return;
+    const target = editing && at(x, y, geometry);
     if (target) return target;
+    if (editing && radius > 0) {
+      const candidate = nearCandidate(
+        { x, y },
+        geometry.targets.filter(item => item.placement !== 'tab'),
+        item => item.hit,
+        radius,
+      );
+      if (candidate.kind === 'ambiguous') return;
+      if (candidate.kind === 'candidate') return candidate.value;
+    }
     if (home && contains(home, x, y)) {
       if (record) return { kind: 'dock', label: 'ここに戻す', previewRect: home };
       if (!editing) return;
@@ -292,7 +357,11 @@ export function beginPanelDrag(
   window.addEventListener(
     'pointermove',
     event => {
-      if (event.pointerId !== down.pointerId || (!active && Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < 6))
+      if (
+        !event.isPrimary ||
+        event.pointerId !== down.pointerId ||
+        (!active && Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < 6)
+      )
         return;
       event.preventDefault();
       if (!active) {
@@ -300,6 +369,10 @@ export function beginPanelDrag(
         suppressDragClick(down.pointerId);
         active = true;
       }
+      radius = assistanceRadius(
+        Math.hypot(event.clientX - previous.x, event.clientY - previous.y) / Math.max(1, event.timeStamp - previous.time),
+      );
+      previous = { x: event.clientX, y: event.clientY, time: event.timeStamp };
       preview(resolve(event));
     },
     options,
@@ -308,9 +381,13 @@ export function beginPanelDrag(
     'pointerup',
     event => {
       if (event.pointerId !== down.pointerId) return;
-      const target = active && frame.isConnected && resolve(event);
+      const target =
+        active && frame.isConnected && workspace.isConnected && editing === (workspace.dataset.layoutEditing === 'true')
+          ? resolve(event, collect(surface, source, title))
+          : undefined;
+      const confirmed = sameDrop(target, current);
       abort();
-      if (target) commit(target);
+      if (target && confirmed) commit(target);
     },
     options,
   );
