@@ -16,6 +16,7 @@ export function DesktopShell({
   panels,
   beforeLayoutChange,
   commands,
+  commandSource,
   onHome,
   onHelp,
   helpHref,
@@ -65,6 +66,7 @@ export function DesktopShell({
           panels={panels}
           beforeLayoutChange={beforeLayoutChange}
           commands={commands}
+          commandSource={commandSource}
         />
         <section className={`${styles.status} st-desktop-status`} aria-label="保存と接続の状態">
           {status}

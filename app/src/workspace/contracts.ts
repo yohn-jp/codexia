@@ -1,4 +1,5 @@
 import type { ReactNode, Ref, RefObject } from 'react';
+import type { CommandSource } from '../ui/CommandSearch';
 
 /* Normal elements and editor adapters both own focus; a rich editor must synchronize its own selection. */
 type PanelFocusTarget = (panel: HTMLElement) => Pick<HTMLElement, 'focus'> | undefined;
@@ -33,7 +34,7 @@ export interface WorkspacePanelRequest {
 /** What the Workspace layout lets its host do. A request is a call, not state that the layout has to notice. */
 export interface WorkspaceCommands {
   /** Reveals a panel without persisting reference placement. A newer request replaces an older one. */
-  revealPanel(request: WorkspacePanelRequest): void;
+  revealPanel(request: WorkspacePanelRequest): Promise<boolean> | undefined;
   /** Uses the host-declared writing destination without changing an existing floating placement. */
   focusDestination(id: string): void;
 }
@@ -54,4 +55,5 @@ export interface ApplicationShellProps {
   beforeLayoutChange?: () => Promise<boolean>;
   /** Filled with the workspace's commands once it is mounted (reveal and focus a panel, for example History). */
   commands?: Ref<WorkspaceCommands>;
+  commandSource?: CommandSource;
 }
