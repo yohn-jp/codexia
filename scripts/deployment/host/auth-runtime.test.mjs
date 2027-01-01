@@ -120,7 +120,7 @@ test('owner setup on an initialized database cannot mint an installation binding
   );
 });
 
-test('private Auth setup forwards the admitted image, managed secrets and lock to the helpers', async t => {
+test('private Auth setup initializes the application before Better Auth convergence under the admitted image and lock', async t => {
   const { apply, calls } = await fixture(t);
   await apply({ codexia_owner_setup_install_intent: true, codexia_connector_deferred: true }, { lockHolderPid: 9123 });
   const helpers = calls.filter(call => call.file !== 'podman' && call.file !== 'python3');
@@ -129,6 +129,8 @@ test('private Auth setup forwards the admitted image, managed secrets and lock t
     ['inspect', 'initialize-application', 'converge', '--initialize'],
   );
   assert.ok(helpers[1].args.includes(image));
+  assert.equal(path.basename(helpers[1].file), 'codexia-auth-runtime-bootstrap');
+  assert.equal(helpers[2].file, helpers[1].file);
   assert.equal(Buffer.from(helpers[2].input.trim(), 'base64').toString(), 'a'.repeat(64));
   assert.ok(calls.some(call => call.file === 'python3' && call.args.at(-1) === '9123'));
   for (const { env } of helpers.slice(1)) {
