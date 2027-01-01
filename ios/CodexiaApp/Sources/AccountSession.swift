@@ -457,7 +457,7 @@ final class AccountSession: ObservableObject {
         case .notFound:
             try? await localPersistence?.removeSnapshots(scope: scope)
             throw ProductAPIError.documentNotFound
-        case .forbidden:
+        case .undocumented(statusCode: 403, _):
             await clearOfflineOwnerForCurrentSession()
             throw ProductAPIError.permissionDenied
         default: throw ProductAPIError.unexpectedResponse
