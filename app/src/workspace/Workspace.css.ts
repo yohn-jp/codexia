@@ -18,10 +18,10 @@ export const floatVarNames = {
 
 /** Shared look of the workspace's own buttons: every property the former generic rule supplied. */
 const controlBase = {
-  minHeight: '2.75rem',
+  minHeight: themeVars.controlHeight,
   padding: '0.35rem 0.65rem',
   border: `1px solid ${themeVars.inputBorder}`,
-  borderRadius: '0.35rem',
+  borderRadius: themeVars.radiusControl,
   color: themeVars.ink,
   background: themeVars.paper,
   font: 'inherit',
@@ -74,7 +74,7 @@ export const layoutModeFrame = style({
   zIndex: '5',
   pointerEvents: 'none',
   border: `2px dashed ${themeVars.surfaceSelectedBorder}`,
-  borderRadius: '6px',
+  borderRadius: themeVars.radiusPanel,
 });
 export const layoutModeBanner = style({
   // An overlay: entering layout mode must not move the panels below the toolbar.
@@ -90,7 +90,7 @@ export const layoutModeBanner = style({
   margin: 0,
   padding: '0.3rem 0.65rem',
   border: `1px solid ${themeVars.surfaceSelectedBorder}`,
-  borderRadius: '0.35rem',
+  borderRadius: themeVars.radiusControl,
   background: themeVars.surfaceSelected,
   color: themeVars.ink,
   fontSize: '0.85rem',
@@ -135,7 +135,7 @@ export const toolbar = style({
   flexWrap: 'wrap',
   flex: '1 1 auto',
   minWidth: '0',
-  minHeight: '2.75rem',
+  minHeight: themeVars.controlHeight,
   gap: 'clamp(0.25rem, 0.8vw, 0.75rem)',
   padding: '0',
   border: '0',
@@ -172,7 +172,7 @@ export const presetLabel = style({
 
 /** Placement and label scale only; tone, border and state come from ui/Button. */
 export const presetButton = style({
-  minWidth: '2.75rem',
+  minWidth: themeVars.controlHeight,
   paddingInline: 'clamp(0.45rem, 0.9vw, 0.8rem)',
   fontSize: '12px',
   fontWeight: '600',
@@ -227,7 +227,7 @@ export const panelMenuSearch = style({
 export const panelMenuSearchInput = style({
   width: '100%',
   minWidth: '0',
-  minHeight: '2.75rem',
+  minHeight: themeVars.controlHeight,
   padding: '0.55rem 0.7rem',
   border: `1px solid ${themeVars.inputBorder}`,
   borderRadius: '0.3rem',
@@ -296,7 +296,7 @@ export const layout = style({
   flex: '1 1 auto',
   overflow: 'hidden',
   gap: '0',
-  padding: 'clamp(6px, 1.3dvh, 12px)',
+  padding: `clamp(${themeVars.spaceXs}, 1.3dvh, ${themeVars.spaceMd})`,
   background: themeVars.canvas,
   '@media': { '(max-width: 760px)': { overflow: 'auto' } },
 });
@@ -308,7 +308,7 @@ export const split = styleVariants({ horizontal: true, vertical: false }, horizo
   minWidth: '0',
   minHeight: '0',
   overflow: 'hidden',
-  gap: horizontal ? '0' : '7px',
+  gap: horizontal ? '0' : themeVars.spaceSm,
   background: 'transparent',
   ...(horizontal ? { '@media': { '(max-width: 760px)': { minWidth: '540px' } } } : {}),
 }));
@@ -418,7 +418,7 @@ const panelRule = (maximized: boolean, editor: boolean, elsewhere: boolean): Sty
   minHeight: '0',
   overflow: 'hidden',
   border: '0',
-  borderRadius: '6px',
+  borderRadius: themeVars.radiusPanel,
   background: 'transparent',
   ...(maximized
     ? {
@@ -629,7 +629,7 @@ export const dragHint = style({
   display: 'grid',
   placeItems: 'center',
   border: `2px solid ${themeVars.surfaceSelectedBorder}`,
-  borderRadius: '6px',
+  borderRadius: themeVars.radiusPanel,
   background: `color-mix(in srgb, ${themeVars.surfaceSelected} 72%, transparent)`,
   color: themeVars.ink,
   fontWeight: '650',

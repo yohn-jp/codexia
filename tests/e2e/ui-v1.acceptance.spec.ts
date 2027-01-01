@@ -1620,8 +1620,8 @@ preparedAuthorTest('a selection stays visible and its tools never act on text sc
     for (let index = 0; index < 3; index += 1) await input.press('Shift+ArrowRight');
   };
 
-  // The selected part of the current line differs from the rest of it, in every theme.
-  for (const theme of ['light', 'dark', 'paper']) {
+  // The selected part of the current line differs from the rest of it, in both display schemes.
+  for (const theme of ['light', 'dark']) {
     await page.evaluate(value => localStorage.setItem('arcadia-theme-mode', value), theme);
     await page.reload();
     await select();

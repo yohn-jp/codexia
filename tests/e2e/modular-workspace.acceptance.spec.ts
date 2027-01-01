@@ -2338,6 +2338,6 @@ test('desktop activity stays selected on denied navigation and narrow appearance
   ).toBe(true);
   const theme = page.getByLabel('外観');
   await expect(theme).toBeVisible();
-  await theme.selectOption('paper');
-  await expect(page.locator('html')).toHaveAttribute('data-zp-theme', 'paper');
+  await theme.selectOption('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-zp-theme', 'dark');
 });

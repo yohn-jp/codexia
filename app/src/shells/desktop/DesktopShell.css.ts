@@ -14,7 +14,7 @@ export const shell = style({
   color: themeVars.ink,
   background: themeVars.canvas,
   fontFamily: 'inherit',
-  vars: { [authoringControlHeight]: '2.75rem' },
+  vars: { [authoringControlHeight]: themeVars.controlHeight },
   // Print: the chrome is hidden and the shell releases its fixed height.
   '@media': {
     print: { height: 'auto !important', overflow: 'visible !important', background: `${themeVars.printPaper} !important` },

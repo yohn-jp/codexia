@@ -13,12 +13,9 @@ function mapTokenName(prefix = ''): (value: string | null, path: string[]) => st
   return (_value, path) => `--${prefix}${path.map(toKebab).join('-')}`;
 }
 
-export const themeVars = createGlobalThemeContract(contractFor(themeTokens.light), mapTokenName());
+export const themeVars = createGlobalThemeContract(contractFor(themeTokens), mapTokenName());
 
-createGlobalTheme(':root', themeVars, themeTokens.light);
-createGlobalTheme(':root[data-zp-theme="dark"]', themeVars, themeTokens.dark);
-createGlobalTheme(':root[data-zp-theme="paper"]', themeVars, themeTokens.paper);
+createGlobalTheme(':root', themeVars, themeTokens);
 
 globalStyle(':root', { colorScheme: 'light' });
 globalStyle(':root[data-zp-theme="dark"]', { colorScheme: 'dark' });
-globalStyle(':root[data-zp-theme="paper"]', { colorScheme: 'light' });

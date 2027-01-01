@@ -1,4 +1,6 @@
-export type ThemeMode = 'light' | 'dark' | 'paper';
+export type SelectableThemeMode = 'light' | 'dark';
+// The retired paper preference is read to make its transition explicit, never written.
+export type ThemeMode = SelectableThemeMode | 'paper';
 
 export const THEME_STORAGE_KEY = 'arcadia-theme-mode';
 
@@ -27,10 +29,10 @@ export function loadThemeMode(): ThemeMode {
 }
 
 export function applyThemeMode(mode: ThemeMode): void {
-  document.documentElement.setAttribute('data-zp-theme', mode);
+  document.documentElement.setAttribute('data-zp-theme', mode === 'paper' ? 'light' : mode);
 }
 
-export function persistThemeMode(mode: ThemeMode): void {
+export function persistThemeMode(mode: SelectableThemeMode): void {
   window.localStorage.setItem(THEME_STORAGE_KEY, mode);
   applyThemeMode(mode);
 }
