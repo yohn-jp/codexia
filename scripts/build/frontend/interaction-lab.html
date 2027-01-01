@@ -12,7 +12,7 @@ header {border-bottom:1px solid color-mix(in srgb,var(--ink),transparent 75%);ma
 fieldset {border:1px solid color-mix(in srgb,var(--ink),transparent 65%);border-radius:.5rem;display:flex;gap:.7rem 1rem;flex-wrap:wrap;align-items:center;margin:0 0 .8rem}
 label {display:flex;gap:.3rem;align-items:center;flex-wrap:wrap} input[type=range] {width:6rem} output {min-width:3ch}
 button,select,textarea {color:inherit;font:inherit;min-width:0;background:var(--surface);border:1px solid color-mix(in srgb,var(--ink),transparent 55%);border-radius:.4rem;padding:.4rem .7rem} button {cursor:pointer} button:focus-visible,select:focus-visible,textarea:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
-button[aria-pressed=true],button[data-candidate=true] {outline:3px solid var(--accent);outline-offset:2px} [hidden] {display:none!important}
+button[aria-pressed=true] {outline:3px solid var(--accent);outline-offset:2px} button[data-candidate=true] {box-shadow:inset 0 0 0 3px var(--accent),0 0 0 2px color-mix(in srgb,var(--accent),transparent 65%);text-decoration:underline;text-decoration-style:dotted} [hidden] {display:none!important}
 #stage {position:relative;isolation:isolate;border:1px solid color-mix(in srgb,var(--ink),transparent 60%);border-radius:.65rem;background:var(--surface);min-height:27rem;padding:1rem;overflow:hidden}
 #stage .prompt {margin:0 0 .5rem;font-weight:bold} .tray {display:flex;gap:.5rem;flex-wrap:wrap;justify-content:center;align-items:center;min-height:15rem}
 .point button {width:clamp(4.7rem,12%,7.2rem);min-height:2.8rem;overflow-wrap:anywhere}
@@ -190,35 +190,42 @@ textarea {width:100%;resize:vertical} #records {min-height:8rem;font:13px/1.4 mo
     const correct=i===2&&(task==='point'||(task==='radial'&&level===1)||(task==='aim'&&group===1));
     finish(correct?'correct':'wrong',button.textContent);
   }
-  function closestButton(p, options, limit){
+  function closestButton(p, options, limit, strict=false){
     const ranked=options.map(button=>({button,dist:distance(p,center(button))})).sort((a,b)=>a.dist-b.dist);
     const first=ranked[0], second=ranked[1];
     if(!first||first.dist>limit)return null;
     // Equivalent candidates are deliberately not forced into one action.
-    if(candidate&&options.includes(candidate)&&distance(p,center(candidate))<=first.dist+trial.config.strength/3)return candidate;
     if(second&&second.dist-first.dist<2)return null;
+    if(!strict&&candidate&&options.includes(candidate)&&distance(p,center(candidate))<=first.dist+trial.config.strength/3)return candidate;
     return first.button;
   }
-  function hit(p,target) {
+  function hit(p,target,strict=false) {
     const direct=target?.closest?.('[data-item],[data-destination]');
     if(direct&&active().contains(direct))return direct;
     if(trial.config.task==='point'&&trial.config.assist){
-      const next=closestButton(p,items(),Infinity);
+      const next=closestButton(p,items(),Infinity,strict);
       if(next){const r=next.getBoundingClientRect(),dx=Math.max(r.left-p.x,0,p.x-r.right),dy=Math.max(r.top-p.y,0,p.y-r.bottom);
         return Math.hypot(dx,dy)<=trial.config.strength?next:null;}
     }return null;
   }
-  function radialCandidate(p) {
-    const mark=active().querySelector('[data-mark]'), o=center(mark);
+  function radialCandidate(p,strict=false) {
+    const mark=active().querySelector('[data-mark]'), o=center(mark), bounds=active().getBoundingClientRect();
+    if(p.x<bounds.left||p.x>bounds.right||p.y<bounds.top||p.y>bounds.bottom)return null;
     if(distance(o,p)<Math.max(16,trial.config.strength))return null;
     const angle=(Math.atan2(p.y-o.y,p.x-o.x)*180/Math.PI+450)%360;
+    const offset=Math.abs((angle%90)-45);
     const i=Math.round(angle/90)%4, old=candidate?Number(candidate.dataset.item):-1;
-    const delta=old<0?Infinity:Math.abs(((angle-old*90+540)%360)-180);
-    if(old>=0&&delta<=45+trial.config.angle)return candidate;
+    // Hysteresis can stabilize presentation, not disambiguate a release near a boundary.
+    if(strict&&(offset<=1||candidate!==items()[i]))return null;
+    if(!strict){
+      const delta=old<0?Infinity:Math.abs(((angle-old*90+540)%360)-180);
+      if(old>=0&&delta<=45+trial.config.angle)return candidate;
+      if(offset<=1)return null;
+    }
     return items()[i]??null;
   }
   function movement(event) {
-    if(!trial)return;
+    if(!trial||!event.isPrimary||(press&&press.id!==event.pointerId))return;
     const p=point(event);if(trial.last)trial.travel+=distance(p,trial.last);trial.last=p;
     if(press?.kind==='mark'){selectCandidate(radialCandidate(p));return;}
     if(press?.kind==='dock'){
@@ -233,7 +240,7 @@ textarea {width:100%;resize:vertical} #records {min-height:8rem;font:13px/1.4 mo
       selectCandidate(direct??(near.length===1?near[0]:null));return;
     }
     selectCandidate(hit(p,event.target));
-    if(trial.config.task!=='aim')return;
+    if(trial.config.task!=='aim'||press)return;
     const hovered=event.target.closest('[data-group]');
     if(!hovered){clearTimer();if(!event.target.closest('[data-item]'))exit??=p;return;}
     const next=Number(hovered.dataset.group);
@@ -244,12 +251,13 @@ textarea {width:100%;resize:vertical} #records {min-height:8rem;font:13px/1.4 mo
     const t=(p.x-origin.x)/Math.max(1,submenu.left-origin.x);
     const slack=trial.config.strength;
     const safe=t>=0&&t<=1&&p.y>=origin.y+(submenu.top-origin.y)*t-slack&&p.y<=origin.y+(submenu.bottom-origin.y)*t+slack;
-    if(safe){clearTimer();return;}
-    if(pendingGroup!==next){clearTimer();pendingGroup=next;timer=setTimeout(()=>{if(trial?.config.task==='aim')setGroup(next);},trial.config.delay);}
+    // A moving pointer may cross another row, but a stationary pointer can still select it.
+    if(safe||pendingGroup!==next){clearTimer();pendingGroup=next;timer=setTimeout(()=>{if(trial?.config.task==='aim')setGroup(next);},trial.config.delay);}
   }
   stage.addEventListener('pointermove',movement);
   stage.addEventListener('pointerdown',event=>{
-    if(!trial||event.button!==0||press)return;
+    if(!trial||!event.isPrimary||event.button!==0||press)return;
+    clearTimer();
     const target=event.target.closest('button');
     if(target?.hasAttribute('data-mark')||target===panel){
       const kind=target===panel?'dock':'mark';target.setPointerCapture(event.pointerId);
@@ -257,14 +265,17 @@ textarea {width:100%;resize:vertical} #records {min-height:8rem;font:13px/1.4 mo
       if(kind==='dock'){if(motion)motion.cancel();motion=null;panel.dataset.moving='true';panel.style.transition='none';}
       selectCandidate(null);return;
     }
-    press={kind:'click',id:event.pointerId,button:hit(point(event),event.target)??event.target.closest('[data-group]')}; 
+    const selected=hit(point(event),event.target,true)??event.target.closest('[data-group]');
+    // Never reuse a candidate that changed while a press was pending.
+    press={kind:'click',id:event.pointerId,button:selected,group,level};
+    if(selected?.hasAttribute('data-item'))selectCandidate(selected);
   });
   stage.addEventListener('pointerup',event=>{
-    if(!trial||press?.id!==event.pointerId)return;
+    if(!trial||!event.isPrimary||press?.id!==event.pointerId)return;
     const p=point(event);let final=null;
-    if(press.kind==='mark')final=radialCandidate(p);
+    if(press.kind==='mark')final=radialCandidate(p,true);
     else if(press.kind==='dock'){movement(event);final=candidate;}
-    else {const now=hit(p,event.target)??event.target.closest('[data-group]');if(now===press.button)final=now;}
+    else {const now=hit(p,event.target,true)??event.target.closest('[data-group]');if(now===press.button&&group===press.group&&level===press.level)final=now;}
     const kind=press.kind;releasePress();
     if(final)confirm(final,'pointer');
     else if(kind!=='click'){trial.actions++;trial.input='pointer';finish('cancel','release without candidate');}
@@ -272,12 +283,13 @@ textarea {width:100%;resize:vertical} #records {min-height:8rem;font:13px/1.4 mo
   });
   stage.addEventListener('pointercancel',event=>{if(press?.id===event.pointerId)finish('cancel','pointercancel');});
   stage.addEventListener('lostpointercapture',event=>{if(press?.id===event.pointerId)finish('cancel','lostpointercapture');});
-  stage.addEventListener('pointerleave',()=>{if(press?.kind==='click')releasePress();clearTimer();});
-  document.addEventListener('pointerup',event=>{if(press?.id===event.pointerId)releasePress();});
+  stage.addEventListener('pointerleave',event=>{if(!event.isPrimary||(press&&press.id!==event.pointerId))return;if(press?.kind==='click')releasePress();clearTimer();});
+  document.addEventListener('pointerup',event=>{if(event.isPrimary&&press?.id===event.pointerId)releasePress();});
   window.addEventListener('blur',()=>{if(trial)finish('cancel','window blur');});
+  window.addEventListener('resize',()=>{if(trial)finish('cancel','viewport changed');});
   stage.addEventListener('click',event=>{
     // Native keyboard/assistive activation. Pointer activation is handled on release.
-    if(!trial||event.detail!==0)return;
+    if(!trial||press||event.detail!==0)return;
     confirm(event.target.closest('button'),'keyboard');
   });
   document.addEventListener('keydown',event=>{
