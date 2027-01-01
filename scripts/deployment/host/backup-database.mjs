@@ -13,6 +13,7 @@ import {
   statOf,
   userEnvironment,
 } from './common.mjs';
+import { createPodmanSecret } from './secrets.mjs';
 
 const asset = name => {
   check(name === basename(name) && name.endsWith('.sql'), 'Unexpected backup SQL asset');
@@ -119,10 +120,7 @@ export async function prepareBackupDatabase({ home, configDirectory, runtimeDire
     },
   );
   if (code === 1) {
-    await execute('podman', ['secret', 'create', apiSecret, '-'], {
-      env,
-      input: `postgresql://${apiRole}:${apiPassword}@codexia-db:5432/codexia`,
-    });
+    await createPodmanSecret(apiSecret, `postgresql://${apiRole}:${apiPassword}@codexia-db:5432/codexia`, { execute, env });
   }
   if (!executorExists) {
     await installNewFile(databaseEnv, `${executorPrefix}${executorPassword}${executorSuffix}\n`, 0o600, uid, process.getgid());
