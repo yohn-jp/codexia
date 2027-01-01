@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fixture, flags } from './bootstrap.fixture.mjs';
+import { fixture, fixtureOperatorApprover, flags } from './bootstrap.fixture.mjs';
 import { main } from './bootstrap.mjs';
 import { catalogWithDecoys } from './cf-catalog.fixture.mjs';
 import { CF_PINNED_VERSION, loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
@@ -148,6 +148,7 @@ export function rig({ holds = [], command = 'plan', approver, seamOverrides = ()
     });
   const seams = {
     ...f.seams,
+    operator: { ...f.seams.operator, authorize: fixtureOperatorApprover(terminal) },
     loadCfApproval: loadCfApproval,
     createCredentialStore: options =>
       createCredentialStore({ env: { XDG_RUNTIME_DIR: xdg }, fs: scriptedHost(xdg), notice: options.notice }),

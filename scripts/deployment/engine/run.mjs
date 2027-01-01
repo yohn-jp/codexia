@@ -460,8 +460,17 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     });
 
   // One host-lock transaction: re-observe and re-admit under the lock, change, observe again, verify, checkpoint.
-  const transaction = (phase, mutate) => () =>
-    withHostLock(owned, async lock => {
+  const bootstrapVariables = fresh =>
+    bootstrapHostVariables({
+      admission: fresh.admission,
+      image: admitted.certificate.image,
+      host: fresh.host,
+      plan: fresh.plan,
+      candidateFrontend,
+      edge: fresh.edge,
+    });
+  const transaction = (phase, mutate) => async () => {
+    const body = async lock => {
       const fresh = await preflight();
       const verdict = phaseState(phase, fresh);
       if (verdict === 'unknown') throw new StateUnknown(`${phase} state is unknown under the host lock`);
@@ -469,7 +478,14 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
       applied.add(phase);
       await mutate({ lock, fresh });
       await settle(phase, fresh);
-    });
+    };
+    if (phase === 'host-config' && ports.hostStages.rootPlan) {
+      const operations = ports.hostStages.rootPlan(target, bootstrapVariables(first));
+      if (operations.length)
+        return ports.hostStages.withRootLock({ stage: 'host-config', target, planSha256: input.approved.planSha256, operations }, body);
+    }
+    return withHostLock(owned, body);
+  };
 
   // The deployment transaction of the `backend-hold` and `backend` phases.
   const deployBackend = phase => async () => {
@@ -540,20 +556,7 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     {
       'host-config': {
         observe: observedPhase('host-config'),
-        apply: transaction('host-config', ({ lock, fresh }) =>
-          runHostStage(
-            'bootstrap',
-            bootstrapHostVariables({
-              admission: fresh.admission,
-              image: admitted.certificate.image,
-              host: fresh.host,
-              plan: fresh.plan,
-              candidateFrontend,
-              edge: fresh.edge,
-            }),
-            lock,
-          ),
-        ),
+        apply: transaction('host-config', ({ lock, fresh }) => runHostStage('bootstrap', bootstrapVariables(fresh), lock)),
       },
       frontend: {
         // A failed attempt may leave the old UI unchanged. Under the same epoch the backend can then

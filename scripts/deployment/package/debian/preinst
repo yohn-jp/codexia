@@ -1,8 +1,56 @@
 #!/bin/sh
-# 導入前に対象OS/CPUと配備との競合を確認する。配備・構成・資格の処理は持たない。
+# 導入前に対象OS/CPUと配備との競合を確認する。更新時だけ旧版が残した期限切れ一時権限を回収する。
 set -e
 case "$1" in install|upgrade) ;; *) exit 0 ;; esac
 [ "$(. /etc/os-release && printf '%s %s' "${ID:-}" "${VERSION_ID:-}")" = "ubuntu 26.04" ] && [ "$(dpkg --print-architecture)" = amd64 ] || {
   echo "codexia-bootstrap は Ubuntu 26.04 amd64 専用です。" >&2
   exit 1
+}
+
+# Upgrade-only bridge before dpkg replaces the verified old package. No normal runtime compatibility path.
+codexia_reclaim_expired_legacy_lease() {
+  [ "${1:-}" = upgrade ] || return 0
+  policy=/etc/sudoers.d/codexia-bootstrap
+  if [ ! -e "$policy" ] && [ ! -L "$policy" ]; then return 0; fi
+  /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 \
+    /usr/bin/python3 -I -B - "${2:-}" <<'PYTHON'
+import fcntl
+import os
+from pathlib import Path
+import runpy
+import stat
+import subprocess
+import sys
+
+def check(condition):
+    if not condition:
+        raise SystemExit("旧一時権限を確認できません。更新を中止しました")
+
+def protected(path, predicate):
+    info = path.lstat()
+    check(predicate(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022)
+
+old = Path("/usr/lib/codexia-bootstrap/scripts/deployment/local/privilege-supervisor.py")
+policy = Path("/etc/sudoers.d/codexia-bootstrap")
+contract = old.parents[3] / "deploy/product-contract.json"
+for directory in set(old.parents) | set(policy.parents) | set(contract.parents) | {Path("/run")}:
+    protected(directory, stat.S_ISDIR)
+for file in (old, contract):
+    protected(file, stat.S_ISREG)
+lock = os.open("/run/codexia-bootstrap-sudo.lock",
+               os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+try:
+    info = os.fstat(lock)
+    check(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and stat.S_IMODE(info.st_mode) == 0o600)
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    query = lambda *args: subprocess.check_output(["/usr/bin/dpkg-query", *args], text=True).strip()
+    check(sys.argv[1] and query("-W", "-f=${Version}", "codexia-bootstrap") == sys.argv[1])
+    check(query("-S", str(old)) == "codexia-bootstrap: " + str(old))
+    check(not subprocess.check_output(["/usr/bin/dpkg", "--verify", "codexia-bootstrap"], text=True).strip())
+    # The installed old authority checks its exact format, ownership, expiry and absence of broad sudo.
+    # Do not execute its main(), which can configure the host or create another lease.
+    runpy.run_path(str(old))["Lease"]().prepare()
+finally:
+    os.close(lock)
+PYTHON
 }

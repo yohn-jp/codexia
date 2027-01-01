@@ -89,8 +89,8 @@ export function acquireHostLock(stateDirectory, { inherited, removing = removalS
 }
 
 /** Run one transaction while holding the host lock; the lock is released when it ends, however it ends. */
-export async function withHostLock(stateDirectory, transaction) {
-  const lock = acquireHostLock(stateDirectory);
+export async function withHostLock(stateDirectory, transaction, options) {
+  const lock = acquireHostLock(stateDirectory, options);
   try {
     return await transaction(lock);
   } finally {

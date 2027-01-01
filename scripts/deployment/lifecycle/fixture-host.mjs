@@ -77,7 +77,7 @@ async function checkHost(ctx) {
   }
 }
 
-/** Root-owned proof, written only after checkHost accepted this disposable runner, that verify-uninstall.py demands. */
+/** Root-owned proof, written only after checkHost accepted this disposable runner, that verify-uninstall.mjs demands. */
 const DISPOSABLE = '/run/codexia-lifecycle-disposable';
 
 async function markDisposable(ctx) {
@@ -122,10 +122,6 @@ async function convergeSecretsAndBase(ctx, databaseInitializationApproved = true
     `GITHUB_REPOSITORY=${ctx.env.GITHUB_REPOSITORY}`,
     `GITHUB_REPOSITORY_ID=${ctx.env.GITHUB_REPOSITORY_ID}`,
     `GITHUB_REPOSITORY_OWNER_ID=${ctx.env.GITHUB_REPOSITORY_OWNER_ID}`,
-    '/usr/bin/flock',
-    '--exclusive',
-    '--nonblock',
-    lock,
     process.execPath,
     join(ctx.repoRoot, 'scripts/deployment/lifecycle/fixture-base-runtime.mjs'),
     String(databaseInitializationApproved),
@@ -392,8 +388,8 @@ export async function verifyUninstall(ctx) {
   const { state: s } = ctx;
   // The fixture staged only the pinned executable, not an installed Bootstrap package.
   await ctx.removeFixtureAqua();
-  const script = join(ctx.repoRoot, 'scripts/deployment/lifecycle/verify-uninstall.py');
-  const argv = ['/usr/bin/python3', '-I', script, String(ctx.fixtureUid), String(ctx.fixtureGid), s.disposableToken];
+  const script = join(ctx.repoRoot, 'scripts/deployment/lifecycle/verify-uninstall.mjs');
+  const argv = [process.execPath, script, String(ctx.fixtureUid), String(ctx.fixtureGid), s.disposableToken];
   const result = await sudo(ctx, argv, { allowFailure: true });
   process.stdout.write(result.stdout);
   // A refused or failed removal states its reason only on stderr.

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { admitBootstrap } from '../bootstrap/admission.mjs';
+import { bootstrapHostVariables } from '../engine/host-vars.mjs';
 import { ownerSetupVerdict, registeredOwnerCheckpointReady } from '../engine/run.mjs';
 import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
@@ -703,7 +705,7 @@ export async function installConnector({ deps, target, adoption, expected, asser
   const observation = await infrastructure.observer(await deps.cloudflare.token('observation')).observe(target);
   const tunnelId = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
   if (!tunnelId) throw new NeedsAction('CONNECTOR_TUNNEL_ABSENT', 'Tunnelが未作成。Cloudflare収束が先', 'R4をやり直す');
-  const approved = await ui.approve({
+  const approvalRequest = {
     id: 'connector-install',
     title: 'Tunnel connectorの配置と起動（pinned cloudflared）',
     binding: { target, tunnelId, connector: infrastructure.connectorPin },
@@ -719,26 +721,44 @@ export async function installConnector({ deps, target, adoption, expected, asser
       `cloudflared ${infrastructure.connectorPin.version} sha256 ${infrastructure.connectorPin.sha256}`,
       `unit sha256 ${infrastructure.connectorPin.unitSha256}`,
     ],
-  });
+  };
+  const config = infrastructure.config(await deps.cloudflare.token('observation'));
+  const readToken = async lock => {
+    const outputs = await engine.readSensitiveOutputs(lock, config, { names: ['tunnel_id', 'tunnel_token'] });
+    if (outputs.tunnel_id !== tunnelId)
+      throw new NeedsAction('CONNECTOR_TUNNEL_MISMATCH', 'Stateのtunnelが承認時に観測したTunnelと異なる。変更なし', '観測をやり直す');
+    if (typeof outputs.tunnel_token !== 'string' || !outputs.tunnel_token)
+      throw new NeedsAction('CONNECTOR_CREDENTIAL', 'Stateにconnector資格がない。無断で再発行しない', 'Cloudflare収束（承認）からやり直す');
+    return outputs.tunnel_token;
+  };
+  let rootPlan = null;
+  let approved;
+  if (deps.ports.host.authorizeRoot) {
+    const token = await engine.withHostLock(deps.stateDirectory, readToken);
+    rootPlan = {
+      stage: 'connector',
+      target: deps.target,
+      tunnelId,
+      planSha256: digestEvidence(approvalRequest.binding),
+      operations: [{ operation: 'connector', request: { token } }],
+    };
+    showNote(ui, approvalRequest.title, [...approvalRequest.details, ...approvalRequest.impact]);
+    approved = await deps.ports.host.authorizeRoot(rootPlan);
+  } else approved = await ui.approve(approvalRequest);
   if (!approved) throw new NeedsAction('NOT_APPROVED', 'connector配置が承認されなかった。変更なし', '承認して再実行');
   running(deps);
-  const config = infrastructure.config(await deps.cloudflare.token('observation'));
-  return engine.withHostLock(deps.stateDirectory, async lock => {
+  const body = async lock => {
     await assertHost?.();
     if (adoption) {
       assert.equal(tunnelId, adoption.tunnel);
       const observer = infrastructure.observer(await deps.cloudflare.token('observation'));
       await observer.assertTunnelConnectors(target.accountId, tunnelId);
     }
-    const outputs = await engine.readSensitiveOutputs(lock, config, { names: ['tunnel_id', 'tunnel_token'] });
-    if (outputs.tunnel_id !== tunnelId)
-      throw new NeedsAction('CONNECTOR_TUNNEL_MISMATCH', 'Stateのtunnelが承認時に観測したTunnelと異なる。変更なし', '観測をやり直す');
-    if (typeof outputs.tunnel_token !== 'string' || !outputs.tunnel_token) {
-      throw new NeedsAction('CONNECTOR_CREDENTIAL', 'Stateにconnector資格がない。無断で再発行しない', 'Cloudflare収束（承認）からやり直す');
-    }
-    // The external supervisor owns the terminal while asking for temporary sudo.
-    (ui.step ?? ui.notice)('connector の配置（別途、一時 sudo の確認が表示されます）');
-    await deps.ports.host.connector({ token: outputs.tunnel_token });
+    const token = await readToken(lock);
+    if (rootPlan && token !== rootPlan.operations[0].request.token)
+      throw new NeedsAction('CONNECTOR_CREDENTIAL', '承認後にconnector資格が変化しました。変更なし', '観測をやり直す');
+    (ui.step ?? ui.notice)('connector の配置');
+    await deps.ports.host.connector({ token });
     // The reason is never dropped: a failed observation reports its own (fixed-text) message, an unmet condition is named.
     const unverified = reason =>
       new UnknownState(
@@ -755,7 +775,8 @@ export async function installConnector({ deps, target, adoption, expected, asser
     deps.resumePrivileged = false;
     ui.notice('connector: 配置・起動・readiness と保護された公開経路を確認済み');
     return verified;
-  });
+  };
+  return rootPlan ? deps.ports.host.withRootLock(rootPlan, body) : engine.withHostLock(deps.stateDirectory, body);
 }
 
 const PRODUCT_APPLICATION = 'cloudflare_zero_trust_access_application.product';
@@ -943,24 +964,27 @@ export async function runLocalBootstrap({ command, deps }) {
               'State の取込みは対話承認が必要です',
               '--auto-approve と --non-interactive を外して実行してください',
             );
-          if (
-            !(await ui.approve({
-              id: 'state-adoption',
-              binding,
-              title: 'State のない新しい VM に既存資源を取り込む',
-              details: [`対象: ${binding.origin} / Tunnel ${binding.tunnel}`, ...Object.keys(binding.existing).sort()],
-              impact: [
-                'この VM の PostgreSQL、空の State、Owner 登録用のスキーマを準備する。原稿・旧データは復元しない',
-                '既存資源を import し、現在の版の構成へ揃える（専用資源の作成・更新）。変更は Plan を確認して承認する',
-                '旧 VM の connector を停止し、自動起動しないようにしてください。接続がないという観測だけでは停止を保証できません',
-              ],
-              question: '旧 VM が再接続しないことを確認し、この VM に取り込みますか？',
-            }))
-          )
-            throw new NeedsAction('NOT_APPROVED', 'State の取り込みを中止しました', '変更はありません');
+          const adoptionApproval = {
+            id: 'state-adoption',
+            binding,
+            title: 'State のない新しい VM に既存資源を取り込む',
+            details: [`対象: ${binding.origin} / Tunnel ${binding.tunnel}`, ...Object.keys(binding.existing).sort()],
+            impact: [
+              'この VM の PostgreSQL、空の State、Owner 登録用のスキーマを準備する。原稿・旧データは復元しない',
+              '既存資源を import し、現在の版の構成へ揃える（専用資源の作成・更新）。変更は Plan を確認して承認する',
+              '旧 VM の connector を停止し、自動起動しないようにしてください。接続がないという観測だけでは停止を保証できません',
+            ],
+            question: '旧 VM が再接続しないことを確認し、この VM に取り込みますか？',
+          };
+          const approval = async () => {
+            if (!(await ui.approve(adoptionApproval)))
+              throw new NeedsAction('NOT_APPROVED', 'State の取り込みを中止しました', '変更はありません');
+          };
+          const showApproval = () =>
+            showNote(ui, adoptionApproval.title, [...adoptionApproval.details, ...adoptionApproval.impact, adoptionApproval.question]);
           changeStarted = true;
           if (!observed.connectorRunning) {
-            await deps.prepareStateForAdoption(binding);
+            await deps.prepareStateForAdoption(binding, { approval, showApproval });
             await installConnector({
               deps,
               target,
@@ -972,7 +996,7 @@ export async function runLocalBootstrap({ command, deps }) {
                 authState: 'pending',
               },
             });
-          }
+          } else await approval();
           observed = await deps.completeStateAdoption(binding);
         }
         const intent = deps.recoverRestored ? 'restore' : intentOf(observed);
@@ -1292,22 +1316,58 @@ export async function runLocalBootstrap({ command, deps }) {
                 ? 'R8 認証設定を含む通常更新'
                 : shape.label;
           const binding = stablePlanDigest(plan);
-          const approved =
-            (observed.edge?.ingressConverged === true && ingressBatch !== null && ingressBatch === afterIngressDigest(plan)) ||
-            (await ui.approve({
-              id: gate,
-              title: label,
-              binding,
-              question: omitBackup ? '復元点を作成せずBackendを更新してよいですか？' : `${label}を実行してよいですか？`,
-              details: [
-                ...detail,
-                ...describeApprovalRisks(plan),
-                ...(resumePublication && !interactiveRun
-                  ? ['既存の grant のまま登録専用 API の公開だけを再開します。登録キーは再表示せず、再発行は別承認です']
-                  : []),
-                ...(!interactiveRun ? [`承認digest: ${approvalDigest(gate, binding)}`] : []),
-              ],
-            }));
+          const approvalRequest = {
+            id: gate,
+            title: label,
+            binding,
+            question: omitBackup ? '復元点を作成せずBackendを更新してよいですか？' : `${label}を実行してよいですか？`,
+            details: [
+              ...detail,
+              ...describeApprovalRisks(plan),
+              ...(resumePublication && !interactiveRun
+                ? ['既存の grant のまま登録専用 API の公開だけを再開します。登録キーは再表示せず、再発行は別承認です']
+                : []),
+              ...(!interactiveRun ? [`承認digest: ${approvalDigest(gate, binding)}`] : []),
+            ],
+          };
+          let rootOperations = [];
+          if (planRoute === 'R4' && deps.ports.hostStages.rootPlan) {
+            const admission = admitBootstrap({
+              mode: 'bootstrap',
+              plan,
+              planSha256,
+              current: plan,
+              topology: observed.host.topology,
+              initializeDatabase: plan.requiredApprovals.includes('database-initialization'),
+              now: deps.clock(),
+            });
+            const variables = bootstrapHostVariables({
+              admission,
+              image: release.admission.certificate.image,
+              host: observed.host,
+              plan,
+              candidateFrontend: {
+                identity: release.admission.frontend.identity,
+                artifactDigest: release.admission.frontend.archiveSha256,
+              },
+              edge: observed.edge,
+            });
+            rootOperations = deps.ports.hostStages.rootPlan(deps.target, variables);
+          }
+          let approved;
+          if (rootOperations.length) {
+            showNote(ui, approvalRequest.title, approvalRequest.details);
+            approved = await deps.ports.hostStages.authorizeRoot({
+              stage: 'host-config',
+              target: deps.target,
+              planSha256,
+              operations: rootOperations,
+            });
+          } else {
+            approved =
+              (observed.edge?.ingressConverged === true && ingressBatch !== null && ingressBatch === afterIngressDigest(plan)) ||
+              (await ui.approve(approvalRequest));
+          }
           if (!approved)
             throw new NeedsAction(
               'NOT_APPROVED',
@@ -1342,9 +1402,8 @@ export async function runLocalBootstrap({ command, deps }) {
           const deploy = () => deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
           let result;
           if (planRoute === 'R4') {
-            // The external supervisor must be able to draw its own approval prompt.
-            // The engine can resolve with FAILED or UNKNOWN, so only its verdict reports completion here.
-            (ui.step ?? ui.notice)('R4 基盤準備: 計画を再確認します。変更直前に、一時 sudo の確認が別途表示されます。');
+            // The engine rechecks the approved plan under its host lock before any operation.
+            (ui.step ?? ui.notice)('R4 基盤準備: 承認した計画を再確認します。');
             result = await deploy();
           } else {
             result = await runTask(ui, `${shape.label}（実行後に結果を観測して確認）`, update => withProgress(deps, update, deploy));

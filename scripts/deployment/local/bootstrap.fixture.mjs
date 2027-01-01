@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { zipOf } from '../engine/zip-fixture.mjs';
+import { createOperatorSession } from './operator-protocol.mjs';
 
 // The canonical entry (`main` → `buildDeps` → `runLocalBootstrap`) with only the external-process collaborators replaced.
 // Everything between them (lazy origin/variables, Account/Zone selection, observation wiring, plan, approvals) is real.
@@ -30,6 +31,20 @@ export const flags = [
   '--non-interactive',
 ];
 
+// The real operator validates and consumes each plan before asking the fixture's existing approver.
+export function fixtureOperatorApprover(approve) {
+  const session = createOperatorSession({
+    approve: plan =>
+      approve({
+        id: plan.stage === 'host-config' ? 'r4' : 'connector',
+        title: plan.stage === 'host-config' ? 'R4 基盤準備' : 'Connector配置',
+        binding: plan.planSha256,
+        details: [plan.target.repository, ...plan.operations.map(item => item.operation)],
+      }),
+  });
+  return async plan => (await session.handle({ kind: 'authorize', ...plan })).ok;
+}
+
 export function fixture() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'boot-main-'));
   const identity = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: main40, profile: 'full', apiEpoch: 1 };
@@ -53,6 +68,11 @@ export function fixture() {
   const calls = [];
   let policyConditionsSha256 = 'c'.repeat(64);
   const seams = {
+    operator: {
+      authorize: async () => false,
+      withSlot: async (_plan, body) => body(undefined),
+      execute: async () => ({ verified: true }),
+    },
     checkEnvironment: async () => [
       { id: 'x', status: 'OK', detail: 'ok' },
       { id: 'state.directory', status: 'PENDING', detail: '新規VM', remedy: '' },

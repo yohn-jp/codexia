@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
-import { fixture } from './bootstrap.fixture.mjs';
+import { createTerminalApprover } from './approvals.mjs';
+import { fixture, fixtureOperatorApprover } from './bootstrap.fixture.mjs';
 /**
  * Isolated process/PTY adapter for the Bootstrap terminal acceptance runs.
  * Every external boundary is supplied by bootstrap.fixture.mjs; this entrypoint never contacts Cloudflare,
@@ -13,6 +14,7 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
   process.exitCode = 2;
 } else {
   const f = fixture();
+  f.seams.operator.authorize = fixtureOperatorApprover(createTerminalApprover({ input: process.stdin, output: process.stdout }));
   const createSession = f.seams.createCloudflareSession;
   f.seams.createCloudflareSession = options => {
     const session = createSession(options);

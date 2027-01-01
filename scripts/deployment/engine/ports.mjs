@@ -7,11 +7,35 @@ import { isDeepStrictEqual } from 'node:util';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { publishInitialFrontend } from '../bootstrap/publish-frontend.mjs';
 import { targetEnvironment } from '../host/common.mjs';
+import { rootOperation } from '../host/root-operation.mjs';
 import { runHostProgram } from './host-program.mjs';
 import { authSecretInputs, baseSecretInputs } from './host-secret-inputs.mjs';
 
 // Common local approved-stage entry; all changes go through the fixed host program.
-export function hostRunner({ baseEnvironment, onProgress = null, hostProgram = runHostProgram }) {
+export function bootstrapRootOperations(target, source) {
+  const operations = [];
+  if (source.codexia_native_host_stage === true)
+    operations.push(
+      rootOperation('configure-host', {
+        ...(source.codexia_deploy_ssh_public_key === undefined ? {} : { deployPublicKey: source.codexia_deploy_ssh_public_key }),
+      }),
+    );
+  if (source.codexia_bootstrap_stages.includes('base'))
+    operations.push(
+      rootOperation('base-runtime', {
+        target,
+        baseRuntimeApproved: source.codexia_base_approved === true,
+        databaseInitializationApproved: source.codexia_database_initialization_approved === true,
+        authRuntimeApproved: source.codexia_auth_runtime_approved === true,
+        ownerSetupInstallIntent: source.codexia_owner_setup_install_intent === true,
+        connectorDeferred: source.codexia_connector_deferred === true,
+        expectedAbsentDatabase: source.codexia_expected_absent_database ?? null,
+      }),
+    );
+  return operations;
+}
+
+export function hostRunner({ baseEnvironment, onProgress = null, hostProgram = runHostProgram, rootProgram }) {
   const operation = (name, target, request, timeoutMs) =>
     hostProgram({
       operation: name,
@@ -41,22 +65,7 @@ export function hostRunner({ baseEnvironment, onProgress = null, hostProgram = r
       installing: variables.codexia_owner_setup_install_intent === true && variables.codexia_database_initialization_approved === true,
       lockHolderPid,
     });
-  // PostgreSQL base, State backend and the closed publication gate are one root operation under the approved R4 lease.
-  const runBaseRuntime = (target, variables, lockHolderPid) =>
-    operation(
-      'base-runtime',
-      target,
-      {
-        baseRuntimeApproved: variables.codexia_base_approved === true,
-        databaseInitializationApproved: variables.codexia_database_initialization_approved === true,
-        authRuntimeApproved: variables.codexia_auth_runtime_approved === true,
-        ownerSetupInstallIntent: variables.codexia_owner_setup_install_intent === true,
-        connectorDeferred: variables.codexia_connector_deferred === true,
-        expectedAbsentDatabase: variables.codexia_expected_absent_database ?? null,
-        hostLockHolderPid: lockHolderPid,
-      },
-      600_000,
-    );
+  const executeRoot = item => rootProgram(item.operation, item.request);
   const bootstrap = async (target, source) => {
     const stages = source.codexia_bootstrap_stages;
     assert.ok(
@@ -64,19 +73,14 @@ export function hostRunner({ baseEnvironment, onProgress = null, hostProgram = r
       'Invalid admitted Bootstrap stages',
     );
     const lockHolderPid = source.codexia_host_lock_holder_pid ?? null;
-    if (source.codexia_native_host_stage === true) {
-      await hostProgram({
-        operation: 'configure-host',
-        request: { deployPublicKey: source.codexia_deploy_ssh_public_key },
-        env: baseEnvironment,
-        timeoutMs: 540_000,
-        onProgress,
-      });
-    }
+    const roots = bootstrapRootOperations(target, source);
+    const configure = roots.find(item => item.operation === 'configure-host');
+    if (configure) await executeRoot(configure);
     // The existing managed helper intentionally validates/generates credentials on every admitted Bootstrap resume.
     if (source.codexia_managed_bootstrap_secrets === true) await runManagedSecrets(target, source, lockHolderPid);
     else if (stages.includes('secrets')) await runBaseSecrets(target, source, lockHolderPid);
-    if (stages.includes('base')) await runBaseRuntime(target, source, lockHolderPid);
+    const base = roots.find(item => item.operation === 'base-runtime');
+    if (base) await executeRoot(base);
     if (stages.includes('auth-runtime') && source.codexia_auth_runtime_approved === true) await runAuth(target, source, lockHolderPid);
   };
   return {
@@ -86,7 +90,8 @@ export function hostRunner({ baseEnvironment, onProgress = null, hostProgram = r
       const lockHolderPid = variables.codexia_host_lock_holder_pid ?? null;
       if (stage === 'secrets') return runBaseSecrets(target, variables, lockHolderPid);
       if (stage === 'auth-runtime') return runAuth(target, variables, lockHolderPid);
-      if (stage === 'base' && variables.codexia_backup_runtime_approved !== true) return runBaseRuntime(target, variables, lockHolderPid);
+      if (stage === 'base' && variables.codexia_backup_runtime_approved !== true)
+        return executeRoot(bootstrapRootOperations(target, { ...variables, codexia_bootstrap_stages: ['base'] })[0]);
       if (stage === 'base' && variables.codexia_backup_runtime_approved === true)
         return operation('backup-runtime', target, {
           provision: true,
