@@ -32,6 +32,7 @@ struct HistoryScreen: View {
     @State private var nextBefore: String?
     @State private var message: String?
     @State private var loading = true
+    @State private var readGeneration = 0
 
     init(account: AccountSession, projectID: String, documentID: String, allowsRestore: Bool) {
         self.account = account
@@ -45,7 +46,10 @@ struct HistoryScreen: View {
             if let message {
                 Section {
                     Text(message).foregroundStyle(.secondary)
-                    Button("再試行") { Task { await load(continuing: false) } }
+                    Button("再試行", systemImage: "arrow.clockwise") {
+                        Task { await load(continuing: false) }
+                    }
+                    .disabled(loading)
                 }
             }
             ForEach(revisions, id: \.id) { revision in
@@ -57,21 +61,25 @@ struct HistoryScreen: View {
                     }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(revision.createdAt, format: .dateTime.year().month().day().hour().minute())
-                            if revision.id == revisions.first?.id {
-                                Text("現在").font(.caption).foregroundStyle(.secondary)
-                            }
+                        Text(revision.createdAt, format: .dateTime.year().month().day().hour().minute())
+                            .font(.headline)
+                        if revision.id == revisions.first?.id {
+                            Label("現在", systemImage: "checkmark.circle")
+                                .font(.subheadline)
                         }
-                        Text(revision.preview).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(revision.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     }
+                    .accessibilityElement(children: .combine)
                 }
                 .accessibilityIdentifier("history.revision.\(revision.id)")
             }
             if nextBefore != nil {
-                Button("さらに表示") { Task { await load(continuing: true) } }.disabled(loading)
+                Button("さらに表示", systemImage: "chevron.down") {
+                    Task { await load(continuing: true) }
+                }
+                .disabled(loading)
             }
-            if loading { ProgressView() }
+            if loading { ProgressView("履歴を読み込んでいます") }
         }
         .overlay {
             if !loading, message == nil, revisions.isEmpty {
@@ -85,9 +93,13 @@ struct HistoryScreen: View {
     }
 
     private func load(continuing: Bool) async {
-        loading = true
-        defer { loading = false }
+        guard !continuing || (!loading && nextBefore != nil) else { return }
+        // A first-page refresh, especially after restoring a revision, supersedes an older page.
+        readGeneration += 1
+        let generation = readGeneration
         let before = continuing ? nextBefore : nil
+        loading = true
+        defer { if generation == readGeneration { loading = false } }
         do {
             let page = try await account.read { client in
                 try await client.persistence_document_revisions_get(.init(
@@ -95,18 +107,19 @@ struct HistoryScreen: View {
                     query: .init(limit: 50, before: before)
                 )).ok.body.json
             }
+            guard !Task.isCancelled, generation == readGeneration else { return }
             revisions = continuing ? revisions + page.revisions : page.revisions
             nextBefore = page.nextBefore
             message = nil
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, generation == readGeneration else { return }
             message = failureMessage(error)
         }
     }
 }
 
 private struct RevisionScreen: View {
-    let account: AccountSession
+    @ObservedObject var account: AccountSession
     let projectID: String
     let documentID: String
     let revision: Components.Schemas.PersistenceDocumentRevisionSummary
@@ -118,8 +131,10 @@ private struct RevisionScreen: View {
     @State private var confirming = false
     @State private var restoring = false
     @State private var message: String?
-    @State private var text = ""
-    @State private var loaded = false
+    private var canRestore: Bool {
+        allowsRestore && !isCurrent && account.allows("read", projectID: projectID)
+            && account.allows("write", projectID: projectID)
+    }
 
     var body: some View {
         RemoteContent {
@@ -132,37 +147,51 @@ private struct RevisionScreen: View {
             guard let markdown = body.revision?.markdown else { throw ProductAPIError.unexpectedResponse }
             return markdown
         } content: { markdown in
-            ManuscriptReader(text: markdown).onAppear { text = markdown; loaded = true }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if restoring {
-                ProgressView("復元しています").padding().frame(maxWidth: .infinity).background(.bar)
-            } else if let message {
-                Text(message).font(.callout).padding().frame(maxWidth: .infinity).background(.bar)
-            }
+            ManuscriptReader(text: markdown)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if isCurrent {
+                            Label("現在の版", systemImage: "checkmark.circle").font(.callout)
+                        } else {
+                            Label("履歴の版", systemImage: "clock.arrow.circlepath").font(.callout)
+                        }
+                        if restoring {
+                            ProgressView("復元しています")
+                        } else if let message {
+                            Text(message).font(.callout)
+                        }
+                        if allowsRestore, !isCurrent {
+                            if !canRestore {
+                                Text("復元権限を確認できません。")
+                                    .font(.callout).foregroundStyle(.secondary)
+                            }
+                            Button("この版を復元") { confirming = true }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!canRestore || restoring)
+                        }
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.bar)
+                }
+                .confirmationDialog("この版の本文を復元しますか？", isPresented: $confirming, titleVisibility: .visible) {
+                    Button("復元する") { Task { await restore(sourceText: markdown) } }
+                    Button("キャンセル", role: .cancel) { }
+                } message: {
+                    Text("復元は新しい版として追加します。現在の版は履歴に残ります。")
+                }
         }
         .navigationTitle(revision.createdAt.formatted(date: .abbreviated, time: .shortened))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if allowsRestore, !isCurrent {
-                Button("この版を復元") { confirming = true }.disabled(restoring || !loaded)
-            }
-        }
-        .confirmationDialog("この版の本文を復元しますか？", isPresented: $confirming, titleVisibility: .visible) {
-            Button("復元する") { Task { await restore() } }
-            Button("キャンセル", role: .cancel) { }
-        } message: {
-            Text("復元は新しい版として追加します。現在の版は履歴に残ります。")
-        }
     }
 
-    private func restore() async {
-        guard !restoring else { return }
+    private func restore(sourceText: String) async {
+        guard canRestore, !restoring else { return }
         restoring = true
         defer { restoring = false }
         do {
             let result = try await account.restore(projectID: projectID, documentID: documentID,
-                                                   sourceRevisionID: revision.id, sourceText: text)
+                                                   sourceRevisionID: revision.id, sourceText: sourceText)
             switch result {
             case .saved:
                 await onRestored()

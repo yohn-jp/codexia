@@ -77,17 +77,25 @@ private struct LibraryView: View {
         .accessibilityHidden(restrictedProject)
         .overlay {
             if restrictedProject {
-                VStack(spacing: 16) {
+                ContentUnavailableView {
+                    Label("作品を開けません", systemImage: "lock")
+                } description: {
                     Text("作品の閲覧権限を確認できません。")
-                    Button("再読み込み") { Task { await account.loadProjects() } }
+                } actions: {
+                    if account.status == .reauthenticationRequired {
+                        Button("再認証") { Task { await account.signIn() } }
+                            .buttonStyle(.borderedProminent)
+                    } else {
+                        Button("再読み込み") { Task { await account.loadProjects() } }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(account.isLoadingProjects)
+                    }
                     Button("作品一覧へ戻る") {
                         Task {
                             if await account.protectBeforeLeavingProject() { path = [] }
                         }
                     }
-                    if account.status == .reauthenticationRequired {
-                        Button("再認証") { Task { await account.signIn() } }
-                    }
+                    .buttonStyle(.bordered)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(uiColor: .systemBackground))
@@ -124,22 +132,29 @@ private struct LibraryView: View {
         .onOpenURL { url in account.receive(url) }
         .safeAreaInset(edge: .top, spacing: 0) {
             // A pushed screen has no other way to sign in again.
-            if account.status == .reauthenticationRequired, !path.isEmpty {
-                HStack {
-                    Text("再認証が必要です").font(.callout)
-                    Spacer()
+            if account.status == .reauthenticationRequired, !path.isEmpty, !restrictedProject {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("再認証が必要です", systemImage: "person.crop.circle.badge.exclamationmark")
+                        .font(.callout)
                     Button("再認証") { Task { await account.signIn() } }
+                        .buttonStyle(.borderedProminent)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
                 .background(.regularMaterial)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let notice = account.accountNotice {
-                HStack {
+                HStack(alignment: .top, spacing: 8) {
                     Text(notice).font(.callout)
-                    Spacer()
-                    Button("閉じる", action: account.dismissNotice)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(action: account.dismissNotice) {
+                        Label("通知を閉じる", systemImage: "xmark")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
                 }
                 .padding()
                 .background(.regularMaterial)

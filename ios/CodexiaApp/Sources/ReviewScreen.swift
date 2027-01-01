@@ -31,7 +31,7 @@ struct ReviewScreen: View {
     var body: some View {
         List {
             if !canRead {
-                Text("作品の閲覧権限を確認できません。")
+                ContentUnavailableView("作品の閲覧権限を確認できません。", systemImage: "lock")
             } else {
                 if let failure {
                     Text(failure).foregroundStyle(.secondary)
@@ -51,9 +51,13 @@ struct ReviewScreen: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(changeSet.operations.first.map { OperationSummary($0).title } ?? "変更なし")
-                                Text("\(stateLabel(changeSet.status))・\(changeSet.operations.count)件")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.headline)
+                                Text(stateLabel(changeSet.status))
+                                    .font(.subheadline)
+                                Text("\(changeSet.operations.count)件の変更")
+                                    .font(.subheadline).foregroundStyle(.secondary)
                             }
+                            .accessibilityElement(children: .combine)
                         }
                         .accessibilityIdentifier("review.\(changeSet.id)")
                     } else if let proposal = item.value1 {
@@ -61,10 +65,10 @@ struct ReviewScreen: View {
                     }
                 }
                 if nextCursor != nil {
-                    Button("さらに読み込む") { Task { await load(continuing: true) } }.disabled(loading)
+                    Button("さらに読み込む", systemImage: "chevron.down") { Task { await load(continuing: true) } }.disabled(loading)
                         .accessibilityIdentifier("review.loadMore")
                 }
-                if loading { ProgressView() }
+                if loading { ProgressView("提案を読み込んでいます") }
             }
         }
         .accessibilityIdentifier("screen.review")
@@ -292,7 +296,7 @@ private struct ChangeSetScreen: View {
             let titles = OperationSummary.createdTitles(detail.changeSet.operations)
             List {
                 Section {
-                    LabeledContent("状態", value: stateLabel(detail.changeSet.status))
+                    Text(stateLabel(detail.changeSet.status)).font(.title2.weight(.semibold))
                     LabeledContent("提案元", value: detail.changeSet.provenance.source)
                     if let actorID = detail.changeSet.provenance.actorId {
                         LabeledContent("提案主体", value: actorID)
@@ -304,10 +308,12 @@ private struct ChangeSetScreen: View {
                         ForEach(Array((detail.hunks[index] ?? []).enumerated()), id: \.offset) { _, hunk in
                             VStack(alignment: .leading, spacing: 8) {
                                 if !hunk.removed.isEmpty {
-                                    Label(hunk.removed, systemImage: "minus.circle").foregroundStyle(.red)
+                                    Text("削除").font(.subheadline).foregroundStyle(.secondary)
+                                    Text(hunk.removed).strikethrough().foregroundStyle(.primary)
                                 }
                                 if !hunk.inserted.isEmpty {
-                                    Label(hunk.inserted, systemImage: "plus.circle").foregroundStyle(.green)
+                                    Text("追加").font(.subheadline).foregroundStyle(.secondary)
+                                    Text(hunk.inserted).foregroundStyle(.primary)
                                 }
                             }
                             .textSelection(.enabled)
@@ -320,6 +326,7 @@ private struct ChangeSetScreen: View {
                         }
                     }
                 }
+                if working { ProgressView("処理しています") }
                 if canApprove { actions(detail.changeSet) }
             }
             .confirmationDialog("この提案を\(pending?.rawValue ?? "")しますか？", isPresented: Binding(
@@ -335,8 +342,21 @@ private struct ChangeSetScreen: View {
         .id(generation)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let message {
-                Text(message).font(.callout).padding().frame(maxWidth: .infinity).background(.bar)
-                    .accessibilityIdentifier("review.message")
+                HStack(alignment: .top, spacing: 8) {
+                    Text(message).font(.callout)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("review.message")
+                    Button {
+                        self.message = nil
+                    } label: {
+                        Label("結果を閉じる", systemImage: "xmark")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                }
+                .padding()
+                .background(.bar)
             }
         }
     }
@@ -345,7 +365,9 @@ private struct ChangeSetScreen: View {
         switch changeSet.status {
         case .proposed:
             Section {
-                Button("承認") { pending = .approve }.accessibilityIdentifier("review.approve")
+                Button("承認") { pending = .approve }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("review.approve")
                 Button("却下", role: .destructive) { pending = .reject }
             } footer: {
                 Text("承認しても原稿は変わりません。適用は別の操作です。")
@@ -353,7 +375,9 @@ private struct ChangeSetScreen: View {
             .disabled(working)
         case .approved:
             Section {
-                Button("適用") { pending = .apply }.accessibilityIdentifier("review.apply")
+                Button("適用") { pending = .apply }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("review.apply")
             }
             .disabled(working)
         case .applied, .rejected:
