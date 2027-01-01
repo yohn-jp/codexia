@@ -57,10 +57,23 @@ func manuscriptReaderAttributedText(_ source: String, font: UIFont) -> NSAttribu
 
 @MainActor
 private func renderReaderMarkdown(_ prepared: ReaderMarkdown, font: UIFont) -> NSAttributedString {
-    let markdown = (try? AttributedString(markdown: prepared.source)) ?? AttributedString(prepared.source)
+    // Heading marks are not shown; headings keep the body style.
+    let source = prepared.source.replacingOccurrences(of: "(?m)^#{1,6}[ \t]+", with: "", options: .regularExpression)
+    // The default syntax drops the manuscript's line breaks and indentation into block intents.
+    let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    let markdown = (try? AttributedString(markdown: source, options: options))
+        ?? AttributedString(source)
     let result = NSMutableAttributedString(attributedString: NSAttributedString(markdown))
     let fullRange = NSRange(location: 0, length: result.length)
-    if result.length > 0 { result.addAttribute(.font, value: font, range: fullRange) }
+    if result.length > 0 {
+        result.addAttribute(.font, value: font, range: fullRange)
+        // Attributed text without a color draws black, which is unreadable in dark appearance.
+        result.addAttribute(.foregroundColor, value: UIColor.label, range: fullRange)
+        // Room between lines for Japanese text and its ruby.
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = font.pointSize * 0.4
+        result.addAttribute(.paragraphStyle, value: paragraph, range: fullRange)
+    }
 
     var offset = 0
     for run in markdown.runs {

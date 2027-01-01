@@ -20,7 +20,16 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
                 content(value)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if let failure {
-                            Text(failure).font(.callout).padding().frame(maxWidth: .infinity).background(.regularMaterial)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Label("前回読み込んだ内容を表示しています", systemImage: "exclamationmark.triangle")
+                                    .font(.callout.weight(.semibold))
+                                Text(failure).font(.callout)
+                                Button("再試行") { Task { await reload() } }
+                                    .buttonStyle(.bordered)
+                            }
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.regularMaterial)
                         }
                     }
             } else if let failure {
@@ -32,7 +41,7 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
                     Button("再試行") { Task { await reload() } }
                 }
             } else {
-                ProgressView()
+                ProgressView("読み込んでいます")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }

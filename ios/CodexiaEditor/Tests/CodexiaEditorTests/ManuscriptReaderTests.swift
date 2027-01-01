@@ -36,5 +36,12 @@ final class ManuscriptReaderTests: XCTestCase {
         XCTAssertEqual(CTRubyAnnotationGetTextForPosition(dot, .after) as String?, "﹅")
         XCTAssertNil(rendered.attribute(.underlineStyle, at: emphasisRange.location, effectiveRange: nil))
     }
+
+    func testParagraphBreaksAndIndentationSurviveReading() {
+        let body = "　澪は窓を開けた。\n「寒いね」\n\n　翌朝。"
+        let rendered = manuscriptReaderAttributedText("## 朝\n" + body, font: .systemFont(ofSize: 18))
+
+        XCTAssertEqual(rendered.string, "朝\n" + body)
+    }
 }
 #endif

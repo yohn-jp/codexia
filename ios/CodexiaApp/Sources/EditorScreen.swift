@@ -407,14 +407,19 @@ struct ProductEditorScreen: View {
             case .checking:
                 ProgressView("下書きを復元しています")
             case .failed:
-                VStack {
+                ContentUnavailableView {
+                    Label("下書きを確認できません", systemImage: "exclamationmark.triangle")
+                } description: {
                     Text(model.saveMessage)
+                } actions: {
                     Button("下書きの確認を再試行") { Task { await model.restore() } }
+                        .buttonStyle(.borderedProminent)
                     Button("作品へ戻る", action: onLeave)
                 }
             case .ready:
                 AuthoringView(
                     state: $model.state,
+                    documentTitle: model.documentTitle,
                     onProtect: { snapshot in try await model.protect(snapshot) },
                     readingDictionary: model.readingDictionary,
                     latestReading: { [weak model] in model?.readingGeneration ?? -1 },
@@ -427,19 +432,20 @@ struct ProductEditorScreen: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(alignment: .leading, spacing: 8) {
                         if model.isOfflineSnapshot {
-                            Text("端末に取得済みの版を編集中。同期前の変更は端末に保存されます。")
+                            Label("端末に取得済みの版を編集中。同期前の変更は端末に保存されます。", systemImage: "wifi.slash")
                                 .font(.caption)
                                 .accessibilityIdentifier("save.offline-source")
                         }
                         if !model.saveMessage.isEmpty {
-                            HStack(spacing: 8) {
-                                Image(systemName: "lock.shield")
-                                    .foregroundStyle(.secondary)
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Image(systemName: saveSymbol)
+                                    .foregroundStyle(saveNeedsAttention ? Color.orange : Color.secondary)
+                                    .accessibilityHidden(true)
                                 Text(model.saveMessage)
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(saveNeedsAttention ? Color.primary : Color.secondary)
                                     .accessibilityIdentifier("save.status")
                             }
+                            .font(.footnote)
                         }
                         saveControls
                     }
@@ -469,9 +475,13 @@ struct ProductEditorScreen: View {
             NavigationStack {
                 List {
                     Section("端末の下書き") { Text(model.state.text).textSelection(.enabled) }
-                    Section("サーバーの現在のrevision \(model.conflictRevisionID ?? "未取得")") {
+                    Section {
                         Text(model.conflictRemoteText ?? "現在の本文を取得できませんでした。")
                             .textSelection(.enabled)
+                    } header: {
+                        Text("サーバーの現在の版")
+                    } footer: {
+                        Text("revision \(model.conflictRevisionID ?? "未取得")")
                     }
                     Section {
                         Text("必要な変更を原稿へ反映してから、比較したRevisionを基準に解決後の本文を端末に保護できます。")
@@ -493,16 +503,29 @@ struct ProductEditorScreen: View {
         }
     }
 
+    private var saveNeedsAttention: Bool {
+        // The message can outlive later typing; the editor header reports unprotected input.
+        model.pendingState == .conflict || model.canReconcile
+    }
+
+    private var saveSymbol: String {
+        if model.pendingState == .conflict { return "arrow.left.arrow.right" }
+        if model.canReconcile { return "questionmark.circle" }
+        return "lock.shield"
+    }
+
     @ViewBuilder private var saveControls: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 saveButton
-                summaryButton
                 optionalSaveActions
+                Spacer(minLength: 0)
+                summaryButton
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     saveButton
+                    Spacer(minLength: 0)
                     summaryButton
                 }
                 HStack(spacing: 8) { optionalSaveActions }
@@ -517,7 +540,7 @@ struct ProductEditorScreen: View {
     }
 
     private var summaryButton: some View {
-        Button("AI要約", systemImage: "sparkles") {
+        Button("要約", systemImage: "sparkles") {
             summarySnapshot = OnDeviceSummarySnapshot(
                 projectTitle: model.account.projects.first(where: { $0.id == model.projectID })?.title ?? "作品",
                 projectID: model.projectID,
@@ -539,7 +562,9 @@ struct ProductEditorScreen: View {
                 .disabled(model.saveIsInFlight || model.state.isComposing || model.isPreparingNavigation)
                 .buttonStyle(.bordered)
         }
-        if model.saveIsInFlight { ProgressView().controlSize(.small) }
+        if model.saveIsInFlight {
+            ProgressView().controlSize(.small).accessibilityLabel("サーバーの確認中")
+        }
         if model.pendingState == .conflict {
             Button("競合を確認", systemImage: "arrow.left.arrow.right") { showingConflict = true }
                 .disabled(model.isPreparingNavigation)
