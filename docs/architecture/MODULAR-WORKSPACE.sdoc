@@ -146,7 +146,7 @@ MID: 19159b025153aaee695f57f740554f85
 STATEMENT: >>>
 **Panel definition:** 安定したcontribution ID、provider module、title、capability、対応contextを定義する。mountできる対象を決めるものであり、配置場所は決めない。
 **Panel instance:** 定義をlayout上に配置したもので、instance IDと許可されたview内設定だけを持つ。安全性が実装で確認されている場合、一つの定義を複数instanceで使える。
-**Workspace layout:** split、stack／tab、leaf nodeからなるtreeで、panel instanceへの参照とサイズを持つ。layout controllerはdrag／drop、dock、resize、tab、表示／非表示、focusを管理する。
+**Workspace layout:** split、stack／tab、leaf nodeからなるtreeで、panel instanceへの参照とサイズを持つ。layout controllerはdrag／drop、dock、float、resize、tab、表示／非表示、focusを管理する。
 **Preset:** version付きの初期layoutと、任意panelが利用できない場合のfallbackを宣言する。presetを適用すると、編集可能な利用者layoutを作る。
 **Workspace state:** user／deviceごとのUI設定。原稿のYAML／Markdownや、通常のdatabase Revisionとして保存しない。
 
@@ -167,8 +167,9 @@ workspace hostがcomponentのmountと寿命を所有する。moduleは自身の�
 
 layoutには少なくとも次の意味を持たせる。
 
-- 許可されたcontainer間で、利用者が自由に並べ替え・配置できる。横／縦split、tab group、resize、非表示を扱う。
+- 許可されたcontainer間で、利用者が自由に並べ替え・配置できる。横／縦split、tab group、float、resize、非表示を扱う。
 - 初期構成として**執筆（Writing）**、**調査（Research）**、**レビュー（Review）**のpresetを用意する。既定panelの厳密な選択はUX設定であり、Coreの意味には含めない。
+- Desktopの階層化した円形操作入口、通常のボタン、キーボード等で行う配置操作は [LINK: DOC-DESIGN-INTERACTION-CONTRACT-semantic-command, 意味操作の共通契約] を経て、既存layout controllerへ委譲する。配置候補・snap・一時的な幅の縮退は、既存controllerの明示された配置確定と別の表示状態であり、利用者の保存配置を更新しない。
 - Desktop Webのcustom workspaceとschema versionを保存・復元する。ネイティブSwiftUIは独立したnavigation／layout stateを持ち、browser設定と同期しない。
 - 未知／無効／未導入のcontributionは、復旧可能なplaceholderまたは元に戻せるlayout fallbackを表示して描画対象から外す。他のpanelは引き続き利用可能にする。
 - ネイティブiOSはaccessibilityに対応したSwiftUI navigationとsheet／focus挙動を独自に備える。Ionic／React Mobile panelやviewportサイズのReact検証を要求しない。

@@ -84,6 +84,8 @@ TITLE: コントロール・導線台帳（ボタン・フォーム単位）
 [TEXT]
 MID: 5012ceebcf859e6e729bdd852e17444b
 STATEMENT: >>>
+`screen-catalog.json` の adopted 画面と既存 `CTRL` IDを [LINK: DOC-DESIGN-INTERACTION-CONTRACT-semantic-command, 意味操作の共通契約] の識別・対応の出発点とする。複数の画面や入力経路が同じ意味操作を提供する場合は同じ操作契約を参照し、別の手入力台帳を設けない。実行時の型・引数・状態・guard・実行結果は既存契約とその所有者から求め、画面カタログへ重複定義しない。
+
 以下の`CTRL` IDは受入時にテスト名やスクリーンショットへ結合する。`method`は**意味上の最小操作**であり、UI固有のサーバー実装がない表示操作は`LOCAL`。すべてのAPI操作は [LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, ルート認可契約] をさらに満たす。
 
 [コントロール・導線台帳の正本](https://github.com/yohn-jp/codexia/blob/main/docs/design/screen-catalog.json)。
@@ -147,6 +149,8 @@ TITLE: E2E受入トレーサビリティ
 [TEXT]
 MID: 9fcfb2068b63593a6f5bd5c07d43c528
 STATEMENT: >>>
+全製品の採用済み画面をカタログの `adoption` と `platforms` から導出し、Desktop作者UI・認証/同意・管理Console・公開Reader・iOSの現行route、panel、modal、sheet、helpと照合する。対象の操作特性とprincipalに応じて、共通操作契約と適用可能な視覚・操作補助を採用し、非適用・未提供は理由を示す。OPS-01の外部運用面、開発者用Pages、採用済みでない画面は別契約とする。画面・操作の対応漏れ、適用・非適用、ソースSHA、実操作と同条件比較の証拠はPRに記録し、正本の静的な適合台帳を増やさない。
+
 本書の各CTRL IDについて、最低限 **(A) 未認証/不適切な権限主体、(B)正常、(C)入力不正、(D)古い情報・競合、(E)通信断/応答不明、(F)離脱/戻る、(G)キーボード/モバイル操作** を分類して記録する。すべての画面を単一E2Eへ詰めず、権限主体・session・project・revision・operation receiptの実値を証拠とする。
 
 受入時に控えるのは `screen ID / control ID / URL / principal / request(method,path) / outcome HTTP / DB結果 / screenshot / source SHA`。**CON-30〜34ではさらにbackup configuration revision、probe/run/receipt ID、Restic復旧パスワードのVM外保管申告、SFTP host-key fingerprint と Owner の確認申告、および遠隔保全・独立復元の異なる合否を記録する。申告を独立した host-key 検証の証拠として扱わない。**目標画面は実装前なら`NOT_IMPLEMENTED`と記録し、モックの成功をPASSにしない。操作フローの正本は [LINK: DOC-DESIGN-SCREEN-STATE-ATLAS, 画面状態アトラス] で更新する。
