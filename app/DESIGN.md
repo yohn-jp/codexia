@@ -2,28 +2,6 @@
 version: alpha
 name: Codexia
 description: Desktop React Webのみを対象とする、owner確認済みの視覚デザイン目標。ネイティブiOS SwiftUIの設計は別途定める。
-colors:
-  light:
-    accent: "#70452F"
-    on-accent: "#FFFEFA"
-    secondary-text: "#6D675E"
-    interaction-boundary: "#8D8375"
-    selected-boundary: "#7F5B3F"
-    focus: "#70452F"
-  dark:
-    accent: "#7DAF9F"
-    on-accent: "#08120F"
-    secondary-text: "#93A0AE"
-    interaction-boundary: "#687583"
-    selected-boundary: "#7DAF9F"
-    focus: "#7DAF9F"
-  paper:
-    accent: "#3D3429"
-    on-accent: "#FFFFFF"
-    secondary-text: "#605B53"
-    interaction-boundary: "#817462"
-    selected-boundary: "#75644F"
-    focus: "#3D3429"
 typography:
   manuscript:
     fontSize: 16px
@@ -47,7 +25,7 @@ spacing:
 
 ## 概要
 
-**静かで文学的、明晰。** 執筆画面では本文を優先する。それ以外の作業では情報密度と効率を高めつつ、視認性・見つけやすさ・アクセシビリティを保つ。
+**静かで文学的、明晰な創作アトリエ。** 執筆画面では本文を優先し、階層化した円形操作入口を用いて道具を必要な時に呼び出す。それ以外の作業では情報密度と効率を高めつつ、視認性・見つけやすさ・アクセシビリティを保つ。
 
 **対象はWindows Chromium（Chrome/Edge）上のDesktop React Webのみ**（Impeccableのplatform値は`web`）。Mobile Web/PWAやCapacitor/WebViewによる執筆画面は採用目標に含めない。iOSは独立したSwiftUI設計とし、本書のWebデザイントークンやReact部品との共通化を要求しない。詳細は[iOS SwiftUI設計](../docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)を参照する。
 
@@ -55,15 +33,19 @@ spacing:
 
 ## 色
 
-Desktop Webでは合意済みのLight／Dark／Paperテーマを使う。YAMLは合意済みの色値を示すが、未決定のsurface色や状態色までは定めない。原稿を画面の視覚的な中心に置き、ニュートラルな面を基調として、主要操作・現在位置・重要な状態に必要な色を配分する。既存の型付きセマンティックトークンを使い、部品ごとの色値や第二のパレットを追加しない。色の意味、各操作状態、テーマ別のコントラスト、実画面での受入条件は[色とテーマの詳細](.impeccable/design-full.md#色とテーマ)に従う。iOSネイティブ側の値は独立した設計で定める。
+Desktop Webのパレットは意味トークンを介して交換可能とし、初期提供テーマは1種とする。具体的な色値・パレットは代表画面の比較と採用判断に基づき確定する。旧Light／Dark／Paperの常設3テーマは要件としない。変更と受入の際に既存の保存済み表示設定や選択意図を黙って失わせない。原稿を画面の視覚的な中心に置き、ニュートラルな面を基調として、主要操作・現在位置・重要な状態に必要な色を配分する。既存の型付きセマンティックトークンを使い、部品ごとの色値や第二のパレットを追加しない。色の意味、各操作状態、テーマ別のコントラスト、実画面での受入条件は[色とテーマの詳細](.impeccable/design-full.md#色とテーマ)に従う。iOSネイティブ側の値は独立した設計で定める。
 
 ## 文字
 
-UIではNoto Sans JP、原稿ではNoto Sans JP／Noto Serif JPを標準書体とする。原稿の明朝／ゴシック選択（16px・行高1.8・最大幅960px）を維持し、狭い表示幅にも適応する。Desktop Webでは、外部通信を待たせて画面描画が止まらないよう、起動後にGoogle Fonts CSS2を非同期で読み込む。可変ウェイト400〜700と文字範囲別の配信を使い、OS書体も代替として残す。実行時のフォント取得は表示・編集・保存の必須条件にしない。CSPで新たに許可する取得先は、スタイル用の`fonts.googleapis.com`とフォント用の`fonts.gstatic.com`に限る。日本語組版、フォント読み込み時のレイアウト変化、転送量、外部通信の可否はブラウザーで検証する。iOSネイティブにはこのWeb配信方式を要求しない。
+UIと原稿の書体は既存のNoto Sans JP／Noto Serif JPを起点に、長文・和欧混植・ルビ・視認性で比較する。採用時にはフォールバック、ライセンス、配信容量、CSP、読み込み失敗時の表示を評価する。原稿の明朝／ゴシック選択（16px・行高1.8・最大幅960px）を維持し、狭い表示幅にも適応する。Desktop Webでは、外部通信を待たせて画面描画が止まらないよう、起動後にGoogle Fonts CSS2を非同期で読み込む。可変ウェイト400〜700と文字範囲別の配信を使い、OS書体も代替として残す。実行時のフォント取得は表示・編集・保存の必須条件にしない。CSPで新たに許可する取得先は、スタイル用の`fonts.googleapis.com`とフォント用の`fonts.gstatic.com`に限る。日本語組版、フォント読み込み時のレイアウト変化、転送量、外部通信の可否はブラウザーで検証する。iOSネイティブにはこのWeb配信方式を要求しない。
 
 ## レイアウト
 
-Desktopの執筆画面はQuiet Pageとする。それ以外の作業では必要な領域だけを表示し、常時3面にしない。ブラウザーの拡大・リサイズとアクセシビリティを保つ。Mobile React専用レイアウトやモバイルviewportのスクリーンショットは、本製品の受入対象外とする。iOSのタッチ目標はネイティブUI契約で検証する。
+Desktopの執筆画面は創作アトリエとし、[Workspaceの構成](../docs/architecture/MODULAR-WORKSPACE.sdoc) に従い自由配置を維持する。必要な領域を組み合わせ、常時3面にしない。標準のGrid/Flex、minmax/clamp、container query等で利用可能な領域へ適応し、固定幅・解像度固有のbreakpointの量産を避ける。表示上の自動縮退だけで保存配置を変更しない。ブラウザーの拡大・リサイズとアクセシビリティを保つ。Mobile React専用レイアウトやモバイルviewportのスクリーンショットは、本製品の受入対象外とする。iOSのタッチ目標はネイティブUI契約で検証する。
+
+## 共通操作補助と動き
+
+採用した操作補助や動きは [操作契約](../docs/design/INTERACTION-CONTRACT.sdoc) に従い、既存共通部品と意味トークンに収束する。入力・候補の視覚状態と業務状態を分離する。使用する場面に応じて中断・再指示可能な動きと位置関係の連続性を表現し、Reduce Motionでは動きを不要とする同等の操作を提供する。採用技法・値・例外は実画面比較から決め、各featureで再発明しない。
 
 ## 階層と奥行き
 
@@ -96,7 +78,7 @@ Desktop Reactの静的スタイルの構造と所有権を定める。例外は�
 
 **所有権と依存の向き**（上位から下位だけを参照し、逆向きや横断する依存を作らない）:
 
-1. tokens — `app/src/theme-tokens.ts`と`theme.css.ts`。型付きセマンティックトークンを宣言する唯一の場所。Light/Dark/Paperの値はここに限り、別系統のトークンを作らない。
+1. tokens — `app/src/theme-tokens.ts`と`theme.css.ts`。型付きセマンティックトークンを宣言する唯一の場所。各パレットの実装値、意味・動きの共通トークンはここに集約し、別系統のトークンを作らない。
 2. base — `app/src/styles.css.ts`。reset・document・フォーカスリング・reduced-motion・印刷向けの`globalStyle`を所有する。素の要素（button・inputなど）の見た目は定めない。
 3. `app/src/ui/*` — 共通部品（Button、Field、StatusMessage、Badge、DiffMark、Disclosure、VisuallyHidden）。見た目・状態・variantを所有し、`recipe`または`style`で表現する。
 4. layout — `app/src/shells/*`、`app/src/workspace/*`。配置と領域管理だけを所有し、子部品の色・文字・境界・サイズを上書きしない。
@@ -127,7 +109,7 @@ Desktop Reactの静的スタイルの構造と所有権を定める。例外は�
 - `style/noRestrictedImports`: featureは他featureのCSSをimportしない。`app/src/ui`もfeatureのCSSをimportしない。共有する見た目は`ui`へ移す。
 - 変更したファイル全体をBiomeの整形・lintに適合させる（CIの`biome-ci`）。個別のclass名や件数を文字列一致で検査するテストは追加しない。
 
-**責務の分担**: 静的に強制できない規約（所有権、トークンの一元性、共通部品の見た目を上書きしないこと）はコードレビューで確認する。実ブラウザー検証（Light/Dark/Paper、1440×900、1024×768、200%ズーム）は表示品質と既存表示の維持を確かめる。所有権やトークンの一元性を証明するものではない。
+**責務の分担**: 静的に強制できない規約（所有権、トークンの一元性、共通部品の見た目を上書きしないこと）はコードレビューで確認する。実ブラウザー検証（提供テーマ、1440×900、1024×768、200%ズーム、長い日本語、keyboard、Reduce Motion）は表示品質と既存表示設定の維持を確かめる。所有権やトークンの一元性を証明するものではない。
 
 ## ブランドアイコン
 
@@ -137,5 +119,5 @@ SVGの実装と再生成手順は[アイコン設計](../docs/design/BRAND-ICON.
 
 ## 推奨すること／避けること
 
-- 推奨: Quiet Page、適切な作業密度、両shellの意味トークンを保つ。
+- 推奨: 創作アトリエ、適切な作業密度、各Web shellの信頼境界と共通の意味トークンを保つ。
 - 避ける: ダッシュボード化、過剰な装飾、アクセシビリティや原稿保護の弱化、未決定値の補完。CSSや画像だけを根拠に適合を主張しない。

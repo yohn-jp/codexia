@@ -1132,6 +1132,97 @@ RELATIONS:
   PATH: app/src/console/backup-actions.ts
 
 [REQUIREMENT]
+MID: 1fe296586e36ab5e985c7a797be4145d
+UID: REQ-UI-007
+TITLE: 入力経路によらない意味操作
+DECISION_STATUS: ACCEPTED
+DESIGN_OWNER: [操作契約](../design/INTERACTION-CONTRACT.sdoc)、[画面カタログ](../design/SCREEN-CONTROL-CATALOG.sdoc)
+STATEMENT: 採用済み製品画面の意味操作を単一の型付き契約に統合し、同じ既存所有者へ委譲する。
+RELATIONS:
+- TYPE: File
+  PATH: docs/design/INTERACTION-CONTRACT.sdoc
+- TYPE: File
+  PATH: docs/design/SCREEN-CONTROL-CATALOG.sdoc
+
+[OBLIGATION]
+MID: 943a662d20cbb5c39c0a125ca1900377
+UID: OBL-REQ-UI-007-O01
+TITLE: 同じ意味操作と実行先
+DESIGN_REFERENCE: [操作契約](../design/INTERACTION-CONTRACT.sdoc)
+STATEMENT: 通常UI、メニュー、検索、キーボードによる実行を同一handlerで確認し、対象と実行可否、確認、結果の重複定義がないことを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-UI-007
+
+[OBLIGATION]
+MID: 6b24ac207d0f16f21aff7cb94f70e7e2
+UID: OBL-REQ-UI-007-O02
+TITLE: 実行時の再検証と拒否
+DESIGN_REFERENCE: [操作契約](../design/INTERACTION-CONTRACT.sdoc)
+STATEMENT: 未知・無効・不正引数・古い対象・権限変更・二重確定を拒否し、既存の認可・原稿保護・receipt・明示承認を維持することを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-UI-007
+
+[REQUIREMENT]
+MID: 74a4d72ee1f5254c0ff10a53e7b7aa29
+UID: REQ-UI-008
+TITLE: 安全な操作補助と中断可能な動き
+DECISION_STATUS: ACCEPTED
+DESIGN_OWNER: [操作契約](../design/INTERACTION-CONTRACT.sdoc)
+STATEMENT: 採用する操作補助で選択と操作を容易にし、意思に反した確定や状態変更を行わない。
+RELATIONS:
+- TYPE: File
+  PATH: docs/design/INTERACTION-CONTRACT.sdoc
+
+[OBLIGATION]
+MID: 272ba9130d81b529076426ee277f9fcb
+UID: OBL-REQ-UI-008-O01
+TITLE: 補助有無と取消
+DESIGN_REFERENCE: [操作契約](../design/INTERACTION-CONTRACT.sdoc)
+STATEMENT: 操作補助あり／なし、明示確定、取消・中断・再入、フォーカス復帰、キーボード・Reduce Motion、入力保護と業務処理の分離を確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-UI-008
+
+[REQUIREMENT]
+MID: 931b5dc43e0b1ee5ed71178c587ae1da
+UID: REQ-UI-009
+TITLE: 製品画面の操作品質と視覚階層
+DECISION_STATUS: ACCEPTED
+DESIGN_OWNER: [UX契約](../design/UX-CONTRACT.sdoc)、[画面カタログ](../design/SCREEN-CONTROL-CATALOG.sdoc)、[Workspace](../architecture/MODULAR-WORKSPACE.sdoc)
+STATEMENT: 全採用製品画面でprincipalと作業に適した視覚階層・操作品質を満たす。Desktopの自由なWorkspaceとテーマ交換可能な意味トークンを維持する。
+RELATIONS:
+- TYPE: File
+  PATH: docs/design/UX-CONTRACT.sdoc
+- TYPE: File
+  PATH: docs/design/SCREEN-CONTROL-CATALOG.sdoc
+- TYPE: File
+  PATH: docs/architecture/MODULAR-WORKSPACE.sdoc
+- TYPE: File
+  PATH: app/DESIGN.md
+
+[OBLIGATION]
+MID: 03593e3bfe64d5c074c82c861819028e
+UID: OBL-REQ-UI-009-O01
+TITLE: 全画面適用と信頼境界
+DESIGN_REFERENCE: [UX契約](../design/UX-CONTRACT.sdoc)、[画面カタログ](../design/SCREEN-CONTROL-CATALOG.sdoc)
+STATEMENT: 画面カタログと現行route、panel、modal、helpを照合し、適用・非適用の根拠と画面往復・異常系・アクセシビリティを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-UI-009
+
+[OBLIGATION]
+MID: ed8dd12cb601bd2ed8beb805d957cfa9
+UID: OBL-REQ-UI-009-O02
+TITLE: 視覚階層と保存配置の維持
+DESIGN_REFERENCE: [UX契約](../design/UX-CONTRACT.sdoc)、[Workspace](../architecture/MODULAR-WORKSPACE.sdoc)
+STATEMENT: 提供テーマ、長い日本語、拡大・resize・操作補助、書体・フォールバック、自由配置と一時的な縮退が保存配置・原稿に影響しないことを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-UI-009
+
+[REQUIREMENT]
 MID: a3a584fb55f4b2aa688acf1243deb5f3
 UID: REQ-EXT-001
 TITLE: Edge配信とCore認可の分離

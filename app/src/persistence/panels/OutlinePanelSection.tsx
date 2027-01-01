@@ -52,6 +52,7 @@ export function OutlinePanelSection({
   creation,
   handle,
   selectDocument,
+  openScene,
   revealHeading,
   editStructure,
 }: {
@@ -85,6 +86,7 @@ export function OutlinePanelSection({
   >;
   handle?: Ref<OutlinePanelHandle>;
   selectDocument: (id: string, position?: ContinuePosition) => Promise<boolean>;
+  openScene: (id: string) => void;
   revealHeading: (documentId: string, offset: number) => void;
   editStructure: (update: DocumentStructureUpdate, remove?: boolean, requestedDocumentId?: string) => Promise<void>;
 }) {
@@ -309,7 +311,7 @@ export function OutlinePanelSection({
         forceExpanded={Boolean(searching || outline.view.zoomRoot)}
         busy={loading || !canWrite}
         onSelect={id => {
-          void selectDocument(id);
+          openScene(id);
         }}
         onSelectHeading={revealHeading}
         onZoom={outline.view.setZoomRoot}

@@ -357,9 +357,8 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   await focusWriting.click();
   await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
   await editor.press('Shift+Home');
-  await page.locator('.pg-editor-selection-menu > summary').click();
-  await page.getByRole('button', { name: persistenceLabels.anchorSelection }).click();
-  await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました: Last.A');
+  await page.keyboard.press('Control+Shift+P');
+  await page.getByRole('dialog').locator('[data-command-id="WRT-01.C"]').press('Enter');
   // Creating an anchor is a host request to the Inspector without a destination focus callback.
   await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-reference-panel="inspector"]')).toBeFocused();
@@ -800,6 +799,53 @@ preparedAuthorTest(
       await expect(page.getByRole('heading', { name: fixture.second.title, exact: true })).toBeVisible();
     } finally {
       releaseAnchors();
+    }
+  },
+);
+
+preparedAuthorTest(
+  'an anchor receipt for the previous scene cannot open the current scene Inspector',
+  async ({ page, authorizeAuthor }) => {
+    const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Anchor receipt scope', 'First scene manuscript.');
+    const path = `/api/v1/persistence/projects/${fixture.project.id}/documents/${fixture.scene.id}/anchors`;
+    let release!: () => void;
+    let committed!: () => void;
+    const delivery = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const saved = new Promise<void>(resolve => {
+      committed = resolve;
+    });
+    await page.route(`**${path}`, async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      committed();
+      await delivery;
+      await route.fulfill({ response });
+    });
+    try {
+      const editor = manuscriptEditor(page);
+      await editor.press('Control+End');
+      await editor.press('Shift+Home');
+      await page.keyboard.press('Control+Shift+P');
+      const anchor = page.getByRole('dialog').locator('[data-command-id="WRT-01.C"]');
+      await expect(anchor).toBeEnabled();
+      await anchor.press('Enter');
+      await saved;
+      await page.locator(`.pg-outline-item[data-document-id="${fixture.second.id}"] .pg-outline-document`).click();
+      await expect(page).toHaveURL(new RegExp(`/scenes/${fixture.second.id}$`));
+      const delivered = page.waitForResponse(
+        response => new URL(response.url()).pathname === path && response.request().method() === 'POST',
+      );
+      release();
+      await (await delivered).finished();
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await expect(page.locator('[data-reference-panel="inspector"]')).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`/scenes/${fixture.second.id}$`));
+      await expect(manuscriptEditor(page)).toContainText('最初の本文。');
+    } finally {
+      release();
     }
   },
 );

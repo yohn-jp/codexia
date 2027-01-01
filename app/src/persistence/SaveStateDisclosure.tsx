@@ -7,6 +7,7 @@ import {
 } from '../application/persistence-save-machine';
 import { getStorageProtection, subscribeStorageProtection } from '../storage/journal';
 import { Button } from '../ui/Button';
+import type { CommandCandidate } from '../ui/command-contract';
 import { formatDateTime } from '../ui/date-time';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import * as noticeStyle from './PersistenceNotice.css';
@@ -218,20 +219,20 @@ export function SaveFailureAlert({
 export function ManualSaveButton({
   coordinator,
   className,
-  onSave,
-}: CoordinatorProps & { className: string; onSave: (mode: 'save' | 'retry') => void }) {
-  const saveProjection = useSaveProjection(coordinator);
-  const failedWithPendingSave = saveProjection.save === 'failed' && saveProjection.operationPending;
+  command,
+}: CoordinatorProps & { className: string; command: () => CommandCandidate }) {
+  useSaveProjection(coordinator);
+  const candidate = command();
   return (
     <button
       className={className}
       type="button"
       data-ux-control="WRT-01.A"
       data-ux-control-alias="REC-01.B"
-      onClick={() => onSave(failedWithPendingSave ? 'retry' : 'save')}
-      disabled={!saveProjection.canSaveManually}
+      onClick={() => void command().request()}
+      disabled={candidate.admission().kind !== 'available'}
     >
-      {failedWithPendingSave ? '保存結果を確認して再試行' : saveProjection.save === 'failed' ? '作品への保存を再試行' : '今すぐ保存'}
+      {candidate.label}
     </button>
   );
 }
