@@ -4,6 +4,7 @@ import type { SelectionAction } from '../../editor/MarkupCommands';
 import { TypographyPresets } from '../../editor/TypographyPresets';
 import { FONT_SIZE_RANGE, parseFontSizeInput, storeTypographySettings, type TypographySettings } from '../../editor/typography';
 import { WritingPalette } from '../../editor/WritingPalette';
+import type { CommandCandidate } from '../../ui/command-contract';
 import { Select, TextInput } from '../../ui/Field';
 import { visuallyHidden } from '../../ui/visually-hidden.css';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
@@ -23,7 +24,7 @@ export function EditorActions({
   reading,
   toggleReading,
   editorRef,
-  saveDocument,
+  saveCommand,
   requestPrint,
   saveProjection,
   hasConflict,
@@ -42,7 +43,7 @@ export function EditorActions({
   reading: boolean;
   toggleReading: () => void;
   editorRef: RefObject<ManuscriptInputHandle | null>;
-  saveDocument: (request: 'save' | 'retry') => void;
+  saveCommand: () => CommandCandidate;
   requestPrint: () => void;
   saveProjection: WorkspaceSaveProjection;
   hasConflict: boolean;
@@ -63,7 +64,7 @@ export function EditorActions({
   return (
     <fieldset className={`pg-editor-actions ${reading ? editorStyle.readingActions : editorStyle.actions}`} aria-label="原稿の操作">
       <legend className={visuallyHidden}>原稿の操作</legend>
-      <ManualSaveButton coordinator={coordinator} className={editorStyle.actionButton} onSave={saveDocument} />
+      <ManualSaveButton coordinator={coordinator} className={editorStyle.actionButton} command={saveCommand} />
       <button className={editorStyle.actionButton} type="button" data-ux-control="WRT-01.B" aria-pressed={reading} onClick={toggleReading}>
         {reading ? persistenceLabels.backToEditing : persistenceLabels.read}
       </button>

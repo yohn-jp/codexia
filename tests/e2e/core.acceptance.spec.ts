@@ -1006,7 +1006,8 @@ test('new typing survives recovery against a newer PostgreSQL base revision', as
     await page.clock.fastForward(1_100);
     expect((await read(f)).revision.markdown).toBe('Competing PostgreSQL revision.');
     expect(writes).toHaveLength(writesBeforeReload);
-    await page.getByRole('button', { name: '今すぐ保存' }).click();
+    await page.keyboard.press('Control+Shift+P');
+    await page.getByRole('dialog').locator('[data-command-id="WRT-01.A"]').press('Enter');
     await saved(page, f, 'Newest input before conflict arrives.');
   } finally {
     gate.release();

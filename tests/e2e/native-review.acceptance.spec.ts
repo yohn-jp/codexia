@@ -164,7 +164,10 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   await replaceManuscript(page, draft);
   await expectDeviceDraft(page, draft);
 
-  await openReview(page);
+  await page.keyboard.press('Control+Shift+P');
+  const commandSearch = page.getByRole('dialog');
+  await commandSearch.getByRole('textbox').fill('提案一覧');
+  await commandSearch.locator('[data-command-id="REV-01.A"]').press('Enter');
   await expect(page.locator('.native-changeset-card')).toContainText(proposal.changeSetId);
   await expect(page.locator('.native-changeset-card')).toContainText(proposal.id);
   await expect(page.locator('.native-changeset-card')).toContainText('"expectedVersion": null');

@@ -91,7 +91,13 @@ function DesktopTabsFixture(): ReactNode {
   return (
     <>
       <output data-testid="desktop-tabs-scope">{scope}</output>
-      <Workspace scope={scope} mode="desktop" panels={workspacePanels} beforeLayoutChange={beforeLayoutChange} />
+      <Workspace
+        scope={scope}
+        mode="desktop"
+        panels={workspacePanels}
+        beforeLayoutChange={beforeLayoutChange}
+        commandSource={{ candidates: () => [], subscribe: () => () => {}, snapshot: () => scope, composing: () => false }}
+      />
     </>
   );
 }
