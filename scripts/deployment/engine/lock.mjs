@@ -98,6 +98,38 @@ export async function withHostLock(stateDirectory, transaction) {
   }
 }
 
+/** Hold a read-only snapshot lease on the existing host lock without creating files or downgrading an engine lease. */
+export async function withExistingHostReadLock(file, transaction, verifyHolder) {
+  let fd;
+  try {
+    try {
+      fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    const opened = fd === undefined ? undefined : fs.fstatSync(fd);
+    if (opened) assert.ok(regularPrivate(opened), 'Host lock is not an owner-only regular file');
+    const same = observed => (opened ? regularPrivate(observed) && observed.dev === opened.dev && observed.ino === opened.ino : !observed);
+    if (verifyHolder) {
+      assert.ok(opened, 'The declared holder has no host lock');
+      await verifyHolder();
+    } else if (opened) {
+      const acquired = spawnSync('flock', ['--shared', '--nonblock', '-E', String(HOST_LOCK_BUSY), '9'], {
+        stdio: ['ignore', 'ignore', 'pipe', ...Array(6).fill('ignore'), fd],
+      });
+      if (acquired.status === HOST_LOCK_BUSY) throw new HostLockBusy();
+      assert.equal(acquired.status, 0, 'Host read lock could not be acquired');
+    }
+    assert.ok(same(fs.lstatSync(file, { throwIfNoEntry: false })), 'Host lock identity changed');
+    const result = await transaction();
+    if (verifyHolder) await verifyHolder();
+    assert.ok(same(fs.lstatSync(file, { throwIfNoEntry: false })), 'Host lock identity changed');
+    return result;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 /** Observation (not a delay): true when nobody holds the host lock right now. */
 export function hostLockFree(stateDirectory) {
   return spawnSync('flock', ['-xn', '-E', String(HOST_LOCK_BUSY), hostLockFile(stateDirectory), 'true']).status === 0;

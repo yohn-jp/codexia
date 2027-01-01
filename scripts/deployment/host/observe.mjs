@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { access, constants, readFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { withExistingHostReadLock } from '../engine/lock.mjs';
 import {
   account,
   baseEnvironment,
@@ -75,7 +76,7 @@ const hostSystem = () => ({
 });
 
 /** The baseline facts: platform, account, tools, rootless storage and the presence of the fixed resources. */
-export async function inspectHost(system = hostSystem()) {
+export async function inspectHost(system = hostSystem(), serviceAccount) {
   const { execute, user, stat } = system;
   step('Validate the supported host and explicit runtime identity');
   assertSupportedPlatform({
@@ -85,7 +86,7 @@ export async function inspectHost(system = hostSystem()) {
     cgroup: await system.exists('/sys/fs/cgroup/cgroup.controllers'),
   });
   step('Resolve existing service account');
-  const service = await account('codexia', execute);
+  const service = serviceAccount === undefined ? await account('codexia', execute) : serviceAccount;
   const installed = Object.fromEntries(await Promise.all(tools.map(async tool => [tool, await system.onPath(tool)])));
   const facts = { service, tools: installed, storagePresent: false, linger: false, podman: false };
   if (!service) return facts;
@@ -170,7 +171,21 @@ async function verifyRuntime(facts, request, system, env) {
 export async function observeHost(request, system = hostSystem()) {
   const identity = targetEnvironment(request.target);
   check(typeof request.authSchemaQuery === 'string' && request.authSchemaQuery.length > 0, 'The observation needs its auth query');
-  const facts = await inspectHost(system);
+  const service = await account('codexia', system.execute);
+  if (!service) return observeSnapshot(request, system, identity, service);
+  check(
+    system.user.username === service.name && system.user.uid === service.uid && system.user.homedir === service.home,
+    'Run existing-account inspection using the declared runtime SSH identity.',
+  );
+  const file = join(service.home, '.local/state/codexia-deploy/host.lock');
+  const verifyHolder = request.lockHolderPid
+    ? () => system.execute('/usr/bin/python3', ['-I', ansibleAsset('host-lock-held.py').pathname, file, String(request.lockHolderPid)])
+    : undefined;
+  return withExistingHostReadLock(file, () => observeSnapshot(request, system, identity, service), verifyHolder);
+}
+
+async function observeSnapshot(request, system, identity, service) {
+  const facts = await inspectHost(system, service);
   const env = {
     ...system.environment,
     ...(facts.service && system.user.username === facts.service.name ? userEnvironment(facts.service) : {}),

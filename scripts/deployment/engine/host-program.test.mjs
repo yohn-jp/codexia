@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { serviceInvocation } from '../host/base-runtime.mjs';
 import { HostFailure } from '../host/common.mjs';
+import { observeHost } from '../host/observe.mjs';
 import { HOST_PROGRAM_FILES, HostProgramFailure, remoteCommand, runHostProgram } from './host-program.mjs';
 
 test('rootless host commands preserve only their fixed service environment and keep credentials out of argv', () => {
@@ -92,4 +93,89 @@ test('remote connections run only the fixed entry, with no request data on the c
   };
   await invoke('VERSION_EXECUTION_FAILED');
   await invoke('UNRECOGNIZED_REASON');
+});
+
+test('the whole host observation holds one read lease without downgrading a caller or creating a missing lock', async t => {
+  const home = mkdtempSync(path.join(tmpdir(), 'codexia-observe-lease-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const state = path.join(home, '.local/state/codexia-deploy');
+  const file = path.join(state, 'host.lock');
+  const uid = process.getuid();
+  const request = { target: { repository: 'yohn-jp/codexia', repositoryId: 401, ownerId: 502 }, authSchemaQuery: 'SELECT 1' };
+  const probes = [];
+  const exclusive = () => spawnSync('flock', ['--exclusive', '--nonblock', '-E', '75', file, 'true']).status;
+  let expected = 75;
+  let createDuringObservation = false;
+  const probe = () => {
+    if (expected === null) {
+      assert.equal(existsSync(file), false);
+    } else {
+      probes.push(exclusive());
+    }
+  };
+  const system = {
+    user: { username: 'codexia', uid, homedir: home },
+    arch: 'x64',
+    osRelease: async () => 'ID=ubuntu\nVERSION_ID=26.04',
+    exists: async () => true,
+    stat: async () => {
+      probe();
+      return { isDirectory: () => true };
+    },
+    onPath: async () => true,
+    environment: { PATH: process.env.PATH },
+    verifyDatabase() {
+      probe();
+    },
+    async execute(command, args) {
+      if (command === 'getent') return { code: 0, stdout: `codexia:x:${uid}:${uid}::${home}:/bin/bash` };
+      if (command === '/usr/bin/python3' && args[0] === '-I') {
+        const result = spawnSync(command, args);
+        assert.equal(result.status, 0);
+        return { code: 0, stdout: '' };
+      }
+      probe();
+      if (command === 'loginctl') return { code: 0, stdout: 'yes' };
+      if (args[0] === 'info') return { code: 0, stdout: 'true' };
+      if (args[1] === 'exists') return { code: 0, stdout: '' };
+      if (args[1] === 'inspect') return { code: 0, stdout: home };
+      if (args[0] === 'unshare') return { code: 0, stdout: '{"state":"initialized"}' };
+      if (command === '/bin/bash') return { code: 0, stdout: '{}' };
+      if (command === '/usr/bin/python3') {
+        if (createDuringObservation) writeFileSync(file, '', { mode: 0o600 });
+        return { code: 0, stdout: '{"H":"ready"}' };
+      }
+      assert.fail('Unexpected observer command');
+    },
+  };
+  mkdirSync(state, { recursive: true, mode: 0o700 });
+  writeFileSync(file, '', { mode: 0o600 });
+  assert.deepEqual(await observeHost(request, system), { H: 'ready' });
+  assert.ok(probes.length >= 8 && probes.every(code => code === expected));
+  assert.equal(exclusive(), 0);
+
+  // The existing exclusive holder must stay exclusive; the shared read lease cannot downgrade it.
+  const fd = openSync(file, 'r+');
+  try {
+    assert.equal(
+      spawnSync('flock', ['--exclusive', '--nonblock', '9'], {
+        stdio: ['ignore', 'ignore', 'pipe', ...Array(6).fill('ignore'), fd],
+      }).status,
+      0,
+    );
+    probes.length = 0;
+    await observeHost({ ...request, lockHolderPid: process.pid }, system);
+    assert.ok(probes.length >= 8 && probes.every(code => code === expected));
+    assert.equal(spawnSync('flock', ['--shared', '--nonblock', '-E', '75', file, 'true']).status, 75);
+  } finally {
+    closeSync(fd);
+  }
+
+  rmSync(file);
+  expected = null;
+  await observeHost(request, system);
+  assert.equal(existsSync(file), false);
+  createDuringObservation = true;
+  await assert.rejects(observeHost(request, system));
+  assert.equal(existsSync(file), true);
 });
