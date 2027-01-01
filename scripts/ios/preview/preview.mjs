@@ -3,7 +3,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -68,13 +68,26 @@ async function setup() {
   run('bash', [join(tool, 'setup-linux.sh')]);
 }
 
-/** Copy the Codexia sources that the adapter names, unchanged except for the module imports it drops. */
+/** Every file below a directory, or none if it is missing. */
+async function filesIn(directory) {
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true }).catch(() => []);
+  return entries.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
+}
+
+/**
+ * Put the sources that the adapter names into one module folder. Codexia sources are unchanged
+ * except for the imports of modules that become part of that module, and the declared replacements.
+ */
 async function stage(ref) {
   const manifest = await readFile(join(adapter, 'preview-sources.json'), 'utf8').catch(() => {
     throw new Error(`No preview adapter in ${adapter}. Set CODEXIA_PREVIEW_ADAPTER to its directory.`);
   });
-  const { include, stripImports } = JSON.parse(manifest);
+  const { include, exclude, generated, stripImports, replace } = JSON.parse(manifest);
   const sha = git(repository, 'rev-parse', '--verify', `${ref ?? 'HEAD'}^{commit}`);
+  // The generated client and its runtime come from the current tree, so they must match the ref.
+  const inputs = ['packages/http-contract', 'ios/CodexiaTransport/Package.resolved', 'ios/CodexiaTransport/openapi-generator-config.yaml'];
+  if (ref && git(repository, 'diff', '--name-only', sha, '--', ...inputs))
+    throw new Error(`The API contract differs from ${ref}. Capture that commit from its own checkout.`);
   // A stable path for each side keeps SwiftPM's incremental build.
   const key = createHash('sha256')
     .update(`${repository}\n${ref ? 'ref' : 'worktree'}`)
@@ -84,40 +97,41 @@ async function stage(ref) {
   await rm(directory, { recursive: true, force: true });
   await mkdir(directory, { recursive: true });
 
-  const files = ref
-    ? git(repository, 'ls-tree', '-r', '--name-only', sha, '--', ...include)
-        .split('\n')
-        .filter(Boolean)
-    : git(repository, 'ls-files', '--cached', '--others', '--exclude-standard', '--', ...include)
-        .split('\n')
-        .filter(Boolean);
-  if (!files.length) throw new Error('The adapter includes no source file.');
-  const imports = new RegExp(`^import (${stripImports.join('|')})[ \\t]*$`, 'gm');
+  const listing = ref ? ['ls-tree', '-r', '--name-only', sha] : ['ls-files', '--cached', '--others', '--exclude-standard'];
+  const tracked = git(repository, ...listing, '--', ...include).split('\n');
+  const copied = (await Promise.all(generated.map(path => filesIn(join(repository, path))))).flat().map(file => relative(repository, file));
+  const adapted = (await filesIn(adapter)).map(file => `_adapter/${relative(adapter, file)}`);
+  const imports = new RegExp(
+    `^[ \\t]*(@\\w+(\\([^)]*\\))?[ \\t]+)*((public|internal|private|package)[ \\t]+)?import[ \\t]+((struct|class|enum|protocol)[ \\t]+)?(${stripImports.join('|')})(\\.\\w+)?[ \\t]*$`,
+    'gm',
+  );
   const digest = createHash('sha256');
-  for (const file of files.sort()) {
-    let data = ref
-      ? execFileSync('git', ['show', `${sha}:${file}`], { cwd: repository, maxBuffer: 64 * 1024 * 1024 })
-      : await readFile(join(repository, file)).catch(() => null);
+  let count = 0;
+  for (const file of [...tracked, ...copied, ...adapted].sort()) {
+    if (!file.endsWith('.swift') || exclude.includes(file)) continue;
+    let data;
+    if (file.startsWith('_adapter/')) data = await readFile(join(adapter, file.slice('_adapter/'.length)), 'utf8');
+    else if (ref && !copied.includes(file))
+      data = execFileSync('git', ['show', `${sha}:${file}`], { cwd: repository, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    else data = await readFile(join(repository, file), 'utf8').catch(() => null);
     if (data === null) continue;
-    if (file.endsWith('.swift') && stripImports.length) data = Buffer.from(data.toString('utf8').replace(imports, ''));
+    data = data.replace(imports, '');
+    for (const [from, to] of Object.entries(replace)) data = data.replaceAll(from, to);
     digest.update(`${file}\0`).update(data);
-    await mkdir(dirname(join(directory, file)), { recursive: true });
-    await writeFile(join(directory, file), data);
+    // One module allows each file name once.
+    await writeFile(join(directory, file.replaceAll('/', '_')), data);
+    count += 1;
   }
-  // The adapter is the same for every ref, so that Before and After differ only in Codexia's sources.
-  await cp(adapter, join(directory, '_adapter'), { recursive: true });
-  for (const entry of (await readdir(adapter, { recursive: true })).sort()) {
-    const data = await readFile(join(adapter, entry)).catch(() => null);
-    if (data !== null) digest.update(`_adapter/${relative(adapter, join(adapter, entry))}\0`).update(data);
-  }
-  const dirty = !ref && git(repository, 'status', '--porcelain', '--', ...include) !== '';
+  if (count === adapted.length) throw new Error('The adapter includes no Codexia source file.');
+  const dirty = !ref && git(repository, 'status', '--porcelain', '--', ...include, adapter) !== '';
   return { directory, source: { sha, dirty, stagedSha256: digest.digest('hex') } };
 }
 
 async function build(ref) {
   await verifyTether();
-  const { directory, source } = await stage(ref);
   const started = Date.now();
+  run('bash', [join(repository, 'scripts/ios/generate-api.sh')]);
+  const { directory, source } = await stage(ref);
   const log = execFileSync('python3', [join(tool, 'build.py'), 'build', directory, '--name', 'Codexia'], {
     env: environment,
     encoding: 'utf8',

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
-import defaultFlow from './flow.json' with { type: 'json' };
+import defaultFlows from './flows.json' with { type: 'json' };
 
 const viewport = { width: 402, height: 874 };
 const timeout = 30_000;
@@ -46,6 +46,8 @@ async function tap(page, { label, role, nth }) {
     throw new Error(`Expected one enabled element "${label}", found ${matches.length}.`);
   const { x, y, width, height } = matches[nth ?? 0].frame;
   await page.mouse.click(x + width / 2, y + height / 2);
+  // Leave the control, so that no hover tooltip is captured.
+  await page.mouse.move(1, viewport.height / 2);
 }
 
 async function drive(page, flow, directory, appearance) {
@@ -57,13 +59,13 @@ async function drive(page, flow, directory, appearance) {
     if (step.shot) {
       const name = `${step.shot}-${appearance}`;
       await writeFile(join(directory, `${name}.png`), png);
-      captures.push({ name, file: `${name}.png`, expect: step.expect, sha256: sha256(png) });
+      captures.push({ name, file: `${name}.png`, flow: flow.name, query: flow.query, expect: step.expect, sha256: sha256(png) });
     }
   }
   return captures;
 }
 
-export async function capture({ url, record, directory, flow = defaultFlow }) {
+export async function capture({ url, record, directory, flows = defaultFlows }) {
   const partial = `${directory}.partial`;
   const failed = `${directory}.failed`;
   await verifyServed(url, record.buildId);
@@ -75,20 +77,29 @@ export async function capture({ url, record, directory, flow = defaultFlow }) {
   let page;
   try {
     for (const appearance of ['light', 'dark']) {
-      // A fresh context restarts the app, so each appearance starts from the same fixture state.
-      const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: appearance, locale: 'ja-JP' });
-      page = await context.newPage();
-      page.on('pageerror', error => errors.push(String(error)));
-      page.on('console', message => message.type() === 'error' && errors.push(message.text()));
-      await page.goto(`${url}?device=window`);
-      // Only the device screen is captured: hide the viewer's toolbar.
-      await page.addStyleTag({ content: '#controls { display: none }' });
-      await page.locator('#status').waitFor({ state: 'detached', timeout: 90_000 });
-      captures.push(...(await drive(page, flow, partial, appearance)));
-      if (errors.length) throw new Error(`Browser errors:\n${errors.join('\n')}`);
-      await context.close();
+      for (const flow of flows) {
+        // A fresh context restarts the app, so each flow starts from the same fixture state.
+        const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: appearance, locale: 'ja-JP' });
+        page = await context.newPage();
+        page.on('pageerror', error => errors.push(String(error)));
+        page.on('console', message => message.type() === 'error' && errors.push(message.text()));
+        await page.goto(`${url}?${new URLSearchParams({ device: 'window', ...flow.query })}`);
+        // Only the device screen is captured: hide the viewer's toolbar.
+        await page.addStyleTag({ content: '#controls { display: none }' });
+        await page.locator('#status').waitFor({ state: 'detached', timeout: 90_000 });
+        captures.push(...(await drive(page, flow, partial, appearance)));
+        if (errors.length) throw new Error(`Browser errors:\n${errors.join('\n')}`);
+        await context.close();
+      }
     }
-    const manifest = { ...record, flow: flow.name, browser: browser.version(), viewport, deviceScaleFactor: 2, captures };
+    const manifest = {
+      ...record,
+      flows: flows.map(flow => flow.name),
+      browser: browser.version(),
+      viewport,
+      deviceScaleFactor: 2,
+      captures,
+    };
     await writeFile(join(partial, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   } catch (error) {
     // Diagnostics never share a directory with successful evidence.
