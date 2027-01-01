@@ -103,6 +103,8 @@ struct ProjectScreen: View {
                         model: editor,
                         onLeave: closeEditor
                     )
+                    // Volume and chapter of the manuscript, under the editor's own title.
+                    .navigationSubtitle(model.location(ofScene: route.document.id) ?? "")
                 } else {
                     ProgressView("下書きを復元しています")
                 }
