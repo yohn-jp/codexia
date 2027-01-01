@@ -1060,14 +1060,7 @@ export function PersistenceWorkspace({
     requestPanel({ id: 'editor' });
   };
   const libraryPanel = (
-    <LibraryPanel
-      idPrefix={uniqueElementId}
-      projectId={projectId}
-      library={library}
-      selectProject={selectProject}
-      openLibrary={goHome}
-      handle={libraryHandle}
-    >
+    <LibraryPanel idPrefix={uniqueElementId} projectId={projectId} library={library} selectProject={selectProject} handle={libraryHandle}>
       {project !== null && (
         <OutlinePanelSection
           idPrefix={uniqueElementId}
@@ -1116,6 +1109,7 @@ export function PersistenceWorkspace({
       id: 'OUT-01.B',
       scope: { authorScope, projectId, selectionIntent: coordinator.currentSelectionIntent() },
       args: { documentId: id },
+      group: '原稿へ移動',
       label: `${documentNames.get(id) ?? target?.title ?? '原稿'}を開く`,
       isCurrent: () => capture.isCurrent() && projectIdRef.current === projectId && !!target,
       // A fresh explicit selection supersedes an earlier read or creation. Navigation owns the guard.
@@ -1684,13 +1678,61 @@ export function PersistenceWorkspace({
     });
   }
 
+  // Each runs the handler of the button that already offers it; search is a second entry, not a second operation.
+  function manuscriptViewCommands() {
+    const capture = coordinator.capture();
+    const document = active?.document;
+    const binding = {
+      scope: { authorScope, projectId, documentId: document?.id ?? '' },
+      isCurrent: () => capture.isCurrent() && projectIdRef.current === projectId && !!document,
+      blocked: () => (document && !loadingDocument && !sessionBlocked ? null : '原稿を開いてください。'),
+    };
+    const showEditor = () => requestPanel({ id: 'editor' }) ?? false;
+    return [
+      commandGate.bind({
+        ...binding,
+        id: 'WRT-01.B',
+        args: { reading: !reading },
+        label: reading ? persistenceLabels.backToEditing : persistenceLabels.read,
+        request: () => {
+          toggleReading();
+          return showEditor();
+        },
+      }),
+      commandGate.bind({
+        ...binding,
+        id: 'WRT-02.A',
+        args: { history: true },
+        label: '版の履歴を開く',
+        request: () => {
+          if (!revisionHistory.open) revisionHistory.toggle();
+          return showEditor();
+        },
+      }),
+    ];
+  }
+
+  function libraryCommand() {
+    return commandGate.bind({
+      id: 'LIB-01.A',
+      scope: { authorScope },
+      args: { destination: 'library' },
+      label: 'マイライブラリを開く',
+      isCurrent: () => true,
+      blocked: () => null,
+      request: () => goHome(),
+    });
+  }
+
   function getAuthorCommands() {
     return [
       saveCommand(),
-      ...documents.filter(item => item.projectId === projectId).map(item => sceneCommand(item.id, item)),
+      ...manuscriptViewCommands(),
       anchorCommand(),
       reviewCommand(),
       ...proposalsNearSubject.changeSets.map(item => reviewCommand(item.id, item)),
+      libraryCommand(),
+      ...documents.filter(item => item.projectId === projectId).map(item => sceneCommand(item.id, item)),
     ];
   }
   useLayoutEffect(() => {

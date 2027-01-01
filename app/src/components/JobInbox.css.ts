@@ -47,4 +47,5 @@ export const entry = style({
   background: themeVars.paper,
   overflowWrap: 'anywhere',
 });
-export const listMeta = style({ color: themeVars.muted, fontSize: '0.76rem' });
+/** A record is a grid; its status badge keeps its own width instead of stretching across the row. */
+export const listMeta = style({ justifySelf: 'start', color: themeVars.muted, fontSize: '0.76rem' });

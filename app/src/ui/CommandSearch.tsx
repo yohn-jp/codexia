@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from './Button';
+import * as styles from './CommandSearch.css';
 import { type CommandCandidate, type CommandResult, commandKey, executeCommand } from './command-contract';
 import { TextInput } from './Field';
 import { Modal, useShownModal } from './Modal';
@@ -18,6 +19,27 @@ function CommandDialog({ source, onClose, onResult }: { source: CommandSource; o
   const [query, setQuery] = useState('');
   const [notice, setNotice] = useState('');
   const candidates = source.candidates().filter(item => item.label.toLowerCase().includes(query.trim().toLowerCase()));
+  const groupOf = (item: CommandCandidate) => item.group ?? '操作';
+  const results = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  // A long list makes the dialog body scrollable and therefore the browser's first focus target, not the search box.
+  useEffect(() => search.current?.focus(), []);
+  /** The search box keeps typing; arrows move between the results and Enter runs the first one of a narrowed list. */
+  const move = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    const buttons = Array.from(results.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+    const index = buttons.indexOf(event.target as HTMLButtonElement);
+    const inSearch = event.target instanceof HTMLInputElement;
+    if (event.key === 'Enter' && inSearch) {
+      event.preventDefault();
+      if (query.trim()) buttons[0]?.click();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = inSearch ? (event.key === 'ArrowDown' ? 0 : -1) : index + (event.key === 'ArrowDown' ? 1 : -1);
+      if (!inSearch && next < 0) search.current?.focus();
+      else buttons.at(next % buttons.length)?.focus();
+    }
+  };
   return (
     <Modal
       ref={dialog}
@@ -35,35 +57,58 @@ function CommandDialog({ source, onClose, onResult }: { source: CommandSource; o
           {notice}
         </StatusMessage>
       ) : null}
-      <TextInput aria-label="操作を検索" value={query} onChange={event => setQuery(event.currentTarget.value)} />
-      <ul>
-        {candidates.map(candidate => {
-          const admission = candidate.admission();
-          return (
-            <li key={commandKey(candidate.invocation)}>
-              <Button
-                type="button"
-                data-command-id={candidate.invocation.id}
-                disabled={admission.kind !== 'available'}
-                onClick={() => {
-                  // Close before dispatch so native dialog focus restoration cannot override the owner's focus target.
-                  const current = source.candidates().find(item => commandKey(item.invocation) === commandKey(candidate.invocation));
-                  const actual = current?.admission();
-                  if (actual?.kind !== 'available') {
-                    setNotice(actual?.reason ?? '対象が変わりました。操作を選び直してください。');
-                    return;
-                  }
-                  dialog.current?.close();
-                  void executeCommand(source.candidates(), candidate.invocation).then(onResult);
-                }}
-              >
-                {candidate.label}
-              </Button>
-              {admission.kind !== 'available' && <small>{admission.reason}</small>}
-            </li>
-          );
-        })}
-      </ul>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Only moves focus between the native controls inside it. */}
+      <div onKeyDown={move}>
+        <TextInput
+          ref={search}
+          className={styles.search}
+          aria-label="操作を検索"
+          value={query}
+          onChange={event => setQuery(event.currentTarget.value)}
+        />
+        <div ref={results}>
+          {[...new Set(candidates.map(groupOf))].map(group => (
+            <section key={group} aria-label={group}>
+              <h3 className={styles.heading}>{group}</h3>
+              <ul className={styles.list}>
+                {candidates
+                  .filter(item => groupOf(item) === group)
+                  .map(candidate => {
+                    const admission = candidate.admission();
+                    return (
+                      <li key={commandKey(candidate.invocation)}>
+                        <Button
+                          type="button"
+                          tone="ghost"
+                          size="control"
+                          className={styles.command}
+                          data-command-id={candidate.invocation.id}
+                          disabled={admission.kind !== 'available'}
+                          onClick={() => {
+                            // Close before dispatch so native dialog focus restoration cannot override the owner's focus target.
+                            const current = source
+                              .candidates()
+                              .find(item => commandKey(item.invocation) === commandKey(candidate.invocation));
+                            const actual = current?.admission();
+                            if (actual?.kind !== 'available') {
+                              setNotice(actual?.reason ?? '対象が変わりました。操作を選び直してください。');
+                              return;
+                            }
+                            dialog.current?.close();
+                            void executeCommand(source.candidates(), candidate.invocation).then(onResult);
+                          }}
+                        >
+                          {candidate.label}
+                        </Button>
+                        {admission.kind !== 'available' && <small className={styles.reason}>{admission.reason}</small>}
+                      </li>
+                    );
+                  })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </div>
       {candidates.length === 0 && <p>該当する操作はありません。</p>}
     </Modal>
   );

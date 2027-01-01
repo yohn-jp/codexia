@@ -16,6 +16,8 @@ export type CommandResult =
 export interface CommandCandidate {
   readonly invocation: CommandInvocation;
   readonly label: string;
+  /** Heading under which search lists the candidate. Presentation only, never part of its identity. */
+  readonly group?: string;
   admission(): CommandAdmission;
   request(context?: { invoker?: HTMLElement }): Promise<CommandResult>;
 }
@@ -26,6 +28,7 @@ interface CommandBinding<Args extends CommandValues> {
   scope: CommandValues;
   args: Args;
   label: string;
+  group?: string;
   isCurrent(): boolean;
   /** The existing owner's availability/validation, not a second business guard. */
   blocked(): string | null;
@@ -72,6 +75,7 @@ export function createCommandGate(readCurrent: () => readonly CommandCandidate[]
       const candidate: CommandCandidate = {
         invocation,
         label: binding.label,
+        group: binding.group,
         admission,
         async request(context) {
           try {

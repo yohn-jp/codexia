@@ -915,6 +915,7 @@ export function Workspace({
       id: 'DISPLAY-01.A',
       scope: { workspace: scope, project: referenceScope ?? null, mode },
       args: { panelId: panel.id, action: isFloating ? 'dock' : 'show' },
+      group: 'パネル',
       label: isFloating ? `${panel.title}をドックに戻す` : visible ? `${panel.title}を開く` : `${panel.title}を表示`,
       isCurrent: () => workspaceIdentityRef.current === identity && revealTokenRef.current === token,
       blocked: () => (changingRef.current ? '配置を変更中です。' : null),
@@ -924,6 +925,11 @@ export function Workspace({
 
   function getPanelCommands() {
     return panels.map(panelCommand);
+  }
+  /** Search lists the owner's ungrouped operations, then the panels, then its longer destination groups. */
+  function searchCandidates() {
+    const owned = commandSource?.candidates() ?? [];
+    return [...owned.filter(item => !item.group), ...getPanelCommands(), ...owned.filter(item => item.group)];
   }
   useLayoutEffect(() => {
     currentCommands.current = getPanelCommands;
@@ -1351,9 +1357,7 @@ export function Workspace({
           ))}
         </div>
       </details>
-      {commandSource ? (
-        <CommandSearch source={{ ...commandSource, candidates: () => [...commandSource.candidates(), ...getPanelCommands()] }} />
-      ) : null}
+      {commandSource ? <CommandSearch source={{ ...commandSource, candidates: searchCandidates }} /> : null}
       <div className={styles.layoutActions}>
         {!layoutEditing && mountedIds.has('editor') && catalog.get('editor')?.destination ? (
           <Button

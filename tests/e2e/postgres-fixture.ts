@@ -127,7 +127,7 @@ export async function openManuscriptScene(page: Page, scene: Pick<FixtureDocumen
     `.pg-document-list .pg-outline-item[data-document-id="${scene.id}"] > .pg-outline-row > .pg-outline-document`,
   );
   if (!(await button.isVisible())) {
-    // Not 「マイライブラリへ」, which leaves the manuscript.
+    // Not a 「マイライブラリ」 entry, which leaves the manuscript.
     const library = page.getByRole('button', { name: /(?<!マイ)ライブラリ/u });
     if (await library.count()) await library.first().click();
   }
