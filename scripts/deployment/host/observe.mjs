@@ -141,11 +141,10 @@ async function verifyRuntime(facts, request, system, env) {
     if (!facts.databaseVolume) return;
     try {
       const mount = await execute('podman', ['volume', 'inspect', '--format', '{{.Mountpoint}}', 'codexia-postgres'], { env });
-      const observed = await execute(
-        'podman',
-        ['unshare', 'python3', '-c', await readFile(postgresAsset('check-volume.py'), 'utf8'), mount.stdout],
-        { env },
-      );
+      const observed = await execute('podman', ['unshare', process.execPath, '--input-type=module', '-', mount.stdout], {
+        env,
+        input: await readFile(postgresAsset('check-volume.mjs')),
+      });
       evidence.volumeLayout = JSON.parse(observed.stdout).state;
     } catch {
       evidence.drift = true;

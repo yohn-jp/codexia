@@ -4,6 +4,7 @@ import { chmod, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { inspectVolume } from '../../../deploy/postgres/check-volume.mjs';
 import { account, check, HostFailure, hostDirectory, installNewFile, run, statOf, step, userEnvironment } from './common.mjs';
 import { verifyConnector } from './configure.mjs';
 import { databaseImage } from './db-container.mjs';
@@ -129,8 +130,7 @@ async function observeDatabaseUnits(service, request) {
       const [name, mountpoint] = inspected.stdout.split('|');
       check(name === volumeNames[i] && path.isAbsolute(mountpoint), 'An existing Codexia volume identity is invalid');
       if (i === 0) {
-        const volumeCheck = await run('/usr/bin/python3', ['-I', path.join(postgresRoot, 'check-volume.py'), mountpoint]);
-        layout = JSON.parse(volumeCheck.stdout);
+        layout = inspectVolume(mountpoint);
         check(['empty', 'ready'].includes(layout.state), 'Existing PostgreSQL volume data is not a canonical PostgreSQL 18 cluster');
       }
     }
@@ -468,9 +468,7 @@ async function databaseRuntime(service, request, { adminPassword, appPassword },
   step('verify the PostgreSQL container and data layout');
   await verifyDatabaseContainer(service, request.databaseImage);
   const currentVolume = JSON.parse((await podman(['volume', 'inspect', 'codexia-postgres'])).stdout)[0];
-  const afterStartLayout = JSON.parse(
-    (await run('/usr/bin/python3', ['-I', path.join(postgresRoot, 'check-volume.py'), currentVolume.Mountpoint])).stdout,
-  );
+  const afterStartLayout = inspectVolume(currentVolume.Mountpoint);
   check(
     afterStartLayout.state === 'ready' && afterStartLayout.version === '18',
     'Existing PostgreSQL volume data is not a canonical PostgreSQL 18 cluster',

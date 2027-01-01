@@ -320,7 +320,7 @@ case "$operation" in
     set +x
     set +a
     unset key
-    key="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+    key="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')"
     CODEXIA_OWNER_SETUP_DIGEST="$(printf '%s' "$key" | sha256sum | cut -d' ' -f1)"
     store_grant --replace-explicitly-approved "$3"
     printf '登録キー（一度だけ表示）\n%s\n' "$key"
