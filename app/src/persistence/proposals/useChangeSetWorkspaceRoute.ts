@@ -1,0 +1,50 @@
+import { useCallback, useEffect, useState } from 'react';
+
+export interface ChangeSetWorkspaceRoute {
+  /** 空文字列は、対象を指定せず一覧を開く。 */
+  changeSetId: string;
+  operation: number | null;
+}
+
+function readRoute(href: string): ChangeSetWorkspaceRoute | null {
+  const query = new URL(href).searchParams;
+  const changeSetId = query.get('changes');
+  if (changeSetId === null) return null;
+  const operation = query.get('op');
+  return { changeSetId, operation: operation !== null && /^\d+$/.test(operation) ? Number(operation) : null };
+}
+
+function routeUrl(route: ChangeSetWorkspaceRoute | null): string {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('changes');
+  url.searchParams.delete('op');
+  if (route) {
+    url.searchParams.set('changes', route.changeSetId);
+    if (route.operation !== null) url.searchParams.set('op', String(route.operation));
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/** 専用画面の開閉は作品アドレスのqueryだけが持つ。直接開けて、原稿の経路と保護は変えない。 */
+export function useChangeSetWorkspaceRoute() {
+  const [route, setRoute] = useState(() => readRoute(window.location.href));
+  useEffect(() => {
+    const sync = () => setRoute(readRoute(window.location.href));
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
+  const open = useCallback((next: ChangeSetWorkspaceRoute) => {
+    window.history.pushState(window.history.state, '', routeUrl(next));
+    setRoute(next);
+  }, []);
+  /** 画面内で選んだ提案を、開き直しや再読み込みの起点にする。 */
+  const select = useCallback((changeSetId: string) => {
+    if (readRoute(window.location.href)?.changeSetId === changeSetId) return;
+    window.history.replaceState(window.history.state, '', routeUrl({ changeSetId, operation: null }));
+  }, []);
+  const close = useCallback(() => {
+    window.history.replaceState(window.history.state, '', routeUrl(null));
+    setRoute(null);
+  }, []);
+  return { route, open, select, close };
+}

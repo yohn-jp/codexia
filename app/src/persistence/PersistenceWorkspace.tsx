@@ -79,8 +79,12 @@ import { RevisionConfirmationDialog } from './panels/RevisionConfirmationDialog'
 import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
 import { VocabularyPanel, VocabularySaveDialog } from './panels/VocabularyPanel';
 import { PROFILE_DESCRIPTION, profileLabel } from './profile-label';
+import { ChangeSetWorkspace } from './proposals/ChangeSetWorkspace';
+import * as changeSetStyles from './proposals/ChangeSetWorkspace.css';
 import { operationSubjects } from './proposals/change-set-subjects';
+import type { DiffView } from './proposals/DocumentDiff';
 import { ProposalMarker, ProposalReadStatus, type SubjectMarkerMount, SubjectProposalsProvider } from './proposals/SubjectProposals';
+import { useChangeSetWorkspaceRoute } from './proposals/useChangeSetWorkspaceRoute';
 import { usePendingProposals } from './proposals/usePendingProposals';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage } from './saveMessages';
@@ -160,6 +164,10 @@ export function PersistenceWorkspace({
     return () => setMarkerMounts(previous => previous.filter(item => item !== mount));
   }, []);
   const proposalsNearSubject = usePendingProposals(projectId, !sessionBlocked);
+  const changesRoute = useChangeSetWorkspaceRoute();
+  const [diffView, setDiffView] = useState<DiffView>('inline');
+  // 対象の画面へ移ったときの、戻り先の選択。
+  const [reviewReturn, setReviewReturn] = useState<{ projectId: string; changeSetId: string; operation: number }>();
   // The project an asynchronous result is applied for, compared after an await. It follows the committed project.
   const currentCommands = useRef<() => readonly CommandCandidate[]>(() => []);
   const securityDialog = useRef<SecurityDialogHandle>(null);
@@ -1615,8 +1623,12 @@ export function PersistenceWorkspace({
                 元の対象へ戻る
               </Button>
             )}
-          {nativeReview !== null && (
+          <Button type="button" tone="outline" size="control" disabled={!projectId} onClick={() => openWorkspace('')}>
+            専用画面で開く
+          </Button>
+          {nativeReview !== null && !workspaceOpen && (
             <NativeChangeSetReview
+              applyBlocked={blockedReason}
               key={projectId}
               projectId={projectId}
               review={nativeReview}
@@ -1649,7 +1661,40 @@ export function PersistenceWorkspace({
       ? '提案の基準版が現在の原稿と異なります。適用できません。'
       : undefined;
   };
+  const workspaceOpen = changesRoute.route !== null && projectId !== '' && !sessionBlocked;
+  const openWorkspace = (changeSetId: string, operation: number | null = null): true => {
+    setReviewReturn(undefined);
+    changesRoute.open({ changeSetId, operation });
+    return true;
+  };
+  const openOperationTarget = (changeSet: ChangeSet, index: number): void => {
+    const operation = changeSet.operations[index];
+    const target = operation && operationSubjects(operation)[0];
+    if (!target || coordinator.isSessionBlocked()) return;
+    // 下の画面の inert を先に解き、移動先がfocusを受け取れるようにする。
+    flushSync(() => {
+      changesRoute.close();
+      setReviewReturn({ projectId, changeSetId: changeSet.id, operation: index });
+    });
+    if (target.kind === 'document') void navigateReference(`documents/${target.id}.md`, { documentId: target.id, keepReference: true });
+    else if (target.kind === 'story-artifact') void navigateReference(target.id, { keepReference: true });
+    else if (target.kind === 'knowledge') openSubject({ kind: 'knowledge', id: target.id });
+    else requestPanel({ id: target.kind === 'vocabulary' ? 'vocabulary' : 'inspector', getFocusTarget: panel => panel });
+  };
+  function workspaceCommand() {
+    const capture = coordinator.capture();
+    return commandGate.bind({
+      id: 'REV-01.A',
+      scope: { authorScope, projectId },
+      args: { destination: 'workspace' },
+      label: 'ChangeSet作業画面を開く',
+      isCurrent: () => capture.isCurrent() && projectIdRef.current === projectId,
+      blocked: () => (projectId && !sessionBlocked ? null : '作品を確認できません。'),
+      request: () => openWorkspace(''),
+    });
+  }
   const openReview = (changeSetId: string, invoker?: HTMLElement) => {
+    if (changesRoute.route) flushSync(changesRoute.close);
     const origin = invoker?.isConnected ? invoker.parentElement?.closest<HTMLElement>('[data-subject-kind][data-subject-id]') : undefined;
     const subject = hub.subject;
     const returnTo =
@@ -1730,6 +1775,7 @@ export function PersistenceWorkspace({
       manuscriptViewCommand('WRT-02.A'),
       anchorCommand(),
       reviewCommand(),
+      workspaceCommand(),
       ...proposalsNearSubject.changeSets.map(item => reviewCommand(item.id, item)),
       ...(principal?.role === 'owner' ? [securityCommand()] : []),
       ...documents.filter(item => item.projectId === projectId).map(item => sceneCommand(item.id, item)),
@@ -1751,6 +1797,7 @@ export function PersistenceWorkspace({
       canWrite={canApprove}
       blockedReason={blockedReason}
       onOpenReview={(id, invoker) => void reviewCommand(id).request({ invoker })}
+      onOpenWorkspace={openWorkspace}
     >
       <div className={workspaceRoot}>
         <div className="pg-preserved-editor-parking" hidden inert aria-hidden="true" ref={attachEditorPortalParking} />
@@ -1776,73 +1823,115 @@ export function PersistenceWorkspace({
             </article>,
             document.body,
           )}
-        <DesktopShell
-          onHome={goHome}
-          security={{ handle: securityDialog, command: securityCommand }}
-          helpHref={helpPath(undefined, { projectId, sceneId: documentId || undefined })}
-          onHelp={path => void navigateAway(path)}
-          onSignOut={() =>
-            void protectTransition().then(allowed => {
-              if (allowed) onSignOut();
-            })
-          }
-          header={
-            <>
-              <h1 className={visuallyHidden}>作品ワークスペース</h1>
-              {moduleProfileLabel && <Badge title={PROFILE_DESCRIPTION[moduleProfileLabel]}>{moduleProfileLabel}</Badge>}
-              {assistantPanel && (
-                <Button
-                  type="button"
-                  tone="chrome"
-                  size="dense"
-                  disabled={!projectId || !moduleSnapshot}
-                  title={
-                    !projectId
-                      ? '作品を選択するとAIに依頼できます'
-                      : !moduleSnapshot
-                        ? '作品情報を準備しています'
-                        : '開いている原稿についてAIへの依頼を組み立てる'
-                  }
-                  onClick={() => requestPanel({ id: assistantPanel.id, getFocusTarget: panel => panel })}
-                >
-                  AIに依頼
+        <div className={changeSetStyles.underlay} inert={workspaceOpen}>
+          <DesktopShell
+            onHome={goHome}
+            security={{ handle: securityDialog, command: securityCommand }}
+            helpHref={helpPath(undefined, { projectId, sceneId: documentId || undefined })}
+            onHelp={path => void navigateAway(path)}
+            onSignOut={() =>
+              void protectTransition().then(allowed => {
+                if (allowed) onSignOut();
+              })
+            }
+            header={
+              <>
+                <h1 className={visuallyHidden}>作品ワークスペース</h1>
+                {moduleProfileLabel && <Badge title={PROFILE_DESCRIPTION[moduleProfileLabel]}>{moduleProfileLabel}</Badge>}
+                {assistantPanel && (
+                  <Button
+                    type="button"
+                    tone="chrome"
+                    size="dense"
+                    disabled={!projectId || !moduleSnapshot}
+                    title={
+                      !projectId
+                        ? '作品を選択するとAIに依頼できます'
+                        : !moduleSnapshot
+                          ? '作品情報を準備しています'
+                          : '開いている原稿についてAIへの依頼を組み立てる'
+                    }
+                    onClick={() => requestPanel({ id: assistantPanel.id, getFocusTarget: panel => panel })}
+                  >
+                    AIに依頼
+                  </Button>
+                )}
+                <JobInbox sessionBlocked={sessionBlocked} />
+                <ProposalReadStatus onOpenList={() => void reviewCommand().request()} />
+                <Button type="button" tone="chrome" size="dense" disabled={!projectId} onClick={() => openWorkspace('')}>
+                  ChangeSet
                 </Button>
-              )}
-              <JobInbox sessionBlocked={sessionBlocked} />
-              <ProposalReadStatus onOpenList={() => void reviewCommand().request()} />
-              <ThemeControl mode={theme} placement="header" error={themeError} onChange={changeTheme} />
-            </>
-          }
-          documentTitle={active?.document.title}
-          documentContext={writingContext}
-          status={
-            <>
-              {loading ? <p role="status">作品の状態を読み込んでいます。</p> : null}
-              {active && (
-                <DriveSyncDocumentStatus
-                  projectId={active.document.projectId}
-                  documentId={active.document.id}
-                  revisionId={active.revision.id}
-                  sessionBlocked={sessionBlocked}
-                />
-              )}
-            </>
-          }
-          workspaceScope={`postgres:${authorScope}`}
-          referenceScope={sessionBlocked ? undefined : projectId}
-          panels={panels}
-          commands={workspaceCommands}
-          commandSource={{
-            candidates: getAuthorCommands,
-            subscribe: listener => {
-              const subscription = coordinator.actor.subscribe(listener);
-              return () => subscription.unsubscribe();
-            },
-            snapshot: coordinator.getSnapshot,
-            composing: () => editorRef.current?.isComposing() ?? false,
-          }}
-          beforeLayoutChange={protectTransition}
-        />
+                {reviewReturn !== undefined && reviewReturn.projectId === projectId && (
+                  <Button
+                    type="button"
+                    tone="chrome"
+                    size="dense"
+                    onClick={() => openWorkspace(reviewReturn.changeSetId, reviewReturn.operation)}
+                  >
+                    ChangeSetレビューへ戻る
+                  </Button>
+                )}
+                <ThemeControl mode={theme} placement="header" error={themeError} onChange={changeTheme} />
+              </>
+            }
+            documentTitle={active?.document.title}
+            documentContext={writingContext}
+            status={
+              <>
+                {loading ? <p role="status">作品の状態を読み込んでいます。</p> : null}
+                {active && (
+                  <DriveSyncDocumentStatus
+                    projectId={active.document.projectId}
+                    documentId={active.document.id}
+                    revisionId={active.revision.id}
+                    sessionBlocked={sessionBlocked}
+                  />
+                )}
+              </>
+            }
+            workspaceScope={`postgres:${authorScope}`}
+            referenceScope={sessionBlocked ? undefined : projectId}
+            panels={panels}
+            commands={workspaceCommands}
+            commandSource={{
+              candidates: getAuthorCommands,
+              subscribe: listener => {
+                const subscription = coordinator.actor.subscribe(listener);
+                return () => subscription.unsubscribe();
+              },
+              snapshot: coordinator.getSnapshot,
+              composing: () => editorRef.current?.isComposing() ?? false,
+            }}
+            beforeLayoutChange={protectTransition}
+          />
+        </div>
+        {workspaceOpen && nativeReview !== null && (
+          <ChangeSetWorkspace key={projectId} onClose={changesRoute.close}>
+            <NativeChangeSetReview
+              projectId={projectId}
+              review={nativeReview}
+              canWrite={canApprove}
+              documentNames={documentNames}
+              requestedChangeSetId={changesRoute.route?.changeSetId || undefined}
+              applyBlocked={blockedReason}
+              workspace={{
+                view: diffView,
+                onViewChange: setDiffView,
+                operation: changesRoute.route?.operation ?? null,
+                onSelectedChange: changesRoute.select,
+                onOpenTarget: openOperationTarget,
+              }}
+              onOpenDocument={async id => {
+                flushSync(changesRoute.close);
+                await navigateReference(`documents/${id}.md`, { documentId: id, keepReference: true });
+              }}
+              onOpenSource={async (anchor, quote) => {
+                flushSync(changesRoute.close);
+                await openNodeEvidence({ anchor, quote });
+              }}
+            />
+          </ChangeSetWorkspace>
+        )}
       </div>
     </SubjectProposalsProvider>
   );

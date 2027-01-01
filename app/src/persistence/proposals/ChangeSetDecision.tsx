@@ -12,6 +12,7 @@ export function ChangeSetDecision({
   needsRefresh,
   applyBlocked,
   decisionBlocked,
+  approveBlocked,
   onAction,
 }: {
   status: ChangeSet['status'];
@@ -20,6 +21,8 @@ export function ChangeSetDecision({
   needsRefresh: boolean;
   applyBlocked?: string | undefined;
   decisionBlocked?: string | undefined;
+  /** 承認と適用だけを止める理由。却下はできる。 */
+  approveBlocked?: string | undefined;
   onAction: (action: NativeReviewAction) => void;
 }) {
   const disabled = !canWrite || busy || needsRefresh;
@@ -28,14 +31,14 @@ export function ChangeSetDecision({
       {status === 'proposed' && (
         <>
           <p className={styles.actionsNote}>
-            {decisionBlocked ?? '承認後も正本は変わりません。適用前に同じ提案の内容とversionを再確認します。'}
+            {decisionBlocked ?? approveBlocked ?? '承認後も正本は変わりません。適用前に同じ提案の内容とversionを再確認します。'}
           </p>
           <Button
             tone="outline"
             size="control"
             type="button"
             data-ux-control="REV-02.A"
-            disabled={disabled || Boolean(decisionBlocked)}
+            disabled={disabled || Boolean(decisionBlocked ?? approveBlocked)}
             onClick={() => onAction('approve')}
           >
             {!canWrite ? '閲覧専用' : busy ? '処理中…' : persistenceLabels.approve}
@@ -54,14 +57,14 @@ export function ChangeSetDecision({
       {status === 'approved' && (
         <>
           <p className={styles.actionsNote}>
-            {decisionBlocked ?? applyBlocked ?? '承認済みです。適用まではPostgreSQLの正本は変更されません。'}
+            {decisionBlocked ?? approveBlocked ?? applyBlocked ?? '承認済みです。適用まではPostgreSQLの正本は変更されません。'}
           </p>
           <Button
             tone="outline"
             size="control"
             type="button"
             data-ux-control="REV-02.A"
-            disabled={disabled || Boolean(applyBlocked) || Boolean(decisionBlocked)}
+            disabled={disabled || Boolean(applyBlocked) || Boolean(decisionBlocked ?? approveBlocked)}
             onClick={() => onAction('apply')}
           >
             {!canWrite ? '閲覧専用' : busy ? '適用結果を照合中…' : persistenceLabels.applyApproved}

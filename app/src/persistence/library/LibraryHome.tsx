@@ -235,6 +235,13 @@ export function LibraryHome({
                           持ち出し
                         </Button>
                       )}
+                      <DesktopLink
+                        className={styles.menuLink}
+                        href={`${applicationPath('desktop', { projectId: project.id })}?changes=`}
+                        onNavigate={navigate}
+                      >
+                        ChangeSetを確認
+                      </DesktopLink>
                       {Boolean(drive.owner) && (
                         <DesktopLink className={styles.menuLink} href={driveSyncPath(project.id)} onNavigate={navigate}>
                           Google Drive同期の設定

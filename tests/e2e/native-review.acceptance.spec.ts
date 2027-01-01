@@ -920,3 +920,83 @@ test('a proposal is reviewed and applied beside the manuscript with the same Cha
   await openReview(page);
   await expect(page.locator('.native-changeset-card')).toContainText(changeSet.id);
 });
+
+test('the ChangeSet workspace reviews every change beside a protected manuscript and returns to it', async ({ page, authorizeAuthor }) => {
+  expect(databaseUrl, 'native review browser checks require the disposable PostgreSQL fixture').toBeTruthy();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { project, scene, author } = await createOAuthWritingFixture(
+    authorizeAuthor,
+    page,
+    'desktop',
+    'Native review workspace',
+    originalMarkdown,
+  );
+  const base = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents/${scene.id}`);
+  const { revision } = (await base.json()) as { revision: { id: string } };
+  const proposed = await author.fetch(`/api/projects/${project.id}/actions/core.operation.save`, {
+    method: 'POST',
+    headers: { Origin: author.origin },
+    data: {
+      input: {
+        documentId: scene.id,
+        baseRevisionId: revision.id,
+        changes: [
+          { fromUtf16: 0, toUtf16: 3, insert: '書き直した' },
+          { fromUtf16: 7, toUtf16: 9, insert: 'その次' },
+        ],
+        idempotencyKey: crypto.randomUUID(),
+      },
+    },
+  });
+  expect(proposed.ok(), await proposed.text()).toBe(true);
+  const { data } = (await proposed.json()) as { data: { changeSet: { id: string } } };
+  await page.reload();
+
+  // Opening the proposal from the manuscript carries its ChangeSet and operation into the workspace.
+  await page.getByRole('button', { name: 'この箇所への提案を確認' }).first().click();
+  await page
+    .getByRole('dialog', { name: `${scene.title}への提案` })
+    .getByRole('button', { name: 'ChangeSetを開く' })
+    .click();
+  const workspace = page.getByRole('region', { name: 'ChangeSet作業画面' });
+  await expect(workspace.locator('.native-changeset-card')).toContainText(data.changeSet.id);
+  expect(new URL(page.url()).searchParams.get('changes')).toBe(data.changeSet.id);
+  const diff = workspace.getByRole('region', { name: '検証済み原稿差分' });
+  await expect(diff.locator('ins')).toHaveText(['書き直した', 'その次']);
+  await workspace.getByRole('radio', { name: '左右で比較' }).check();
+  await expect(diff.getByRole('heading', { name: '変更前' })).toBeVisible();
+  await workspace.getByRole('radio', { name: '完成形' }).check();
+  await expect(diff).toContainText('未適用の完成形');
+  await expect(diff.locator('pre')).toContainText('書き直した本文');
+  await diff.getByRole('button', { name: '次の変更' }).click();
+  await expect(diff).toContainText('変更 2 / 2');
+  await page.screenshot({ path: test.info().outputPath('workspace-1440.png') });
+
+  // Reading changes nothing, and the same choices survive a round trip to the target screen.
+  await workspace.getByRole('button', { name: '対象の画面で見る' }).click();
+  await expect(workspace).toHaveCount(0);
+  expect(await readManuscriptMarkdown(page)).toBe(originalMarkdown);
+  await page.getByRole('button', { name: 'ChangeSetレビューへ戻る' }).click();
+  await expect(workspace.getByRole('radio', { name: '完成形' })).toBeChecked();
+  await expect(workspace.locator('.native-changeset-card')).toContainText(data.changeSet.id);
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(workspace.getByRole('button', { name: persistenceLabels.approve })).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath('workspace-1024.png') });
+  await page.setViewportSize({ width: 720, height: 450 });
+  await expect(workspace.getByRole('button', { name: persistenceLabels.approve })).toBeEnabled();
+  await page.screenshot({ path: test.info().outputPath('workspace-200.png') });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.keyboard.press('Escape');
+  await expect(workspace).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.has('changes')).toBe(false);
+
+  // The address opens the workspace directly, and a work keeps its history after the proposal is decided.
+  await page.goto(`${author.origin}/desktop/projects/${project.id}?changes=`);
+  await workspace.getByRole('button', { name: '却下する' }).click();
+  await expect(
+    workspace.getByRole('region', { name: '履歴', exact: true }).locator('.native-changeset-select[data-status=rejected]'),
+  ).toHaveCount(1);
+  await workspace.getByRole('button', { name: '執筆に戻る' }).click();
+  expect(await readManuscriptMarkdown(page)).toBe(originalMarkdown);
+});
