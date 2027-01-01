@@ -9,28 +9,33 @@ struct SettingsScreen: View {
     init(account: AccountSession) { self.account = account }
 
     var body: some View {
-        List {
+        Form {
             Section("アカウント") {
                 switch account.status {
                 case .signedIn(let subject):
-                    LabeledContent("作者", value: subject)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("作者").font(.subheadline).foregroundStyle(.secondary)
+                        Text(subject).textSelection(.enabled)
+                    }
+                    .accessibilityElement(children: .combine)
                     Button("サインアウト", role: .destructive) { showingSignOutConfirmation = true }
                         .accessibilityIdentifier("account.signOut")
                 case .reauthenticationRequired:
-                    Text("再認証が必要です")
+                    Label("再認証が必要です", systemImage: "person.crop.circle.badge.exclamationmark")
                     Button("再認証") { Task { await account.signIn() } }
                 case .checking:
                     ProgressView("セッションを確認しています")
                 case .signingIn:
                     ProgressView("システム認証を待っています")
                 case .unavailable(let message):
-                    Text(message)
+                    Label("接続できません", systemImage: "wifi.exclamationmark")
+                    Text(message).font(.subheadline).foregroundStyle(.secondary)
                     // Signing in cannot replace a stored grant; only reading it again can succeed.
                     if account.serverOrigin != nil {
                         Button("再試行") { Task { await account.restoreSession() } }
                     }
                 case .signedOut:
-                    Text("サインインしていません")
+                    Label("サインインしていません", systemImage: "person.crop.circle")
                     Button("サインイン") { Task { await account.signIn() } }
                 }
             }
@@ -44,7 +49,7 @@ struct SettingsScreen: View {
                 Text("パスキー、ログイン方法、作品の書き出し、運用の管理はWebの管理画面で行います。")
             }
             if let notice = account.accountNotice {
-                Section {
+                Section("通知") {
                     Text(notice).font(.callout)
                     Button("通知を閉じる", action: account.dismissNotice)
                 }
@@ -53,8 +58,12 @@ struct SettingsScreen: View {
         .accessibilityIdentifier("screen.settings")
         .navigationTitle("設定")
         .task(id: account.status) {
-            guard account.status.isSignedIn else { return }
-            serverVersion = try? await account.read { try await $0.api_browser_version_get().ok.body.json.version }
+            serverVersion = nil
+            let status = account.status
+            guard status.isSignedIn else { return }
+            let version = try? await account.read { try await $0.api_browser_version_get().ok.body.json.version }
+            guard !Task.isCancelled, account.status == status else { return }
+            serverVersion = version
         }
         .confirmationDialog("サインアウトしますか？", isPresented: $showingSignOutConfirmation, titleVisibility: .visible) {
             Button("サインアウト", role: .destructive) {
