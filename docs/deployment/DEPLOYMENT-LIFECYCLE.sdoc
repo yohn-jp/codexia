@@ -14,9 +14,9 @@ MID: ed0a1a132be7b10add05529010471d80
 STATEMENT: >>>
 **種別: 正本・規範的設計（normative）。** 本書は、本番Deployment全体の状態分類、経路選択、初回配備、互換更新、排他・再開・受入を所有する。対象読者はインフラ管理者、配備運用者、開発・検証担当者。承認済み設計目標であり、現行Workflowや実環境が全契約に適合済みであることを意味しない。
 
-[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]を上位とする。[LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, APT配布]はBootstrapパッケージ公開・署名・導入の信頼境界、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入]はVM収束・owner登録、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新]は通常更新、[LINK: DOC-DEPLOYMENT-IAC, IaC]はAnsibleの所望状態、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]は保全・復元、[LINK: DOC-VERIFICATION-CI-CD, CI/CD]はexact-source証明を所有する。本書はこれらを合成する横断契約であり、個別機能の第二正本を設けない。[LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, Production Bootstrap]と[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment]は運用手順である。状態遷移に対する検証義務の全量と証拠配置は [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 配備ライフサイクルの状態遷移検証契約] が所有し、状態・経路・許可条件そのものは本書および各領域正本を優先する。
+[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計]を上位とする。[LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, APT配布]はBootstrapパッケージ公開・署名・導入の信頼境界、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入]はVM収束・owner登録、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新]は通常更新、[LINK: DOC-DEPLOYMENT-IAC, IaC]はホストの所望状態、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]は保全・復元、[LINK: DOC-VERIFICATION-CI-CD, CI/CD]はexact-source証明を所有する。本書はこれらを合成する横断契約であり、個別機能の第二正本を設けない。[LINK: DOC-DEPLOYMENT-PRODUCTION-BOOTSTRAP, Production Bootstrap]と[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment]は運用手順である。状態遷移に対する検証義務の全量と証拠配置は [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 配備ライフサイクルの状態遷移検証契約] が所有し、状態・経路・許可条件そのものは本書および各領域正本を優先する。
 
-**非目標:** VM提供基盤そのものの構築、既存Ansible・backup・release検証の再実装、別writer・pull updater・常駐Deployment controllerの追加、互換性チェックの緩和、Web/MCPへのインフラ操作権限付与、暗黙のデータ削除、非互換releaseの協調Cutover・自動移行・汎用Migration executor。Codexia 固有 Cloudflare 資源は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] の OpenTofu で承認済みの初回構築・必要変更に限定し、共有 Access policy、IdP、zone/WAF は account owner の管理権限に残す。移行後の唯一のVM管理経路は GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → 固定Node.js host program/残存Ansible → rootless Podman Quadlet とする。次節の採用済み目標に従い、Tailscale は廃止する。
+**非目標:** VM提供基盤そのものの構築、既存native host・backup・release検証の再実装、別writer・pull updater・常駐Deployment controllerの追加、互換性チェックの緩和、Web/MCPへのインフラ操作権限付与、暗黙のデータ削除、非互換releaseの協調Cutover・自動移行・汎用Migration executor。Codexia 固有 Cloudflare 資源は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] の OpenTofu で承認済みの初回構築・必要変更に限定し、共有 Access policy、IdP、zone/WAF は account owner の管理権限に残す。移行後の唯一のVM管理経路は GitHub Actions → Cloudflare Access Service Auth → Cloudflare Tunnel → pinned OpenSSH → 固定Node.js host program → rootless Podman Quadlet とする。次節の採用済み目標に従い、Tailscale は廃止する。
 <<<
 
 [[SECTION]]
@@ -53,9 +53,9 @@ STATEMENT: >>>
 
 製品公開ゲートの閉鎖は listener と forwarding service の双方を停止し、再起動を越える遮断（既存永続 mask/activation link の責務を移管）を確認する。既存 HTTP keep-alive/WebSocket 等の接続も切断し、閉鎖検証後にのみ API 停止・backup・restore・candidate 起動を進める。socket の停止だけ、API の停止だけ、既存接続の残存、起動依存による API 自動起動を代替としない。既存起動/復旧 intent が不明な状態では fail closed。R5/R6/R3 の承認期限と既存の保護・認定・単一 writer・復元元遮断を緩和しない。既存 transaction が使う状態記録を再利用し、独自のフェンス DB や恒常的な Cloudflare config 切替を導入しない。製品の停止/更新処理から基盤 cloudflared の stop/mask/restart を除去する。connector 自体の更新・障害時は独立認証済み VM console/SSH による明示的な保守と再検証を行う。通常配備中に通信基盤を再起動しない。Cloudflare 障害時の管理・公開共通障害ドメイン、および Service Token が WIF と異なる有効期限付き secret であることを明示した上で採用する。
 
-**管理経路の実サービス適格性（統合受入の条件）:** 製品実装と各系統の適格性試験は独立して並行できる。 対象 owner が明示承認した Cloudflare account/zone、Ubuntu 26.04 x86-64/Podman/systemd VM と GitHub repo/保護 Environment で実証する。既存の本番予定環境を対象にできる。既存データ・有効な資格・独立した復旧経路を保全し、閉鎖・障害・再起動・復元の試験に既存の排他・保全・復旧条件を適用する。固定版 cloudflared/ProxyCommand の実非対話 SSH、host pin、鍵認証、Ansible ping・実ファイル転送・通常の最大級 playbook/再接続を実行する。未認証・誤 token・別 repo/用途 token・誤 host pin・誤 SSH key を拒否する。同一 VM の両 Environment の SSH token は専用 Access app で受理し、保護 Environment への登録・使用、bootstrap/runtime の OS 利用者と鍵・sudo/rootless の分離は独立に検証する。製品 API/DB 不在でも管理接続を確立し、公開ゲートを実際に閉鎖したまま API 起動・失敗・既存接続・再起動/中断・回復を試し、外部公開を拒否し続け、同じ管理接続で再開できることを示す。R5 限定公開、R6/R8 の readiness 前拒否、正常公開、rollback/restore、直接 origin 迂回不可を確認する。公式 WebSocket の制約と長時間接続/転送を含め、固定版の service-token 認証に browser fallback がないことを確認する。局所的な socket proxy の実動作のみで全ゲートを合格にしない。実サービスを証明できなければ適格性を未成立と記録し、統合受入・正式運用を保留する。設計 PR の受入は規範的文書・設計モデルと既存 CI の整合で判定し、この実サービス適格性と製品実装の受入を設計のマージ条件に混同しない。
+**管理経路の実サービス適格性（統合受入の条件）:** 製品実装と各系統の適格性試験は独立して並行できる。 対象 owner が明示承認した Cloudflare account/zone、Ubuntu 26.04 x86-64/Podman/systemd VM と GitHub repo/保護 Environment で実証する。既存の本番予定環境を対象にできる。既存データ・有効な資格・独立した復旧経路を保全し、閉鎖・障害・再起動・復元の試験に既存の排他・保全・復旧条件を適用する。固定版 cloudflared/ProxyCommand の実非対話 SSH、host pin、鍵認証、固定Node.js host programの観測・実ファイル転送・通常の配備操作/再接続を実行する。未認証・誤 token・別 repo/用途 token・誤 host pin・誤 SSH key を拒否する。同一 VM の両 Environment の SSH token は専用 Access app で受理し、保護 Environment への登録・使用、bootstrap/runtime の OS 利用者と鍵・sudo/rootless の分離は独立に検証する。製品 API/DB 不在でも管理接続を確立し、公開ゲートを実際に閉鎖したまま API 起動・失敗・既存接続・再起動/中断・回復を試し、外部公開を拒否し続け、同じ管理接続で再開できることを示す。R5 限定公開、R6/R8 の readiness 前拒否、正常公開、rollback/restore、直接 origin 迂回不可を確認する。公式 WebSocket の制約と長時間接続/転送を含め、固定版の service-token 認証に browser fallback がないことを確認する。局所的な socket proxy の実動作のみで全ゲートを合格にしない。実サービスを証明できなければ適格性を未成立と記録し、統合受入・正式運用を保留する。設計 PR の受入は規範的文書・設計モデルと既存 CI の整合で判定し、この実サービス適格性と製品実装の受入を設計のマージ条件に混同しない。
 
-**統合移行・撤去:** 認証/資格発行/Cloudflare 専用資源の構築と管理 SSH/公開ゲートを独立した作業単位で並行実装し、同一の認定 source で統合する。統合受入には両系統の実サービス適格性の実証を要する。Workflow/Ansible/backup/recovery/preflight/Bootstrap/credential contract/CI impact/LikeC4・Threagile/Atlas・関連設計の消費先を同じ変更で切り替える。Codexia 固有 Cloudflare 資源の旧cf CRUD/旧Terraform 実装と初回 Worker version の Terraform upload、旧 Tunnel Quadlet の停止を前提とする gate と旧管理実装・依存・検証・設定入力・Secret 名を、[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] の OpenTofu/既存Worker Releaseに一致するよう移管・撤去し、不要な第二管理経路を残さない。実環境切替には対象 owner の承認を要する。旧接続の撤去前に新接続・権限境界・閉鎖状態を実証する。実サービス適格性と統合受入に同じ承認済み実環境を使用できる。現行 main の実装を新仕様適合と推定せず、実装を統合した候補の exact-source 認定と統合実サービス受入がともに成功してから正式運用と正式リリースに進む。
+**統合移行・撤去:** 認証/資格発行/Cloudflare 専用資源の構築と管理 SSH/公開ゲートを独立した作業単位で並行実装し、同一の認定 source で統合する。統合受入には両系統の実サービス適格性の実証を要する。Workflow/host program/backup/recovery/preflight/Bootstrap/credential contract/CI impact/LikeC4・Threagile/Atlas・関連設計の消費先を同じ変更で切り替える。Codexia 固有 Cloudflare 資源の旧cf CRUD/旧Terraform 実装と初回 Worker version の Terraform upload、旧 Tunnel Quadlet の停止を前提とする gate と旧管理実装・依存・検証・設定入力・Secret 名を、[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrapとOpenTofu・PostgreSQL IaC] の OpenTofu/既存Worker Releaseに一致するよう移管・撤去し、不要な第二管理経路を残さない。実環境切替には対象 owner の承認を要する。旧接続の撤去前に新接続・権限境界・閉鎖状態を実証する。実サービス適格性と統合受入に同じ承認済み実環境を使用できる。現行 main の実装を新仕様適合と推定せず、実装を統合した候補の exact-source 認定と統合実サービス受入がともに成功してから正式運用と正式リリースに進む。
 
 公式根拠: [Cloudflare SSH](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/ssh/), [published application protocols](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/protocols/), [Service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/), [systemd-socket-proxyd](https://www.freedesktop.org/software/systemd/man/latest/systemd-socket-proxyd.html).
 <<<
@@ -70,7 +70,7 @@ TITLE: 運用サイクルと実行主体（全操作の責務境界）
 [TEXT]
 MID: 9d4d6a6788912b5183e04d17a07cae5a
 STATEMENT: >>>
-新規VMの初回登録は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] を正本とする。R4〜R6は専用VM上のNode.js/TypeScript Bootstrapと共通配備処理のみで完結させる。OS標準機能とNode.js host programがhost基盤・Connector・secrets・DB/Auth・API gateを所有し、残るAnsible責務はBackupの宣言的な初回・明示承認済み構成に限る。R8もローカルを先行し、将来Actionsは同一Preflight、承認、host lock、固定host program、残るAnsible、公開・復旧処理を起動する。初回にGitHub App、保護Environment、管理SSH Tunnel経由のRunner接続を要求しない。認定済みsource/Full成果物と配備先identityの照合、外部資源権限・明示承認は維持する。
+新規VMの初回登録は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] を正本とする。R4〜R6は専用VM上のNode.js/TypeScript Bootstrapと共通配備処理のみで完結させる。OS標準機能とNode.js host programがhost基盤・Connector・secrets・DB/Auth・API gateとBackupの初回・明示承認済み構成を所有する。R8もローカルを先行し、将来Actionsは同一Preflight、承認、host lock、固定host program、公開・復旧処理を起動する。初回にGitHub App、保護Environment、管理SSH Tunnel経由のRunner接続を要求しない。認定済みsource/Full成果物と配備先identityの照合、外部資源権限・明示承認は維持する。
 
 以下は運用の規範的な目標契約であり、実装済みとは主張しない。実装は本表に従う。新しいWorkflow・Environment・秘密情報管理経路・バックアップ形式を暗黙に追加する許可ではない。個々の詳細はリンク先の既存正本に従う。人が同一でも役割と資格情報は混同しない。
 
@@ -89,7 +89,7 @@ STATEMENT: >>>
 | Bootstrap (R4) | 配備運用者／VMローカルBootstrap | Node.js host setup、Node.js secrets/base-runtime/auth-runtime、State専用DB/Role、OpenTofu、Tunnel、閉鎖gateを収束 | BOOTSTRAPPED。既存秘密・DBを勝手に再生成しない。S3/復号鍵/バックアップreceipt/Actions資格を要求しない |
 | 初回Frontend、登録キー、本人登録 (R5) | VMローカル配備／Owner本人のブラウザー操作 | 同じ認定済みFull pair。通常Frontendと登録専用APIを公開し、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う | Owner登録を観測後、activation準備へ |
 | 初回Backend (R6) | 配備運用者／VMローカル共通Backend handoff | 認定済みFull、互換Frontend、DB/Auth/owner、clean API slot、承認、host lock、readiness・公開検証 | ACTIVE。純新規に事前backup/restore receipt不要。既存データ採用は保全・同一性確認。失敗はR1/R3 |
-| バックアップ機能の配備 | 配備運用者／既存Ansible・通常認定成果物 | 既存のbackup実行主体、権限分離、運用schema、保護されたVM内設定。必要なローカル公開鍵・実行秘密はVM/独立秘密保管で管理 | OWNERがConsoleで設定できる。設定未完了は未保護、R4〜R6の失敗にしない。追加の手製bundle/常設GitHub secret不要 |
+| バックアップ機能の配備 | 配備運用者／固定host operation・通常認定成果物 | 既存のbackup実行主体、権限分離、運用schema、保護されたVM内設定。必要なローカル公開鍵・実行秘密はVM/独立秘密保管で管理 | OWNERがConsoleで設定できる。設定未完了は未保護、R4〜R6の失敗にしない。追加の手製bundle/常設GitHub secret不要 |
 | バケット/IAM・復旧鍵の準備 | インフラ・復旧担当／外部ストレージ管理面・独立秘密保管 | バケット/prefix、最小権限writer/read-only recovery、保持設定、復号鍵・VM復旧に必要な秘密の独立保管 | ownerへ必要な保存先設定とwrite-only入力を安全に渡す。秘密管理の不備はDR未受入 |
 | バックアップ設定・変更・資格更新 | 所有者／ /console/backups | Consoleで希望S3設定を入力、probe、active revision承認。VM上の実行主体が検証し、実行資格情報を専用運用領域で管理 | active設定または明示失敗。GitHub Variables/SecretsへのS3設定転記は禁止。provider/IAM変更は外部管理者 |
 | 手動バックアップ・運用監視 | 所有者／ /console/backups | 同じVM内backup実行主体がactive設定、共通host lock、整合性条件で取得、暗号化、転送、検証、結果記録 | 成功/失敗/未保護を区別。HTTP 202や暗号文作成だけを成功としない |
@@ -99,7 +99,7 @@ STATEMENT: >>>
 | 互換Frontend/Backend更新 (R8) | CI／認定済みmain成果物、配備運用者／VMローカル（将来Actionsも同じ処理） | 認定セットとの差分だけを配備。Backend変更前のみ共通backup経路で保全 | health/identity確認、失敗は共通transactionで切戻し。必要保全不成立・非互換・未知状態は停止 |
 | 監視・再起動・障害調査 (R1/R3) | 所有者／Console、配備運用者／既存Actions・VMのhealth/log、インフラ管理者／外部管理面 | systemd/Quadlet、API readiness、DB、Tunnel、Access、release identityと既存運用記録 | writer二重起動なし。既知transactionを再開/切戻し。不明はR0、必要ならR2 |
 | 認証・資格情報管理/紛失 | 所有者／ /console/security・/console/identity、配備/復旧担当／保護運用 | owner Passkey・session・OIDC/OAuthは本人UI。外部接続credentialは元の管理面。VM内秘密の変更は役割とDB/サービスの整合を明示承認 | 既存ownerを保持。端末喪失時は本人確認した既存owner回復。初回setupを流用しない。無承認の一括rotationはしない |
-| 災害復旧・VM/DB喪失 (R2) | 復旧担当／独立ホスト＋保護されたoperator手順、配備運用者／既存Ansible | 元VMなし・Console停止でも復元可能。新VM基盤収束、外部保管から選択backupと独立秘密を取得、writer停止・DB/roles/Auth復元、同一ownerと認定releaseを検証 | [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護された引き渡し]をPreflightで再観測し、R3で既存ownerの通常起動、外部疎通とbackup運用を再確認。復元点以後の書込み喪失は明示判断。無断上書き・新owner作成禁止 |
+| 災害復旧・VM/DB喪失 (R2) | 復旧担当／独立ホスト＋保護されたoperator手順、配備運用者／固定host operation | 元VMなし・Console停止でも復元可能。新VM基盤収束、外部保管から選択backupと独立秘密を取得、writer停止・DB/roles/Auth復元、同一ownerと認定releaseを検証 | [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護された引き渡し]をPreflightで再観測し、R3で既存ownerの通常起動、外部疎通とbackup運用を再確認。復元点以後の書込み喪失は明示判断。無断上書き・新owner作成禁止 |
 | 非互換変更・意図的初期化 | 配備運用者／別途明示的に承認された個別保守 | 通常updateは停止。既存DB削除はBootstrap外。必要な保全と具体的な移行/破棄を別承認し実行後に再観測 | 真のDB不在＋install承認ならR4。復旧意図ならR2。汎用Cutover・互換fallbackは作らない |
 | 作品持ち出し・終了 | 所有者／製品の作品エクスポート、配備/インフラ担当／個別承認 | [LINK: DOC-AUTHORING-PORTABLE, 作品可搬性]の開放形式はDRと別。停止、保存/復旧点確認、データ破棄・外部資源/資格失効は各責任者が個別承認 | 既存データや独立backupを暗黙削除しない。新しい廃止controllerは設けない |
 <<<
@@ -272,9 +272,9 @@ API epoch、Full profile、candidate schema source identity、persistence format
 
 DBが真に不在で新規installが明示承認された場合はR4を利用する。DBの削除はBootstrapの責務ではなく、既存データを持つ環境の初期化・変換・復旧を暗黙に行わない。
 
-Preflightは認定release・対象の共通identityを確定し、独立して取得可能なCloudflare構成、VM、Frontend/Backend成果物、DBの観測を並行して取得する。各対象が所有する単一desired（既存HCL、Ansible/Quadlet、認定成果物、宣言schema）との差分を、一致・変更あり・不明/阻害として一覧と依存・既存承認に集約する。対象ごとの同一Planを拘束し対象変更で再計画する。一致はapply・再起動・再認証を省略する。個別不明は当該対象と真の依存先だけを停止し、共通identity/認定/排他不明は全体を停止する。公開gateの安全とDB保全は緩めず、全必要対象が収束した場合だけ正常完了とする。新DAG、状態台帳、歴代desired、別CLIは設けない。
+Preflightは認定release・対象の共通identityを確定し、独立して取得可能なCloudflare構成、VM、Frontend/Backend成果物、DBの観測を並行して取得する。各対象が所有する単一desired（既存HCL、host program/Quadlet、認定成果物、宣言schema）との差分を、一致・変更あり・不明/阻害として一覧と依存・既存承認に集約する。対象ごとの同一Planを拘束し対象変更で再計画する。一致はapply・再起動・再認証を省略する。個別不明は当該対象と真の依存先だけを停止し、共通identity/認定/排他不明は全体を停止する。公開gateの安全とDB保全は緩めず、全必要対象が収束した場合だけ正常完了とする。新DAG、状態台帳、歴代desired、別CLIは設けない。
 
-R2 で復元した DB の公開は R3 に引き渡す。復元操作 ID、証拠の digest、対象 identity、候補、元 writer の遮断、承認期限を同じ計画に結び付ける。既存の保護された VM 管理経路と共通 Ansible 配備トランザクションを使う。restore 意図で R4〜R6 に進入しない。[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡しの詳細]
+R2 で復元した DB の公開は R3 に引き渡す。復元操作 ID、証拠の digest、対象 identity、候補、元 writer の遮断、承認期限を同じ計画に結び付ける。既存の保護された VM 管理経路と共通 native配備トランザクションを使う。restore 意図で R4〜R6 に進入しない。[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡しの詳細]
 
 通常更新はVMローカルから共通配備処理を起動する。将来のActionsも同じ実装を用いる。純新規R4〜R6にbackup/独立復元は不要、既存データ採用・復旧・ACTIVE後の運用受入では必要。R8の条件は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] に従う。公開後の書込みを無視して旧backupを復元しない。
 <<<
@@ -289,7 +289,7 @@ TITLE: 実行権限と保護された引き渡し
 [TEXT]
 MID: 31ba89632656a7cfadd39818bd51ac96
 STATEMENT: >>>
-Workflowファイル数は固定しない。論理モードと権限・承認・成功条件を分離し、既存保護環境、canonical Ansible task、release証明、backup/recoveryを再利用する。
+Workflowファイル数は固定しない。論理モードと権限・承認・成功条件を分離し、既存保護環境、canonical host operation、release証明、backup/recoveryを再利用する。
 
 | 実行経路 | 実行者・入力 | 完了と引き渡し |
 | --- | --- | --- |

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { AQUA_BOOTSTRAP_REMEDY } from '../../shared/aqua.mjs';
 import { prepareAuthRuntime } from './auth-runtime.mjs';
 import { followBackupRelease } from './backup-release.mjs';
-import { installBackupTools } from './backup-tools.mjs';
+import { provisionBackupRuntime } from './backup-runtime.mjs';
 import { convergeBaseRuntime } from './base-runtime.mjs';
 import { account, HostFailure, run } from './common.mjs';
 import { configureHost, installConnector, verifyConnector } from './configure.mjs';
@@ -28,7 +28,7 @@ const operations = {
   connector: installConnector,
   'verify-connector': verifyConnector,
   'backup-release': followBackupRelease,
-  'backup-tools': installBackupTools,
+  'backup-runtime': provisionBackupRuntime,
   owner: runOwnerSetup,
 };
 
@@ -55,10 +55,10 @@ async function main() {
     operation === 'inspect' ||
     operation === 'owner' ||
     operation === 'backup-release' ||
-    operation === 'backup-tools'
+    operation === 'backup-runtime'
   ) {
     const service = await account('codexia');
-    if (!service && ['backup-release', 'backup-tools'].includes(operation))
+    if (!service && ['backup-release', 'backup-runtime'].includes(operation))
       throw new HostFailure('Backup runtime operation requires the deployment service account');
     if (service && userInfo().username !== service.name) {
       const { stdout } = await run('sudo', ['-n', '-u', service.name, '--', process.execPath, fileURLToPath(import.meta.url), operation], {

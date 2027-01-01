@@ -1,2 +1,0 @@
-ansible-core==2.21.6
-mitogen==0.3.55

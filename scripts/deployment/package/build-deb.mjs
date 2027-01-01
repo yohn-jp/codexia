@@ -48,9 +48,6 @@ const runtimeEntries = [
 ];
 const runtimeAssets = [
   ...[
-    'backup-database.yml',
-    'backup-runtime.yml',
-    'host-program.yml',
     'host-lock-held.py',
     'managed-bootstrap-secrets.py',
     'owner-setup.container.j2',
@@ -62,10 +59,6 @@ const runtimeAssets = [
     'provision-auth-database.sh',
     'recover-passkey-owner.sh',
     'require-clean-api-target.mjs',
-    'repository-vars.yml',
-    'requirements.txt',
-    'site.yml',
-    'with-host-lock.sh',
   ].map(name => `deploy/ansible/${name}`),
   ...[
     'backup-control.sh',
@@ -80,8 +73,15 @@ const runtimeAssets = [
     'codexia-backup-recover.service',
     'codexia-backup-run@.service',
     'codexia-backup-scheduled@.service',
+    'database-state.sql',
+    'prepare-console-roles.sql',
+    'database-login.sql',
+    'database-socket-policy.sql',
     'verify-console-roles.sql',
     'dormant-state.sql',
+    'database-clock.sql',
+    'sealing-key-state.sql',
+    'verify-heartbeat.sql',
   ].map(name => `deploy/backup/${name}`),
   ...[
     'cloudflare/.terraform.lock.hcl',
@@ -129,7 +129,6 @@ const runtimeAssets = [
   'scripts/deployment/local/uninstall.py',
   'scripts/deployment/lifecycle/runtime-continuity.policy.json',
   'scripts/deployment/ssh/cloudflared-proxy.sh',
-  'scripts/shared/python-env.sh',
   'scripts/deployment/package/package-integrity.sh',
   'packages/api/queries/auth-schema/auth-schema-fingerprint-with-pg-class.sql',
   'packages/persistence-postgres/schema/codexia_activity.sql',
@@ -295,8 +294,6 @@ renameSync(path.join(install, 'aqua/aqua'), path.join(install, 'bin/aqua'));
 chmodSync(path.join(install, 'bin/aqua'), 0o755);
 symlinkSync('../gh/bin/gh', path.join(install, 'bin/gh'));
 symlinkSync('../node/bin/node', path.join(install, 'bin/node'));
-// Ansibleは `sudo codexia-bootstrap run` の起動前提の準備が既存のpython-env.shで /opt/codexia/ansible に導入する（版固定・root所有）。
-symlinkSync('/opt/codexia/ansible/bin/ansible-playbook', path.join(install, 'bin/ansible-playbook'));
 for (const name of vendored) {
   const directory = path.join(install, 'node_modules', name);
   await build({

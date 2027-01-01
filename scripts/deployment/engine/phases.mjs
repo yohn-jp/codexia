@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict';
-import { targetEnvironment } from './ansible-process.mjs';
-
-export { targetEnvironment };
 
 /** Fixed execution order (sequence: host config → Frontend Version → Backend activation). OpenTofu is not an engine phase. */
 // `backend-hold` exists only for an approved API epoch step: it proves the candidate and keeps publication closed, so
 // that the Frontend switches before `backend` publishes the new pair.
 export const PHASES = Object.freeze(['host-config', 'backend-hold', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
-/** Every `codexia_stage` the remaining Ansible site accepts; secret and Auth operations use the fixed host program. */
-export const SITE_STAGES = Object.freeze(['base', 'backup-dormant']);
-
 /** Select the phases one change needs. */
 export function selectPhases({ changes }) {
   const wanted = {
@@ -23,13 +17,6 @@ export function selectPhases({ changes }) {
   const phases = PHASES.filter(phase => wanted[phase]);
   assert.ok(phases.length > 0, 'No deployment change requested');
   return phases;
-}
-
-export function ansibleCommand({ inventory, stage, target, extraVarsFile }) {
-  assert.ok(SITE_STAGES.includes(stage), 'Unsupported Ansible stage');
-  const args = ['-i', inventory, 'deploy/ansible/site.yml', '-e', `codexia_stage=${stage}`];
-  if (extraVarsFile) args.push('--extra-vars', `@${extraVarsFile}`);
-  return { program: 'ansible-playbook', args, env: targetEnvironment(target) };
 }
 
 /**

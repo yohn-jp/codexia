@@ -120,7 +120,7 @@ const CHANGE_TEXT = {
 };
 
 /**
- * One failure in the operator's words, from the typed failure of the engine (`AnsibleFailure.diagnostic`) or, for any
+ * One failure in the operator's words, from the typed failure of the engine (`HostProgramFailure.diagnostic`) or, for any
  * other error, its reason code and message. The same record feeds the screen and the report; nothing here is raw output.
  * Returns the stable reason code, display lines, the concrete recovery, the impact and bounded structured evidence.
  */
@@ -146,13 +146,11 @@ export function describeFailure(error) {
     };
   }
   const stage = STAGE_NAMES[failure.label] ?? failure.label;
-  // The target programs run on Node; the converging stages are still Ansible playbooks.
-  const node = failure.program === 'node';
   const lines = [`工程: ${stage}`];
   let next;
   if (failure.kind === 'start') {
-    lines.push(`起動失敗: ${node ? '対象VMのプログラム' : 'ansible-playbook'} を起動できない (${failure.message ?? 'unknown'})`);
-    next = `${node ? 'Node の導入と実行権限' : 'ansible-core の導入と PATH'} を確認する（doctor）。VM は変更していない`;
+    lines.push(`起動失敗: 対象VMのプログラム を起動できない (${failure.message ?? 'unknown'})`);
+    next = `Node の導入と実行権限 を確認する（doctor）。VM は変更していない`;
   } else if (failure.kind === 'timeout') {
     lines.push(`時間切れ: ${Math.round((failure.timeoutMs ?? 0) / 1000)} 秒で打ち切った（SIGTERM）`);
     if (failure.task) lines.push(`最後に開始した task: ${redactText(failure.task, 160)}`);
@@ -165,7 +163,7 @@ export function describeFailure(error) {
       lines.push(`理由: task 出力は no_log により秘匿${failure.origin ? `。task の定義: ${redactText(failure.origin, 120)}` : ''}`);
     else if (failure.message)
       lines.push(`理由: ${redactText(failure.message, 240)}${failure.assertion ? `（条件 ${redactText(failure.assertion, 120)}）` : ''}`);
-    else lines.push(`理由: ${node ? '対象VMのプログラム' : 'Ansible '}が理由を出力しなかった`);
+    else lines.push(`理由: 対象VMのプログラムが理由を出力しなかった`);
     if (failure.failures?.length > 1)
       lines.push(
         `他の失敗 task: ${failure.failures
@@ -173,23 +171,25 @@ export function describeFailure(error) {
           .map(item => redactText(item.task ?? '不明', 80))
           .join(' / ')}`,
       );
-    if (failure.kind === 'unreachable') next = 'ローカル接続（ansible_connection=local）と実行ユーザーを確認する。VM は変更していない';
+    if (failure.kind === 'unreachable') next = '対象VMへの接続と実行ユーザーを確認する。VM は変更していない';
     else if (failure.readOnly)
       next = failure.censored
         ? `失敗 task の定義${failure.origin ? ` (${redactText(failure.origin, 80)})` : ''}を確認し、対象VMの前提（OS・systemd・ユーザー）を直して再実行する`
         : '理由に示された前提を直して再実行する';
     else next = '失敗 task の理由を直し、実観測から再実行する。無条件の再試行はしない';
   }
+  if (failure.hostReason) lines.push(`失敗理由コード: ${failure.hostReason}`);
   lines.push(failure.readOnly ? '変更: なし（読み取り専用の観測）' : `変更: ${CHANGE_TEXT[failure.changed] ?? CHANGE_TEXT.UNKNOWN}`);
   if (failure.warnings > 0) lines.push(`警告 ${failure.warnings} 件（stderr の警告。失敗の原因ではない）`);
   return {
-    reason: code ?? 'ANSIBLE_STAGE_FAILED',
+    reason: code ?? 'HOST_OPERATION_FAILED',
     lines,
     next,
     impact: failure.readOnly ? 'VM は変更していない。以降の段階は開始しない' : '以降の段階は開始しない。収束済みの段は保持される',
     evidence: {
       ...(failure.task ? { failedTask: failure.task } : {}),
       failureKind: failure.kind,
+      ...(failure.hostReason ? { hostReason: failure.hostReason } : {}),
       ...(failure.exitCode !== null ? { exitCode: failure.exitCode } : {}),
       ...(failure.signal ? { signal: failure.signal } : {}),
       censored: Boolean(failure.censored),

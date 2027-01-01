@@ -132,7 +132,6 @@ export function buildObligationTrace({
             'controlId',
             'nativeIosView',
             'iacResource',
-            'ansibleSource',
             'ciWorkflow',
             'surfaceId',
             'identifier',

@@ -242,7 +242,7 @@ TITLE: 初回owner登録、継続資格、復旧
 MID: 099342aa08b7a1c385a2ea9e8df0ab28
 STATEMENT: >>>
 1. 既存Better Auth ownerは、検証済みで紐付けられたOIDC identityによるsign-in後、**既存**Better Auth userにPasskeyを追加できる。WebAuthn ceremonyの前後でownerのmappingを確認し、新しいuser rowやproject所有mappingを作らない。
-2. 明示的に承認された新規導入時に、AnsibleはCSPRNGで生成した256-bitの**一回限り・24時間有効**のsetup keyの作成を開始するが、owner登録は行わない。運用者は保護された帯域外経路で、対象者にkeyを渡す。対象者はCloudflare Workers Static Assetsの`/console/setup`画面を開き、keyを入力して保守対象Better AuthのPasskey ceremonyを明示的に完了する。APIはassertionを確認し、PostgreSQL内で一人の内部ownerへの紐付けとkeyの消費を原子的に行う。保護されたCLI／SSH境界は運用者の準備・復旧に属し、作者のbrowser登録には使わない。作者を公開する前にbrowserから到達できるのはsetup APIだけとし、VM管理権限を与えない。公開self-registration、再利用可能なbootstrap API token、最初の匿名訪問時のowner作成を認めない。
+2. 明示的に承認された新規導入時に、固定host operationはCSPRNGで生成した256-bitの**一回限り・24時間有効**のsetup keyの作成を開始するが、owner登録は行わない。運用者は保護された帯域外経路で、対象者にkeyを渡す。対象者はCloudflare Workers Static Assetsの`/console/setup`画面を開き、keyを入力して保守対象Better AuthのPasskey ceremonyを明示的に完了する。APIはassertionを確認し、PostgreSQL内で一人の内部ownerへの紐付けとkeyの消費を原子的に行う。保護されたCLI／SSH境界は運用者の準備・復旧に属し、作者のbrowser登録には使わない。作者を公開する前にbrowserから到達できるのはsetup APIだけとし、VM管理権限を与えない。公開self-registration、再利用可能なbootstrap API token、最初の匿名訪問時のowner作成を認めない。
 3. 通常のPasskey登録には認証済みsession、owner認可、再認証が必要である。Passkeyの一覧表示、命名、追加、削除を提供する。有効な最後のsign-in手段は削除できないようにする。認証を切り替える前に、独立して使える第二のPasskeyか、検証済みで紐付けられたOIDC fallbackを必須とする。hardware keyはサポートするが、loginを有効にするためだけに必須としない。
 4. device紛失時の復旧は**運用者を介して**行い、恒久的な緊急bearerを設けない。既存の保護されたVM管理経路から、監査記録を残す明示的な復旧transactionを実行する。ownerのsessionと対象grantを失効させ、同じowner IDに結び付く短命の登録challengeを一つ発行し、一度だけ消費する。新しいPasskeyの検証と登録を行う同一transactionで、それ以前のownerのPasskeyを予備も含めてすべて削除し、sessionと対象grantを再び失効させる。登録に失敗した場合は旧Passkeyを残す。予備のPasskeyは復旧後に登録し直す。登録を受け付ける間は製品公開ゲートを閉じて通常APIを停止し、完了は既存の復旧監査に記録する。復帰条件は[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-existing-owner-device-loss-recovery, 既存Ownerが端末を失った場合の復旧]が所有する。これはownerの復旧であり、DBの復元（R3）ではない。emailの所有、固定API token、任意のIdP subjectを復旧証拠として受け入れるendpointを設けない。失敗しても原稿dataを削除せず、author identityを変更しない。
 5. Passkey削除、provider issuer／client変更、session／consent policy変更には再認証を必須とする。他のsessionの失効（個別・一括）にはfresh owner認証を必須とする。自身のlogoutと現在のsessionの終了には要求しない。session無効化とclient grant更新は実際のBetter Auth動作に合わせる。UI logoutだけでOAuth Grantが失効したと判断しない。
@@ -263,10 +263,10 @@ STATEMENT: >>>
 - **キー発行・引渡し:** 明示承認済みの新規配備で、空の正本DBとOwner未登録を確認した既存の初期登録操作だけが、256 bitの一回限りのキー（最長24時間で失効）を発行する。発行を承認した単一の運用者がOwner本人として、配備に使用する認証・対象照合済みの対話型管理端末に表示されるキーを一度だけ受け取る。受け取れる端末がない場合は発行しない。平文は一時的な引渡し以外に使用せず、ファイル、引数、環境変数、URL、ログ、診断、CI成果物、ブラウザー永続領域には残さず、clipboardへの自動転送をしない。PostgreSQLにはダイジェストと発行・期限・消費・失効の状態だけを記録する。再開でも再表示・再発行しない。紛失・期限切れ・引渡し不成立時はOwner未登録と対象grantを再確認し、別の明示承認で対象grantを無効にしてから再発行する。
 - **ブラウザーでの登録:** Ownerは正規のHTTPS `/console/setup` にキーを入力する。同一Origin、CSRF、利用制限を検証し、キーから得られる権限を短命のsetup transactionに限る。Better Authの正規WebAuthn登録でRP ID、Origin、本人確認を要求し、正しい取引に拘束する。単一Ownerの確定とキーの消費は一体とし、成功後は同じキーや取引で再登録できない。登録操作は成功時に閉じる。準備段階で登録専用の公開ゲートを閉じ、通常APIは別途承認してから有効化する。中断・再送・競合はサーバーの実状態から判定する。
 - **登録専用の公開境界:** 通常APIの有効化前は、状態確認、キー検証、Passkey登録、readinessに必要な入口だけを公開する。静的UIと登録用APIは同じ公開Originの承認済みCloudflare Access経路を通す。Accessの証明は正規経路の入場に限り、キーやPasskeyに代えない。原稿、MCP、Ownerの通常操作、任意のOAuth client登録、インフラ操作を拒否する。
-- **Client provisioning:** owner登録を検証した後、同じAPI／Better Auth identity authorityが、事前定義されたiOS public PKCE clientと機密introspection clientを、レビュー済みredirect／resource／scope入力と照合して登録または確認する。secretを伴う設定はserver側で行い、Ansibleによるowner recordの生成も、browserからの任意client定義も許さない。owner管理の任意OIDCは通常sign-in後に`/console/identity`から設定できる。API全体の有効化には、別途保護された配備承認と互換性／証明書検証が必要である。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル]は、既存dataを伴う有効化で独立保全を必要とする条件を定める。
+- **Client provisioning:** owner登録を検証した後、同じAPI／Better Auth identity authorityが、事前定義されたiOS public PKCE clientと機密introspection clientを、レビュー済みredirect／resource／scope入力と照合して登録または確認する。secretを伴う設定はserver側で行い、配備プログラムによるowner recordの生成も、browserからの任意client定義も許さない。owner管理の任意OIDCは通常sign-in後に`/console/identity`から設定できる。API全体の有効化には、別途保護された配備承認と互換性／証明書検証が必要である。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル]は、既存dataを伴う有効化で独立保全を必要とする条件を定める。
 - **復旧:** PostgreSQL／auth dataを復元した交換VMでは、同一のBetter Auth owner ID、Passkey、承認済みOAuth client、auth schema、保護secretを再利用する。新しい初回owner grantを発行しない。owner databaseを失わずPasskeyを失った場合は、別途承認された既存owner復旧transactionを使う。対象session／grantを失効させ、**同じ**ownerにcredentialを戻す。新しいownerは作らない。不明または一部しか復元されていないdataがある場合は、通常有効化と初回owner登録の両方を停止する。
 
-routeとview／operation／errorのUXは[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面の遷移]が所有する。SSHからAnsibleへの前提条件、setup専用からproductionへの移行、既存dataの復旧は[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期配備フロー]が所有する。既存のSSH転送による登録commandの扱いは運用文書に従う。設計変更だけでproduction setupの動作を証明したことにはならない。
+routeとview／operation／errorのUXは[LINK: DOC-DESIGN-ADMIN-SCREEN-FLOW, 管理画面の遷移]が所有する。SSHから固定host operationへの前提条件、setup専用からproductionへの移行、既存dataの復旧は[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期配備フロー]が所有する。既存のSSH転送による登録commandの扱いは運用文書に従う。設計変更だけでproduction setupの動作を証明したことにはならない。
 <<<
 
 [[/SECTION]]
@@ -324,7 +324,7 @@ STATEMENT: >>>
 - 保守対象のPasskey plugin、明示的なauth-schema migration、owner identityを維持する登録・復旧を使う。上流OIDCを設定要件にせず、Passkeyだけのbootstrapと既存ownerの継続性を検証する。
 - Desktop Webの`/console`設定から、owner管理による任意OIDCの登録、紐付け、確認・有効化、復旧を行えるようにする。OIDC紐付けの変更時も既存account identityを維持する。email連携のaccount migrationや、独立したlogin authorityとしての`genericOAuth`を使わない。
 - Better Auth Desktop Cookie SessionとiOS／MCP Opaque OAuthを検証する。これとは別に、Access非依存APIへの到達性、consent／grant一式、制限付きMCP client、scope／project制限、publisher／配備契約を検証する。無制限のdynamic OAuth client登録を追加しない。
-- 固定tokenやlegacy grantを発行・受理せず、AccessからAPI owner権限を導出しない。認証変更ではQuadlet、Ansible、environment、secret、CI、文書、testを一貫して更新する。認証切替には、一方向のrollout、保護されたdatabase backup、運用者による復旧を検証する。
+- 固定tokenやlegacy grantを発行・受理せず、AccessからAPI owner権限を導出しない。認証変更ではQuadlet、native host、environment、secret、CI、文書、testを一貫して更新する。認証切替には、一方向のrollout、保護されたdatabase backup、運用者による復旧を検証する。
 <<<
 
 [[/SECTION]]

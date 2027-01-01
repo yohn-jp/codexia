@@ -400,11 +400,11 @@ function dedicatedFixture(workflowPath, files, extraSteps = []) {
   return { state, args, job };
 }
 
-test('Ansible configuration reuse requires successful validation for the exact input tree', async () => {
+test('Native host configuration reuse requires successful validation for the exact input tree', async () => {
   const workflow = '.github/workflows/deployment-config.yml';
-  const { args, job } = dedicatedFixture(workflow, ['deploy/ansible/site.yml']);
+  const { args, job } = dedicatedFixture(workflow, ['scripts/deployment/host/backup-runtime.mjs']);
   assert.equal((await verifyReusableDedicatedProof(args)).jobId, 500);
-  job.steps.find(step => step.name === 'Check remaining Ansible configuration and native host contracts').conclusion = 'skipped';
+  job.steps.find(step => step.name === 'Check native host contracts').conclusion = 'skipped';
   await assert.rejects(verifyReusableDedicatedProof(args), Error);
 });
 

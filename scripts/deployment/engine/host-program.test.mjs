@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -60,11 +60,36 @@ test('a refused local deployment surfaces the fixed message of the target progra
   });
 });
 
-test('remote connections run only the fixed entry, with no request data on the command line', async () => {
+test('remote connections run only the fixed entry, with no request data on the command line', async t => {
   const ssh = await remoteCommand({ connection: { kind: 'ssh', config: '/pinned', host: 'codexia-target' }, operation: 'observe' });
   assert.deepEqual(ssh.args.slice(0, 3), ['-F', '/pinned', 'codexia-target']);
   assert.match(ssh.args[3], /host\/main\.mjs" observe < "\$d\/request\.json"/u);
   assert.match(ssh.args[3], /umask 077/u);
   assert.doesNotMatch(ssh.args[3], /chmod 0755/u);
   await assert.rejects(remoteCommand({ connection: { kind: 'telnet' }, operation: 'observe' }), /Unknown host connection/u);
+  const directory = mkdtempSync(path.join(tmpdir(), 'codexia-host-diagnostic-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const executable = path.join(directory, 'ssh');
+  const invoke = async reason => {
+    writeFileSync(
+      executable,
+      `#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' 'CODEXIA_FAILURE ${JSON.stringify({ message: 'Pinned Aqua unavailable', reason })}' >&2\nexit 1\n`,
+      { mode: 0o700 },
+    );
+    await assert.rejects(
+      runHostProgram({
+        operation: 'backup-runtime',
+        request: {},
+        connection: { kind: 'ssh', config: '/pinned', host: 'codexia-target' },
+        env: { ...process.env, PATH: `${directory}:${process.env.PATH}` },
+      }),
+      error => {
+        assert.equal(error.code, 'HOST_OPERATION_FAILED');
+        assert.equal(error.diagnostic.hostReason, reason === 'VERSION_EXECUTION_FAILED' ? reason : undefined);
+        return true;
+      },
+    );
+  };
+  await invoke('VERSION_EXECUTION_FAILED');
+  await invoke('UNRECOGNIZED_REASON');
 });

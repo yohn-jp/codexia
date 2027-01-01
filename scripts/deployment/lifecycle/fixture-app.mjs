@@ -504,7 +504,7 @@ export async function runApplicationLifecycle(ctx) {
     // The historic image establishes the pre-existing deployment from its own source. No historic helper is used for the update.
     const source = evidence.candidates.prior.identity.sourceSha;
     assert.match(source, /^[a-f0-9]{40}$/u);
-    // Mitogen runs as the disposable service user; source is public, fixture secrets are not.
+    // The disposable service account may read the historical source, not fixture secrets.
     sourceDirectory = ctx.state.priorSourceDirectory = await mkdtemp(join(ctx.repoRoot, '.codexia-prior-source.'));
     const archive = join(ctx.tmp, 'prior-source.tar');
     await ctx.run('git', ['archive', '--format=tar', '--output', archive, source]);

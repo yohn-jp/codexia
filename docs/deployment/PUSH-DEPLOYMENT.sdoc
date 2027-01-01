@@ -18,9 +18,9 @@ STATEMENT: >>>
 
 **規範的なライフサイクル:** [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] はコンポーネント間の経路選択、初回Backend起動、非互換候補の拒否、共通排他と中断復旧を所有する。[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回導入] と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 認定済み互換更新・切戻し] が状態遷移を定める。本書はその操作を説明するもので、別の設計正本ではない。
 
-CIはFull画像を不変OCI digestとして発行し、repository/owner ID、exact-main検証、producer artifactとimage identityを認定する。実配備は認定済みFull imageに限定する。Core imageを含む過去の公開は、読み取り側が両形式を受け付ける。VM内の共通入口は認定と配備先identity、Cloudflare ingress、実Frontend epoch、Access境界、host lockを検証し、rootless `codexia` として同じAnsible transactionを実行する。R4〜R6と先行R8はローカルのみで成立させる。後続Actionsは保護Environment、専用SSH Service Tokenとpin固定SSHにより同一入口を起動する。製品公開ゲートはライフサイクル正本に従う。
+CIはFull画像を不変OCI digestとして発行し、repository/owner ID、exact-main検証、producer artifactとimage identityを認定する。実配備は認定済みFull imageに限定する。Core imageを含む過去の公開は、読み取り側が両形式を受け付ける。VM内の共通入口は認定と配備先identity、Cloudflare ingress、実Frontend epoch、Access境界、host lockを検証し、rootless `codexia` として同じ固定Node.js host operationを実行する。R4〜R6と先行R8はローカルのみで成立させる。後続Actionsは保護Environment、専用SSH Service Tokenとpin固定SSHにより同一入口を起動する。製品公開ゲートはライフサイクル正本に従う。
 
-将来ActionsのR8更新を有効にする場合に限り、`codexia-production` Environmentの `CODEXIA_PUSH_DEPLOYMENT_ENABLED` を正確な `true` にする。サービスidentity、データ、秘密、該当するactivation/更新条件を確認し明示承認するまでは未設定または `false` とする。純新規R6にはバックアップ設定を要求しないが、R8には通常バックアップと独立復旧の受入を要求する。協調保守中は通常更新を停止する。発行イベントからの通知と手動Backend handoffはいずれも共通Ansible transactionを用いる。
+将来ActionsのR8更新を有効にする場合に限り、`codexia-production` Environmentの `CODEXIA_PUSH_DEPLOYMENT_ENABLED` を正確な `true` にする。サービスidentity、データ、秘密、該当するactivation/更新条件を確認し明示承認するまでは未設定または `false` とする。純新規R6にはバックアップ設定を要求しないが、R8には通常バックアップと独立復旧の受入を要求する。協調保守中は通常更新を停止する。発行イベントからの通知と手動Backend handoffはいずれも共通の固定Node.js host operationを用いる。
 <<<
 
 [[SECTION]]
@@ -58,9 +58,9 @@ MID: 314d5cbced87d79abeeb4a492bb58bfe
 STATEMENT: >>>
 配備候補はmainの `Verify Codexia` 成功、対応Backend発行、不変Full digestと証明書の一致を検証する。共通ローカルPreflightは認定結果を読み取り、tagからの候補再解決や第二のimage buildを禁止する。将来のActions handoffも同じ証明書とimage identityを渡す。PR検証と読取り専用handoffに本番Environmentや管理SSH資格を付与しない。
 
-通常のimage-only更新では、Ansible `deploy` はrootless `codexia` の正常稼働Full APIを要求する。初回R6は明示された例外であり、審査済みR6 plan、初回起動とDB使用の別承認、clean API slotを必須とする。candidate identityとimage digestを照合する。通常の自動handoffは承認変数があっても空のAPI slotを起動できない。image-only更新では稼働imageのcandidate schema identity、API epoch、永続化形式を維持し、候補を配備済みUI epochに一致させる。DB planは稼働API停止前に対象DBのcatalogから候補の最新宣言へ直接生成する。変更がある場合はplanとデータ変換を明示承認し、保全と排他の下で適用する。Quadlet起動時のschema変更は禁止する。コンテナ置換はPostgreSQLの復元・切戻しにはならない。
+通常のimage-only更新では、native `deploy` はrootless `codexia` の正常稼働Full APIを要求する。初回R6は明示された例外であり、審査済みR6 plan、初回起動とDB使用の別承認、clean API slotを必須とする。candidate identityとimage digestを照合する。通常の自動handoffは承認変数があっても空のAPI slotを起動できない。image-only更新では稼働imageのcandidate schema identity、API epoch、永続化形式を維持し、候補を配備済みUI epochに一致させる。DB planは稼働API停止前に対象DBのcatalogから候補の最新宣言へ直接生成する。変更がある場合はplanとデータ変換を明示承認し、保全と排他の下で適用する。Quadlet起動時のschema変更は禁止する。コンテナ置換はPostgreSQLの復元・切戻しにはならない。
 
-通常の互換Backend更新で既存writerがある場合、AnsibleはVM内バックアップ設定と保存先を検証してからAPIを停止する。純新規R6は停止する既存workloadがないため更新前backupを省略し、host lock、認定image、DB/Auth、readinessの検査は維持する。通常バックアップの保存先はローカルfilesystemとremote mountを許可し、後者はhost identityを検証する。互換更新はhost lock下で製品公開ゲートを閉じ、APIを停止し、暗号化済みPostgreSQL単独バックアップを生成・検証し、digest固定Quadletを配置し、候補を起動してreadinessを待つ。新規R6はバックアップ手順を経ずclean slotに認定候補を起動する。バックアップ開始には両方の公開ゲートunitが閉鎖されAPIコンテナが停止済みであること、継承したhost lockを所有していることを確認する。
+通常の互換Backend更新で既存writerがある場合、固定host operationはVM内バックアップ設定と保存先を検証してからAPIを停止する。純新規R6は停止する既存workloadがないため更新前backupを省略し、host lock、認定image、DB/Auth、readinessの検査は維持する。通常バックアップの保存先はローカルfilesystemとremote mountを許可し、後者はhost identityを検証する。互換更新はhost lock下で製品公開ゲートを閉じ、APIを停止し、暗号化済みPostgreSQL単独バックアップを生成・検証し、digest固定Quadletを配置し、候補を起動してreadinessを待つ。新規R6はバックアップ手順を経ずclean slotに認定候補を起動する。バックアップ開始には両方の公開ゲートunitが閉鎖されAPIコンテナが停止済みであること、継承したhost lockを所有していることを確認する。
 
 起動やreadinessが失敗すれば以前のQuadletを復元し、記録済み旧digestの正常稼働を確認してから失敗を返す。永続transaction recordによりローカル実行・SSH接続が中断しても次回の操作で旧releaseへ復旧できる。旧releaseの健康状態とidentityを証明できないときは記録を保持して公開ゲートを閉鎖する。同じdigestの再実行は健康状態だけを検証し、imageの切替を行わない。
 
@@ -90,7 +90,7 @@ STATEMENT: >>>
 
 [`push-app-lifecycle` workflow](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/push-app-lifecycle.yml)は、deployment transaction、host/Quadlet/backup実装、Better Authまたはbootstrap起動、database schema/connection、backend image packaging、dependency manifest、exact-image選択に変更があるpull requestと手動実行で起動する。通常のmodule/core機能変更、単独test、文書のみの変更は、使い捨てhostを起動せず、既存のVerifyとbackend image/browser証拠を保持する。このworkflowが起動した場合、独立した`app`と`auth`の受入laneは両方必須である。path filterによるskipは本番配備証明書にならない。workflowは本番Environmentを使わず、GitHub-hostedのUbuntu 26.04 runnerで動作する。exact-source Full OCI artifactを検証し、同じAPI epochと永続化形式を持つ最新の過去backend releaseを検索する。更新元の特定には不変Releaseの記録（tag、source、version、API epoch、永続化形式、Full digest）とそのimageのidentityを使う。これは使い捨てhostの更新元の特定であり配備の認定ではないため、認定証明書は読まない。fixtureは以前のFull imageを導入・再適用した後にexact-source imageへ更新する。対象のreleaseがあるのに記録やimageを検証できない場合は失敗する。対象のreleaseがない場合は、exact-source imageを導入して、同じapplication layerを持つ別のtest専用digestへ切り替える。reportには遷移、各image digest、各checkpointで観測したAPI writerを記録する。
 
-fixtureはNode.js host programを実行してから`site.yml`で`secrets`、`base`を実行し、続いて `lifecycle/fixture-deploy.mjs` がrunに紐付くimage証拠を検証してから、本番と同じBackend配備プログラム（`host/deploy.mjs`）を実行する。本番stageでは本番証明書と導入済みimageの入場検査も引き続き必要となる。workflowは初回schema初期化、同じdigestの再適用、互換image更新、候補失敗時の切戻し、中断transactionの復旧、PostgreSQL dataとvolumeのidentity、API writer数、Quadletとrelease記録、health readinessを観測する。使い捨てfixtureはCloudflare credentialを使わず、host内のgateを検証する。実際の管理Tunnelは別途適格性を確認する。runに紐付く結果artifactと範囲を制限してredactしたlogを保存し、その後fixtureのcleanupを確認する。
+fixtureはNode.js host programの`base-secrets`、`base-runtime`を実行し、続いて `lifecycle/fixture-deploy.mjs` がrunに紐付くimage証拠を検証してから、本番と同じBackend配備プログラム（`host/deploy.mjs`）を実行する。本番stageでは本番証明書と導入済みimageの入場検査も引き続き必要となる。workflowは初回schema初期化、同じdigestの再適用、互換image更新、候補失敗時の切戻し、中断transactionの復旧、PostgreSQL dataとvolumeのidentity、API writer数、Quadletとrelease記録、health readinessを観測する。使い捨てfixtureはCloudflare credentialを使わず、host内のgateを検証する。実際の管理Tunnelは別途適格性を確認する。runに紐付く結果artifactと範囲を制限してredactしたlogを保存し、その後fixtureのcleanupを確認する。
 
 fixtureは使い捨てのownerとclientを登録してBetter Authを有効にする。同じdigestの再適用、互換更新、候補失敗時の切戻し後もowner session、署名鍵、auth schemaが維持されることを検証する。
 
@@ -109,13 +109,13 @@ TITLE: 初回アプリケーション起動
 [TEXT]
 MID: c92c3654a3b31f90a9230d400287f6b0
 STATEMENT: >>>
-専用VMで [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、未移管のAnsible所望状態roleと共通Node.js host operationsでR4とR5のsetup-only準備を実施する。Node.js `auth-runtime` は初回Backend activation前に実行し、認定済みFull imageを検証する。DB schemaの初期化は未初期化と確認され、別途承認されたDBに限る。R6と先行R8もVM内の共通配備入口から実行し、認定・承認・host lock・公開ゲートを省略しない。将来Actionsは同じ入口を起動する。
+専用VMで [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] に従い、共通Node.js host operationsでR4とR5のsetup-only準備を実施する。Node.js `auth-runtime` は初回Backend activation前に実行し、認定済みFull imageを検証する。DB schemaの初期化は未初期化と確認され、別途承認されたDBに限る。R6と先行R8もVM内の共通配備入口から実行し、認定・承認・host lock・公開ゲートを省略しない。将来Actionsは同じ入口を起動する。
 
 通常Frontendで[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, owner本人のPasskey登録]を完了した後、activationの準備を行う。この段階で公開ゲートを閉じてsetup-only APIを停止し、初期化済みDBのownerとclientのbindingを維持する。純新規導入では専用の復旧jobを起動しない。
 
 VM内の通常runtime identityで、install intentと期限付きの承認済みR6 planを再観測し、共通配備入口を実行する。host lock下で候補の認定証明書、配備先、DB、登録済みowner、設定、互換Frontendを再照合する。純新規に事前backup/restore pointは要求しない。既存データを採用するときは `codexia-deployment-preservation/v1` 証拠のrepository・repositoryId・ownerId、source host、DB digest、独立バックアップ証拠digestを対象と一致させる。復旧intentはR3の契約に分離する。source・観測された実状態が変化したときは新しいplanと承認を要求する。
 
-初回Backend起動は `codexia` として認定済み不変Full digest・対応証明書・配備済みUI epochを検証し、**初回インストールとDB使用を独立して承認**して実行する。共通入口は既存Ansibleの `codexia_initial_install_approved=true` と `codexia_database_initialization_approved=true` に対応付け、既定値はともに `false` とする。初回成功後には承認を解除する。実行中断時だけ永続transactionとDBを観測し、明示再承認を経て再試行できる。既存DBを採用する場合にもDB使用の独立承認を必須とし、旧DBやownerを勝手に初期化・置換しない。
+初回Backend起動は `codexia` として認定済み不変Full digest・対応証明書・配備済みUI epochを検証し、**初回インストールとDB使用を独立して承認**して実行する。共通入口は承認済み入力の `codexia_initial_install_approved=true` と `codexia_database_initialization_approved=true` に対応付け、既定値はともに `false` とする。初回成功後には承認を解除する。実行中断時だけ永続transactionとDBを観測し、明示再承認を経て再試行できる。既存DBを採用する場合にもDB使用の独立承認を必須とし、旧DBやownerを勝手に初期化・置換しない。
 
 `deploy` はhost lockの下、APIを起動する前に候補imageを使って内部DB networkから実DB→最新宣言のschema planを生成する。planが空ならschema変更は不要であり、差分がある場合は承認済みplanに一致することを確認してから適用する。DBが最新宣言へ収束しない場合は起動を拒否する。正規unitのない既存API containerや、containerがないのに残るunitも拒否する。候補のhealthが確定するまで公開ゲートを閉じる。承認済みR6の実行窓は候補起動直前と公開ゲート開放直前に再確認し、期限切れならDBと登録済みownerを維持して候補を停止し、共通の初回activation復旧経路で扱う。同じdigestの再適用はhealthを検証し、imageを切り替えない。
 <<<
@@ -207,7 +207,7 @@ MID: a9488ee6b6d07acc8b20fc56efcbb818
 STATEMENT: >>>
 運用者は[LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, VM backup runtime]に非公開staging directoryとage recipientを設定する。recipientに対応する復旧identityは独立した秘密管理下に置く。Ownerは通常のConsoleで保存先を有効にする。Backendの自動更新を有効にする前に、独立復旧と運用受入を完了する。
 
-導入済みAPIの互換変更では、Ansibleがhost lockを取得してVM内のstaging設定を確認する。Ansibleがwriterを停止する前にexecutorはactiveなConsole revisionを固定し、sourceと候補のidentityを記録する。通常backupと同じ保護されたrunnerが、継承したlock descriptorを使って`backup.sh`を呼び出す。executorはVM外の固定されたpolicyに照らして暗号文を検証する。成功したdeployment記録には検証済みrun IDを含める。
+導入済みAPIの互換変更では、固定host operationがhost lockを取得してVM内のstaging設定を確認する。固定host operationがwriterを停止する前にexecutorはactiveなConsole revisionを固定し、sourceと候補のidentityを記録する。通常backupと同じ保護されたrunnerが、継承したlock descriptorを使って`backup.sh`を呼び出す。executorはVM外の固定されたpolicyに照らして暗号文を検証する。成功したdeployment記録には検証済みrun IDを含める。
 
 設定がない場合や必須の保全ができない場合は更新を停止する。二次保存先に失敗しても、承認済みの独立mountが検証に合格した場合に限りactivationできる。writerを静止した後に保全に失敗した場合、transactionは直前のAPIと公開状態を復元する。中断したrunは記録済み状態を保持し、照合して処理する。
 <<<

@@ -228,10 +228,72 @@ export async function createFixtureReport(ctx) {
     if (!exitCode && !cleanupExitCode && !passed) console.error('Lifecycle report has unverified required transitions');
     return exitCode || cleanupExitCode || (passed ? 0 : 1);
   }
-  async function runPlaybook(varsPath, stage, { overridesFile, sourceDirectory }) {
+  const historicalEnvironments = new Map();
+  async function historicalEnvironment(sourceDirectory) {
+    if (!historicalEnvironments.has(sourceDirectory)) {
+      const venv = join(tmp, 'historical-runtime');
+      const envFile = join(tmp, 'historical-environment');
+      await writeFile(envFile, '', { mode: 0o600 });
+      await writeFile(
+        join(tmp, 'inventory.yml'),
+        [
+          'all:',
+          '  children:',
+          '    codexia:',
+          '      hosts:',
+          '        localhost:',
+          '          ansible_connection: local',
+          '          ansible_python_interpreter: /usr/bin/python3',
+          '      vars:',
+          `        codexia_service_user: ${ctx.fixtureUser}`,
+          `        codexia_service_group: ${ctx.fixtureUser}`,
+          `        codexia_service_uid: ${ctx.fixtureUid}`,
+          `        codexia_service_gid: ${ctx.fixtureGid}`,
+          `        codexia_service_home: ${fixtureHome}`,
+          '',
+        ].join('\n'),
+        { mode: 0o600 },
+      );
+      await ctx.run(
+        'bash',
+        [
+          join(sourceDirectory, 'scripts/shared/python-env.sh'),
+          'create',
+          'python3',
+          venv,
+          '-r',
+          join(sourceDirectory, 'deploy/ansible/requirements.txt'),
+        ],
+        { cwd: sourceDirectory },
+      );
+      await ctx.run(join(venv, 'bin/python'), [join(sourceDirectory, 'scripts/ci/ansible/strategy_env.py'), '--profile'], {
+        cwd: sourceDirectory,
+        env: { ...env, GITHUB_ENV: envFile },
+      });
+      const settings = Object.fromEntries(
+        (await readFile(envFile, 'utf8'))
+          .trim()
+          .split('\n')
+          .map(row => {
+            const separator = row.indexOf('=');
+            return [row.slice(0, separator), row.slice(separator + 1)];
+          }),
+      );
+      historicalEnvironments.set(sourceDirectory, {
+        ...settings,
+        PATH: `${join(venv, 'bin')}:${env.PATH}`,
+        ANSIBLE_PLAYBOOK: join(venv, 'bin/ansible-playbook'),
+        ANSIBLE_LOCAL_TEMP: join(tmp, 'ansible-local'),
+      });
+    }
+    return historicalEnvironments.get(sourceDirectory);
+  }
+  async function runPlaybook(varsPath, stage, { overridesFile, sourceDirectory, historical }) {
     if (!/^[a-z0-9-]+$/u.test(stage)) throw new Error('Invalid lifecycle playbook stage');
     const command = {
-      program: env.ANSIBLE_PLAYBOOK ?? 'ansible-playbook',
+      program: historical.ANSIBLE_PLAYBOOK,
+      cwd: sourceDirectory,
+      historical,
       args: [
         '-i',
         join(tmp, 'inventory.yml'),
@@ -251,31 +313,39 @@ export async function createFixtureReport(ctx) {
       () => true,
       () => false,
     );
-    if (!present) return runPlaybook(varsPath, stage, { overridesFile, sourceDirectory });
+    const legacy =
+      sourceDirectory !== repoRoot &&
+      (await stat(join(sourceDirectory, 'deploy/ansible/site.yml')).then(
+        () => true,
+        () => false,
+      ));
+    const historical = legacy ? await historicalEnvironment(sourceDirectory) : {};
+    if (!present) return runPlaybook(varsPath, stage, { overridesFile, sourceDirectory, historical });
     if (!/^[a-z0-9-]+$/u.test(stage)) throw new Error('Invalid lifecycle deployment stage');
     // A historical source runs its own playbooks by repository-relative path, so it must run from its own root.
     return runStage(stage, {
       cwd: sourceDirectory,
+      historical,
       program: process.execPath,
       args: [
         join(sourceDirectory, 'scripts/deployment/lifecycle/fixture-deploy.mjs'),
-        join(tmp, 'inventory.yml'),
+        ...(legacy ? [join(tmp, 'inventory.yml')] : []),
         varsPath,
         ...(overridesFile ? [overridesFile] : []),
       ],
     });
   }
-  async function runStage(stage, { program, args, cwd }) {
+  async function runStage(stage, { program, args, cwd, historical = {} }) {
     const log = join(tmp, `${stage}.log`);
     const started = now();
     const result = await ctx.run(program, args, {
       cwd,
-      env: { ...env, ANSIBLE_LOCAL_TEMP: join(tmp, 'ansible-local') },
+      env: { ...env, ...historical },
       allowFailure: true,
       stdoutFile: log,
       stderrFile: log,
     });
-    console.log(`LIFECYCLE_ANSIBLE_TIMING stage=${stage} duration_ms=${now() - started} status=${result.code}`);
+    console.log(`LIFECYCLE_DEPLOYMENT_TIMING stage=${stage} duration_ms=${now() - started} status=${result.code}`);
     const output = await readFile(log, 'utf8');
     for (const row of output.split(/\r?\n/u)) {
       for (const [tag, reportTag, valid] of phaseProfiles) {

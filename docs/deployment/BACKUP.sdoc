@@ -20,7 +20,7 @@ OpenTofu State専用DBは製品DBの保全・復元から除外する。State喪
 
 Restic snapshotは復旧点の正本、systemd service/timer/journalは実行と結果の正本。独立ホストでsnapshotを取得し、論理fingerprint、role、Auth、最新宣言への直接DB planとAPI readinessを検証する。独立復旧資料の保全と実行環境の運用受入は別責務である。
 
-Ownerの登録・有効化・中断再開は固定Node.js host operationから既存 `codexia-owner-setup` helperへ直接委譲し、helperの配置と認証runtimeの準備はR4の固定Node.js操作が担当する。Backup release followも固定Node.js host operationがcommit済みFull Backend recordとhealthy APIを照合し、共通の `deploy/backup/follow-release.sh` を通じて既存の `backup-extract-runtime.sh` で同じimageのNode runtimeを検証・配置する。通常追従は明示選択済み `current` とenabled systemd executorだけが対象である。初回・dormant provisioningは明示承認のもとdisabled unitへruntimeを準備できるが、systemdを起動せず、masked unitには触れない。稼働中workerはsystemdで停止し、operation/run journalがidleであることを確認後にselectionを原子的に交換し、既存control helperのrecoverを実行してから再開する。失敗時は直前selectionを戻す。Ansibleに残るBackup処理はConsole/API設定と明示承認済みの初回・dormant構成の準備である。
+Ownerの登録・有効化・中断再開は固定Node.js host operationから既存 `codexia-owner-setup` helperへ直接委譲し、helperの配置と認証runtimeの準備はR4の固定Node.js操作が担当する。Backup release followも固定Node.js host operationがcommit済みFull Backend recordとhealthy APIを照合し、共通の `deploy/backup/follow-release.sh` を通じて既存の `backup-extract-runtime.sh` で同じimageのNode runtimeを検証・配置する。通常追従は明示選択済み `current` とenabled systemd executorだけが対象である。初回・dormant provisioningは明示承認のもとdisabled unitへruntimeを準備できるが、systemdを起動せず、masked unitには触れない。稼働中workerはsystemdで停止し、operation/run journalがidleであることを確認後にselectionを原子的に交換し、既存control helperのrecoverを実行してから再開する。失敗時は直前selectionを戻す。固定host operation `backup-runtime` が明示承認済みの初回・dormant構成の準備を所有する。Console/APIは既存の設定操作を所有する。
 <<<
 
 [[SECTION]]

@@ -18,7 +18,7 @@ STATEMENT: >>>
 
 Desktop Web の OWNER-SESSION 向け画面は、バックアップ先の指定、検証、有効化、保全状態と証拠の参照に対応する。
 実providerでの保全および独立復旧の運用受入には、それぞれの環境での証拠を要する。
-ownerセッション/公開HTTP APIはOPERATOR、SSH、Ansible、Podman、PG管理者、S3 bucket管理者の資格ではない。**本番DBの復元、任意コマンド実行、IAM/Object Lock変更、秘密鍵の読取、保全済みオブジェクトの削除を管理画面に提供しない。**
+ownerセッション/公開HTTP APIはOPERATOR、SSH、固定host operation、Podman、PG管理者、S3 bucket管理者の資格ではない。**本番DBの復元、任意コマンド実行、IAM/Object Lock変更、秘密鍵の読取、保全済みオブジェクトの削除を管理画面に提供しない。**
 <<<
 
 [[SECTION]]
@@ -29,11 +29,11 @@ TITLE: 配備との一意の責務分担
 [TEXT]
 MID: 6d391c8a329151d8a394d3377150116e
 STATEMENT: >>>
-純新規R4〜R6ではバックアップ先、保存資格、復号鍵、復元証拠を要求しない。R6が通常Consoleと未設定の保全制御面を利用可能にする。既存の保護policyは上書きしない。新規の明示的Owner管理policyではOwnerの再認証済みdraft revisionが保存先境界の正本となる。空allowlistは暗黙全許可を意味しない。配備運用者は必要な既存Ansibleで制限付き実行主体とRestic/rcloneを配備する（独自の手製bundleや新Environmentは作らない）。所有者はACTIVE後に本画面で保存先・資格・scheduleを設定し、手動保全を実行する。復旧担当は別ホストで復元を実証して運用受入に進む。詳細の時点・責務は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番配備のライフサイクル] に従う。
+純新規R4〜R6ではバックアップ先、保存資格、復号鍵、復元証拠を要求しない。R6が通常Consoleと未設定の保全制御面を利用可能にする。既存の保護policyは上書きしない。新規の明示的Owner管理policyではOwnerの再認証済みdraft revisionが保存先境界の正本となる。空allowlistは暗黙全許可を意味しない。配備運用者は必要な固定host operationで制限付き実行主体とRestic/rcloneを配備する（独自の手製bundleや新Environmentは作らない）。所有者はACTIVE後に本画面で保存先・資格・scheduleを設定し、手動保全を実行する。復旧担当は別ホストで復元を実証して運用受入に進む。詳細の時点・責務は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番配備のライフサイクル] に従う。
 
 | 対象 | 正本・実行主体 | Webからの許可 |
 | --- | --- | --- |
-| ローカル暗号化バックアップ生成・writer quiesce・host lock・rollback | 現行 `deploy/backup/backup.sh` とAnsible push運用 | 表示／限定ジョブ要求のみ。公開WebでVMを操作しない |
+| ローカル暗号化バックアップ生成・writer quiesce・host lock・rollback | 現行 `deploy/backup/backup.sh` とnative push運用 | 表示／限定ジョブ要求のみ。公開WebでVMを操作しない |
 | Restic保護設定、独立復元情報、Podman DB/role | 保護設定、独立復旧ホスト | 表示は秘匿値を除く能力・状態だけ。変更不可 |
 | S3互換のoff-VM保存先の**希望設定** | ownerが入力するConsoleの保護設定 | draft作成・変更・接続試験・有効化・停止 |
 | 実際に適用したS3設定・credential・バックアップ実行結果 | 独立した実行権限とRestic snapshot/systemd | 隔離された読み取りAPIで結果を再取得 |
@@ -51,7 +51,7 @@ TITLE: VM 内での executor 配備
 [TEXT]
 MID: d0725335496c679d27bb735010196178
 STATEMENT: >>>
-既存Ansibleで標準Restic/rcloneと制限付き実行主体を宣言配備する。systemd service/timer/journalが実行、snapshotが保存結果の正本となる。APIはOwner/Passkey/CSRF/revisionを検証し、固定型操作を要求する。host lock・OS上の専用実行identity・秘密の分離を維持する。APIコンテナへ任意systemd/Podman/SSH権限を渡さない。常駐queue executorと実行結果を二重に記録するDB state machineは設けない。
+固定host operationで標準Restic/rcloneと制限付き実行主体を宣言配備する。systemd service/timer/journalが実行、snapshotが保存結果の正本となる。APIはOwner/Passkey/CSRF/revisionを検証し、固定型操作を要求する。host lock・OS上の専用実行identity・秘密の分離を維持する。APIコンテナへ任意systemd/Podman/SSH権限を渡さない。常駐queue executorと実行結果を二重に記録するDB state machineは設けない。
 <<<
 
 [[/SECTION]]
@@ -206,7 +206,7 @@ STATEMENT: >>>
 | BKC-T07 | 設定済み失敗時・未設定未承認時の更新停止、未設定明示承認時の通常更新を確認 |
 | BKC-T08 | 使い捨てDB/S3互換fixtureで異常系を検証。独立restore hostで暗号文取得→復号→PostgreSQLのデータ・schema・認証整合とAPI readinessを証明 |
 | BKC-T09 | Desktopとコンソールの直接URL・戻る操作、キーボード操作・320 CSS pxでの表示・WCAG 2.2 AA、IME・原稿下書き保持、owner session失効・通信中断をPlaywrightで確認 |
-| BKC-T10 | 本番復元/SSH/Ansible/Podman/IAM/Object Lock変更をpublic API経由で要求できず、Web入力から任意副作用を起こせない |
+| BKC-T10 | 本番復元/SSH/固定host operation/Podman/IAM/Object Lock変更をpublic API経由で要求できず、Web入力から任意副作用を起こせない |
 
 本書を完成させてもコード・本番UI・S3 bucket・role・worker・backup timer・drillが存在する証拠とはならない。導入PRごとにAPI/DB/権限/CIの実測結果を添える。
 <<<

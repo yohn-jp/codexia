@@ -3,8 +3,7 @@ import { releaseRepositoryBinding } from '../../github/repository.mjs';
 
 /**
  * Explicit deployment-target input of the common deployment engine. The engine
- * never reads GitHub Actions variables: every adapter (local Bootstrap, Ansible
- * playbooks, the Actions workflows) supplies this same value.
+ * never reads GitHub Actions variables: every adapter (local Bootstrap, the Actions workflows) supplies this same value.
  */
 export function deploymentTarget(value) {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value), 'Deployment target is missing');
@@ -19,7 +18,7 @@ export function deploymentTarget(value) {
 
 const positiveInteger = /^[1-9][0-9]{0,15}$/u;
 
-/** The neutral CODEXIA_TARGET_* variables Ansible already exports to the host tools. */
+/** The neutral CODEXIA_TARGET_* variables the controller exports to the host tools. */
 export function targetFromEnvironment(env) {
   for (const name of ['CODEXIA_TARGET_REPOSITORY_ID', 'CODEXIA_TARGET_OWNER_ID']) {
     assert.match(env[name] ?? '', positiveInteger, 'Missing or invalid deployment target identity');

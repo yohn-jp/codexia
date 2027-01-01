@@ -665,7 +665,7 @@ async function confirmAPISource() {
   requireState(source === active, 'Backup attachment API is not running from the reviewed Quadlet');
 }
 
-async function attachBackup(image) {
+async function attachBackup(image, policySha, recordSha) {
   requireState(
     !exists(intent) && !exists(path.join(state, 'backup-transaction')),
     'Pending transaction requires recovery before backup attachment',
@@ -703,6 +703,20 @@ async function attachBackup(image) {
   const staged = path.join(HOME, '.config/codexia-backup/api-quadlet.conf');
   requireState(regular(staged), 'Missing protected backup API settings');
   const content = read(staged);
+  {
+    const policy = path.join(HOME, '.config/codexia-backup/policy.json');
+    requireState(
+      hash64.test(policySha) &&
+        hash64.test(recordSha) &&
+        sha(read(release)) === recordSha &&
+        regular(policy, false) &&
+        info(policy).uid === process.getuid() &&
+        (info(policy).mode & 0o777) === 0o644 &&
+        sha(read(policy)) === policySha &&
+        content.startsWith(`# Operator policy SHA-256 ${policySha}\n`),
+      'Approved Backup policy or release changed before attachment',
+    );
+  }
   const digest = sha(content);
   const installed = exists(backupDropin);
   requireState(!exists(backupDropinTemp) || (!installed && regular(backupDropinTemp)), 'Unexpected backup API staging file');
@@ -838,7 +852,7 @@ async function entry() {
     assertPackageManagerIdle();
     if (recovery)
       await recover({ backupOnly: mode === 'recover-backup', candidateImage: digestImage(process.argv[3]) ? process.argv[3] : null });
-    else if (mode === 'attach-backup') await attachBackup(process.argv[3]);
+    else if (mode === 'attach-backup') await attachBackup(process.argv[3], process.argv[4], process.argv[5]);
     else await deploy(lockStartedAt);
   } finally {
     fs.closeSync(lockFd);

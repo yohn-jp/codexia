@@ -1,10 +1,10 @@
-// 稼働後の既存VMに backup 実行主体を配備する。保持と収束の判断は既存の Ansible（base 段の backup-runtime）が持つ。
+// 稼働後の既存VMに backup 実行主体を配備する。保持と収束の判断は既存のホスト操作が持つ。
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { NeedsAction } from './session.mjs';
 
-/** 承認した provider 境界。形式の検査は Ansible が行う。 */
+/** 承認した provider 境界。形式の検査はホスト操作が行う。 */
 const requireInputs = (serviceHome, stateDirectory) => {
   const record = path.join(stateDirectory, 'deployed-release.json');
   const config = path.join(serviceHome, '.config/codexia-backup');
@@ -20,7 +20,7 @@ const requireInputs = (serviceHome, stateDirectory) => {
   return inputs;
 };
 
-/** 承認に拘束し、Ansible が実際に使う入力と照合する値。 */
+/** 承認に拘束し、ホスト操作が実際に使う入力と照合する値。 */
 const readApproved = ([policyFile]) => ({
   codexia_backup_expected_policy_sha256: createHash('sha256').update(fs.readFileSync(policyFile)).digest('hex'),
 });

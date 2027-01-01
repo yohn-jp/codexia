@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Synthetic first-deployment journey for terminal acceptance: the real guided session and engine on a fixture world,
- * driven through the real terminal presentation. `ansible-playbook` and the Cloudflare edge are fixture executables;
+ * driven through the real terminal presentation. the host operation and the Cloudflare edge are fixture executables;
  * nothing here contacts Cloudflare, GitHub, a VM or any production system. Pairs with pty-journey.py.
  */
 import fs from 'node:fs';
@@ -52,9 +52,9 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
     s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
     r4Infrastructure(s, { outputs: outputsOf });
     if (process.env.JOURNEY_FAIL_CONNECTOR === '1')
-      s.deps.ports.ansible.run = async () => {
+      s.deps.ports.hostStages.run = async () => {
         throw Object.assign(new Error('x'), {
-          code: 'ANSIBLE_STAGE_FAILED',
+          code: 'HOST_OPERATION_FAILED',
           diagnostic: {
             label: 'stage connector',
             kind: 'failed',

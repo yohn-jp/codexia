@@ -17,11 +17,11 @@ TITLE: 目的・正本・適用範囲
 [TEXT]
 MID: d1e6a4b8c2f59e0730ab147900000003
 STATEMENT: >>>
-**初回Bootstrap検証の追加契約:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] を参照する。既存DLV-R0〜R8のケースID、oracle、拒否・回復の意味、ケース、F0〜F7は維持する。CLIの実装手段にかかわらず、別の状態遷移・認定engineを追加しない。Cloudflare cf→短命Account API Token→OpenTofu、pg Backend Unix Socket/暗号化/lock、既存資源のimport/identity/共有資源保護、専用VMでのNode.js host operationsと未移管Ansible、GitHub Actions R6引渡し、secret漏えい防止、State消失後の再構築・不明状態での停止を独立した適格性gateとして実証する。旧実装に対するtestの経緯はGit履歴で参照する。
+**初回Bootstrap検証の追加契約:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] を参照する。既存DLV-R0〜R8のケースID、oracle、拒否・回復の意味、ケース、F0〜F7は維持する。CLIの実装手段にかかわらず、別の状態遷移・認定engineを追加しない。Cloudflare cf→短命Account API Token→OpenTofu、pg Backend Unix Socket/暗号化/lock、既存資源のimport/identity/共有資源保護、専用VMでのNode.js host operations、GitHub Actions R6引渡し、secret漏えい防止、State消失後の再構築・不明状態での停止を独立した適格性gateとして実証する。旧実装に対するtestの経緯はGit履歴で参照する。
 
 **種別: 正本・規範的な検証契約。** 所有領域は配備状態遷移に対する検証義務の全量と証拠境界。対象読者は配備設計者、実装者、検証・CI担当者、運用受入担当者。本書は製品仕様そのものを定義し直さない。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番Deploymentライフサイクル] のM/H/D/A/B/F/T状態軸、R0〜R8（R7廃止）、成功段階と経路優先順位が最上位。初回・更新・Backup・復旧の詳細はそれぞれ [LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回配備]、[LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 互換更新]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡し] が所有する。本書はそれらの適合性を確認する独立した検証義務の対応表である。
 
-[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, test設計] が独立性と証拠配置を、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が実行DAG、選択、証拠、認定を所有する。既存のR0〜R8制御、Ansible、Backup Producer、Auth、systemd/Podman、ローカルBootstrapをXState等へ置き換える判断は本書に含めない。新しいDeployment Controller、状態台帳、旧Cutover経路を導入しない。
+[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, test設計] が独立性と証拠配置を、[LINK: DOC-VERIFICATION-CI-CD, CI/CD] が実行DAG、選択、証拠、認定を所有する。既存のR0〜R8制御、固定host operation、Backup Producer、Auth、systemd/Podman、ローカルBootstrapをXState等へ置き換える判断は本書に含めない。新しいDeployment Controller、状態台帳、旧Cutover経路を導入しない。
 
 **設計の採用と実行証拠による認定は別である。** 本書は規範として採用された検証義務を定める。実装対応とCI・実VMの認定は対象sourceに結び付いた証拠で判断する。App/Authの独立した証明は、同等以上の証拠を得るまで削除・省略しない。
 <<<
@@ -39,7 +39,7 @@ STATEMENT: >>>
 - **対象はフローの形ではなく実装の契約適合。** 事前状態P、操作T、事後状態Qを観測し、遷移中の不変条件I、禁止遷移F、障害・中断時の回復条件Rを証明する。実装内の任意のステップ順、Shell関数名、Job名、Matrix数を要件にしない。ただし公開閉鎖→writer静止→必要保全→候補起動→readiness→公開という安全上の順序は製品契約として検証する。
 - **論理単位:** 下表の `DLV-*` は固有の検証義務・受入ケースIDである。各行の正常・拒否・境界条件を実証すること。既存の `REQ-*`/ネイティブ `TEST-*` とは別の安定した検証設計IDであり、この文書の表をソースコードのテスト登録や実行証拠と混同しない。実装時に対応する登録済みTEST-ID、実装箇所、exact-source実行結果を一対多/多対一で追跡する。
 - **独立性:** 全ケースを一本道で通す必要はない。各ケースは必要な事前状態を正規経路・不変なFixtureで独立に形成し、その事前状態も検証する。あるケースのPASSを別ケースの前提として暗黙に利用しない。複数回の中断・再開等、履歴自体が契約のケースのみその区間を連続実行する。
-- **証明層:** `L` は純粋な分岐・入力・モデルの決定的検証、`I` は実PostgreSQL/API/外部境界を模した結合検証、`H` は使い捨てUbuntu・実Ansible/Podman/systemd/OCI/プロセス・Lockを用いる検証、`E` は保護された実VM・Cloudflare・Browser・独立復元ホストの運用受入。表の `＋` は必要な証明層の併用を表す。L/IのモックのみでH/Eの性質を証明した扱いにしない。
+- **証明層:** `L` は純粋な分岐・入力・モデルの決定的検証、`I` は実PostgreSQL/API/外部境界を模した結合検証、`H` は使い捨てUbuntu・native host/Podman/systemd/OCI/プロセス・Lockを用いる検証、`E` は保護された実VM・Cloudflare・Browser・独立復元ホストの運用受入。表の `＋` は必要な証明層の併用を表す。L/IのモックのみでH/Eの性質を証明した扱いにしない。
 - **否定の証拠:** 拒否の終了コード/応答だけでなく、不可変更対象の前後identity、DB/Owner/Secret/Release、Writer、公開ゲート、durable intentを観測する。「無変更」は当該ケースで保護すべき資源に対する実測の意味とする。
 - **継続中の不変条件:** Checkpoint前後のみでは単一Writer・公開ゲート・管理接続の連続性を証明できない場合、対象区間中に観測を追加する。無根拠な時間sleep、ログ文字列だけの成功判断、別テストの副作用によるPASSは不可。
 - **証拠と認定:** ケースID、入力状態・操作意図・候補・旧identity、観測前後、遷移中の必要な不変量、成否・拒否原因、source SHA、run/attempt、Fixture/host、artifact digest、後片付けを結合する。未実装、未実行、skip、cancel、failed、inapplicableは理由とともに区別する。必須ケースが未証明なら当該検証の認定は不可。E層はCIのPASSで代替せず保護運用記録を要求する。
@@ -256,7 +256,7 @@ STATEMENT: >>>
 | F6 Commit前後 | Release書込み・fsync・journal cleanup失敗、runner/SSH消失 | 新旧とdurable intentを再照合、二重適用せず復旧 |
 | F7 復旧・再起動 | 旧Writer不健康、復旧コマンド失敗、未知record、DB/Secret復元不足 | 推測によるゲート開放を禁止。管理接続維持とR0/R1/R3再判定 |
 
-各故障では、失敗箇所の直後に何が変更されたか、何を維持したか、次の合法操作が何かを観測する。「期待したエラーが出た」だけでは不変条件を証明しない。障害注入のためだけに本番のsystemd・Ansible・Backupの挙動を変更しない。
+各故障では、失敗箇所の直後に何が変更されたか、何を維持したか、次の合法操作が何かを観測する。「期待したエラーが出た」だけでは不変条件を証明しない。障害注入のためだけに本番のsystemd・host program・Backupの挙動を変更しない。
 <<<
 
 [[/SECTION]]

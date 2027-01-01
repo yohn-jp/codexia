@@ -149,7 +149,7 @@ model {
       #operations
       metadata { trustBoundary 'host-operations' }
     }
-    ansible = component '共通Ansible所望状態とhost lock' {
+    host = component '共通native host所望状態とhost lock' {
       #operations
       metadata { trustBoundary 'operations' }
     }
@@ -205,12 +205,12 @@ model {
   operations.bootstrap -> operations.local 'R4〜R6の共通配備を起動'
   codexia.ssh -> operations.local 'VM内のR8更新を起動'
   operations.workflow.admission -> operations.managementIngress '将来のR8：専用EnvironmentのService Tokenと固定SSH host key'
-  operations.local -> operations.ansible 'host lock下で承認済み共通配備を実行'
+  operations.local -> operations.host 'host lock下で承認済み共通配備を実行'
   operations.local -> operations.cloudflareControl '認定済みFull Frontend資産を公開・検証'
   operations.managementIngress -> codexia.ssh '製品公開と独立してSSHだけを転送'
-  operations.ansible -> codexia.podman '保護されたQuadlet所望状態へ収束'
+  operations.host -> codexia.podman '保護されたQuadlet所望状態へ収束'
   codexia.podman -> codexia.postgres '永続volumeを保持してPostgreSQLを実行'
-  operations.ansible -> codexia.backupExecutor 'host lock下の保護されたバックアップ処理を起動'
+  operations.host -> codexia.backupExecutor 'host lock下の保護されたバックアップ処理を起動'
   codexia.backupExecutor -> codexia.postgres '静止済みPostgreSQLからbackupを取得'
   
   codexia.backupExecutor -> offsite.s3 'age暗号化済みデータを転送し再取得'

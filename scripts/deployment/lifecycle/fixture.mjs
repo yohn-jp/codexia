@@ -193,8 +193,8 @@ async function runDeploy(
   const execution = await report.runDeployment(vars, stage, { overridesFile: varsFile, sourceDirectory });
   await report.update(value => {
     value.timings ??= {};
-    value.timings.ansible ??= [];
-    value.timings.ansible.push({ label: stage, durationMs: report.now() - started, exitCode: execution.code ?? 1 });
+    value.timings.deployment ??= [];
+    value.timings.deployment.push({ label: stage, durationMs: report.now() - started, exitCode: execution.code ?? 1 });
   });
   return allowFailure ? execution : must(execution, stage);
 }

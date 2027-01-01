@@ -123,7 +123,6 @@ const SURFACE_AREAS = [
   [/^uiControl/u, 'UI'],
   [/^nativeIos/u, 'IOS'],
   [/^iacResource$/u, 'EXT'],
-  [/^ansibleSource$/u, 'OPS'],
   [/^ciWorkflow$/u, 'QUAL'],
   [/^(?:backup|deployment)/u, 'OPS'],
 ];
@@ -289,7 +288,6 @@ const traceStates = new Map(
 );
 const surfaceLabels = new Map(
   Object.entries({
-    ansibleSource: 'Ansibleソース',
     backupInterface: 'バックアップ接続口',
     ciWorkflow: 'CIワークフロー',
     databaseMigrationObject: 'DB移行対象',

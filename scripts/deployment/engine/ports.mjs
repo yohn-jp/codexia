@@ -6,35 +6,12 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { publishInitialFrontend } from '../bootstrap/publish-frontend.mjs';
-import { AnsibleFailure, runAnsibleProcess, summarizeAnsibleOutput, targetEnvironment } from './ansible-process.mjs';
+import { targetEnvironment } from '../host/common.mjs';
 import { runHostProgram } from './host-program.mjs';
 import { authSecretInputs, baseSecretInputs } from './host-secret-inputs.mjs';
-import { ansibleCommand } from './phases.mjs';
 
-export { AnsibleFailure, summarizeAnsibleOutput };
-
-// Minimal canonical adapters that call the existing implementations (Ansible, lifecycle.mjs, the initial Worker
-// publication). They are the ports `runDeployment` needs; observation and credential acquisition stay with the caller.
-
-/** Closed-environment Ansible runner (a port: tests and the local Bootstrap can substitute the binary). */
-export function ansibleRunner({
-  binary = 'ansible-playbook',
-  repositoryRoot,
-  inventory,
-  baseEnvironment,
-  onProgress = null,
-  hostProgram = runHostProgram,
-}) {
-  const spawnPlaybook = (label, { program, args, env }, lock) =>
-    runAnsibleProcess({
-      label,
-      program: binary === 'ansible-playbook' ? program : binary,
-      args,
-      cwd: repositoryRoot,
-      env: { ...baseEnvironment, ...env },
-      stdio: lock ? lock.stdio : undefined,
-      onProgress,
-    });
+// Common local approved-stage entry; all changes go through the fixed host program.
+export function hostRunner({ baseEnvironment, onProgress = null, hostProgram = runHostProgram }) {
   const operation = (name, target, request, timeoutMs) =>
     hostProgram({
       operation: name,
@@ -80,10 +57,6 @@ export function ansibleRunner({
       },
       600_000,
     );
-  const runStage = (stage, { target, extraVarsFile }, lock) => {
-    const { program, args, env } = ansibleCommand({ inventory, stage, target, extraVarsFile });
-    return spawnPlaybook(`stage ${stage}`, { program, args, env }, lock);
-  };
   const bootstrap = async (target, source) => {
     const stages = source.codexia_bootstrap_stages;
     assert.ok(
@@ -107,15 +80,19 @@ export function ansibleRunner({
     if (stages.includes('auth-runtime') && source.codexia_auth_runtime_approved === true) await runAuth(target, source, lockHolderPid);
   };
   return {
-    run(stage, { target, extraVarsFile, variables: defaults = {} }, lock) {
+    run(stage, { target, extraVarsFile, variables: defaults = {} }) {
       const variables = { ...defaults, ...(extraVarsFile && JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'))) };
       if (stage === 'bootstrap') return bootstrap(target, variables);
       const lockHolderPid = variables.codexia_host_lock_holder_pid ?? null;
       if (stage === 'secrets') return runBaseSecrets(target, variables, lockHolderPid);
       if (stage === 'auth-runtime') return runAuth(target, variables, lockHolderPid);
-      // The approved backup-runtime provisioning of an ACTIVE installation is the remaining Ansible `base` stage.
       if (stage === 'base' && variables.codexia_backup_runtime_approved !== true) return runBaseRuntime(target, variables, lockHolderPid);
-      return runStage(stage, { target, extraVarsFile }, lock);
+      if (stage === 'base' && variables.codexia_backup_runtime_approved === true)
+        return operation('backup-runtime', target, {
+          provision: true,
+          expectedPolicySha256: variables.codexia_backup_expected_policy_sha256,
+        });
+      throw new Error('Unsupported host stage');
     },
   };
 }

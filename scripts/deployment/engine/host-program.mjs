@@ -1,7 +1,7 @@
 // Controller side of the target programs (`../host/main.mjs`). The connection is the only difference between origins:
 // local runs the reviewed checkout in place; `ssh` (pinned config) and `sudo` (disposable fixture) receive the same
 // fixed files over stdin into a private temporary directory. The operation is one of the program's fixed names.
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -14,6 +14,8 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   ...[
     'auth-runtime',
     'backup-tools',
+    'backup-database',
+    'backup-runtime',
     'backup-release',
     'base-runtime',
     'candidate-identity',
@@ -30,6 +32,7 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   ].map(name => `scripts/deployment/host/${name}.mjs`),
   'scripts/deployment/admission/validate.mjs',
   'scripts/deployment/engine/target.mjs',
+  'scripts/deployment/engine/lock.mjs',
   'scripts/deployment/policy/decisions.mjs',
   'scripts/github/repository.mjs',
   'scripts/release/backend/update-identity.mjs',
@@ -61,7 +64,19 @@ export const HOST_PROGRAM_FILES = Object.freeze([
     'verify-roles.sql',
   ].map(name => `deploy/postgres/${name}`),
   ...['backup-control.sh', 'backup-runner.sh', 'backup.sh', 'entrypoints.json'].map(name => `deploy/backup/${name}`),
-  ...['backup-extract-runtime.sh', 'follow-release.sh', 'dormant-state.sql'].map(name => `deploy/backup/${name}`),
+  ...[
+    'backup-extract-runtime.sh',
+    'follow-release.sh',
+    'dormant-state.sql',
+    'database-state.sql',
+    'database-socket-policy.sql',
+    'database-login.sql',
+    'prepare-console-roles.sql',
+    'verify-console-roles.sql',
+    'sealing-key-state.sql',
+    'database-clock.sql',
+    'verify-heartbeat.sql',
+  ].map(name => `deploy/backup/${name}`),
   ...[
     'codexia-backup-deploy@.service',
     'codexia-backup-executor.service',
@@ -96,7 +111,7 @@ const labels = {
   connector: 'connector setup',
   'verify-connector': 'connector verification',
   'backup-release': 'backup release follow',
-  'backup-tools': 'backup runtime tools install',
+  'backup-runtime': 'backup runtime provision',
   owner: 'Owner setup',
 };
 const readOnlyOperations = ['observe', 'inspect', 'verify-connector'];
@@ -104,7 +119,7 @@ const readOnlyOperations = ['observe', 'inspect', 'verify-connector'];
 const NEEDS_NODE = 86;
 
 export class HostProgramFailure extends Error {
-  constructor({ operation, kind, exitCode = null, signal = null, task = null, message, timeoutMs = null }) {
+  constructor({ operation, kind, exitCode = null, signal = null, task = null, message, reason = null, timeoutMs = null }) {
     const label = labels[operation];
     super(
       `Host ${label} ${kind === 'timeout' ? 'timed out' : kind === 'signal' ? `was stopped by ${signal}` : 'failed'}${task ? ` at step "${task}"` : ''}: ${message}`,
@@ -114,6 +129,7 @@ export class HostProgramFailure extends Error {
       { unreachable: 'HOST_UNREACHABLE', timeout: 'HOST_TIMEOUT', signal: 'HOST_SIGNALED', start: 'HOST_START_FAILED' }[kind] ??
       'HOST_OPERATION_FAILED';
     this.task = task;
+    this.hostReason = reason;
     this.diagnostic = Object.freeze({
       program: 'node',
       label,
@@ -122,6 +138,7 @@ export class HostProgramFailure extends Error {
       signal,
       task,
       message,
+      ...(reason && { hostReason: reason }),
       censored: false,
       changed: readOnly ? 'NONE_REPORTED' : 'UNKNOWN',
       origin: null,
@@ -141,6 +158,7 @@ function spawnProgram({ program, args, env, input, operation, timeoutMs, onProgr
     let pending = '';
     let task = null;
     let failure = null;
+    let failureReason = null;
     let index = 0;
     let timedOut = false;
     const stop = signal => {
@@ -173,9 +191,18 @@ function spawnProgram({ program, args, env, input, operation, timeoutMs, onProgr
           }
         } else if (row.startsWith('CODEXIA_FAILURE ')) {
           try {
-            failure = JSON.parse(row.slice('CODEXIA_FAILURE '.length)).message;
+            const { message, reason } = JSON.parse(row.slice('CODEXIA_FAILURE '.length));
+            failure = typeof message === 'string' ? message : null;
+            failureReason =
+              typeof reason === 'string' &&
+              /^(?:PACKAGE_DIRECTORY_(?:UNAVAILABLE|UNSAFE)|EXECUTABLE_(?:UNAVAILABLE|UNSAFE)|VERSION_(?:EXECUTION_FAILED|PIN_MISMATCH))$/u.test(
+                reason,
+              )
+                ? reason
+                : null;
           } catch {
             failure = null;
+            failureReason = null;
           }
         }
       }
@@ -189,7 +216,7 @@ function spawnProgram({ program, args, env, input, operation, timeoutMs, onProgr
     // The run is finished only when every holder of its pipes has exited, so the host lock is never released early.
     child.on('close', (code, signal) => {
       clearTimeout(timer);
-      resolve({ code, signal, stdout: Buffer.concat(stdout).toString('utf8'), task, failure, timedOut });
+      resolve({ code, signal, stdout: Buffer.concat(stdout).toString('utf8'), task, failure, failureReason, timedOut });
     });
   });
 }
@@ -221,7 +248,7 @@ export function remoteScript(operation) {
   ].join('; ');
   // Stage as the identity that must read the bundle. The directory stays private even for SSH from an administrator.
   if (
-    !['observe', 'inspect', 'auth-runtime', 'base-secrets', 'managed-secrets', 'owner', 'backup-release', 'backup-tools'].includes(
+    !['observe', 'inspect', 'auth-runtime', 'base-secrets', 'managed-secrets', 'owner', 'backup-release', 'backup-runtime'].includes(
       operation,
     )
   )
@@ -302,6 +329,7 @@ export async function runHostProgram({
       exitCode: result.code,
       signal: result.signal,
       task: result.task,
+      reason: result.failureReason,
       timeoutMs: kind === 'timeout' ? timeoutMs : null,
     });
   if (result.timedOut) throw failed('timeout', 'the time limit was exceeded');
@@ -313,9 +341,4 @@ export async function runHostProgram({
   } catch {
     throw failed('failed', 'the program returned no machine-readable result');
   }
-}
-
-// `host-program.yml` packs the same file set for playbooks, which reach the target through Ansible's own connection.
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  execFileSync('tar', ['-cf', process.argv[2], '-C', repositoryRoot, ...HOST_PROGRAM_FILES]);
 }
