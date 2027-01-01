@@ -1,0 +1,64 @@
+{
+  "checksums": [
+    {
+      "id": "github_release/github.com/FiloSottile/age/v1.3.2/age-v1.3.2-linux-amd64.tar.gz",
+      "checksum": "CBE24006683F8EB669266162894B9A522A1AF52F2665FBC63A4BB032ED26AC10",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/FiloSottile/age/v1.3.2/age-v1.3.2-linux-arm64.tar.gz",
+      "checksum": "6B8DC4333C53A5A57C9E5834E3A48F92605D7154014CD07269FF3327DB5D37F4",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/cloudflare/cloudflared/2026.11.0/cloudflared-linux-amd64",
+      "checksum": "51F7C68B57ED7269164075D7E789EFCE5B59355982F06392DEEB037D982A51FD",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/k1LoW/tbls/v1.97.0/tbls_v1.97.0_linux_amd64.tar.gz",
+      "checksum": "43C81F408495D9B626D0265A6EBB57C6D1C4A5E072D3EECC3E88825CC6C64E9A",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/k1LoW/tbls/v1.97.0/tbls_v1.97.0_linux_arm64.tar.gz",
+      "checksum": "5FCB86BD466980785C96B41B3D3CF968EC8F6EBEB715511BB7C0B1EB992C0C31",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/pgplex/pgschema/v2.0.0/pgschema-2.0.0-darwin-amd64",
+      "checksum": "533FD9901550DF211D405AD1112435B95674D018E9837794145E1B85CE0413D0",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/pgplex/pgschema/v2.0.0/pgschema-2.0.0-darwin-arm64",
+      "checksum": "806E64E8AFC89EB5CDB064AC8DFB8D0F04927B0A024BEF87DCC0650A983FFD46",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/pgplex/pgschema/v2.0.0/pgschema-2.0.0-linux-amd64",
+      "checksum": "C107082F4B79FE8EEF68CE77F03FEEB170EF6120E949967AF4622BBB99342FD0",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/pgplex/pgschema/v2.0.0/pgschema-2.0.0-linux-arm64",
+      "checksum": "7CD84E34A092C7AE00D29DC142AE8D5D2842207A459A091C75E194709E4ECCD6",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/rclone/rclone/v1.76.1/rclone-v1.76.1-linux-amd64.zip",
+      "checksum": "76E009A1D5D9325EEEC3F9E0F6140C48F7B06A8CC66CEC4D8CE8F1024FFA6C31",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/restic/restic/v0.20.0/restic_0.20.0_linux_amd64.bz2",
+      "checksum": "0CCD9FA7885074A24603B051E01BF9BD8B5E45D6A1791E9D9887E9E9372107F7",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "registries/github_content/github.com/aquaproj/aqua-registry/v4.611.0/registry.yaml",
+      "checksum": "2E53C9F8E3B156E9EF20F8AA021CA19E7133E739F6907E919C0BE7CC3A8BDE0F",
+      "algorithm": "sha256"
+    }
+  ]
+}

@@ -411,6 +411,8 @@ export async function setupHost(ctx) {
 /** After the lifecycle succeeded, the product removal runs on the same real host: refusal, removal and rerun. */
 export async function verifyUninstall(ctx) {
   const { state: s } = ctx;
+  // The fixture staged only the pinned executable, not an installed Bootstrap package.
+  await ctx.removeFixtureAqua();
   const script = join(ctx.repoRoot, 'scripts/deployment/lifecycle/verify-uninstall.py');
   const argv = ['/usr/bin/python3', '-I', script, String(ctx.fixtureUid), String(ctx.fixtureGid), s.disposableToken];
   const result = await sudo(ctx, argv, { allowFailure: true });

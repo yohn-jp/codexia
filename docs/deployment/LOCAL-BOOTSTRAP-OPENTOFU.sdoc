@@ -39,7 +39,7 @@ STATEMENT: >>>
 | 対話・対象発見・承認・段階制御 | 一時的な Node.js Bootstrap | Git の採用済み契約と実観測。永続台帳なし |
 | Cloudflare 本人認証 | 公式 `cf` の Device Flow | 一時隔離プロファイル。OAuth 内部 token 抽出禁止 |
 | Cloudflare 資源の所望状態 | OpenTofu + `cloudflare/cloudflare` Provider | Git の HCL。OpenTofu State は実資源への管理上の対応記録 |
-| VMのUID/GID・home・rootless mapping・linger・SSH・Connector | 固定Node.js host program と Ubuntu標準機能 | `deploy/product-contract.json`、`deploy/connector.json`、systemd unit |
+| VMのUID/GID・home・rootless mapping・linger・SSH・Connector | 固定Node.js host program と Ubuntu標準機能 | `deploy/product-contract.json`、`deploy/tools/aqua.yaml`、systemd unit |
 | Podman secret の収束 | Node.js host program、Podman、既存managed-secret helper | Podman secret store と承認済み保護入力。既存値を保ち、暗黙rotationをしない |
 | Auth runtime の初期化 | Node.js host program、既存Auth DB helper、正規のAuth設定 | 専用DB role/schema、Podman secrets、所有者限定の非秘密runtime設定 |
 | OpenTofu State の資格とDB | Node.js host program、既存State file helper、正規SQL | 所有者限定PGPASSFILE・passphrase、専用DB/Role/Schema |
@@ -853,7 +853,7 @@ MID: ad0f2026112900000000000000000015
 STATEMENT: >>>
 Node.js/TypeScript・Cloudflare `cf`・OpenTofu・Cloudflare Provider・libpq接続・Ansible・Mitogen・GitHub App SDK は公式・保守済みの実装とし、選定時最新安定版、互換性、ライセンス、チェックサムと脆弱性を比較して実装 PR で固定する。OpenTofu（OSS）を採用し、Terraform CLI/Binを正規実行路としては利用しない。HCL と `.terraform.lock.hcl` 等のProvider lockをsource管理し、Provider checksum・版を検証する。OpenTofu は再利用可能なProviderであり、NodeによるCloudflare独自 CRUD/State/retry を書かない。
 
-旧Go CLI、旧経路専用のrelease/CI・内部バンドル・複製資産、cf経由の独自構成収束、Terraformとの二重実行経路を維持・復活させない。connector unit は `deploy/systemd/codexia-cloudflared.service`、cf runtime は `deploy/opentofu/supply/cf-runtime/` と `cf-runtime.mjs`、固定版connectorは `deploy/connector.json` が所有する。初回UIの対象発見、既存資源同定、変更承認、reason codes、run link、中断再開、本人登録、秘密保護、資格更新、復旧の契約は正規Node経路で維持する。旧経路を撤去できたことは実環境受入の証拠ではない。総合受入が成立するまで正式運用・正式リリースへ移行しない。
+旧Go CLI、旧経路専用のrelease/CI・内部バンドル・複製資産、cf経由の独自構成収束、Terraformとの二重実行経路を維持・復活させない。connector unit は `deploy/systemd/codexia-cloudflared.service`、cf runtime は `deploy/opentofu/supply/cf-runtime/` と `cf-runtime.mjs`、固定版connector・Restic・rclone等の外部CLI調達は `deploy/tools/aqua.yaml` と `aqua-checksums.json` の固定版・registry・SHA-256を正本とする。aqua自体も `bootstrap-pin.json` で固定し、Node.js・ghと同じ署名付きBootstrap APTパッケージへ本体・ライセンスのみ同梱する。実VMの固定host operationはroot所有の `/usr/lib/codexia-bootstrap/bin/aqua` を使用し、不足や版不一致では正規APT更新を要求する。CI・開発環境では同じpinの公式資産を直接取得する。他のCLIの公式配布物は構成段階で直接取得し、稼働サービスは検証済み実体のみを起動する。Connectorのroot所有境界とバックアップのrootless・host lock境界は維持し、実行時取得を行わない。OS・製品のAPT、Node/npm、OpenTofu・Provider署名検証は既存の標準経路を維持する。初回UIの対象発見、既存資源同定、変更承認、reason codes、run link、中断再開、本人登録、秘密保護、資格更新、復旧の契約は正規Node経路で維持する。旧経路を撤去できたことは実環境受入の証拠ではない。総合受入が成立するまで正式運用・正式リリースへ移行しない。
 <<<
 
 [[/SECTION]]

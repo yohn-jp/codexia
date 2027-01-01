@@ -7,7 +7,8 @@ on:
       - scripts/deployment/host/**
       - scripts/deployment/engine/host-program.mjs
       - scripts/deployment/engine/host-program.test.mjs
-      - deploy/connector.json
+      - deploy/tools/**
+      - scripts/shared/aqua.mjs
       - deploy/product-contract.json
       - deploy/systemd/codexia-cloudflared.service
       - docs/deployment/PUSH-HOST-CI.sdoc

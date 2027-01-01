@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -42,6 +43,7 @@ const runtimeEntries = [
   'scripts/deployment/host/configure.mjs', // Ubuntu標準機能によるR4ホスト・Connector収束
   'scripts/deployment/recovery/restore-drill.mjs',
   'scripts/deployment/host/backup-release.mjs',
+  'scripts/deployment/host/backup-tools.mjs',
   'scripts/deployment/host/base-runtime.mjs',
 ];
 const runtimeAssets = [
@@ -110,7 +112,7 @@ const runtimeAssets = [
   'deploy/postgres/verify-roles.sql',
   'deploy/product-contract.json',
   'deploy/systemd/codexia-api-gate',
-  'deploy/connector.json',
+  ...['aqua.yaml', 'aqua-checksums.json', 'bootstrap-pin.json'].map(name => `deploy/tools/${name}`),
   'scripts/deployment/host/db-container.mjs',
   'deploy/release-impact-paths.json',
   'deploy/quadlet/codexia-api.container',
@@ -172,7 +174,7 @@ const out = path.resolve(values.out);
 mkdirSync(out, { recursive: true });
 // 固定版の公式配布物だけを受け付け、取得した全バイトのSHA-256を固定値と照合してから、ファイルへ書かずにtarへ渡す。
 async function pinnedArchive(name, pin, url) {
-  if (pin.url !== url || !/^[0-9a-f]{64}$/.test(pin.sha256)) throw new Error(`prestart-pins.jsonの${name}固定値が公式配布物の形式ではない`);
+  if (pin.url !== url || !/^[0-9a-f]{64}$/.test(pin.sha256)) throw new Error(`${name}固定値が公式配布物の形式ではない`);
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${name}取得失敗: ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
@@ -186,6 +188,10 @@ const ghArchive = await pinnedArchive(
   pins.gh,
   `https://github.com/cli/cli/releases/download/v${pins.gh.version}/gh_${pins.gh.version}_linux_amd64.tar.gz`,
 );
+
+const aquaPin = JSON.parse(readFileSync(path.join(root, 'deploy/tools/bootstrap-pin.json'), 'utf8'));
+const aquaUrl = `https://github.com/aquaproj/aqua/releases/download/${aquaPin.version}/aqua_linux_amd64.tar.gz`;
+const aquaArchive = await pinnedArchive('aqua', { url: aquaUrl, sha256: aquaPin.assets['linux-amd64'] }, aquaUrl);
 
 const stage = mkdtempSync(path.join(out, '.stage-'));
 const install = path.join(stage, prefix);
@@ -279,7 +285,14 @@ mkdirSync(path.join(install, 'gh'));
 execFileSync('tar', ['-xzf', '-', '-C', path.join(install, 'gh'), '--strip-components=1', '--wildcards', '*/bin/gh', '*/LICENSE'], {
   input: ghArchive,
 });
+// aqua本体のみを署名済みBootstrap .debで供給する。管理対象CLIは公式配布元からaquaが取得する。
+mkdirSync(path.join(install, 'aqua'));
+execFileSync('tar', ['-xzf', '-', '-C', path.join(install, 'aqua'), '--wildcards', 'aqua', 'LICENSE', 'third_party_licenses/*'], {
+  input: aquaArchive,
+});
 mkdirSync(path.join(install, 'bin'));
+renameSync(path.join(install, 'aqua/aqua'), path.join(install, 'bin/aqua'));
+chmodSync(path.join(install, 'bin/aqua'), 0o755);
 symlinkSync('../gh/bin/gh', path.join(install, 'bin/gh'));
 symlinkSync('../node/bin/node', path.join(install, 'bin/node'));
 // Ansibleは `sudo codexia-bootstrap run` の起動前提の準備が既存のpython-env.shで /opt/codexia/ansible に導入する（版固定・root所有）。

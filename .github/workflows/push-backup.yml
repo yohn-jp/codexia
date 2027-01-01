@@ -13,6 +13,16 @@ on:
       - deploy/ansible/site.yml
       - deploy/ansible/repository-vars.yml
       - deploy/ansible/requirements.txt
+      - deploy/ansible/backup-runtime.yml
+      - scripts/deployment/host/backup-tools.mjs
+      - deploy/tools/**
+      - scripts/shared/aqua.mjs
+      - scripts/deployment/host/backup-tools.test.mjs
+      - scripts/deployment/host/common.mjs
+      - scripts/deployment/host/main.mjs
+      - scripts/deployment/host/configure.mjs
+      - scripts/deployment/engine/host-program.mjs
+      - scripts/deployment/package/build-deb.mjs
       - .github/workflows/push-backup.yml
   push:
     branches: [main]
@@ -27,6 +37,16 @@ on:
       - deploy/ansible/site.yml
       - deploy/ansible/repository-vars.yml
       - deploy/ansible/requirements.txt
+      - deploy/ansible/backup-runtime.yml
+      - scripts/deployment/host/backup-tools.mjs
+      - deploy/tools/**
+      - scripts/shared/aqua.mjs
+      - scripts/deployment/host/backup-tools.test.mjs
+      - scripts/deployment/host/common.mjs
+      - scripts/deployment/host/main.mjs
+      - scripts/deployment/host/configure.mjs
+      - scripts/deployment/engine/host-program.mjs
+      - scripts/deployment/package/build-deb.mjs
       - .github/workflows/push-backup.yml
 permissions:
   contents: read
@@ -52,6 +72,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node-pnpm
       - name: Verify backup runner and Restic service contract
-        run: node --test scripts/deployment/recovery/backup.test.mjs scripts/deployment/recovery/restore-drill.test.mjs scripts/deployment/host/backup-release.test.mjs
+        run: node --test scripts/deployment/recovery/backup.test.mjs scripts/deployment/recovery/restore-drill.test.mjs scripts/deployment/host/backup-release.test.mjs scripts/deployment/host/backup-tools.test.mjs
       - name: Check backup shell entrypoints
         run: bash -n deploy/backup/backup.sh deploy/backup/backup-runner.sh deploy/backup/backup-control.sh deploy/backup/follow-release.sh

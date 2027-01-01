@@ -32,7 +32,8 @@ on:
       - scripts/deployment/preflight/**
       - deploy/ansible/site.yml
       - deploy/systemd/codexia-cloudflared.service
-      - deploy/connector.json
+      - deploy/tools/**
+      - scripts/shared/aqua.mjs
       - scripts/deployment/ssh/install-cloudflared.sh
       - deploy/ansible/prepare-deploy-ssh.sh
       - docs/deployment/PRODUCTION-BOOTSTRAP.sdoc

@@ -13,6 +13,7 @@ const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 export const HOST_PROGRAM_FILES = Object.freeze([
   ...[
     'auth-runtime',
+    'backup-tools',
     'backup-release',
     'base-runtime',
     'candidate-identity',
@@ -35,7 +36,8 @@ export const HOST_PROGRAM_FILES = Object.freeze([
   'scripts/release/components/version.mjs',
   'scripts/shared/api-epoch.mjs',
   'deploy/product-contract.json',
-  'deploy/connector.json',
+  'scripts/shared/aqua.mjs',
+  ...['aqua.yaml', 'aqua-checksums.json', 'bootstrap-pin.json'].map(name => `deploy/tools/${name}`),
   ...[
     'host-lock-held.py',
     'lifecycle.mjs',
@@ -94,6 +96,7 @@ const labels = {
   connector: 'connector setup',
   'verify-connector': 'connector verification',
   'backup-release': 'backup release follow',
+  'backup-tools': 'backup runtime tools install',
   owner: 'Owner setup',
 };
 const readOnlyOperations = ['observe', 'inspect', 'verify-connector'];
@@ -217,7 +220,11 @@ export function remoteScript(operation) {
     `"$n" "$d/scripts/deployment/host/main.mjs" ${operation} < "$d/request.json"`,
   ].join('; ');
   // Stage as the identity that must read the bundle. The directory stays private even for SSH from an administrator.
-  if (!['observe', 'inspect', 'auth-runtime', 'base-secrets', 'managed-secrets', 'owner', 'backup-release'].includes(operation))
+  if (
+    !['observe', 'inspect', 'auth-runtime', 'base-secrets', 'managed-secrets', 'owner', 'backup-release', 'backup-tools'].includes(
+      operation,
+    )
+  )
     return script;
   const quoted = `'${script.replaceAll("'", "'\\''")}'`;
   return `s=${quoted}; if id -u codexia >/dev/null 2>&1 && [ "$(id -un)" != codexia ]; then exec sudo -n -H -u codexia -- sh -c "$s"; fi; exec sh -c "$s"`;

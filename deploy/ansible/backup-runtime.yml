@@ -91,76 +91,11 @@
     chdir: "{{ backup_root }}/current/app"
   changed_when: false
 
-- name: Create the private executable directory for backup tools
-  ansible.builtin.file:
-    path: "{{ home }}/.local/bin"
-    state: directory
-    mode: '0700'
-
-- name: Download the pinned Restic release
-  ansible.builtin.get_url:
-    url: https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_amd64.bz2
-    dest: "{{ backup_root }}/restic_0.20.0_linux_amd64.bz2"
-    checksum: sha256:0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
-    mode: '0600'
-  register: restic_archive
-
-- name: Install the pinned Restic binary atomically
-  ansible.builtin.shell: |
-    set -euo pipefail
-    umask 077
-    destination='{{ home }}/.local/bin/restic'
-    if [[ -x "$destination" && "$("$destination" version)" == 'restic 0.20.0 compiled with go'* ]]; then exit 0; fi
-    temporary="$(mktemp '{{ home }}/.local/bin/.restic.XXXXXXXX')"
-    trap 'rm -f -- "$temporary"' EXIT
-    python3 -c 'import bz2,shutil,sys; shutil.copyfileobj(bz2.open(sys.argv[1],"rb"),open(sys.argv[2],"wb"))' \
-      '{{ backup_root }}/restic_0.20.0_linux_amd64.bz2' "$temporary"
-    chmod 0755 "$temporary"
-    [[ "$("$temporary" version)" == 'restic 0.20.0 compiled with go'* ]]
-    mv -fT -- "$temporary" "$destination"
-    echo INSTALLED
-    trap - EXIT
-  args:
-    executable: /bin/bash
-  register: installed_restic
-  changed_when: "'INSTALLED' in installed_restic.stdout_lines"
-
-- name: Download the pinned rclone release
-  ansible.builtin.get_url:
-    url: https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-amd64.zip
-    dest: "{{ backup_root }}/rclone-v1.76.1-linux-amd64.zip"
-    checksum: sha256:76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
-    mode: '0600'
-  register: rclone_archive
-
-- name: Install the pinned rclone binary atomically
-  ansible.builtin.shell: |
-    set -euo pipefail
-    umask 077
-    destination='{{ home }}/.local/bin/rclone'
-    if [[ -x "$destination" && "$("$destination" version | head -1)" == 'rclone v1.76.1' ]]; then exit 0; fi
-    temporary="$(mktemp '{{ home }}/.local/bin/.rclone.XXXXXXXX')"
-    trap 'rm -f -- "$temporary"' EXIT
-    python3 -c 'import sys,zipfile; archive,name,target=sys.argv[1:]; z=zipfile.ZipFile(archive); data=z.read(name); open(target,"wb").write(data)' \
-      '{{ backup_root }}/rclone-v1.76.1-linux-amd64.zip' rclone-v1.76.1-linux-amd64/rclone "$temporary"
-    chmod 0755 "$temporary"
-    [[ "$("$temporary" version | head -1)" == 'rclone v1.76.1' ]]
-    mv -fT -- "$temporary" "$destination"
-    echo INSTALLED
-    trap - EXIT
-  args:
-    executable: /bin/bash
-  register: installed_rclone
-  changed_when: "'INSTALLED' in installed_rclone.stdout_lines"
-
-- name: Verify the installed Restic and rclone release pins
-  ansible.builtin.shell: |
-    set -euo pipefail
-    [[ "$("{{ home }}/.local/bin/restic" version)" == 'restic 0.20.0 compiled with go'* ]]
-    [[ "$("{{ home }}/.local/bin/rclone" version | head -1)" == 'rclone v1.76.1' ]]
-  args:
-    executable: /bin/bash
-  changed_when: false
+- name: Install the pinned Restic and rclone tools through the fixed host operation
+  ansible.builtin.include_tasks: host-program.yml
+  vars:
+    codexia_host_operation: backup-tools
+    codexia_host_request: {}
 
 - name: Create private settings, staging and transfer receipt directories
   ansible.builtin.file:

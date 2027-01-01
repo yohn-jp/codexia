@@ -6,11 +6,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { aquaToolIdentity, prepareAquaTools } from '../../shared/aqua.mjs';
 import { check, HostFailure, hostDirectory, installNewFile, run, step, userEnvironment } from './common.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const contract = JSON.parse(await fs.readFile(path.join(root, 'deploy/product-contract.json'), 'utf8'));
-const connector = JSON.parse(await fs.readFile(path.join(root, 'deploy/connector.json'), 'utf8'));
+const connectorIdentity = aquaToolIdentity('cloudflared', { platform: 'linux', arch: 'x64' });
+const connector = { version: connectorIdentity.version, sha256: connectorIdentity.archiveSha256 };
 const serviceUser = 'codexia';
 const serviceUid = contract.serviceUid;
 const serviceGid = contract.serviceGid;
@@ -393,26 +395,9 @@ async function protectedPath(file, kind) {
 }
 
 async function downloadConnector() {
-  const url = new URL(connector.url);
-  const expectedUrl = `https://github.com/cloudflare/cloudflared/releases/download/${connector.version}/cloudflared-linux-amd64`;
-  check(
-    connector.format === 'codexia-connector/v1' &&
-      /^\d+\.\d+\.\d+$/u.test(connector.version) &&
-      connector.url === expectedUrl &&
-      url.protocol === 'https:' &&
-      url.hostname === 'github.com' &&
-      /^[a-f0-9]{64}$/u.test(connector.sha256),
-    'Pinned connector declaration is invalid',
-  );
-  const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(120_000) });
-  check(
-    response.ok &&
-      response.url.startsWith('https://') &&
-      ['github.com', 'release-assets.githubusercontent.com'].includes(new URL(response.url).hostname),
-    'Pinned connector download failed',
-  );
-  const bytes = Buffer.from(await response.arrayBuffer());
-  check(bytes.length > 0 && bytes.length <= 150 * 1024 * 1024 && sha256(bytes) === connector.sha256, 'Pinned connector checksum differs');
+  const { cloudflared } = await prepareAquaTools({ names: ['cloudflared'], rootDirectory: '/var/lib/codexia-aqua', host: true });
+  const bytes = await fs.readFile(cloudflared);
+  check(sha256(bytes) === connector.sha256, 'Pinned connector checksum differs');
   return bytes;
 }
 

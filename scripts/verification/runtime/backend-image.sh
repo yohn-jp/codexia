@@ -61,7 +61,7 @@ fingerprint="$("$engine" exec "$container_name" node --input-type=module -e 'imp
 node scripts/release/backend/update-identity.mjs verify "$identity" "$api_version" "$platform" "$revision_label" "$fingerprint" "$expected_source" "$expected_profile"
 
 # The pinned pgschema distribution must be present, executable by the runtime user and byte-identical to the reviewed checksum.
-expected_pgschema="$(node -p 'const t=require("./packages/persistence-postgres/schema/toolchain.json"); t.assets["linux-"+(process.arch==="arm64"?"arm64":"x64")].sha256')"
+expected_pgschema="$(node packages/persistence-postgres/scripts/install-pgschema.mjs --container --checksum)"
 packaged_pgschema="$("$engine" exec "$container_name" node --input-type=module -e '
   import { createHash } from "node:crypto";
   import { readFileSync, realpathSync } from "node:fs";
