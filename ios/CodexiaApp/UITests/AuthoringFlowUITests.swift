@@ -76,10 +76,14 @@ final class AuthoringFlowUITests: XCTestCase {
 
     /// Pop using the system's leading-edge gesture; the navigation bar's first button need not be Back.
     private func back(_ app: XCUIApplication, to destination: XCUIElement) {
+        attemptSystemBack(app)
+        expect(destination)
+    }
+
+    private func attemptSystemBack(_ app: XCUIApplication) {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: end)
-        expect(destination)
     }
 
     private func expect(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
@@ -144,10 +148,12 @@ final class AuthoringFlowUITests: XCTestCase {
         tap(editor)
         editor.typeText("Q")
         waitUntilResponseIsHeld(app)
-        tap(app.buttons["戻る"])
-        tap(app.buttons[story])
-        XCTAssertFalse(app.textViews["原稿本文"].waitForExistence(timeout: 3), "応答前に編集を再開した")
+        attemptSystemBack(app)
+        XCTAssertTrue(editor.exists, "保存の確認中に原稿画面を離れた")
         tap(app.buttons["fixture.release-held"])
+        wait(app.staticTexts["save.status"], "label CONTAINS %@", "サーバーに保存済み")
+        back(app, to: app.buttons[story])
+        tap(app.buttons[story])
 
         let reopened = app.textViews["原稿本文"]
         expect(reopened)
@@ -187,8 +193,8 @@ final class AuthoringFlowUITests: XCTestCase {
     //     Expected: only the selection is replaced; the surrounding text does not change.
     //  3. Undo with a three-finger swipe to the left. Expected: 「霧」 returns with no leftover
     //     composition; redo restores 「桐」.
-    //  4. While composing, tap 「戻る」. Expected: the unconfirmed-input notice appears and the
-    //     composition is not lost.
+    //  4. While composing, use the system back gesture. Expected: the editor stays open, the
+    //     protection status asks the author to finish or cancel composition, and text is preserved.
 
     func testSignedOutShellOffersSystemAccountEntry() {
         let app = launch([])
@@ -233,8 +239,7 @@ final class AuthoringFlowUITests: XCTestCase {
         expect(revisions(app).firstMatch)
         tap(app.buttons["閉じる"])
         wait(app.textViews["原稿本文"], "value CONTAINS %@", "Q")
-        tap(app.buttons["戻る"])
-
+        back(app, to: app.buttons[story])
         let row = app.buttons[story]
         expect(row)
         row.swipeLeft()
@@ -331,7 +336,7 @@ final class AuthoringFlowUITests: XCTestCase {
         tap(app.buttons["fixture.clipboard.copy"])
         XCTAssertTrue(app.staticTexts["fixture.clipboard.verified"].waitForExistence(timeout: 10))
 
-        tap(app.buttons["戻る"])
+        back(app, to: app.buttons[letter])
         tap(app.buttons[letter])
         XCTAssertTrue(editor.waitForExistence(timeout: 15))
         XCTAssertEqual(editor.value as? String, before)
@@ -342,17 +347,16 @@ final class AuthoringFlowUITests: XCTestCase {
         wait(editor, "value == %@", before + " " + before)
     }
 
-    /// AppCore covers protection-state transitions; the alert, OS link and foreground handoff
+    /// AppCore covers protection-state transitions; the blocked system back, OS link and foreground handoff
     /// still have to preserve the same native text view and input.
     func testUnprotectedInputSurvivesNavigationAndHome() throws {
         let app = launch(["--codexia-fixture-api", "--codexia-fixture-unprotectable", "--initial-screen", "writing"])
         let editor = app.textViews["原稿本文"]
         tap(editor)
         editor.typeText("Q")
-        tap(app.buttons["戻る"])
-        let alert = app.alerts.firstMatch
-        expect(alert)
-        tap(alert.buttons["編集を続ける"])
+        attemptSystemBack(app)
+        XCTAssertTrue(editor.isHittable, "保護に失敗した入力を残したまま画面を離れた")
+        wait(app.staticTexts["save.status"], "label CONTAINS %@", "入力を端末に保護できませんでした")
         wait(editor, "value CONTAINS %@", "Q")
 
         try open(app, projectLink: "22222222-2222-4222-8222-222222222222")
@@ -389,7 +393,7 @@ final class AuthoringFlowUITests: XCTestCase {
 
         app.buttons["サーバーへ保存"].tap()
         wait(app.staticTexts["save.status"], "label CONTAINS %@", "サーバーに保存済み")
-        tap(app.buttons["戻る"])
+        back(app, to: app.buttons[letter])
 
         let reopened = openEditor(app, scene: letter)
         wait(reopened, "value == %@", replaced)

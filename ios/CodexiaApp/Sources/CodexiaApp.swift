@@ -52,6 +52,21 @@ private struct LibraryView: View {
     var body: some View {
         NavigationStack(path: $path) {
             library
+                .navigationTitle("ライブラリ")
+                .navigationBarTitleDisplayMode(.large)
+                .accessibilityIdentifier("screen.library")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("設定", systemImage: "gearshape") { showingAccount = true }
+                            .accessibilityIdentifier("account.entry")
+                    }
+                }
+                .sheet(isPresented: $showingAccount) {
+                    NavigationStack {
+                        SettingsScreen(account: account)
+                            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { showingAccount = false } } }
+                    }
+                }
                 .navigationDestination(for: String.self) { projectID in
                     // A link to another work replaces the path in place; the new identity drops the old work's state.
                     ProjectScreen(projectID: projectID, account: account)
@@ -174,74 +189,106 @@ private struct LibraryView: View {
     }
 #endif
 
-    private var library: some View {
-        List {
-            switch account.status {
-            case .checking:
-                ProgressView("セッションを確認しています")
-                    .accessibilityIdentifier("account.checking")
-            case .signedOut:
-                Section("アカウント") {
-                    Button("サインイン") { Task { await account.signIn() } }
-                        .accessibilityIdentifier("account.signIn")
-                    Text("Codexia APIへシステム認証で接続します。")
-                        .foregroundStyle(.secondary)
+    @ViewBuilder private var library: some View {
+        switch account.status {
+        case .checking:
+            ProgressView("セッションを確認しています")
+                .accessibilityIdentifier("account.checking")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .signedOut:
+            ContentUnavailableView {
+                Label("サインインして作品を表示", systemImage: "books.vertical")
+            } description: {
+                Text("Codexia APIへシステム認証で接続します。")
+            } actions: {
+                Button("サインイン") { Task { await account.signIn() } }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("account.signIn")
+            }
+        case .signingIn:
+            ProgressView("システム認証を待っています")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .signedIn:
+            signedInLibrary
+        case .reauthenticationRequired:
+            ContentUnavailableView {
+                Label("再認証が必要です", systemImage: "person.crop.circle.badge.exclamationmark")
+            } description: {
+                Text("セッションの確認に失敗しました。未送信の下書きがある場合は保持されています。")
+            } actions: {
+                Button("再認証") { Task { await account.signIn() } }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("account.reauthenticate")
+            }
+        case .unavailable(let message):
+            ContentUnavailableView {
+                Label("接続できません", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text(message)
+            } actions: {
+                if account.serverOrigin != nil {
+                    Button("再試行", systemImage: "arrow.clockwise") {
+                        Task { await account.restoreSession() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("account.retry")
                 }
-            case .signingIn:
-                ProgressView("システム認証を待っています")
-            case .signedIn:
-                Section("作品") {
-                    if account.isLoadingProjects, account.projects.isEmpty {
-                        ProgressView()
-                    }
-                    if let message = account.projectLoadMessage {
-                        Text(message).foregroundStyle(.secondary)
-                        Button("再読み込み") { Task { await account.loadProjects() } }
-                            .disabled(account.isLoadingProjects)
-                    }
-                    ForEach(account.projects, id: \.id) { project in
-                        NavigationLink(value: project.id) {
-                            Label(project.title, systemImage: "book.closed")
-                        }
-                        .accessibilityIdentifier("project.\(project.id)")
-                    }
-                    if account.projectNextCursor != nil {
-                        Button("さらに作品を表示") { Task { await account.loadProjects(continuing: true) } }
-                            .disabled(account.isLoadingProjects)
-                    }
-                }
+            }
+        }
+    }
 
-            case .reauthenticationRequired:
-                Section("再認証が必要です") {
-                    Text("セッションの確認に失敗しました。未送信の下書きがある場合は保持されています。")
-                    Button("再認証") { Task { await account.signIn() } }
-                        .accessibilityIdentifier("account.reauthenticate")
-                }
-            case .unavailable(let message):
-                Section("接続できません") {
-                    Text(message)
-                    // Without a configured server there is nothing to retry.
-                    if account.serverOrigin != nil {
-                        Button("再試行") { Task { await account.restoreSession() } }
-                            .accessibilityIdentifier("account.retry")
+    private var signedInLibrary: some View {
+        List {
+            Section("作品") {
+                if account.projects.isEmpty {
+                    if account.isLoadingProjects {
+                        ProgressView("作品を読み込んでいます")
+                    } else {
+                        ContentUnavailableView {
+                            Label(
+                                account.projectLoadFailed ? "作品を読み込めません" : "作品はまだありません",
+                                systemImage: account.projectLoadFailed ? "wifi.exclamationmark" : "books.vertical"
+                            )
+                        } description: {
+                            Text(account.projectLoadMessage ?? "このアカウントに表示できる作品はありません。")
+                        } actions: {
+                            if account.projectLoadFailed {
+                                Button("再試行", systemImage: "arrow.clockwise") {
+                                    Task { await account.loadProjects() }
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
                     }
                 }
+                ForEach(account.projects, id: \.id) { project in
+                    NavigationLink(value: project.id) {
+                        Label(project.title, systemImage: "book.closed")
+                            .font(.body.weight(.medium))
+                            .padding(.vertical, 4)
+                    }
+                    .accessibilityIdentifier("project.\(project.id)")
+                }
+                if !account.projects.isEmpty, account.isLoadingProjects {
+                    ProgressView("作品を読み込んでいます")
+                }
+                if !account.projects.isEmpty, account.projectLoadFailed,
+                   let message = account.projectLoadMessage {
+                    Text(message).foregroundStyle(.secondary)
+                    Button("再試行", systemImage: "arrow.clockwise") {
+                        Task { await account.loadProjects(continuing: account.projectNextCursor != nil) }
+                    }
+                    .disabled(account.isLoadingProjects)
+                }
+                if account.projectNextCursor != nil {
+                    Button("さらに作品を表示", systemImage: "chevron.down") {
+                        Task { await account.loadProjects(continuing: true) }
+                    }
+                    .disabled(account.isLoadingProjects)
+                }
             }
         }
-        .accessibilityIdentifier("screen.library")
-        .navigationTitle("ライブラリ")
+        .listStyle(.insetGrouped)
         .refreshable { await account.loadProjects() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("設定", systemImage: "gearshape") { showingAccount = true }
-                    .accessibilityIdentifier("account.entry")
-            }
-        }
-        .sheet(isPresented: $showingAccount) {
-            NavigationStack {
-                SettingsScreen(account: account)
-                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { showingAccount = false } } }
-            }
-        }
     }
 }

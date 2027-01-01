@@ -35,6 +35,7 @@ final class AccountSession: ObservableObject {
     @Published private(set) var status: Status = .checking
     @Published private(set) var projects: [Components.Schemas.Project] = []
     @Published private(set) var projectLoadMessage: String?
+    @Published private(set) var projectLoadFailed = false
     @Published private(set) var projectNextCursor: String?
     @Published private(set) var isLoadingProjects = false
     @Published private(set) var accountNotice: String?
@@ -271,6 +272,7 @@ final class AccountSession: ObservableObject {
         let localScope = LocalPersistenceScope(authorID: scope.ownerID,
             apiOrigin: config?.origin.absoluteString ?? "", projectID: "@library")
         isLoadingProjects = true
+        projectLoadFailed = false
         projectLoadMessage = nil
         defer { isLoadingProjects = false }
         func sameSession() -> Bool {
@@ -330,6 +332,7 @@ final class AccountSession: ObservableObject {
             projects = kept + page.projects.filter { seen.insert($0.id).inserted }
             projectNextCursor = page.nextCursor
             projectLoadMessage = projects.isEmpty ? "作品はまだありません。" : nil
+            projectLoadFailed = false
             if !continuing, let persistence = localPersistence,
                let payload = try? JSONEncoder().encode(page.projects) {
                 _ = try? await persistence.store(payload, scope: localScope, kind: .projectList,
@@ -348,8 +351,10 @@ final class AccountSession: ObservableObject {
                 projects = cached.filter { allows("read", projectID: $0.id) }
                 projectNextCursor = nil
                 projectLoadMessage = "オフラインです。端末に取得済みの作品一覧を表示しています。"
+                projectLoadFailed = false
             } else {
                 projectLoadMessage = failureMessage(error)
+                projectLoadFailed = true
             }
         }
     }
