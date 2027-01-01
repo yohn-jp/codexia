@@ -10,8 +10,10 @@ import { OwnerOidcPanel } from '../settings/OwnerOidcPanel';
 import { signInLabels } from '../sign-in-labels';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { DesktopLink } from '../ui/DesktopLink';
 import { StatusMessage } from '../ui/StatusMessage';
+import { useCommand } from '../ui/use-command';
 import { useRetryFocus } from '../ui/use-retry-focus';
 import { BackupConsole } from './BackupConsole';
 import { ConsoleHome } from './ConsoleHome';
@@ -213,9 +215,9 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
               所有者セッションを確認できません。APIの接続状態を確認して、もう一度お試しください。
             </p>
             <div className={styles.actions}>
-              <Button type="button" disabled={busy} onClick={retry}>
+              <CommandButton command="CON-00.A" action="retry" disabled={busy} onRequest={retry}>
                 再試行
-              </Button>
+              </CommandButton>
             </div>
           </section>
         </div>
@@ -245,9 +247,9 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
                   サインイン方法を読み込めません。APIの接続を確認してください。
                 </p>
                 <div className={styles.actionRow}>
-                  <Button type="button" disabled={busy} onClick={retry}>
+                  <CommandButton command="CON-00.A" action="retry" disabled={busy} onRequest={retry}>
                     再試行
-                  </Button>
+                  </CommandButton>
                 </div>
               </>
             ) : methods ? (
@@ -366,9 +368,9 @@ export function ConsoleEntry({ helpHref }: { helpHref: (article: string, returnT
               />
             )}
             <div className={styles.authActions}>
-              <Button tone="outline" type="button" disabled={busy} onClick={retry}>
+              <CommandButton command="CON-00.A" action="recheck-session" tone="outline" disabled={busy} onRequest={retry}>
                 セッションを再確認
-              </Button>
+              </CommandButton>
             </div>
           </section>
         </div>
@@ -405,13 +407,19 @@ function ConsoleHelpLink({ href, children }: { href: string; children: ReactNode
 function ConsoleMasthead({ ownerConfirmed = false }: { ownerConfirmed?: boolean }) {
   const [returnError, setReturnError] = useState(false);
 
-  function returnToAuthoring(): void {
-    try {
-      window.location.assign(consoleReturnTarget('consume'));
-    } catch {
-      setReturnError(true);
-    }
-  }
+  // The brand link and the button are two entries of the one return operation.
+  const returnToAuthoring = useCommand({
+    id: 'CON-00.A',
+    action: 'return-to-authoring',
+    label: '執筆画面へ戻る',
+    request: () => {
+      try {
+        window.location.assign(consoleReturnTarget('consume'));
+      } catch {
+        setReturnError(true);
+      }
+    },
+  });
 
   return (
     <>

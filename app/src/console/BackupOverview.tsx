@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactNode, useCallback, useId, useState } from 'react';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { CheckInput, TextInput } from '../ui/Field';
 import { Modal, useShownModal } from '../ui/Modal';
 import type { BackupSetupStart } from './BackupSetupDialog';
@@ -230,23 +231,25 @@ export function BackupOverview({
                 </Button>
               )}
               {pendingDraft != null && (
-                <Button
+                <CommandButton
+                  command="CON-31.A"
+                  action="open-verification"
                   tone={unresolvedRun || retryDisable ? 'outline' : undefined}
-                  type="button"
                   disabled={mutation.busy}
-                  onClick={() => onSetup('verification')}
+                  onRequest={() => onSetup('verification')}
                 >
                   設定案の検証と有効化を続ける
-                </Button>
+                </CommandButton>
               )}
-              <Button
+              <CommandButton
+                command="CON-31.A"
+                action="open-destination"
                 tone={active || pendingDraft || unresolvedRun || retryDisable ? 'outline' : undefined}
-                type="button"
                 disabled={mutation.busy}
-                onClick={() => onSetup('destination')}
+                onRequest={() => onSetup('destination')}
               >
                 {active ? '設定を変更' : '保存先を設定'}
-              </Button>
+              </CommandButton>
             </div>
           </section>
           <details className={styles.section}>

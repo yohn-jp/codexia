@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { formatDateTime } from '../ui/date-time';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
@@ -197,9 +198,9 @@ export function MembersPanel({ identityHref }: { identityHref: string }) {
             <StatusMessage tone="error" className={styles.errorBox} role="alert">
               利用者と招待を読み込めませんでした。
             </StatusMessage>
-            <Button tone="quiet" type="button" onClick={loadMembers}>
+            <CommandButton command="CON-22.A" action="reload-members" tone="quiet" onRequest={loadMembers}>
               利用者を再読み込み
-            </Button>
+            </CommandButton>
           </>
         )}
         {works === null && (
@@ -207,9 +208,9 @@ export function MembersPanel({ identityHref }: { identityHref: string }) {
             <StatusMessage tone="error" className={styles.errorBox} role="alert">
               作品一覧を読み込めないため、権限は変更できません。停止とセッションの失効は利用できます。
             </StatusMessage>
-            <Button tone="quiet" type="button" onClick={loadWorks}>
+            <CommandButton command="CON-22.B" action="reload-works" tone="quiet" onRequest={loadWorks}>
               作品一覧を再読み込み
-            </Button>
+            </CommandButton>
           </>
         )}
         {members && members.members.length === 0 && <p className={styles.empty}>追加の利用者はいません。</p>}

@@ -1174,8 +1174,24 @@ export interface BrowserModuleDefinition {
     element: HTMLElement,
     request: Request,
     source?: PublicShareReaderSource,
-    formClass?: (part: BrowserPanelFormPart) => string,
+    host?: PublicViewHost,
   ): Promise<() => void>;
+}
+
+/** What the host lends a public view: shared presentation and the shared command contract, never a capability. */
+export interface PublicViewHost {
+  formClass(part: BrowserPanelFormPart): string;
+  /** Binds one reader operation and returns the request its control calls. */
+  command(operation: PublicViewCommand): () => void;
+}
+
+export interface PublicViewCommand {
+  /** The screen-catalog control this operation belongs to. */
+  id: string;
+  args: Readonly<Record<string, string>>;
+  label: string;
+  blocked: string | null;
+  request(): unknown;
 }
 
 /** Minimal rendering data supplied to the public share reader, independent of HTTP wire DTOs. */

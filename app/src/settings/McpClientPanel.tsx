@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { Modal, useShownModal } from '../ui/Modal';
 import { StatusMessage } from '../ui/StatusMessage';
 import { delegationSummary } from './delegation-editor';
@@ -112,16 +113,17 @@ export function McpClientPanel({ headingLevel = 2, helpLink }: { headingLevel?: 
           <StatusMessage tone="error" className={styles.errorBox} role="alert">
             {message}
           </StatusMessage>
-          <Button
+          <CommandButton
+            command="CON-24"
+            action="reload"
             tone="quiet"
-            type="button"
-            onClick={() => {
+            onRequest={() => {
               setMessage('');
-              void reload();
+              return reload();
             }}
           >
             外部AIの許可を再読み込み
-          </Button>
+          </CommandButton>
         </>
       )}
       {loaded && loaded.list.clients.length === 0 && (

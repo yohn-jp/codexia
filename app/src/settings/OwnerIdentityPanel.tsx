@@ -1,6 +1,7 @@
 import { useActorRef, useSelector } from '@xstate/react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { formatDateTime } from '../ui/date-time';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -157,16 +158,17 @@ export function OwnerIdentityPanel({
             <StatusMessage tone="error" className={styles.errorBox} role="alert">
               同意を読み込めませんでした。
             </StatusMessage>
-            <Button
+            <CommandButton
+              command="CON-21.A"
+              action="reload"
               tone="quiet"
-              type="button"
-              onClick={() => {
+              onRequest={() => {
                 setState({ status: 'loading' });
                 setAttempt(value => value + 1);
               }}
             >
               同意を再読み込み
-            </Button>
+            </CommandButton>
           </>
         )}
         {state.status === 'ready' &&

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { TextInput } from '../ui/Field';
 import { Modal } from '../ui/Modal';
@@ -119,16 +120,17 @@ export function OwnerOidcPanel({ onBusyChange }: { onBusyChange?: (busy: boolean
         <StatusMessage tone="error" className={styles.errorBox} role="alert">
           {message}
         </StatusMessage>
-        <Button
+        <CommandButton
+          command="CON-20.A"
+          action="reload"
           tone="quiet"
-          type="button"
-          onClick={() => {
+          onRequest={() => {
             setMessage('');
-            void reload();
+            return reload();
           }}
         >
           再読み込み
-        </Button>
+        </CommandButton>
       </>
     ) : (
       <p className={styles.hint} role="status">

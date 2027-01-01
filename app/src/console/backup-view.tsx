@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ApiError } from '../api-error';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { StatusMessage } from '../ui/StatusMessage';
 import { BackupPasskeyError } from './backup-actions';
 import * as styles from './backup-console.css';
@@ -124,9 +125,9 @@ export const backupTime = (time: string) => <time dateTime={time}>{formatTime.fo
 
 export function BackupRefresh({ refresh, disabled }: { refresh: () => void; disabled?: boolean }) {
   return (
-    <Button tone="quiet" type="button" disabled={disabled} onClick={refresh}>
+    <CommandButton command="CON-30.A" action="refresh" tone="quiet" disabled={disabled} onRequest={refresh}>
       状態を更新
-    </Button>
+    </CommandButton>
   );
 }
 

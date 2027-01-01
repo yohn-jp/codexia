@@ -7,6 +7,7 @@ import {
   type PublicShareReaderScene,
   type PublicShareReaderSceneLink,
   type PublicShareReaderSource,
+  type PublicViewHost,
 } from '@codexia/contracts';
 import {
   type ComponentProps,
@@ -1038,21 +1039,31 @@ function SettingsView({ contributionId, context }: { contributionId: string; con
   );
 }
 
-function ShareReaderView({ source, part }: { source: PublicShareReaderSource; part: (name: BrowserPanelFormPart) => string }) {
+/** Only a missing share or scene says so; any other failure is a read that did not complete. */
+const isUnavailable = (cause: unknown) => (cause as { status?: unknown } | null)?.status === 404;
+
+function ShareReaderView({ source, host }: { source: PublicShareReaderSource; host: PublicViewHost }) {
+  const part = (name: BrowserPanelFormPart) => host.formClass(name);
+  const command = (id: string, args: Record<string, string>, label: string, request: () => unknown, blocked: string | null = null) =>
+    host.command({ id, args, label, blocked, request });
   const [metadata, setMetadata] = useState<PublicShareReaderIndex | null>(null);
   const [scene, setScene] = useState<PublicShareReaderScene | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [sceneId, setSceneId] = useState('');
   const alive = useRef(true);
-  const opener = useRef<HTMLButtonElement | null>(null);
+  // The entry last tried takes focus on failure; the entry of the scene on screen is where its reader returns.
+  const attempted = useRef<HTMLButtonElement | null>(null);
+  const shown = useRef<HTMLButtonElement | null>(null);
+  // Commands are bound during render, so the entries they act on live in one map rather than per-render refs.
+  const entries = useRef(new Map<string, HTMLButtonElement>());
   const sceneHeading = useRef<HTMLHeadingElement>(null);
   // Opening a scene moves the reader to its text; a failed one returns to the entry that was chosen.
   useEffect(() => {
     if (scene) sceneHeading.current?.focus();
   }, [scene]);
   useEffect(() => {
-    if (!busy && error) opener.current?.focus();
+    if (!busy && error) attempted.current?.focus();
   }, [busy, error]);
   useEffect(() => {
     const robots = document.createElement('meta');
@@ -1075,23 +1086,30 @@ function ShareReaderView({ source, part }: { source: PublicShareReaderSource; pa
       .then(data => {
         if (alive) setMetadata(data);
       })
-      .catch(() => {
-        if (alive) setError('共有リンクは無効か、期限切れです。');
+      .catch((cause: unknown) => {
+        if (alive)
+          setError(
+            isUnavailable(cause) ? '共有リンクは無効か、期限切れです。' : '共有内容を読み込めませんでした。通信状態を確認してください。',
+          );
       });
     return () => {
       alive = false;
     };
   }, [source]);
   async function openScene(id: string, trigger: HTMLButtonElement) {
-    opener.current = trigger;
+    attempted.current = trigger;
     setBusy(true);
     setError('');
     try {
       const next = await source.loadScene(id);
+      shown.current = trigger;
       setSceneId(id);
       setScene(next);
-    } catch {
-      if (alive.current) setError('このシーンを表示できません。共有範囲外か、通信に失敗した可能性があります。');
+    } catch (cause) {
+      if (alive.current)
+        setError(
+          isUnavailable(cause) ? 'このシーンは共有範囲にありません。' : 'シーンを読み込めませんでした。通信状態を確認してください。',
+        );
     } finally {
       if (alive.current) setBusy(false);
     }
@@ -1106,21 +1124,38 @@ function ShareReaderView({ source, part }: { source: PublicShareReaderSource; pa
   const rootScenes = metadata?.rootScenes ?? [];
   const sceneLinks = (items: readonly PublicShareReaderSceneLink[]) => (
     <ul className={part('list')}>
-      {items.map(item => (
-        <li key={item.id} className={part('item')}>
-          <button
-            type="button"
-            className={part('secondary')}
-            aria-current={item.id === sceneId ? 'true' : undefined}
-            disabled={busy}
-            onClick={event => void openScene(item.id, event.currentTarget)}
-          >
-            {item.title}
-          </button>
-        </li>
-      ))}
+      {items.map(item => {
+        const open = command(
+          'PUB-01.A',
+          { sceneId: item.id },
+          item.title,
+          () => {
+            const trigger = entries.current.get(item.id);
+            return trigger ? openScene(item.id, trigger) : undefined;
+          },
+          busy ? 'シーンを読み込んでいます。' : null,
+        );
+        return (
+          <li key={item.id} className={part('item')}>
+            <button
+              ref={element => {
+                if (element) entries.current.set(item.id, element);
+              }}
+              type="button"
+              className={part('secondary')}
+              aria-current={item.id === sceneId ? 'true' : undefined}
+              disabled={busy}
+              onClick={open}
+            >
+              {item.title}
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
+  const reload = command('PUB-01.A', { action: 'reload' }, '再読み込み', () => window.location.reload());
+  const backToContents = command('PUB-01.A', { action: 'back-to-contents' }, '目次へ戻る', () => shown.current?.focus());
   return (
     <main style={{ maxWidth: 760, margin: '2rem auto', padding: '0 1rem', lineHeight: 1.8, overflowWrap: 'anywhere' }}>
       <h1>{String(metadata?.label ?? '共有された原稿')}</h1>
@@ -1132,7 +1167,7 @@ function ShareReaderView({ source, part }: { source: PublicShareReaderSource; pa
         <>
           <p role="alert">{error}</p>
           <p>通信を確認して再読み込みするか、共有した方に新しいリンクを依頼してください。</p>
-          <button type="button" className={part('secondary')} onClick={() => window.location.reload()}>
+          <button type="button" className={part('secondary')} onClick={reload}>
             再読み込み
           </button>
         </>
@@ -1162,7 +1197,7 @@ function ShareReaderView({ source, part }: { source: PublicShareReaderSource; pa
             {scene.title}
           </h2>
           <ManuscriptText text={scene.body} />
-          <button type="button" className={part('secondary')} onClick={() => opener.current?.focus()}>
+          <button type="button" className={part('secondary')} onClick={backToContents}>
             目次へ戻る
           </button>
         </article>
@@ -1186,12 +1221,12 @@ export const browserModule: BrowserModuleDefinition = {
     element: HTMLElement,
     _request: Request,
     source?: PublicShareReaderSource,
-    formClass?: (part: BrowserPanelFormPart) => string,
+    host?: PublicViewHost,
   ): Promise<() => void> {
     if (viewId !== 'share') throw new Error('Unknown public publishing view');
-    if (!source) throw new Error('Invalid publication share route');
+    if (!source || !host) throw new Error('Invalid publication share route');
     const root = createRoot(element);
-    root.render(createElement(ShareReaderView, { source, part: name => formClass?.(name) ?? '' }));
+    root.render(createElement(ShareReaderView, { source, host }));
     return () => root.unmount();
   },
 };

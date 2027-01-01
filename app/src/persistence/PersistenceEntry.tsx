@@ -10,6 +10,7 @@ import { type SessionPrincipal, SessionPrincipalContext } from '../session-acces
 import { signInLabels } from '../sign-in-labels';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { useRetryFocus } from '../ui/use-retry-focus';
 import {
   createWorkspaceAuthoringCoordinator,
@@ -330,9 +331,9 @@ export function PersistenceEntry() {
                 {message}
               </p>
               <p className={loginText}>編集中の原稿は現在の画面に保持しています。認証と接続を確認するまで編集を停止します。</p>
-              <Button type="button" disabled={busy} onClick={() => void inspect()}>
+              <CommandButton command="ENTRY-01.A" action="reconfirm-session" disabled={busy} onRequest={() => inspect()}>
                 再試行
-              </Button>
+              </CommandButton>
               <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
                 パスキーで再認証
               </Button>
@@ -344,22 +345,21 @@ export function PersistenceEntry() {
               <Button type="button" tone="outline" disabled={busy} onClick={() => void signOutOwnerSession()}>
                 ログアウトを再試行
               </Button>
-              <Button
-                type="button"
+              <CommandButton
+                command="ENTRY-01.A"
+                action="protected-reload"
                 tone="outline"
                 disabled={busy}
-                onClick={() =>
-                  void (async () => {
-                    if (!coordinatorRef.current || !(await coordinatorRef.current.protectTransition()).allowed) {
-                      setMessage('入力を保護できないため再読み込みを停止しました。接続を再確認してください。');
-                      return;
-                    }
-                    window.location.reload();
-                  })()
-                }
+                onRequest={async () => {
+                  if (!coordinatorRef.current || !(await coordinatorRef.current.protectTransition()).allowed) {
+                    setMessage('入力を保護できないため再読み込みを停止しました。接続を再確認してください。');
+                    return;
+                  }
+                  window.location.reload();
+                }}
               >
                 下書きを保護して再読み込み
-              </Button>
+              </CommandButton>
             </section>
           </main>
         )}
@@ -383,19 +383,26 @@ export function PersistenceEntry() {
             {failure?.message}
           </p>
           {Boolean(failure?.detail) && <p className={loginDetail}>{failure?.detail}</p>}
-          <Button
-            type="button"
+          <CommandButton
+            command="ENTRY-01.A"
+            action="retry-entry"
             disabled={busy}
-            onClick={() => {
+            onRequest={() => {
               focusAfterRetry();
-              void inspect();
+              return inspect();
             }}
           >
             再試行
-          </Button>
-          <Button type="button" tone="outline" disabled={busy} onClick={() => window.location.reload()}>
+          </CommandButton>
+          <CommandButton
+            command="ENTRY-01.A"
+            action="reload-page"
+            tone="outline"
+            disabled={busy}
+            onRequest={() => window.location.reload()}
+          >
             ページを再読み込み
-          </Button>
+          </CommandButton>
           <a className={loginLink} href="/">
             トップへ戻る
           </a>

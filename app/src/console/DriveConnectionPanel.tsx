@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useId, useState } from 'react';
 import { ApiError, requestErrorMessage } from '../api-error';
 import { requireFreshOwnerPasskey } from '../settings/owner-reauthentication';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { formatDateTime } from '../ui/date-time';
 import { TextInput } from '../ui/Field';
@@ -238,9 +239,9 @@ export function DriveConnectionPanel() {
         </StatusMessage>
       )}
       {Boolean(error) && (
-        <Button type="button" tone="outline" size="control" onClick={() => void reload()}>
+        <CommandButton command="CON-23.A" action="reload" tone="outline" size="control" onRequest={() => reload()}>
           再読み込み
-        </Button>
+        </CommandButton>
       )}
       {!connection && !error && <p role="status">接続状態を確認しています。</p>}
       {connection ? <DriveConnectionSection connection={connection} disabled={Boolean(error)} onChanged={() => void reload()} /> : null}

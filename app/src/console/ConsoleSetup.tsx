@@ -2,6 +2,7 @@ import { passkeyClient } from '@better-auth/passkey/client';
 import { createAuthClient } from 'better-auth/react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
+import { CommandButton } from '../ui/CommandButton';
 import { TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './console.css';
@@ -301,9 +302,9 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
               <Button type="submit" disabled={busy}>
                 次へ
               </Button>
-              <Button tone="quiet" type="button" disabled={busy} onClick={clearTransaction}>
+              <CommandButton command="CON-01.A" action="back-to-key" tone="quiet" disabled={busy} onRequest={clearTransaction}>
                 キー入力へ戻る
-              </Button>
+              </CommandButton>
             </div>
           </form>
         </>
@@ -315,9 +316,9 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
             <Button type="button" disabled={busy} onClick={createPasskey}>
               パスキーを作成
             </Button>
-            <Button tone="quiet" type="button" disabled={busy} onClick={clearTransaction}>
+            <CommandButton command="CON-01.A" action="back-to-key" tone="quiet" disabled={busy} onRequest={clearTransaction}>
               キー入力へ戻る
-            </Button>
+            </CommandButton>
           </div>
         </>
       )}
@@ -329,18 +330,19 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
       {current !== 'setup-pending' && current !== 'checking' && (
         <div className={styles.actions}>
           {current !== 'active' && (
-            <Button
+            <CommandButton
+              command="CON-03.A"
+              action="refresh-status"
               tone="quiet"
-              type="button"
               disabled={busy}
-              onClick={() => {
-                void run(async () => {
+              onRequest={() =>
+                run(async () => {
                   await refresh();
-                });
-              }}
+                })
+              }
             >
               登録状況を更新
-            </Button>
+            </CommandButton>
           )}
           {current === 'active' && (
             <a href="/desktop/" className={`codexia-console__link ${styles.link}`}>

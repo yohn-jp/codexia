@@ -4,8 +4,8 @@ import { ThemeControl } from '../components/ThemeControl';
 import { moduleBrowserLoaders } from '../generated/browser-modules';
 import { publicShareGet, publicShareSceneGet } from '../generated/http/client';
 import type { SelectableThemeMode, ThemeMode } from '../theme';
-import { browserPanelForm } from './ContributionHost.css';
 import * as styles from './PublicModuleView.css';
+import { publicViewHost } from './public-view-host';
 
 function publicShareSource(request: Request): PublicShareReaderSource | undefined {
   const segments = new URL(request.url).pathname.split('/').filter(Boolean);
@@ -110,7 +110,7 @@ export function PublicModuleView({
           signal: controller.signal,
         });
         const source = moduleId === 'publishing' ? publicShareSource(request) : undefined;
-        const cleanup = await definition.mountPublic('share', element, request, source, part => browserPanelForm[part]);
+        const cleanup = await definition.mountPublic('share', element, request, source, publicViewHost());
         if (cancelled) cleanup?.();
         else dispose = cleanup;
       } catch (cause) {
