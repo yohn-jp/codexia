@@ -161,7 +161,7 @@ export async function appendManuscript(page: Page, text: string): Promise<void> 
   const editor = manuscriptEditor(page);
   const previous = await readManuscriptMarkdown(page);
   const normalized = normalizeManuscriptNewlines(text);
-  await clickManuscriptEnd(editor);
+  await moveToManuscriptEnd(editor);
   if (normalized) await page.keyboard.insertText(normalized);
   await expect.poll(() => readManuscriptMarkdown(page)).toBe(previous + normalized);
 }
@@ -170,29 +170,10 @@ function normalizeManuscriptNewlines(text: string): string {
   return text.replace(/\r\n?/gu, '\n');
 }
 
-async function clickManuscriptEnd(editor: Locator): Promise<void> {
-  const position = await editor.evaluate(element => {
-    const lines = element.querySelectorAll('.cm-line');
-    const lastLine = lines.item(lines.length - 1);
-    if (!lastLine) return null;
-
-    const walker = element.ownerDocument.createTreeWalker(lastLine, NodeFilter.SHOW_TEXT);
-    let lastText: Text | null = null;
-    while (walker.nextNode()) lastText = walker.currentNode as Text;
-    if (!lastText?.length) return null;
-
-    const range = element.ownerDocument.createRange();
-    range.setStart(lastText, lastText.length - 1);
-    range.setEnd(lastText, lastText.length);
-    const textRect = range.getBoundingClientRect();
-    const editorRect = element.getBoundingClientRect();
-    return {
-      x: Math.max(1, Math.min(editorRect.width - 1, textRect.right - editorRect.left + 1)),
-      y: Math.max(1, Math.min(editorRect.height - 1, textRect.top - editorRect.top + textRect.height / 2)),
-    };
-  });
-  if (position) await editor.click({ position });
-  else await editor.click();
+// The key binding, not a measured point: the web font replaces the fallback after first paint and moves the glyphs.
+async function moveToManuscriptEnd(editor: Locator): Promise<void> {
+  await editor.focus();
+  await editor.press('ControlOrMeta+End');
 }
 
 export async function fillDraft(page: Page, text: string): Promise<void> {
