@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { inspectVolume } from './check-volume.mjs';
+import { inspectVolume } from '../../../deploy/postgres/check-volume.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'codexia-volume-'));

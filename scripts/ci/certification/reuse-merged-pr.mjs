@@ -437,7 +437,6 @@ export const DEDICATED_PROOFS = Object.freeze({
     job: 'Verify rootless Podman, PostgreSQL, and the publication gate',
     steps: [
       'Prepare disposable runtime',
-      'Check PostgreSQL volume layout',
       'Exercise rootless convergence through a separate bootstrap account',
       'Remove the disposable fixture user even after test failure',
     ],
