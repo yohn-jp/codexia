@@ -128,6 +128,7 @@ test('every declared coverage source and manifest input invalidates only its own
   const sources = [
     'scripts/ci/execution/workspace.mjs',
     'scripts/ci/impact/contract.mjs',
+    'scripts/ci/biome/policy-inputs.mjs',
     'scripts/ci/execution/parallel.mjs',
     'scripts/ci/impact/plan.mjs',
     'scripts/ci/impact/workspace-graph.mjs',

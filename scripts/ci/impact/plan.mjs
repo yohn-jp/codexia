@@ -15,17 +15,16 @@ import {
   isNonExecutableDocumentation,
   ROOT_VERIFICATION_DOCUMENTS,
 } from '../../strictdoc/inputs.mjs';
+import { isBiomePolicyInput, matchesBiomeSource } from '../biome/policy-inputs.mjs';
 import { isRequirementsTraceInput, taskUsesPostgresFixture } from '../evidence/task-inputs.mjs';
 import {
   BROWSER_SHARDS,
   CONFORMANCE_TASKS,
   changedPaths,
   DISTRIBUTED_PROFILE,
-  isBiomePolicyInput,
   isChangedPath,
   isFastifyGenerationInput,
   isOpenApiGenerationInput,
-  matchesBiomeSource,
   PROFILES,
   TYPECHECK_TARGETS,
   VERIFICATION_GROUPS,
