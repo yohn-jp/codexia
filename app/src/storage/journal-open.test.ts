@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { BrowserJournal } from './journal';
+import { BrowserJournal, documentKey, type JournalEntry, JournalError, journaledOperation, projectKey } from './journal';
 
 type Handler = (() => void) | null;
 
@@ -147,5 +147,78 @@ test('draft cleanup preserves an operation bound by another tab even when genera
   transaction.oncomplete?.();
   assert.equal(await removing, false);
   assert.equal(deleted, false);
+  journal.close();
+});
+
+test('journal retries and state changes use the exact normalized operation identity', async () => {
+  install();
+  const opened = BrowserJournal.open();
+  const request = firstRequest();
+  request.onsuccess?.();
+  const journal = await opened;
+  const entry: JournalEntry = {
+    version: 1,
+    key: '',
+    projectKey: projectKey('p'),
+    documentKey: documentKey('p', 'a.md'),
+    authorScope: 'author',
+    projectId: 'p',
+    documentPath: 'a.md',
+    sceneId: 'a',
+    snapshot: { projectId: 'p', projectVersion: 1 },
+    text: 'draft',
+    baseText: '',
+    state: 'draft',
+    updatedAt: 0,
+    operation: {
+      id: 'op',
+      generation: 1,
+      projectId: 'p',
+      baseProjectVersion: 1,
+      effect: 'manuscript',
+      reads: [],
+      readDocumentSets: [{ kind: 'scene', parentId: 'chapter', documentIds: ['v2', 'v1'] }],
+      writes: [{ path: 'a.md', revision: null, content: 'draft' }],
+      message: 'draft',
+    },
+  };
+  let stored = entry;
+  let writes = 0;
+  Object.assign(request.result, {
+    transaction: () => {
+      const read = { result: stored, onsuccess: null as Handler };
+      const transaction = {
+        oncomplete: null as Handler,
+        objectStore: () => ({
+          get: () => {
+            setImmediate(() => {
+              read.onsuccess?.();
+              setImmediate(() => transaction.oncomplete?.());
+            });
+            return read;
+          },
+          put: (value: JournalEntry) => {
+            stored = value;
+            writes += 1;
+          },
+        }),
+      };
+      return transaction;
+    },
+  });
+  const reordered = {
+    ...entry,
+    operation: { ...entry.operation, readDocumentSets: [{ kind: 'scene' as const, parentId: 'chapter', documentIds: ['v1', 'v2'] }] },
+  };
+  assert.equal(journaledOperation([stored], reordered.operation), stored);
+  await journal.put(reordered);
+  assert.equal(writes, 0);
+  assert.equal((await journal.updateState(reordered, 'applying')).state, 'applying');
+  assert.equal(writes, 1);
+  const changed = { ...reordered, operation: { ...reordered.operation, writes: [{ path: 'a.md', revision: null, content: 'different' }] } };
+  await assert.rejects(journal.put(changed), JournalError);
+  await assert.rejects(journal.updateState(changed, 'applied'), JournalError);
+  assert.equal(writes, 1);
+  assert.deepEqual(stored.operation, entry.operation);
   journal.close();
 });
