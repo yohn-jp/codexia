@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ChangeOperation } from '@codexia/contracts';
-import { documentKey, journalEntryKey, projectKey } from './storage/journal';
+import { documentKey, JournalError, journalEntryKey, projectKey } from './storage/journal';
 
 const projectId = 'project-1';
 
@@ -29,7 +29,7 @@ test('journal keys isolate author scopes and retain each operation generation', 
 });
 
 test('project document keys cannot collide across projects or paths', () => {
-  assert.throws(() => projectKey(''), /project identity/u);
+  assert.throws(() => projectKey(''), JournalError);
   assert.notEqual(projectKey(projectId), projectKey('project-2'));
   assert.notEqual(documentKey(projectId, 'a'), documentKey('project-2', 'a'));
   assert.notEqual(documentKey(projectId, 'a'), documentKey(projectId, 'b'));
@@ -46,7 +46,7 @@ test('application receipt must confirm the exact generation, advancing project v
     { ...receipt, revisions: [] },
     { ...receipt, revisions: [{ path: 'other.md', revision: 'revision-2' }] },
   ])
-    assert.throws(() => assertApplicationReceipt(invalid, op), /receipt/u);
+    assert.throws(() => assertApplicationReceipt(invalid, op), JournalError);
 });
 
 /** Just enough IndexedDB for one proposal store: requests settle on a later turn, then the transaction completes. */

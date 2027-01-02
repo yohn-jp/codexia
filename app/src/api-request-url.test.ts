@@ -4,7 +4,8 @@ import { apiRequestUrl } from './api-request-url.js';
 
 test('author API requests stay on the current origin', () => {
   assert.equal(apiRequestUrl('/api/session'), '/api/session');
-  assert.throws(() => apiRequestUrl('/oauth/consent'), /same-origin Codexia API/u);
-  assert.throws(() => apiRequestUrl('//api.example.test/api/session'), /same-origin Codexia API/u);
-  assert.throws(() => apiRequestUrl('/api\\\\session'), /same-origin Codexia API/u);
+  assert.equal(apiRequestUrl('/api/consent'), '/api/consent');
+  assert.throws(() => apiRequestUrl('/oauth/consent'), { name: 'Error' });
+  assert.throws(() => apiRequestUrl('//api.example.test/api/session'), { name: 'Error' });
+  assert.throws(() => apiRequestUrl('/api\\\\session'), { name: 'Error' });
 });

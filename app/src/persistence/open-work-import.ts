@@ -18,16 +18,26 @@ const MAX_ENTRIES = 32_000;
 /** The current-state limit of the `codexia-work/v1` exchange; the import API enforces it again. */
 const MAX_EXCHANGE_BYTES = 8 * 1024 * 1024;
 
-export class OpenWorkImportError extends Error {}
+/** Internal cause of a refused import. The author sees the message; this stays inside the app. */
+export type OpenWorkImportRefusal = 'damaged' | 'archive_limit' | 'exchange_limit';
+
+export class OpenWorkImportError extends Error {
+  constructor(
+    readonly reason: OpenWorkImportRefusal,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 function broken(): never {
-  throw new OpenWorkImportError('離脱用ZIPが破損しているか、内容が一致しないため、取り込めませんでした。');
+  throw new OpenWorkImportError('damaged', '離脱用ZIPが破損しているか、内容が一致しないため、取り込めませんでした。');
 }
 function tooLarge(): never {
-  throw new OpenWorkImportError('離脱用ZIPが取り込みの上限を超えています。');
+  throw new OpenWorkImportError('archive_limit', '離脱用ZIPが取り込みの上限を超えています。');
 }
 function exchangeTooLarge(): never {
-  throw new OpenWorkImportError('現在の原稿と目次が作品取り込みの上限（8 MiB）を超えるため、取り込めませんでした。');
+  throw new OpenWorkImportError('exchange_limit', '現在の原稿と目次が作品取り込みの上限（8 MiB）を超えるため、取り込めませんでした。');
 }
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);

@@ -189,10 +189,10 @@ test('PostgreSQL editor reads keep raw mentions, candidates, and confirmed Knowl
   assert.equal(anchorRequest.pathname, `/api/v1/persistence/projects/${projectId}/documents/${documentId}/anchors`);
   assert.equal(anchorRequest.searchParams.get('revision'), revisionId);
   anchorsRevision = '00000000-0000-4000-8000-000000000006';
-  await assert.rejects(
-    adapter.read({ projectId, documentId, revisionId, markdown: manuscript }, new AbortController().signal),
-    /根拠が原稿Revisionと一致しません/u,
-  );
+  await assert.rejects(adapter.read({ projectId, documentId, revisionId, markdown: manuscript }, new AbortController().signal), {
+    name: 'Error',
+  });
+  assert.equal(requests.length, 2, 'refused after the server answered with evidence for another Revision');
 });
 
 test('PostgreSQL editor sends the exact composed ChangeSet with an idempotency key', async t => {
