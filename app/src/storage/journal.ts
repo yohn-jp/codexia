@@ -599,10 +599,7 @@ export class BrowserJournal {
       const store = transaction.objectStore(ENTRY_STORE);
       const key = journalEntryKey(entry);
       const existing = (await requestValue(store.get(key))) as JournalEntry | undefined;
-      if (
-        existing &&
-        (existing.authorScope !== entry.authorScope || JSON.stringify(existing.operation) !== JSON.stringify(entry.operation))
-      ) {
+      if (existing && (existing.authorScope !== entry.authorScope || !sameOperation(existing.operation, entry.operation))) {
         await done;
         throw new JournalError('A journal key cannot be reused for a different author or operation.');
       }
@@ -639,13 +636,7 @@ export class BrowserJournal {
       const done = transactionDone(transaction);
       const store = transaction.objectStore(ENTRY_STORE);
       const existing = (await requestValue(store.get(key))) as JournalEntry | undefined;
-      if (
-        !existing ||
-        existing.authorScope !== entry.authorScope ||
-        existing.operation.id !== entry.operation.id ||
-        existing.operation.generation !== entry.operation.generation ||
-        JSON.stringify(existing.operation) !== JSON.stringify(entry.operation)
-      ) {
+      if (!existing || existing.authorScope !== entry.authorScope || !sameOperation(existing.operation, entry.operation)) {
         await done;
         throw new JournalError('The exact journal operation was not found; refusing a stale state update.');
       }
