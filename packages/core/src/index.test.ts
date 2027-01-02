@@ -1026,6 +1026,26 @@ test('literal search reads bodies only for the places that title matches leave o
   );
 });
 
+test('a query without cased characters leaves unmatched bodies in the database and returns the same results', async () => {
+  const p = await hierarchy();
+  await createHierarchy(p.id, {
+    kind: 'scene',
+    id: 's2',
+    title: 'Second',
+    volumeId: 'v1',
+    chapterId: 'c1',
+    manuscriptBody: '𠮷の灯台。İ灯台',
+  });
+  const { counted, reads } = countingHeadReads();
+  const searching = new CoreStore({ persistence: counted });
+  const { snapshot } = await core.reader(p.id);
+  const [hit, ...rest] = (await searching.searchSnapshot(p.id, '灯台', 20, snapshot)).results;
+  assert.deepEqual(rest, []);
+  assert.deepEqual([hit?.field, hit?.offset, hit?.length, hit?.snippet], ['body', 3, 2, '𠮷の灯台。İ灯台']);
+  assert.deepEqual((await searching.searchSnapshot(p.id, '不在', 20, snapshot)).results, []);
+  assert.equal(reads.loaded, 0, 'no full revision is read');
+});
+
 test('recursive deletion after native reorder preserves manuscript revision history', async () => {
   const p = await hierarchy();
   await createHierarchy(p.id, {

@@ -1,5 +1,5 @@
 import { type NativeStoryDocument, SNAPSHOT_READ_MANY_LIMIT, type SnapshotFile, type SnapshotReader } from '@codexia/contracts';
-import type { DocumentHeadRevisionLookup, DocumentRevisionKey } from '@codexia/persistence-contracts';
+import type { DocumentHeadRevisionLookup, DocumentHeadRevisionText, DocumentRevisionKey } from '@codexia/persistence-contracts';
 import { fail, safePath } from './core-primitives.js';
 import type { InlineSnapshotFile } from './snapshot-index.js';
 import type { Manifest, StoredFile } from './snapshot-lifecycle.js';
@@ -31,6 +31,27 @@ export async function resolveSnapshotFiles(
       fail(409, 'snapshot_unavailable', 'The immutable manuscript revision does not match its snapshot');
     }
     return { content: revision.markdown, encoding: 'utf8', revision: file.revision, documentId: file.documentId };
+  });
+}
+
+/**
+ * The stored text of each file, with '' for a revision whose body does not contain what the loader asked for.
+ * Every revision is still checked against the snapshot, as in `resolveSnapshotFiles`.
+ */
+export async function resolveSnapshotTextContaining(
+  files: readonly (StoredFile | undefined)[],
+  loadRevisions: (heads: readonly DocumentRevisionKey[]) => Promise<readonly DocumentHeadRevisionText[]>,
+): Promise<readonly (string | null)[]> {
+  const heads = files.flatMap(file => (file && 'revisionId' in file ? [file] : []));
+  const rows = heads.length ? await loadRevisions(heads) : [];
+  let next = 0;
+  return files.map(file => {
+    if (!file) return null;
+    if (!('revisionId' in file)) return file.content;
+    const row = rows[next++];
+    if (row?.documentId !== file.documentId || row.revisionId !== file.revisionId || row.sha256 !== file.revision)
+      fail(409, 'snapshot_unavailable', 'The immutable manuscript revision does not match its snapshot');
+    return row.markdown ?? '';
   });
 }
 

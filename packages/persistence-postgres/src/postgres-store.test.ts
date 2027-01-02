@@ -268,6 +268,12 @@ test('document head revisions are fetched as an ordered exact-key set within pro
   assert.deepEqual(await persistence.read(reader => reader.getDocumentHeadRevisionHashes(secondProject.id, [present(keys[0])])), [
     { ...keys[0], sha256: null },
   ]);
+  assert.deepEqual(await persistence.read(reader => reader.getDocumentHeadRevisionsContaining(firstProject.id, keys, '𠮷')), [
+    { ...keys[0], sha256: sha256('Second head 𠮷'), markdown: 'Second head 𠮷' },
+    { ...keys[1], sha256: null, markdown: null },
+    { ...keys[2], sha256: sha256('First head'), markdown: null },
+    { ...keys[3], sha256: sha256('Second head 𠮷'), markdown: 'Second head 𠮷' },
+  ]);
 });
 
 test('project revision history is globally bounded, metadata only and pinned to exact heads', async () => {
