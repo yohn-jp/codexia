@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
-import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -865,9 +865,28 @@ test('a manual backup that misses its window is blocked, a pre-admission runner 
   } as const;
   const sftpEnvelope = sealBackupCredential(
     keys.publicKey,
-    { resticPassword: 'R'.repeat(43), sftpPrivateKey: '-----BEGIN OPENSSH PRIVATE KEY-----\nfixture\n' },
+    {
+      resticPassword: 'R'.repeat(43),
+      sftpPrivateKey: '-----BEGIN OPENSSH PRIVATE KEY-----\nfixture\n',
+      sftpKeyPassphrase: 'fixture',
+    },
     backupCredentialBinding(sftp),
   );
+  // rclone obscure uses unpadded URL-safe base64, including '-' and '_'.
+  const rcloneDirectory = join(resticRoot, '.local', 'bin');
+  await mkdir(rcloneDirectory, { recursive: true });
+  const obscured = '-_AAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  await writeFile(
+    join(rcloneDirectory, 'rclone'),
+    `#!/bin/sh\nset -eu\ntest "$#" -eq 2\ntest "$1" = obscure\ntest "$2" = -\ncat >/dev/null\nprintf '%s\\n' '${obscured}'\n`,
+    { mode: 0o700 },
+  );
+  const previousHome = process.env.HOME;
+  process.env.HOME = resticRoot;
+  t.after(() => {
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+  });
   const store = new BackupConsoleStore(api);
   await store.saveDraft(1, sftp, async () => {}, sftpEnvelope);
   const sftpExecutor = new BackupConsoleExecutor({
@@ -877,7 +896,9 @@ test('a manual backup that misses its window is blocked, a pre-admission runner 
     resticConfigDirectory: join(resticRoot, 'restic'),
     async run() {},
     async probe() {
-      await appendFile(join(resticRoot, 'restic', '2', 'rclone.conf'), 'shell_type = unix\nmd5sum_command = md5sum\n\n');
+      const config = join(resticRoot, 'restic', '2', 'rclone.conf');
+      assert.ok((await readFile(config, 'utf8')).includes(`key_file_pass = ${obscured}\n`));
+      await appendFile(config, 'shell_type = unix\nmd5sum_command = md5sum\n\n');
       return { state: 'PASSED', reason: null };
     },
   });
