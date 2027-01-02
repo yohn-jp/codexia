@@ -6,6 +6,7 @@ import {
   type Project,
   storyDocumentId,
   storyMetadata,
+  unrecordedHierarchyPaths,
 } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
 import {
@@ -111,13 +112,7 @@ function projectSnapshotFiles({
     const metadataPath =
       typeof mapping?.metadataPath === 'string'
         ? mapping.metadataPath
-        : document.kind === 'volume'
-          ? `plot/volumes/${document.id}/volume.yaml`
-          : document.kind === 'chapter'
-            ? `plot/volumes/${parent?.id ?? 'root'}/chapters/${document.id}/chapter.yaml`
-            : document.kind === 'scene'
-              ? `plot/volumes/${grandparent?.id ?? 'root'}/chapters/${parent?.id ?? 'root'}/scenes/${document.id}.yaml`
-              : undefined;
+        : unrecordedHierarchyPaths(document, parent?.id, grandparent?.id)?.metadataPath;
     const manuscriptPath = typeof mapping?.manuscriptPath === 'string' ? mapping.manuscriptPath : `documents/${document.id}.md`;
     const logicalId = projectedId(document);
     if (metadataPath !== undefined) {
