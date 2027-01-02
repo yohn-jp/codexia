@@ -12,8 +12,10 @@ import {
   expectServerSaved,
   manuscriptEditor,
   openLibrary,
+  openWorkspacePanelMenu,
   readManuscriptMarkdown,
   replaceManuscript,
+  requestWorkspaceCommand,
   useLayoutControl,
 } from './postgres-fixture';
 
@@ -128,7 +130,7 @@ async function openReview(page: Page) {
   const menu = page.locator('.st-workspace-panel-menu > summary');
   const panelMenu = page.locator('.st-workspace-panel-menu');
   const show = page.getByRole('button', { name: '提案レビューを表示' });
-  if (!(await show.isVisible())) await menu.click();
+  if (!(await show.isVisible())) await openWorkspacePanelMenu(page);
   if (await show.count()) await show.click();
   if (await panelMenu.evaluate((element: HTMLDetailsElement) => element.open)) await menu.click();
   await expect(panelMenu).not.toHaveAttribute('open', '');
@@ -1132,7 +1134,7 @@ test('the workspace follows the address across history and recovers when a targe
   const workspace = page.getByRole('region', { name: 'ChangeSet作業画面' });
   const card = workspace.locator('.native-changeset-card');
   const shownId = () => new URL(page.url()).searchParams.get('changes');
-  await page.getByRole('button', { name: 'ChangeSet', exact: true }).first().click();
+  await requestWorkspaceCommand(page, 'ChangeSet作業画面を開く');
   await expect(card).toContainText(onScene);
   await workspace.locator('.native-changeset-select').filter({ hasText: onOther }).click();
   await expect(card).toContainText(onOther);

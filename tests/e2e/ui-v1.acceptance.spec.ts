@@ -23,6 +23,7 @@ import {
   openRevisionHistory,
   openWorkExport,
   openWorkImport,
+  openWorkspacePanelMenu,
   readPersistenceDrafts,
   replaceManuscript,
   seedWritingProject,
@@ -565,8 +566,7 @@ preparedAuthorTest(
     await expect.poll(() => persistedMarkdown(author, project.id, document.id)).toBe(draft);
 
     const toolbar = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
-    const panelMenu = toolbar.locator('details');
-    if (!(await panelMenu.evaluate(element => (element as HTMLDetailsElement).open))) await panelMenu.locator('summary').click();
+    await openWorkspacePanelMenu(page);
     await toolbar.getByRole('button', { name: '知識と根拠を表示', exact: true }).click();
     const knowledge = page.locator('[data-workspace-panel="inspector"] .pg-knowledge');
     await expect(knowledge.getByRole('alert')).toContainText('知識一覧を利用できません。');
@@ -620,8 +620,7 @@ preparedAuthorTest('Desktop Knowledge write failures preserve the proposed name 
   });
 
   const toolbar = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
-  const panels = toolbar.locator('details');
-  if (!(await panels.evaluate(element => (element as HTMLDetailsElement).open))) await panels.locator('summary').click();
+  await openWorkspacePanelMenu(page);
   await toolbar.getByRole('button', { name: '知識と根拠を表示', exact: true }).click();
   const knowledge = page.locator('[data-workspace-panel="inspector"] .pg-knowledge');
   await knowledge.locator('.pg-knowledge-tools > summary').click();
@@ -839,11 +838,11 @@ preparedAuthorTest(
           // The multi-panel Desktop workbench scrolls horizontally below 760px by design.
           // Read in one panel so the reader itself is checked for reflow.
           const panels = page.getByRole('toolbar', { name: workspaceLabels.toolbar }).locator('details');
-          await panels.locator('summary').click();
+          await openWorkspacePanelMenu(page);
           // A confirmed hide is auto-saved, so a later narrow viewport in this loop starts with the outline already hidden.
           const hideOutline = panels.getByRole('button', { name: '作品と構成を隠す', exact: true });
           if (await hideOutline.count()) await hideOutline.click();
-          await panels.locator('summary').click();
+          if (await panels.evaluate(element => (element as HTMLDetailsElement).open)) await panels.locator('summary').click();
         }
         await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
         const displayMenu = page.locator('.pg-editor-display-menu');
@@ -907,7 +906,7 @@ preparedAuthorTest(
     const contributions = Array.isArray(catalog) ? catalog : catalog.contributions;
     expect(Array.isArray(contributions)).toBe(true);
     const menu = page.locator('.st-workspace-panel-menu');
-    await menu.locator('summary').click();
+    await openWorkspacePanelMenu(page);
     for (const item of contributions.filter(
       (item: { kind: string; contexts: string[] }) => item.kind === 'panel' && item.contexts.includes('workspace'),
     )) {
@@ -1232,7 +1231,7 @@ preparedAuthorTest(
     await openProtectionDetails(page);
     await expectServerSaved(page);
     await page.evaluate(() => {
-      const summary = document.querySelector('.pg-save-state summary');
+      const summary = document.querySelector('.pg-save-state button[popovertarget]');
       if (!summary) throw new Error('The save status disclosure is missing');
       const probe = window as Window & { __saveStatusChanges?: string[] };
       probe.__saveStatusChanges = [];
@@ -1243,7 +1242,7 @@ preparedAuthorTest(
     await editor(page).pressSequentially('abcdefgh', { delay: 140 });
     await expectMarkdown(page, 'abcdefgh');
     await expectDeviceDraft(page, 'abcdefgh');
-    const summary = page.locator('.pg-save-state summary');
+    const summary = page.locator('.pg-save-state button[popovertarget]');
     await expect(page.locator('.pg-save-state')).toHaveAttribute('data-state', 'draft');
     await expect(summary).toHaveAttribute('aria-live', 'off');
     expect(await page.evaluate(() => (window as Window & { __saveStatusChanges?: string[] }).__saveStatusChanges ?? [])).toEqual([]);
@@ -1293,7 +1292,7 @@ preparedAuthorTest('save details keep the confirmed work version separate from l
       .toBe(initial + firstAddition + secondAddition);
 
     await expect(details).toHaveAttribute('data-state', 'saving');
-    await expect(details.locator('summary')).toHaveAttribute('aria-live', 'off');
+    await expect(details.locator('button[popovertarget]')).toHaveAttribute('aria-live', 'off');
     await expect.poll(() => persistedMarkdown(author, project.id, scene.id)).toBe(initial);
 
     releaseFirst();
@@ -1411,7 +1410,7 @@ preparedAuthorTest(
     await expect(input).toBeFocused();
     await expect(firstLine).toHaveText('東京の秘密');
     const panelMenu = page.locator('.st-workspace-panel-menu');
-    await panelMenu.locator('summary').click();
+    await openWorkspacePanelMenu(page);
     await panelMenu.getByRole('searchbox').fill('語彙庫');
     await panelMenu.getByRole('button', { name: '語彙庫を一時参照' }).click();
     const vocabulary = page.locator('[data-reference-panel="vocabulary"]');
@@ -1938,3 +1937,105 @@ test('the library, the guide and a manuscript keep their addresses and protect t
   await at(scenePath);
   await expect(editor(page)).toContainText('!');
 });
+
+preparedAuthorTest(
+  'directional menu reaches the existing commands without confirming on its own or changing the saved layout',
+  { tag: '@author-desktop' },
+  async ({ page, authorizeAuthor }) => {
+    await createOAuthWritingFixture(authorizeAuthor, page);
+    const input = editor(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const bar = page.locator('.st-studio-topbar');
+    await expect(bar.getByRole('link', { name: 'マイライブラリ' })).toBeVisible();
+    await expect(bar.locator('[data-ux-control="WRT-01.A"]')).toBeVisible();
+    await expect(bar.locator('[data-ux-control="WRT-01.B"]')).toBeVisible();
+    await expect(bar.locator('.pg-save-state')).toBeVisible();
+    await expect(bar.getByRole('button', { name: '道具', exact: true })).toBeVisible();
+    await expect(bar.getByRole('button', { name: '操作を検索' })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'AIに依頼', exact: true })).not.toBeVisible();
+    for (const width of [1440, 1024, 720, 480]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(bar.locator('[data-ux-control="WRT-01.A"]')).toBeInViewport();
+      await expect(bar.locator('[data-ux-control="WRT-01.B"]')).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      const protection = bar.locator('.pg-save-state');
+      await protection.locator('button[popovertarget]').click();
+      await expect(protection.locator('.pg-save-state-detail')).toBeInViewport();
+      const bounds = await protection.locator('.pg-save-state-detail').boundingBox();
+      expect(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1).toBe(true);
+      await protection.locator('button[popovertarget]').click();
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await replaceManuscript(page, '道具を使う前の本文。');
+    const layouts = () =>
+      page.evaluate(() =>
+        JSON.stringify(Object.entries(localStorage).filter(([key]) => key.includes('workspace') && !key.includes('workspace-recent'))),
+      );
+    const menu = page.locator('dialog[open]');
+    const at = (direction: string) => menu.locator(`button[data-direction="${direction}"]`);
+
+    // Keyboard: fixed directions, a reason instead of a moved position, and Escape back to writing.
+    await input.focus();
+    await page.keyboard.press('Control+Shift+E');
+    await expect(at('north')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(at('east')).toBeDisabled();
+    await expect(at('east')).toHaveAccessibleDescription(/./u);
+    await page.keyboard.press('Escape');
+    await expect(at('east')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(input).toBeFocused();
+
+    // A held Enter stops at the level it opened instead of confirming the command that receives focus.
+    await page.keyboard.press('Control+Shift+E');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await expect(menu.getByRole('heading', { name: '配置' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+
+    // A temporary reference from the menu keeps the saved layout and the manuscript.
+    const saved = await layouts();
+    await page.getByRole('button', { name: '道具', exact: true }).click();
+    await at('north').click();
+    await at('north').click();
+    await expect(page.locator('[data-reference-panel="inspector"]')).toBeVisible();
+    expect(await layouts()).toBe(saved);
+    await expectMarkdown(page, '道具を使う前の本文。');
+
+    // Marking: holding only shows a candidate, and releasing over it requests the existing command.
+    const drag = async (x: number, y: number, release: boolean) => {
+      const origin = await menu.locator('button[data-marking]').boundingBox();
+      if (!origin) throw new Error('marking origin is not visible');
+      const from = { x: origin.x + origin.width / 2, y: origin.y + origin.height / 2 };
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + x, from.y + y, { steps: 5 });
+      if (release) await page.mouse.up();
+    };
+    await page.getByRole('button', { name: '道具', exact: true }).click();
+    await drag(-100, 0, true);
+    await expect(menu.getByRole('heading', { name: '配置' })).toBeVisible();
+    const workspace = page.locator('.st-workspace');
+    await drag(0, -70, false);
+    await expect(workspace).not.toHaveAttribute('data-maximized-panel', 'editor');
+    await page.mouse.up();
+    await expect(menu).toHaveCount(0);
+    await expect(workspace).toHaveAttribute('data-maximized-panel', 'editor');
+
+    // Saving from the menu goes through the same command as the toolbar button.
+    await input.focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('続き。');
+    await page.keyboard.press('Control+Shift+E');
+    await at('south').click();
+    await at('west').click();
+    await expectServerSaved(page);
+    await expectMarkdown(page, '道具を使う前の本文。続き。');
+  },
+);

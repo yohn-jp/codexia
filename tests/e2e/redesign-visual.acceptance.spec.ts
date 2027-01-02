@@ -6,11 +6,14 @@ import { promisify } from 'node:util';
 import type { Page } from '@playwright/test';
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { expect, test } from './author-oauth-fixture';
-import { manuscriptEditor, openRevisionHistory, useLayoutControl } from './postgres-fixture';
+import { manuscriptEditor, openAccountMenu, openRevisionHistory, useLayoutControl } from './postgres-fixture';
 import { buildManuscript, type CreatedDocument, createDocument } from './visual-manuscript-fixture';
 
 async function selectTheme(page: Page, mode: 'light' | 'dark'): Promise<void> {
+  if (!(await page.getByLabel('外観').isVisible())) await openAccountMenu(page);
   await page.getByLabel('外観').selectOption(mode);
+  if (await page.locator('.st-studio-topbar summary').filter({ hasText: 'アカウント' }).count())
+    await page.locator('.st-studio-topbar summary').filter({ hasText: 'アカウント' }).click();
 }
 
 test('renders and exercises the atelier authoring surfaces', async ({ page, authorizeAuthor }) => {

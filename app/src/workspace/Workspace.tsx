@@ -17,6 +17,7 @@ import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resiz
 import type { UiMode } from '../application/navigation';
 import { Button } from '../ui/Button';
 import { buttonStyle } from '../ui/button.css';
+import { CommandMenu } from '../ui/CommandMenu';
 import { CommandSearch, type CommandSource } from '../ui/CommandSearch';
 import { type CommandCandidate, createCommandGate } from '../ui/command-contract';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -58,6 +59,7 @@ interface WorkspaceProps {
   beforeLayoutChange?: () => Promise<boolean>;
   commands?: Ref<WorkspaceCommands>;
   commandSource?: CommandSource;
+  chrome?: ReactNode;
 }
 
 function browserStorage(): WorkspaceStorage | null {
@@ -676,6 +678,7 @@ export function Workspace({
   beforeLayoutChange,
   commands,
   commandSource,
+  chrome,
 }: WorkspaceProps): ReactNode {
   const currentCommands = useRef<() => readonly CommandCandidate[]>(() => []);
   const commandGate = useMemo(() => createCommandGate(() => currentCommands.current()), []);
@@ -704,6 +707,7 @@ export function Workspace({
   const changingRef = useRef(false);
   const workspaceRef = useRef<HTMLElement | null>(null);
   const panelMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const toolsTriggerRef = useRef<HTMLButtonElement>(null);
   const panelMenuTriggerRef = useRef<HTMLElement | null>(null);
   const workspaceIdentityRef = useRef({ scope, mode });
   useLayoutEffect(() => {
@@ -923,8 +927,80 @@ export function Workspace({
     });
   }
 
+  /** A temporary reference never changes the saved layout; the panel list and the menu request it here. */
+  function referenceCommand(panel: WorkspacePanel) {
+    const identity = workspaceIdentityRef.current;
+    const token = revealTokenRef.current;
+    return commandGate.bind({
+      id: 'DISPLAY-01.A',
+      scope: { workspace: scope, project: referenceScope ?? null, mode },
+      args: { panelId: panel.id, action: 'reference' },
+      group: '一時参照',
+      label: `${panel.title}を一時参照`,
+      isCurrent: () => workspaceIdentityRef.current === identity && revealTokenRef.current === token,
+      blocked: () => (changingRef.current ? '配置を変更中です。' : null),
+      request: ({ panelId }) => revealPanel({ id: panelId }, 'reference'),
+    });
+  }
+  function viewCommand(action: 'focus-writing' | 'layout' | 'panel-list' | 'close-reference', label: string) {
+    const identity = workspaceIdentityRef.current;
+    return commandGate.bind({
+      id: 'DISPLAY-01.A',
+      scope: { workspace: scope, project: referenceScope ?? null, mode },
+      args: { action },
+      group: '配置',
+      label,
+      isCurrent: () => workspaceIdentityRef.current === identity,
+      blocked: () => {
+        // Toggling the arrangement chrome or opening the list changes no layout, so a running change does not block it.
+        if (changingRef.current && (action === 'focus-writing' || action === 'close-reference')) return '配置を変更中です。';
+        if (action === 'close-reference' && !referenceId) return '一時参照は開いていません。';
+        if (action === 'focus-writing' && (layoutEditing || !mountedIds.has('editor') || !catalog.get('editor')?.destination))
+          return '原稿を表示しているときに使えます。';
+        return null;
+      },
+      request: () => {
+        if (action === 'focus-writing') focusWriting();
+        else if (action === 'close-reference') closeReference();
+        else if (action === 'layout') toggleLayoutEditing();
+        else if (panelMenuRef.current) {
+          panelMenuRef.current.open = true;
+          panelMenuTriggerRef.current?.focus({ preventScroll: true });
+        }
+      },
+    });
+  }
+  function destinationCommand(panel: WorkspacePanel) {
+    const identity = workspaceIdentityRef.current;
+    return commandGate.bind({
+      id: 'DISPLAY-01.A',
+      scope: { workspace: scope, project: referenceScope ?? null, mode },
+      args: { action: 'destination', panelId: panel.id },
+      group: '執筆の移動',
+      label: panel.destination?.label ?? panel.title,
+      isCurrent: () => workspaceIdentityRef.current === identity,
+      blocked: () => (changingRef.current ? '配置を変更中です。' : null),
+      request: () => revealPanel({ id: panel.id, getFocusTarget: panel.destination?.focusTarget }, 'destination'),
+    });
+  }
   function getPanelCommands() {
-    return panels.map(panelCommand);
+    return [
+      ...panels.map(panelCommand),
+      ...(chrome
+        ? panels.filter(panel => panel.destination && panel.id !== 'editor' && panel.id !== 'outline').map(destinationCommand)
+        : []),
+      ...panels.filter(panel => panel.id !== 'editor' && panel.id !== 'outline').map(referenceCommand),
+      viewCommand('focus-writing', maximizedPanelId === 'editor' ? '元の配置に戻す' : workspaceLabels.focusWriting),
+      viewCommand('layout', layoutEditing ? '配置の編集を終了' : '配置を編集'),
+      viewCommand('panel-list', 'パネル一覧を開く'),
+      viewCommand('close-reference', '一時参照を閉じる'),
+    ];
+  }
+  function toggleLayoutEditing() {
+    if (!layoutEditing && panelMenuRef.current?.open) panelMenuRef.current.open = false;
+    if (!layoutEditing && referenceId) closeReference(false);
+    setLayoutEditing(!layoutEditing);
+    if (chrome && layoutEditing) toolsTriggerRef.current?.focus({ preventScroll: true });
   }
   /** Search lists the owner's ungrouped operations, then the panels, then its longer destination groups. */
   function searchCandidates() {
@@ -964,7 +1040,8 @@ export function Workspace({
         isCurrent: () => workspaceIdentityRef.current === identity && revealTokenRef.current === token,
       });
     } else if (restoreFocus) {
-      const target = origin?.isConnected && origin.getClientRects().length ? origin : panelMenuTriggerRef.current;
+      const target =
+        origin?.isConnected && origin.getClientRects().length ? origin : chrome ? toolsTriggerRef.current : panelMenuTriggerRef.current;
       target?.focus({ preventScroll: true });
     }
   };
@@ -1210,7 +1287,11 @@ export function Workspace({
     });
   };
   const workspaceToolbar = (
-    <div className={`${styles.toolbar} st-workspace-toolbar`} role="toolbar" aria-label={workspaceLabels.toolbar}>
+    <div
+      className={`${styles.toolbar}${chrome ? ` ${styles.compactToolbar}` : ''} st-workspace-toolbar`}
+      role="toolbar"
+      aria-label={workspaceLabels.toolbar}
+    >
       {layoutEditing ? (
         <div className={`${styles.presets} st-workspace-presets`}>
           <span className={`${styles.presetLabel} st-workspace-preset-label`}>初期配置</span>
@@ -1233,7 +1314,8 @@ export function Workspace({
         <nav className={styles.destinations} aria-label="執筆の移動">
           {panels.map(
             ({ id, destination }) =>
-              destination && (
+              destination &&
+              (!chrome || id === 'editor' || id === 'outline') && (
                 <Button
                   key={id}
                   type="button"
@@ -1255,21 +1337,24 @@ export function Workspace({
         </Button>
       ) : null}
       <details
-        className={`${styles.panelMenu} st-workspace-panel-menu`}
+        className={`${styles.panelMenu}${chrome ? ` ${styles.compactPanelMenu}` : ''} st-workspace-panel-menu`}
         ref={panelMenuRef}
         onToggle={event => {
           if (event.currentTarget.open) {
             setLayoutEditing(false);
             // A filtered or scrolled list is a new visit when reopened.
             event.currentTarget.querySelector<HTMLElement>('.st-workspace-panel-menu-list')?.scrollTo({ top: 0 });
-          } else setPanelQuery('');
+          } else {
+            setPanelQuery('');
+            if (chrome && event.currentTarget.contains(document.activeElement)) toolsTriggerRef.current?.focus({ preventScroll: true });
+          }
         }}
         onKeyDown={event => {
           if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.open) return;
           event.preventDefault();
           event.stopPropagation();
           event.currentTarget.open = false;
-          panelMenuTriggerRef.current?.focus({ preventScroll: true });
+          (chrome ? toolsTriggerRef.current : panelMenuTriggerRef.current)?.focus({ preventScroll: true });
         }}
       >
         <summary className={`${buttonStyle({ tone: 'toolbar', size: 'toolbar' })} ${styles.panelMenuSummary}`} ref={panelMenuTriggerRef}>
@@ -1310,7 +1395,7 @@ export function Workspace({
                           type="button"
                           disabled={changing}
                           aria-label={`${panel.title}を一時参照`}
-                          onClick={() => revealPanel({ id: panel.id }, 'reference')}
+                          onClick={() => void referenceCommand(panel).request()}
                         >
                           参照
                         </Button>
@@ -1357,9 +1442,12 @@ export function Workspace({
           ))}
         </div>
       </details>
+      {commandSource?.menu ? (
+        <CommandMenu source={{ ...commandSource, candidates: searchCandidates }} slots={commandSource.menu} triggerRef={toolsTriggerRef} />
+      ) : null}
       {commandSource ? <CommandSearch source={{ ...commandSource, candidates: searchCandidates }} /> : null}
       <div className={styles.layoutActions}>
-        {!layoutEditing && mountedIds.has('editor') && catalog.get('editor')?.destination ? (
+        {!layoutEditing && (!chrome || maximizedPanelId === 'editor') && mountedIds.has('editor') && catalog.get('editor')?.destination ? (
           <Button
             type="button"
             tone="ghost"
@@ -1368,25 +1456,23 @@ export function Workspace({
             aria-pressed={maximizedPanelId === 'editor'}
             title={maximizedPanelId === 'editor' ? '元の配置に戻す' : '原稿だけを広く表示する'}
             disabled={changing}
-            onClick={focusWriting}
+            onClick={() => void viewCommand('focus-writing', workspaceLabels.focusWriting).request()}
           >
             {workspaceLabels.focusWriting}
           </Button>
         ) : null}
-        <Button
-          tone="toolbar"
-          size="toolbar"
-          type="button"
-          title="ドラッグまたはSpaceと矢印キーで配置"
-          aria-expanded={layoutEditing}
-          onClick={() => {
-            if (!layoutEditing && panelMenuRef.current?.open) panelMenuRef.current.open = false;
-            if (!layoutEditing && referenceId) closeReference(false);
-            setLayoutEditing(!layoutEditing);
-          }}
-        >
-          {workspaceLabels.layout}
-        </Button>
+        {(!chrome || layoutEditing) && (
+          <Button
+            tone="toolbar"
+            size="toolbar"
+            type="button"
+            title="ドラッグまたはSpaceと矢印キーで配置"
+            aria-expanded={layoutEditing}
+            onClick={() => void viewCommand('layout', workspaceLabels.layout).request()}
+          >
+            {workspaceLabels.layout}
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -1551,7 +1637,8 @@ export function Workspace({
           startPlacement(event.target, event.currentTarget, event.nativeEvent);
       }}
     >
-      <div className={`${styles.controls} st-workspace-desktop-controls`}>
+      <div className={`${styles.controls}${chrome ? ` ${styles.compactControls} st-studio-topbar` : ''} st-workspace-desktop-controls`}>
+        {chrome}
         {workspaceToolbar}
         <div popover="auto" ref={menu} className={styles.contextMenu}>
           <Button

@@ -88,7 +88,7 @@ export const documentItem = style({
 export const documentTitle = style({ maxInlineSize: '100%', overflowWrap: 'anywhere', textWrap: 'balance' });
 
 export const meta = recipe({
-  base: { display: 'block', margin: '1px 0 0', color: themeVars.muted, fontSize: '12px', fontWeight: '400' },
+  base: { display: 'block', margin: '1px 0 0', whiteSpace: 'nowrap', color: themeVars.muted, fontSize: '12px', fontWeight: '400' },
   variants: {
     selected: {
       true: { color: themeVars.ink },

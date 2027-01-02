@@ -34,6 +34,7 @@ const controlSelectors = {
 } satisfies StyleRule['selectors'];
 
 const workspaceSurfaceAnchor = '--st-workspace-surface';
+const workspaceControlsAnchor = '--st-workspace-controls';
 
 /** The entire floating coordinate space ends before its sibling notice, without changing its origin. */
 export const workspaceWithNotice = style({
@@ -42,12 +43,12 @@ export const workspaceWithNotice = style({
   flexDirection: 'column',
   minInlineSize: '0',
   minBlockSize: '0',
-  anchorScope: workspaceSurfaceAnchor,
+  anchorScope: `${workspaceSurfaceAnchor}, ${workspaceControlsAnchor}`,
 });
 
 /** Maximized frames retain their viewport offsets but stop at the bottom of the actual workspace. */
-const maximizedInsets = `145px 14px max(42px, anchor(${workspaceSurfaceAnchor} bottom, 42px)) 70px`;
-const narrowMaximizedInsets = `110px 7px max(35px, anchor(${workspaceSurfaceAnchor} bottom, 35px)) 50px`;
+const maximizedInsets = `anchor(${workspaceControlsAnchor} bottom, 145px) 14px max(42px, anchor(${workspaceSurfaceAnchor} bottom, 42px)) 70px`;
+const narrowMaximizedInsets = `anchor(${workspaceControlsAnchor} bottom, 110px) 7px max(35px, anchor(${workspaceSurfaceAnchor} bottom, 35px)) 50px`;
 
 /** Presentation of the workspace root; `--paper`, `--line` and `--toolbar-bg` are read by feature panels. */
 export const workspace = style({
@@ -110,6 +111,7 @@ export const dropZone = style({
 const panelMenuAnchor = '--workspace-panel-menu-anchor';
 
 export const panelMenu = style({ flex: '0 0 auto', anchorScope: panelMenuAnchor });
+export const compactPanelMenu = style({ selectors: { '&:not([open])': { display: 'none' } } });
 
 export const controls = style({
   position: 'relative',
@@ -125,6 +127,16 @@ export const controls = style({
   // Keep the open list reachable above the maximized Workspace frames.
   selectors: { [`&:has(.${panelMenu}[open])`]: { zIndex: '37' } },
   '@container': { 'st-main (max-width: 760px)': { paddingInline: '0.75rem' } },
+});
+
+export const compactControls = style({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  minHeight: themeVars.headerHeight,
+  anchorName: workspaceControlsAnchor,
+  // The global bar and its disclosures must remain operable while a panel is maximized.
+  zIndex: '37',
 });
 
 export const toolbar = style({
@@ -143,6 +155,8 @@ export const toolbar = style({
   background: themeVars.canvas,
   '@container': { 'st-main (max-width: 760px)': { gap: '0.25rem' } },
 });
+
+export const compactToolbar = style({ flex: '0 1 auto' });
 
 export const presets = style({
   display: 'flex',
@@ -559,7 +573,9 @@ export const warning = style({
 
 // Fit the saved rectangle to the Workspace without changing the saved geometry.
 const floatDisplayedLeft = `max(0px, min(${floatLeft}, calc(100% - ${floatWidth})))`;
-const floatDisplayedTop = `max(0px, min(${floatTop}, calc(100% - ${floatHeight})))`;
+// The compact bar is part of the Workspace but never part of its floating content area.
+const floatDisplayedTop = `max(anchor-size(${workspaceControlsAnchor} height, 0px), min(${floatTop}, calc(100% - ${floatHeight})))`;
+const floatAvailableHeight = `max(0px, calc(100% - ${floatDisplayedTop}))`;
 
 const floatFrameRule = (maximized: boolean): StyleRule => ({
   position: maximized ? 'fixed' : 'absolute',
@@ -567,7 +583,8 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
   display: 'flex',
   flexDirection: 'column',
   minWidth: '180px',
-  minHeight: maximized ? '0' : '150px',
+  boxSizing: 'border-box',
+  minHeight: maximized ? '0' : `min(150px, ${floatAvailableHeight})`,
   ...(maximized
     ? { inset: maximizedInsets, width: 'auto', height: 'auto', maxWidth: 'none', maxHeight: 'none', resize: 'none' }
     : {
@@ -576,7 +593,7 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
         width: floatWidth,
         height: floatHeight,
         maxWidth: `calc(100% - ${floatDisplayedLeft})`,
-        maxHeight: `calc(100% - ${floatDisplayedTop})`,
+        maxHeight: floatAvailableHeight,
         resize: 'both',
       }),
   border: `1px solid ${themeVars.line}`,
@@ -655,7 +672,8 @@ export const contextMenu = style({
 export const referenceFrame = style({
   position: 'absolute',
   insetInlineEnd: '0.5rem',
-  insetBlock: '3.5rem 0.5rem',
+  insetBlockStart: `max(3.5rem, anchor(${workspaceControlsAnchor} bottom, 3.5rem))`,
+  insetBlockEnd: '0.5rem',
   zIndex: '36',
   display: 'flex',
   flexDirection: 'column',

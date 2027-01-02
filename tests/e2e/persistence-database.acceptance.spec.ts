@@ -17,16 +17,19 @@ import {
   expectServerSaved,
   expectServerSaveFailure,
   manuscriptEditor,
+  openLayoutEditing,
   openLibrary,
   openManuscriptScene,
   openProtectionDetails,
   openRevisionHistory,
   openWorkImport,
+  openWorkspacePanelMenu,
   openWritingProject,
   placeEditor,
   readManuscriptMarkdown,
   readPersistenceDrafts,
   replaceManuscript,
+  requestWorkspaceCommand,
   seedOAuthWritingFixture,
   seedWritingProject,
   useLayoutControl,
@@ -354,7 +357,7 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   await expect.poll(async () => (await (await fixture.author.fetch(path)).json()).revision.markdown).toBe(saved);
   const { revision } = (await (await fixture.author.fetch(path)).json()) as { revision: { id: string } };
   const focusWriting = page.getByRole('button', { name: workspaceLabels.focusWriting, exact: true });
-  await focusWriting.click();
+  await requestWorkspaceCommand(page, workspaceLabels.focusWriting);
   await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
   await editor.press('Shift+Home');
   await page.keyboard.press('Control+Shift+P');
@@ -734,7 +737,7 @@ preparedAuthorTest('the manuscript opens and remains editable while its anchor r
     await anchorRequestStarted;
     const editor = manuscriptEditor(page);
     await expect(editor).toHaveText(original);
-    await expect(page.locator('.pg-editor-column').getByRole('status').filter({ hasText: '根拠を確認中' })).toBeVisible();
+    await expect(page.locator('.st-studio-topbar .pg-save-state').getByRole('status').filter({ hasText: '根拠を確認中' })).toBeVisible();
     await openResearchInspector(page);
     const evidence = page.locator('.pg-knowledge section').filter({ has: page.getByRole('heading', { name: '本文の根拠', exact: true }) });
     await expect(evidence.getByText('このRevisionに本文の根拠はありません。', { exact: false })).toHaveCount(0);
@@ -747,7 +750,7 @@ preparedAuthorTest('the manuscript opens and remains editable while its anchor r
     await expect(editor).toHaveText(original + addition);
     await expectDeviceDraft(page, original + addition);
     releaseAnchors();
-    await expect(page.locator('.pg-editor-column').getByRole('status').filter({ hasText: '根拠を確認中' })).toHaveCount(0);
+    await expect(page.locator('.st-studio-topbar .pg-save-state').getByRole('status').filter({ hasText: '根拠を確認中' })).toHaveCount(0);
     await expect(evidence.getByText('このRevisionに本文の根拠はありません。', { exact: false })).toBeVisible();
     await expect(editor).toHaveText(original + addition);
   } finally {
@@ -1129,7 +1132,7 @@ preparedAuthorTest(
       expect.soft(await readManuscriptMarkdown(page)).toBe(expectedMarkdown);
       expect.soft(await editor.evaluate(() => window.getSelection()?.toString() ?? '')).toBe(selectionBefore);
       const protection = await openProtectionDetails(page);
-      await expect.soft(protection.locator('summary')).toHaveText('この入力はまだ保護されていません');
+      await expect.soft(protection.locator('button[popovertarget]')).toHaveText('この入力はまだ保護されていません');
       await expect.soft(protection).toContainText('現在の編集の回復記録を確認できません');
       expect.soft((await storedDocumentMarkdown(a.author.fetch, a.project.id, c.id)).markdown).toBe('C manuscript.');
     } finally {
@@ -1703,7 +1706,7 @@ preparedAuthorTest(
       expect.soft(new URL(page.url()).pathname).toContain(`/projects/${fixture.project.id}/scenes/${fixture.second.id}`);
       expect.soft(await readManuscriptMarkdown(page)).toBe(expectedMarkdown);
       const protection = await openProtectionDetails(page);
-      await expect.soft(protection.locator('summary')).toHaveText('この入力はまだ保護されていません');
+      await expect.soft(protection.locator('button[popovertarget]')).toHaveText('この入力はまだ保護されていません');
       await expect.soft(protection).toContainText('現在の編集の回復記録を確認できません');
       expect
         .soft((await readProjectDocuments(fixture.author.fetch, fixture.project.id)).some(document => document.id === fixture.second.id))
@@ -1871,13 +1874,13 @@ preparedAuthorTest('a Knowledge save error stays with the visible form across De
   const panelMenu = page.locator('details.st-workspace-panel-menu');
   const togglePanelMenu = panelMenu.locator('summary');
   await expect(panelMenu).toHaveJSProperty('open', false);
-  await togglePanelMenu.click();
+  await openWorkspacePanelMenu(page);
   await page.getByRole('button', { name: '原稿を隠す', exact: true }).click();
   await expect(page.locator('[data-workspace-panel="editor"]')).toHaveCount(0);
   if (await panelMenu.evaluate(menu => (menu as HTMLDetailsElement).open)) await togglePanelMenu.click();
   await expect(panelMenu).toHaveJSProperty('open', false);
   await submit();
-  await togglePanelMenu.click();
+  await openWorkspacePanelMenu(page);
   await page.getByRole('button', { name: '原稿を表示', exact: true }).click();
   await expect(page.locator('[data-workspace-panel="editor"]')).toBeVisible();
   await expect(panelMenu).toHaveJSProperty('open', false);
@@ -2260,8 +2263,7 @@ preparedAuthorTest(
 
 async function moveEditorIntoDesktopStack(page: Page): Promise<void> {
   await useLayoutControl(page, '調査');
-  const toggle = page.getByRole('button', { name: workspaceLabels.layout, exact: true });
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  await openLayoutEditing(page);
   // The research preset shows the inspector; the outline is its inactive tab and has no panel element.
   await placeEditor(page, 0.5, 'inspector');
   await expect(

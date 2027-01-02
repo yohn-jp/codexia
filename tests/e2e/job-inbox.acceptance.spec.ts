@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { signInLabels } from '../../app/src/sign-in-labels.js';
 import { expect, test } from './author-oauth-fixture';
+import { openAccountMenu } from './postgres-fixture';
 
 const now = '2026-10-17T00:00:00.000Z';
 
@@ -245,6 +246,7 @@ test('the authenticated inbox UI retains terminal jobs and marks notifications r
   ownerSessionReady = true;
 
   const inboxButton = page.getByRole('button', { name: /受信箱/u });
+  if (!(await inboxButton.isVisible())) await openAccountMenu(page);
   await expect(inboxButton).toContainText('2');
   await inboxButton.click();
 

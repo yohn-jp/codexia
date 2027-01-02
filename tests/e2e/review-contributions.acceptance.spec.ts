@@ -11,6 +11,7 @@ import {
   createOAuthWritingFixture,
   expectServerSaved,
   openProtectionDetails,
+  openWorkspacePanelMenu,
   replaceManuscript,
   useLayoutControl,
 } from './postgres-fixture';
@@ -221,7 +222,7 @@ async function openWorkspaceContributionPanel(page: Page, id: string, title: str
   const toolbar = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
   await useLayoutControl(page, '調査');
   const menu = toolbar.locator('.st-workspace-panel-menu');
-  await menu.locator('summary').click();
+  await openWorkspacePanelMenu(page);
   await menu.getByRole('searchbox', { name: 'パネルを検索' }).fill(title);
   await menu.getByRole('button', { name: `${title}を表示`, exact: true }).click();
   const panel = page.locator(`[data-workspace-panel="module:${id}"]`);
@@ -292,7 +293,7 @@ coreOnlyTest('Core presents native Knowledge review without Story or Speaker con
 
   const workspace = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
   const panelMenu = workspace.locator('.st-workspace-panel-menu');
-  await panelMenu.locator('summary').click();
+  await openWorkspacePanelMenu(page);
   await expect(panelMenu.getByRole('button', { name: '図鑑への提案を表示' })).toHaveCount(0);
   await expect(panelMenu.getByRole('button', { name: '話者確認キューを表示' })).toHaveCount(0);
   await panelMenu.locator('summary').click();
@@ -529,8 +530,8 @@ test('Story checks registered scene impact before proposing and returns from the
     // A committed manuscript revision changes the host basis without discarding touched panel inputs.
     await page.unroute(`**/api/v1/persistence/projects/${project.id}/documents/*`);
     await replaceManuscript(page, '保存した新しい本文。');
-    const protection = await openProtectionDetails(page);
-    const save = protection.getByRole('button', { name: /今すぐ保存|作品への保存を再試行|保存結果を確認して再試行/u });
+    await openProtectionDetails(page);
+    const save = page.getByRole('button', { name: /今すぐ保存|作品への保存を再試行|保存結果を確認して再試行/u });
     await expect
       .poll(
         async () =>
