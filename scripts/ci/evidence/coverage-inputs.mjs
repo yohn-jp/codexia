@@ -68,6 +68,7 @@ export async function captureCoverageInputClosure({ root, runtime, invocation, w
   const sourcePaths = [
     'scripts/ci/execution/workspace.mjs',
     'scripts/ci/impact/contract.mjs',
+    'scripts/ci/biome/policy-inputs.mjs',
     'scripts/ci/execution/parallel.mjs',
     'scripts/ci/impact/plan.mjs',
     'scripts/ci/impact/workspace-graph.mjs',
