@@ -285,6 +285,11 @@ function storedSftpHostKeyFingerprint(hostKey: string) {
   }
 }
 
+/** Whether a dispatch has published anything it can do since the last restore reconciliation withdrew it. */
+function hasExecutor(state: State) {
+  return state.run_executor_enabled || state.executor_key_ids.length > 0;
+}
+
 export class BackupConsoleStore {
   constructor(
     private readonly pool: Pool,
@@ -334,7 +339,7 @@ export class BackupConsoleStore {
       status: state.active_revision === null ? 'DISABLED' : 'ACTIVE',
       degraded:
         state.stalled ||
-        (state.active_revision !== null && (!state.run_executor_enabled || !state.active_usable || state.active_health !== 'ready')),
+        (state.active_revision !== null && (!hasExecutor(state) || !state.active_usable || state.active_health !== 'ready')),
       appliedAt: state.applied_at?.toISOString() ?? null,
       lastVerifiedOffVmBackup: state.last_verified_run ? viewRun(state.last_verified_run) : 'unknown',
       restoreDrill: state.last_restore_drill ?? 'unknown',
@@ -527,7 +532,7 @@ export class BackupConsoleStore {
       }
       const { rowCount: runCount } = await client.query(SQL_ENQUEUE_RUN_SELECT_RUNS);
       if (runCount) throw conflict('BACKUP_OPERATION_IN_PROGRESS');
-      if (!state.run_executor_enabled) throw new BackupConsoleError(503, 'BACKUP_EXECUTOR_UNAVAILABLE');
+      if (!hasExecutor(state)) throw new BackupConsoleError(503, 'BACKUP_EXECUTOR_UNAVAILABLE');
       if (
         kind !== 'disable' &&
         (settings.destination.credentialMode === 'operator-role'

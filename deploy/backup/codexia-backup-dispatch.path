@@ -2,7 +2,7 @@
 Description=Wake the Codexia backup dispatch
 
 [Path]
-PathExists=%h/.local/state/codexia-backup-wake/pending
+PathExists=%h/.local/state/codexia-backup-wake/hint/pending
 Unit=codexia-backup-dispatch.service
 
 [Install]

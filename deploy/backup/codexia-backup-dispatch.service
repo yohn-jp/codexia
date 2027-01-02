@@ -11,7 +11,7 @@ Type=oneshot
 UMask=0077
 # Consume the wake hint before reading the database; a request committed during this dispatch writes it again.
 # The API container's user may leave something here that only the user namespace can remove.
-ExecStartPre=/bin/sh -c 'rm -rf -- "$1" 2>/dev/null || podman unshare rm -rf -- "$1"' wake %h/.local/state/codexia-backup-wake/pending
+ExecStartPre=/bin/sh -c 'rm -rf -- "$1" 2>/dev/null || podman unshare rm -rf -- "$1"' wake %h/.local/state/codexia-backup-wake/hint/pending
 ExecStart=%h/.local/bin/codexia-backup-control
 # Retry a held lock (75) or a killed dispatch. A failure (1) stays visible in the unit state instead of looping.
 Restart=on-failure
