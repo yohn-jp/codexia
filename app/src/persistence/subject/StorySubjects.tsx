@@ -239,7 +239,7 @@ export function StorySubjectDetail(props: StorySubjectDetailProps) {
         ) : (
           <p className={styles.note}>{entity.raw.notes === undefined ? 'メモは未登録です。' : 'メモは設定パネルで確認してください。'}</p>
         )}
-        {canPropose && (
+        {Boolean(canPropose) && (
           <Button type="button" tone="outline" size="compact" onClick={() => onEdit(entity.id)}>
             作品の設定で編集
           </Button>
