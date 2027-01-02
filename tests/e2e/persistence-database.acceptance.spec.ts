@@ -4571,7 +4571,40 @@ preparedAuthorTest(
     await storyOnly.getByRole('button', { name: '作品の設定で編集' }).click();
     const inspector = page.locator('[data-reference-panel="module:story.inspector"]');
     await expect(inspector.getByRole('region', { name: '選択した項目' })).toBeVisible();
+    await inspector.getByRole('button', { name: '設定項目を作る', exact: true }).click();
+    const creation = inspector.getByRole('region', { name: '設定項目の作成' });
+    const editing = inspector.getByRole('region', { name: '項目の編集' });
+    await expect(creation).toBeVisible();
+    await expect(editing).toBeVisible();
+    // Project the member's session and server action catalog through the existing UI permission boundary.
+    const sessionPath = '**/api/session';
+    const actionsPath = `**/api/projects/${projectId}/actions`;
+    await page.route(sessionPath, async route => {
+      const response = await route.fetch();
+      const session = (await response.json()) as Record<string, unknown>;
+      const principal = { role: 'member', createProjects: false, projects: [{ projectId, permissions: ['read'] }] };
+      await route.fulfill({ response, json: { ...session, principal } });
+    });
+    await page.route(actionsPath, async route => {
+      const response = await route.fetch();
+      const result = (await response.json()) as { actions: Array<{ effect: string }> };
+      await route.fulfill({ response, json: { ...result, actions: result.actions.filter(action => action.effect === 'read') } });
+    });
+    const recheckSession = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await Promise.all([page.waitForResponse(response => response.url().endsWith(`/api/projects/${projectId}/actions`)), recheckSession()]);
+    await expect(inspector.getByRole('region', { name: '選択した項目' })).toBeVisible();
+    await expect(creation).toBeHidden();
+    await expect(editing).toBeHidden();
+    await expect(inspector.getByRole('button', { name: /設定項目を作る|作成フォームを閉じる/u })).toBeHidden();
+    await inspector.getByText('元データを見る', { exact: true }).click();
+    await expect(inspector.locator('pre').filter({ hasText: '蒼井' }).first()).toBeVisible();
     await inspector.getByRole('button', { name: '「蒼井」を知識と根拠で開く' }).click();
+    await expect(storyOnly).toBeVisible();
+    await expect(storyOnly.getByRole('button', { name: '作品の設定で編集' })).toHaveCount(0);
+    await page.unroute(sessionPath);
+    await page.unroute(actionsPath);
+    await recheckSession();
+    await expect(storyOnly.getByRole('button', { name: '作品の設定で編集' })).toBeVisible();
     await expect(inspector).toHaveCount(0);
     await expect(storyOnly).toBeVisible();
 

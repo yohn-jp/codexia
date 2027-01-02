@@ -1072,12 +1072,12 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
   return (
     <Stack label="作品の設定">
       <Actions>
-        <Button aria-expanded={showCreate} onClick={() => setShowCreate(value => !value)}>
+        <Button data-action="story.entities.create" aria-expanded={showCreate} onClick={() => setShowCreate(value => !value)}>
           {showCreate ? '作成フォームを閉じる' : '設定項目を作る'}
         </Button>
       </Actions>
       {showCreate ? (
-        <form onSubmit={event => void create(event)}>
+        <form data-action="story.entities.create" onSubmit={event => void create(event)}>
           <Group title="設定項目の作成">
             <ChoiceField
               label="種類"
@@ -1291,7 +1291,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
             {entity.filePath !== undefined && <ProposalSlot context={context} path={entity.filePath} label={entityLabel(entity)} />}
             <Help>状態: {entity.status ?? '未設定'}</Help>
             <OpenSubjectButtons context={context} entities={[entity]} />
-            <form onSubmit={event => void save(event)}>
+            <form data-action="story.entities.update" onSubmit={event => void save(event)}>
               <Stack label="項目の編集">
                 <TextField label="名前または題名" value={name} onChange={event => setName(event.target.value)} />
                 <TextField
