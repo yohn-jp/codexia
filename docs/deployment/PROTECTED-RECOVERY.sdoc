@@ -89,7 +89,7 @@ Preflight はピン留めした管理接続で読み取り、保護された配�
 
 | 区分 | 照合する項目 | 発行者または観測者 |
 | --- | --- | --- |
-| 選択した復旧点 | 復元操作 ID、環境、取得元run ID、取得時刻、repository ID、snapshot ID、dump SHA-256、logical fingerprint、隔離 restore receipt の SHA-256。source cluster ID と DB OID は既存の認証済み元記録で確認できた場合に記録 | 復旧担当者。独立保管された receipt と選択したsnapshotから確認 |
+| 選択した復旧点 | 復元操作 ID、環境、取得元run ID、取得時刻、repository ID、snapshot ID、dump SHA-256、logical fingerprint、隔離 restore receipt の SHA-256。source cluster ID と DB OID は既存の認証済み元記録で確認できた場合に記録 | 復旧担当者。独立保管された receipt と選択したsnapshotから確認。取得時刻は認証済みsnapshotの時刻をUTCミリ秒に正規化した復元証拠と照合 |
 | 復元先 | 管理接続の pin、ホスト ID、target cluster ID と DB OID、logical DBのfingerprint、実DBから候補宣言へのschema plan、owner binding、Auth catalog と runtime 設定の fingerprint、Passkey と OAuth client の検証結果、必要な role と秘密の再配備を確認した記録 ID | 復旧担当者が復元を証明し、配備運用者が対象と生きた観測を確認 |
 | 公開の承認 | Backend の認定 source と immutable digest、同じ認定セットの Frontend の identity、R3 の復旧意図、承認済み UTC window、復元点以後の書込みの扱い、復元したsession、OAuthの資格、MCPの許可の失効、元の writer と executor が再開できないことを示す停止または遮断の記録 | 配備運用者が既存の保護された承認と観測を紐付ける |
 

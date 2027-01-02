@@ -72,7 +72,7 @@ set -eu
 [[ "$1" == --no-cache ]]
 case "$2:\${3:-}" in
   cat:config) printf '{"id":"${repositoryId}"}\\n';;
-  cat:snapshot) printf '{"paths":["/database.dump"],"tags":["codexia","codexia-run-${runId}","database-fingerprint-%s"]}\\n' "$(cat ${shellQuote(tagged)})";;
+  cat:snapshot) printf '{"time":"2026-11-23T22:00:00.000Z","paths":["/database.dump"],"tags":["codexia","codexia-run-${runId}","database-fingerprint-%s"]}\\n' "$(cat ${shellQuote(tagged)})";;
   dump:*) printf 'database dump\\n';;
   *) exit 2;;
 esac
@@ -257,7 +257,7 @@ printf '%s\\n' "$*" >> ${shellQuote(calls)}
 case "$1:\${2:-}" in
   cat:config) printf '{"id":"${repositoryId}"}\\n' ;;
   snapshots:--json) printf '[{"id":"${snapshotId}"}]\\n' ;;
-  cat:snapshot) printf '{"paths":["/database.dump"],"tags":["codexia","codexia-run-${runId}","database-fingerprint-${fingerprint}"]}\\n' ;;
+  cat:snapshot) printf '{"time":"2026-11-23T22:00:00.000Z","paths":["/database.dump"],"tags":["codexia","codexia-run-${runId}","database-fingerprint-${fingerprint}"]}\\n' ;;
   dump:*) printf 'fixture database dump\\n' ;;
   forget:*) ;;
   *) exit 2 ;;

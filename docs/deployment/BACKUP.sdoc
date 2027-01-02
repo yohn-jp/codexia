@@ -262,7 +262,7 @@ codexia-backup restore REVISION SNAPSHOT_ID --approved --operation-id ID \
 
 **資格の失効と利用者の再許可。** 復元点は、その後の失効、権限変更、利用者の停止より古い。証拠を記録する前に、session、code、access token、refresh token、同意、MCPの許可と利用者の委譲を削除し、未使用の招待を取り消し、追加利用者全員を停止する。この失効が残る限り公開しない。利用者は、公開後にOwnerがConsoleで有効にした者だけが戻る。割当はバックアップ時点の内容なので、有効にする前にOwnerが確認する。
 
-公開は、この手順では行わない。証拠を [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合, 復元点と公開承認の照合] に渡し、R3承認後に既存配備経路で起動する。snapshotは取得したrunが`RUNNING`のまま記録している。公開後の照合では、executorを停止・無効化し、この証拠を指定して`reconcile-restored-journal 証拠ファイル 証拠のSHA-256 executor停止記録のSHA-256`を実行する。取得元runを検証済みとし、ほかの未完了の処理は再実行しない。復元点より新しい版への更新は通常更新で [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 宣言的移行] に従う。
+公開は、この手順では行わない。証拠を [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合, 復元点と公開承認の照合] に渡し、R3承認後に既存配備経路で起動する。snapshotは取得したrunが`RUNNING`のまま記録している。公開後、次の通常更新より前に、executorを停止・無効化し、この証拠を指定して`reconcile-restored-journal 証拠ファイル 証拠のSHA-256 executor停止記録のSHA-256`を実行する。同じ公開済み復旧操作・証拠・executor停止記録と、実際の対象host・DB cluster・DB OIDが一致する場合だけ取得元runを検証済みとし、ほかの未完了の処理は再実行しない。復元点より新しい版への更新は通常更新で [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 宣言的移行] に従う。
 <<<
 
 [[/SECTION]]

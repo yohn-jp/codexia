@@ -50,7 +50,7 @@ abuse_cases:
     Product ingress is confused with dedicated Access Service Auth management
     ingress on the shared Cloudflare Tunnel, SSH or host operations.
   Backup key or restore compromise: >
-    Ciphertext, object identity, age recovery keys, credentials or independent
+    Repository and snapshot identity, Restic passwords, provider credentials or independent
     restore receipts are exposed or confused.
   Public Pages disclosure: >
     A generated public documentation artifact contains a credential or private
@@ -71,9 +71,9 @@ security_requirements:
     administration. Keep the dedicated management ingress and pinned SSH/固定host operation
     path protected; block product traffic independently while management remains reachable.
   Backup separation: >
-    Encrypt backup artifacts with age before off-VM transfer. Keep recovery keys
-    and S3 credentials outside public artifacts and verify downloaded bytes and
-    an independent receipt before isolated restore.
+    Use Restic to encrypt PostgreSQL dumps in the approved off-VM repository. Keep
+    recovery passwords and independent provider credentials protected outside the VM,
+    and verify repository/snapshot identity, dump SHA-256 and the logical fingerprint.
   Public artifact hygiene: >
     Scan public architecture source and generated material for credential-like
     values and exclude private repository data.
@@ -81,7 +81,7 @@ tags_available:
   - codexia
   - architecture-model
   - public-static-design
-  - age-encrypted-backup
+  - restic-encrypted-backup
 
 data_assets:
   Manuscript and project data:
@@ -114,12 +114,12 @@ data_assets:
     justification_cia_rating: >
       Session and grant state determines access to the author and assigned MCP
       client surfaces and must not be confused across principals.
-  Age-encrypted backup artifacts:
+  Restic-encrypted backup snapshots:
     id: backup-ciphertext
-    description: PostgreSQLとmanifestを含むage暗号化artifact
+    description: PostgreSQL dumpを含むRestic暗号化snapshot
     usage: devops
     tags:
-      - age-encrypted-backup
+      - restic-encrypted-backup
     origin: Protected Codexia backup executor
     owner: Codexia operators
     quantity: many
@@ -913,7 +913,7 @@ technical_assets:
     technology: batch-processing
     tags:
       - codexia
-      - age-encrypted-backup
+      - restic-encrypted-backup
     internet: false
     machine: container
     encryption: data-with-symmetric-shared-key
@@ -921,7 +921,7 @@ technical_assets:
     confidentiality: strictly-confidential
     integrity: mission-critical
     availability: critical
-    justification_cia_rating: The executor reuses the approved host lock, quiesced PostgreSQL backup and age encryption path.
+    justification_cia_rating: The executor reuses the approved host lock, quiesced PostgreSQL backup and Restic repository path.
     multi_tenant: false
     redundant: false
     custom_developed_parts: false
@@ -949,12 +949,12 @@ technical_assets:
           - manuscript
       Off-VM encrypted artifact transfer:
         target: s3-storage
-        description: Uploads and re-reads age-encrypted ciphertext and verifies the separate protected receipt
+        description: Uses the native S3 backend to store and read back encrypted Restic snapshots; repository and snapshot identities and dump/fingerprint evidence are verified
         protocol: https
         authentication: credentials
         authorization: technical-user
         tags:
-          - age-encrypted-backup
+          - restic-encrypted-backup
         vpn: false
         ip_filtered: true
         readonly: false
@@ -966,7 +966,7 @@ technical_assets:
 
   S3-compatible off-VM object storage:
     id: s3-storage
-    description: Offsite object storage for age-encrypted backup artifacts only
+    description: Offsite object storage for Restic-encrypted backup data (R2/S3 path; other admitted providers use rclone)
     type: datastore
     usage: devops
     used_as_client_by_human: false
@@ -975,7 +975,7 @@ technical_assets:
     size: system
     technology: block-storage
     tags:
-      - age-encrypted-backup
+      - restic-encrypted-backup
     internet: true
     machine: virtual
     encryption: none
@@ -983,7 +983,7 @@ technical_assets:
     confidentiality: confidential
     integrity: mission-critical
     availability: critical
-    justification_cia_rating: Object storage contains ciphertext only; independent recovery keys and receipts are held elsewhere.
+    justification_cia_rating: Repository data is encrypted; recovery passwords and independent provider credentials are additionally protected outside the VM. A compromised VM with decryption access can expose prior snapshots.
     multi_tenant: false
     redundant: true
     custom_developed_parts: false
@@ -1087,10 +1087,10 @@ trust_boundaries:
     trust_boundaries_nested:
   Off-VM object storage:
     id: offsite-storage
-    description: External S3-compatible destination stores age ciphertext only
+    description: External R2/S3-compatible destination stores encrypted Restic repository data
     type: network-cloud-provider
     tags:
-      - age-encrypted-backup
+      - restic-encrypted-backup
     technical_assets_inside:
       - s3-storage
     trust_boundaries_nested:
@@ -1270,17 +1270,17 @@ individual_risk_categories:
 
   Backup key and restore integrity:
     id: codexia-backup-key-restore
-    description: VM外バックアップの完全性、独立receipt、age鍵の分離を維持する。
+    description: VM外Restic repositoryの同一性、snapshot完全性、独立復元資格を維持する。
     impact: Key loss, ciphertext substitution or a false receipt can make a recovery point unusable or unsafe.
     asvs: V8 - Data Protection
-    cheat_sheet: https://age-encryption.org/
-    action: Keep age recovery keys and S3 credentials outside public artifacts; compare downloaded bytes and protected receipt before isolated drill.
-    mitigation: 共通backup.sh、host lock、age暗号化PostgreSQL単独artifact、隔離復元を使用する。Web・MCPに本番復元を許可しない。
-    check: EXT-OPS-003; REQ-OPS-003; REQ-OPS-004; REQ-OPS-005; BACKUP-S3-001; BACKUP-S3-002; BACKUP-S3-003; BACKUP-S3-004; BACKUP-S3-005; BACKUP-S3-006; BACKUP-S3-007; BKC-T04; BKC-T05; BKC-T06; BKC-T07; BKC-T08; BKC-T10; all S3 and restore checks remain unimplemented or unchecked.
+    cheat_sheet: https://restic.readthedocs.io/en/stable/
+    action: Keep Restic passwords and independent provider credentials protected outside the VM; verify the approved repository, snapshot and dump SHA-256 before isolated restore.
+    mitigation: 共通backup.sh、host lock、Restic暗号化PostgreSQL dump、隔離復元を使用する。Web・MCPに本番復元を許可しない。
+    check: EXT-OPS-003; REQ-OPS-003; REQ-OPS-004; REQ-OPS-005; BACKUP-S3-001; BACKUP-S3-002; BACKUP-S3-003; BACKUP-S3-004; BACKUP-S3-005; BACKUP-S3-006; BACKUP-S3-007; BKC-T04; BKC-T05; BKC-T06; BKC-T07; BKC-T08; BKC-T10; real-provider and independent-host recovery acceptance remains separate from fixture success.
     function: operations
     stride: tampering
-    detection_logic: Compare backup ID, source identity, ciphertext digest, manifest and independent receipt; exercise key loss and altered objects.
-    risk_assessment: S3 upload, retrieval and isolated restore remain unimplemented targets until separate execution evidence exists.
+    detection_logic: Compare repository ID, snapshot ID, dump SHA-256, logical fingerprint and independent restore evidence; exercise key loss and altered objects.
+    risk_assessment: Real-provider upload, retrieval and independent-host recovery require execution evidence separate from CI fixtures.
     false_positives: Object storage's ETag or checksum alone is not an independent restore receipt.
     model_failure_possible_reason: false
     cwe: 522

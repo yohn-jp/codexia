@@ -77,7 +77,7 @@ TITLE: 使い捨て環境でのapp lifecycle CI
 [TEXT]
 MID: b1186cdaf0fc460f69ecbbfc11ef9fee
 STATEMENT: >>>
-**採用するCI設計:** 資格情報を含まないSSHFS server OCI imageは、lifecycle consumerの起動前に、checkoutしたsource SHAを指定して**一度だけ**生成する。producerはDebian baseをdigestに解決し、rootless Podmanでbuildし、一時鍵を使った実際の公開鍵SSH loginを検証する。OCI archiveとchecksum付きsource/identity manifestを含む、run/attemptに紐付いた不変Actions artifactを公開する。artifactはIDで取得し、rootless Podmanに読み込む前にarchive SHA-256、source file、producer SHA/run/attempt、image ID、platformを検証する。使い捨てconsumerはrunごとに独立したSSH鍵を生成し、公開鍵だけをread-onlyでmountする。**identity鍵をOCI imageに埋め込まない。** これにより各lifecycle host内でOpenSSH fixtureを再compileせず、別のcontainer engineで再build・転送する必要もなくなる。artifactが利用できないか一致しない場合は失敗とし、代替buildやmutable tagは使わない。
+**採用するCI設計:** 正規の配備経路を使い捨てhostで実行し、使い捨て資格を利用する。独立したfixtureの成功を実providerや物理的に独立したhostの復元証明に代用しない。
 
 **独立して隔離した2つの受入laneを必須とする:** `app`は初回activation、同じdigestの再適用、互換更新、候補失敗時の切戻し、中断からの永続的な復旧、backup/volume/writerの継続性を実行する。`auth`は変更のない別DBから開始し、Better Authのowner登録、schema、鍵とsessionの継続性、再適用、互換更新、切戻しを検証する。laneは別々のUbuntu 26.04使い捨てhost上で並行実行し、PostgreSQL stateを共有しない。resourceのcleanupを含め、両方が`PASS`を報告しなければならない。`auth` laneは独自の初期DBを作成してBetter Authを直接有効にする。一般的なapplication更新、切戻し、中断transactionの証明を行うのは`app` laneだけである。両laneは本番と同じ正規transactionを使う。`NOT_CHECKED`、利用できないcapability、skipされた遷移、cleanup失敗が一つでもあればworkflowは失敗する。runに紐付くこれらのreportは本番配備証明書とは別の証拠である。
 
@@ -94,9 +94,9 @@ fixtureはNode.js host programの`base-secrets`、`base-runtime`を実行し、�
 
 fixtureは使い捨てのownerとclientを登録してBetter Authを有効にする。同じdigestの再適用、互換更新、候補失敗時の切戻し後もowner session、署名鍵、auth schemaが維持されることを検証する。
 
-backup fixtureは、同じ一時runner上の別containerが提供するSSHFS exportをmountする。実際のbackup helperはremote filesystemを引き続き確認し、通常のlockの下で暗号化archiveを作成して公開済みchecksum manifestを検証する。runnerとSSHFS serverは同じhost上にある。本番復旧には独立したhostへのrestoreが必要となる。使い捨てrootless containerには独立したnetwork namespace addressが割り当てられる。CIは、変更していないbackup destination guardが非local peerを検証できるよう、mount source aliasをそのaddressに解決する。SSH transportはlocalhostに割り当てたport経由で同じcontainerに固定し、一時的なhost mappingはcleanup時に削除する。containerの分離もこのCI証明も、物理的に独立したbackup保管を証明するものではない。
+使い捨てapp lifecycleは同じBackend配備プログラムで、Console保存先未設定の更新拒否、明示的な保全省略による更新、release・DB・writer・公開ゲートの整合を観測する。物理的に独立した保管および実providerでの復元受入は本番と分離し、BACKUP.sdoc の受入条件に従う。
 
-**Backup/Restore の証明責務:** 実配備に起因する暗号化成果物、必要保全失敗時の候補拒否、Backup 中断時の Writer・公開ゲート復旧、同一成果物の S3 転送と隔離復元は app レーンが証明する。S3 固有の単体・TLS・権限・転送契約は既存の専用 Workflow が所有する。S3 Fixture の pinned OCI、ハッシュ検証済みクライアントとロック済み Python 環境の準備だけを配備と並行実行し、転送前に join と再照合を必須とする。秘密・Bucket・DB・復元状態は事前共有しない。`backup_host_lifecycle` と `s3_restore_lifecycle` を個別の必須 PASS として認定する。
+**Backup/Restore の証明責務:** appレーンは保全の入場条件とwriter・公開ゲートを含む配備遷移、`push-backup` workflow はRestic runner・復元ドリル・固定host操作の契約、既存db-contractは実PostgreSQLとResticの隔離復元・論理fingerprintを所有する。使い捨てfixtureの成功を実provider・独立host・本番復元の受入に代用しない。
 <<<
 
 [[/SECTION]]
@@ -207,7 +207,7 @@ MID: a9488ee6b6d07acc8b20fc56efcbb818
 STATEMENT: >>>
 運用者は[LINK: DOC-DEPLOYMENT-BACKUP-CONSOLE-OPERATIONS, VM backup runtime]を導入する。Restic passwordと復旧用資格は独立した秘密管理下にも保管する。Ownerは通常のConsoleで保存先を有効にする。Backendの自動更新を有効にする前に、独立復旧と運用受入を完了する。
 
-導入済みAPIの互換変更では、固定host operationがhost lockを取得してVM内のstaging設定を確認する。固定host operationがwriterを停止する前にexecutorはactiveなConsole revisionを固定し、sourceと候補のidentityを記録する。通常backupと同じ保護されたrunnerが、継承したlock descriptorを使って`backup.sh`を呼び出す。executorはVM外の固定されたpolicyに照らして暗号文を検証する。成功したdeployment記録には検証済みrun IDを含める。
+導入済みAPIの互換変更では、固定host operationがhost lockを取得し、writerを停止する前にactiveなConsole revisionとsource/candidate identityを記録する。通常backupと同じ保護されたrunnerが継承したlock descriptorを使って`backup.sh`を呼ぶ。承認済みRestic repositoryとsnapshot ID、dump SHA-256、論理fingerprintの読み戻しを照合する。成功したdeployment記録には検証済みrun IDを含める。
 
 設定がない場合や必須の保全ができない場合は更新を停止する。writerを静止した後に保全に失敗した場合、transactionは直前のAPIと公開状態を復元する。中断したrunは記録済み状態を保持し、照合して処理する。
 <<<

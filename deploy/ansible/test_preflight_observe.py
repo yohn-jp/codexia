@@ -215,7 +215,7 @@ class ProtectedRecoveryTests(unittest.TestCase):
             )
             evidence = {
                 "format": "codexia-restore-evidence/v2", "operationId": record["operationId"],
-                **{key: record["backup"][key] for key in ("runId", "repositoryId", "snapshotId", "dumpSha256")},
+                **{key: record["backup"][key] for key in ("runId", "repositoryId", "snapshotId", "dumpSha256", "takenAt")},
                 "databaseFingerprint": record["backup"]["databaseFingerprint"],
                 "clusterId": record["target"]["clusterId"], "databaseOid": record["target"]["databaseOid"],
                 "releaseImage": record["release"]["image"], "quarantinedOid": "",
@@ -239,7 +239,7 @@ class ProtectedRecoveryTests(unittest.TestCase):
                 self.assertEqual(observer.require_revocation_complete(directory, record, observe_live=False), "f" * 64)
             for changed in ({"operationId": "restore-other"}, {"databaseOid": "999"},
                             {"releaseImage": "ghcr.io/yohn-jp/codexia-backend@sha256:" + "b" * 64},
-                            {"snapshotId": "e" * 64}):
+                            {"snapshotId": "e" * 64}, {"takenAt": "2026-11-22T22:00:00.000Z"}):
                 with self.assertRaises(ValueError):
                     check(dict(evidence, **changed))
             with self.assertRaises(ValueError):
@@ -290,6 +290,56 @@ class ProtectedRecoveryTests(unittest.TestCase):
                 check(release, observed={"state": "unknown"})
             with self.assertRaises(ValueError):
                 check(release, observed={"state": "running", "writer": dict(writer, ownerBindingSha256="wrong")})
+
+    def test_restored_journal_requires_committed_recovery_and_live_target(self):
+        record = recovery_record()
+        sha = "a" * 64
+        evidence = {
+            "format": "codexia-restore-evidence/v2", "operationId": record["operationId"],
+            **{key: record["backup"][key] for key in ("runId", "repositoryId", "snapshotId", "dumpSha256", "takenAt", "databaseFingerprint")},
+            "clusterId": record["target"]["clusterId"], "databaseOid": record["target"]["databaseOid"],
+            "releaseImage": record["release"]["image"], "quarantinedOid": "",
+            "writerStoppedEvidenceSha256": sha, "revoked": {}, "retainedFingerprint": sha,
+        }
+        target = {key: record["target"][key] for key in ("clusterId", "databaseOid")}
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            directory = home / ".local/state/codexia-deploy"
+            directory.mkdir(parents=True, mode=0o700)
+
+            def save(name, value):
+                path = directory / name
+                path.write_text(json.dumps(value))
+                path.chmod(0o600)
+                return hashlib.sha256(path.read_bytes()).hexdigest()
+
+            handoff_digest = save("recovery-handoff.json", record)
+            evidence_digest = save(f"restore-{record['operationId']}.json", evidence)
+            release = {
+                "format": "codexia-push-deployment/v1", **{key: record[key] for key in ("repository", "repositoryId", "ownerId")},
+                "image": record["release"]["image"], "identity": {"sourceSha": record["release"]["sourceSha"]},
+                "authMode": "better-auth", "authSettingsSha256": record["target"]["settingsSha256"],
+                "recoveryOperationId": record["operationId"], "recoveryEvidenceSha256": handoff_digest,
+            }
+            save("deployed-release.json", release)
+            with patch.object(observer.Path, "home", return_value=home), \
+                    patch.object(observer, "verify_host_lock") as lock, \
+                    patch.object(observer, "machine_identity", return_value=record["target"]["hostId"]), \
+                    patch.object(observer, "restored_database_identity", return_value=target) as live:
+                observer.verify_restored_journal(evidence_digest, sha, 9)
+                lock.assert_called_with(directory, 9)
+                for changed in ({"clusterId": "999"}, {"databaseOid": "999"}):
+                    live.return_value = {**target, **changed}
+                    with self.assertRaises(ValueError):
+                        observer.verify_restored_journal(evidence_digest, sha, 9)
+                live.return_value = target
+                for digests in (("0" * 64, sha), (evidence_digest, "0" * 64)):
+                    with self.assertRaises(ValueError):
+                        observer.verify_restored_journal(*digests, 9)
+                for changed in ({"recoveryOperationId": "other"}, {"recoveryEvidenceSha256": "0" * 64}):
+                    save("deployed-release.json", {**release, **changed})
+                    with self.assertRaises(ValueError):
+                        observer.verify_restored_journal(evidence_digest, sha, 9)
 
     def test_worker_requires_inactive_state_and_no_enabled_restart(self):
         with patch.object(observer, "command") as command:

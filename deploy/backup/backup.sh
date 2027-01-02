@@ -418,10 +418,12 @@ restic_snapshot_proof(){
 # The drill and the production restore select a snapshot the same way: the approved repository, one Codexia database
 # run, and a full readback of its dump. The caller declares the Restic variables this fills.
 restic_select_snapshot(){
-  local revision="$1" snapshot_id="$2" proof
+  local revision="$1" snapshot_id="$2" proof snapshot_time
   restic_revision "$revision"
   restic_require_identity
   selected_snapshot="$(restic_command cat snapshot "$snapshot_id")" || die 'Cannot read the selected Restic snapshot'
+  snapshot_time="$(jq -er '.time | select(type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"))' <<< "$selected_snapshot")" || die 'Invalid Restic snapshot acquisition time'
+  selected_taken_at="$(date -u --date "$snapshot_time" '+%Y-%m-%dT%H:%M:%S.%3NZ')" || die 'Invalid Restic snapshot acquisition time'
   selected_run_id="$(jq -er '
     [.tags[] | select(test("^codexia-run-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"))]
     | select(length == 1) | .[0] | sub("^codexia-run-"; "")
@@ -703,7 +705,7 @@ require_current_revocation_record(){
 restore_database(){
   local current quarantine quarantined=''
   local -a restic_env
-  local restic_repository_id restic_identity_file selected_snapshot selected_run_id selected_fingerprint selected_dump_sha
+  local restic_repository_id restic_identity_file selected_snapshot selected_run_id selected_fingerprint selected_dump_sha selected_taken_at
   revocation=''
   [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" && -O "$STATE_DIR" && "$(stat -c '%a' -- "$STATE_DIR")" == 700 ]] ||
     die 'Restore evidence requires the protected deployment state directory'
@@ -811,12 +813,12 @@ SQL
   chmod 0600 -- "$evidence_temp"
   restic_require_identity
   jq -cn --arg operationId "$operation_id" --arg runId "$selected_run_id" --arg repositoryId "$approved_repository_id" \
-    --arg snapshotId "$snapshot_id" --arg dumpSha256 "$approved_dump_sha" \
+    --arg snapshotId "$snapshot_id" --arg dumpSha256 "$approved_dump_sha" --arg takenAt "$selected_taken_at" \
     --arg clusterId "$cluster_id" --arg databaseOid "$target_oid" --arg quarantinedOid "$source_oid" \
     --arg databaseFingerprint "$expected" --arg writerStoppedEvidenceSha256 "$writer_evidence" \
     --arg releaseImage "$release_image" \
     --argjson revocation "$revocation" \
-    '{format: "codexia-restore-evidence/v2", $operationId, $runId, $repositoryId, $snapshotId, $dumpSha256,
+    '{format: "codexia-restore-evidence/v2", $operationId, $runId, $repositoryId, $snapshotId, $dumpSha256, $takenAt,
       $clusterId, $databaseOid, $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256, $releaseImage} + $revocation' > "$evidence_temp"
   [[ "$(stat -c '%u:%a:%h' -- "$evidence_temp")" == "$EUID:600:1" ]] || die 'Restore evidence metadata is not protected'
   sync -f "$evidence_temp"
