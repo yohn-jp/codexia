@@ -4,7 +4,15 @@ or {
   `assert.throws($callback, $expected)`,
   `assert.rejects($callback, $expected)`
 } where {
-  $expected <: JsRegexLiteralExpression()
+  $expected <: or {
+    JsRegexLiteralExpression(),
+    `new RegExp($...)`,
+    // The predicate form that matches the error message: `error => condition && /.../.test(error.message)`.
+    `$error => $condition && $regex.test($subject)` where {
+      $regex <: JsRegexLiteralExpression(),
+      $subject <: or { `$error.message`, `($error as Error).message` }
+    }
+  }
 } as $assertion where {
   register_diagnostic(span=$assertion, message="Assert the machine-readable failure or state, not human-facing error wording.", severity="error")
 }
