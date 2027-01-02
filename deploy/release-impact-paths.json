@@ -6,6 +6,7 @@
     "modules/**",
     "packages/core/**",
     "packages/http-contract/src/**/*.tsp",
+    "packages/http-contract/src/limits.js",
     "packages/http-contract/src/fastify-schema.mjs",
     "packages/http-contract/tspconfig.yaml",
     "packages/http-contract/package.json",

@@ -78,6 +78,7 @@ test('PR paths and completed-Verify release impact retain component build inputs
   const changes = [
     ['Desktop authoring', ['app/src/entries/desktop.tsx'], [true, false]],
     ['TypeSpec contract', ['packages/http-contract/src/routes-persistence.tsp'], [true, true]],
+    ['TypeSpec decorator', ['packages/http-contract/src/limits.js'], [true, true]],
     ['TypeSpec compiler config', ['packages/http-contract/tspconfig.yaml'], [true, true]],
     ['Story browser entry', ['modules/story/src/browser.tsx'], [true, false]],
     ['Backend API', ['packages/api/src/server.ts'], [false, true]],
@@ -1034,6 +1035,9 @@ test('Linux Swift verification follows SwiftPM and generation inputs even in ful
       'ios/CodexiaTransport/normalize-openapi.py',
       'packages/http-contract/openapi/codexia.openapi.yaml',
       'packages/http-contract/src/main.tsp',
+      'packages/http-contract/src/limits.js',
+      'packages/contracts/package.json',
+      'packages/contracts/src/limits.js',
       'packages/http-contract/scripts/persisted-json-input.mjs',
       'packages/http-contract/package.json',
       'pnpm-lock.yaml',

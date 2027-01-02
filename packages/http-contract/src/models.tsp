@@ -1,5 +1,6 @@
 import "@typespec/http";
 import "@typespec/openapi";
+import "./limits.tsp";
 import "@typespec/openapi3";
 
 using TypeSpec.Http;
@@ -997,7 +998,6 @@ union DesktopActionResultBody {
 }
 
 const PROJECT_TITLE_MAX_LENGTH = 256;
-const DOCUMENT_TITLE_MAX_LENGTH = 256;
 
 model CoreProjectCreateRequest {
   @pattern(".*\\S.*")
@@ -1033,7 +1033,7 @@ model PersistenceDocumentCreateRequest {
   parentId?: PersistenceId | null;
   @minLength(1) @maxLength(64) @pattern(".*\\S.*")
   kind: string;
-  @minLength(1) @maxLength(DOCUMENT_TITLE_MAX_LENGTH) @pattern(".*\\S.*")
+  @minLength(1) @documentTitleLength @pattern(".*\\S.*")
   title: string;
   @maxLength(512)
   orderKey?: string;
@@ -1047,7 +1047,7 @@ model PersistenceDocumentMetadataRequest {
   @minValue(1)
   expectedVersion: int32;
   parentId?: PersistenceId | null;
-  @minLength(1) @maxLength(DOCUMENT_TITLE_MAX_LENGTH) @pattern(".*\\S.*")
+  @minLength(1) @documentTitleLength @pattern(".*\\S.*")
   title?: string;
   @minLength(1) @maxLength(256) @pattern(".*\\S.*")
   orderKey?: string;
@@ -1384,7 +1384,7 @@ model WorkArchiveExportModuleRecord {
 model WorkArchiveExport {
   format: "codexia-work/v1";
   project: WorkArchiveExportProject;
-  @maxItems(999)
+  @activeDocumentItems
   documents: WorkArchiveExportDocument[];
   knowledge: WorkArchiveExportKnowledge;
   evidence: WorkArchiveExportEvidence;
@@ -1411,7 +1411,7 @@ model ProjectResponse {
   ...Record<never>;
 }
 
-@minLength(1) @maxLength(512) @pattern(".*\\S.*")
+@nativeOperationText
 scalar NativeOperationText extends string;
 
 model NativeKnowledgeNodeSaveRequest {
@@ -1513,8 +1513,7 @@ model ProposeChangeSetRequest {
   @minValue(1)
   projectVersion: int32;
   @minItems(1)
-  @maxItems(50)
-  @doc("Every command targets the path project; native write identities are unique, and operations are limited to 256,000 UTF-8 JSON bytes.")
+  @nativeChangeSetOperations
   operations: NativeChangeSetOperationRequest[];
   ...Record<never>;
 }

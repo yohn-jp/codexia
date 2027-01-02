@@ -722,6 +722,9 @@ importers:
 
   packages/http-contract:
     devDependencies:
+      '@codexia/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@redocly/cli':
         specifier: 2.99.0
         version: 2.99.0

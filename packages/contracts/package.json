@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./limits": {
+      "types": "./dist/limits.d.ts",
+      "import": "./src/limits.js"
+    },
     "./fact-review": {
       "types": "./dist/fact-review.d.ts",
       "import": "./dist/fact-review.js"
@@ -57,7 +61,8 @@
     "test": "node --import tsx --test src/*.test.ts"
   },
   "files": [
-    "dist"
+    "dist",
+    "src/limits.js"
   ],
   "dependencies": {
     "yaml": "catalog:production",
