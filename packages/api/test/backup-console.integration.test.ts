@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -12,6 +12,7 @@ import { BackupConsoleExecutor } from '../src/backup-console-executor.js';
 import { type BackupPolicy, registerBackupConsole } from '../src/backup-console-routes.js';
 import { BackupConsoleStore } from '../src/backup-console-store.js';
 import { backupCredentialBinding, backupCredentialKeyId, sealBackupCredential } from '../src/backup-credential-envelope.js';
+import { backupWakeHint } from '../src/backup-wake.js';
 import { httpContract, httpContractSchemaController } from '../src/http-contract.js';
 import { createServer } from '../src/server.js';
 import { assertDisposableAuthFixtureDatabaseUrl, startBetterAuthFixture } from './fixtures/better-auth-server.js';
@@ -31,7 +32,10 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   // Production initializes the application schemas before the independent backup schema exists.
   await initializeFreshPostgresSchema(databaseUrl);
   await convergeBackupSchema(databaseUrl);
-  const api = new BackupConsoleStore(apiPool);
+  const wakeDirectory = await mkdtemp(join(tmpdir(), 'codexia-backup-wake-'));
+  t.after(() => rm(wakeDirectory, { recursive: true, force: true }));
+  const wakeHint = join(wakeDirectory, 'pending');
+  const api = new BackupConsoleStore(apiPool, backupWakeHint(wakeHint));
   assert.equal((await api.config()).revision, 0);
   await assert.rejects(apiPool.query('SELECT envelope FROM codexia_backup.credentials'), { code: '42501' });
   await assert.rejects(apiPool.query('UPDATE codexia_backup.state SET active_revision = NULL'), { code: '42501' });
@@ -137,7 +141,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     "INSERT INTO codexia_backup.runs (id, request_id, kind, state, phase, maintenance_window_id) VALUES ($1::uuid, $2, 'manual', 'RUNNING', 'starting', 'fixture-window')",
     [orphan, orphan],
   );
-  await recoveryWorker.processNext();
+  await assert.rejects(recoveryWorker.processNext(), /Host runner is busy/u);
   assert.equal((await api.run(orphan)).status, 'RUNNING');
   hostBusy = false;
   await recoveryWorker.processNext();
@@ -286,6 +290,14 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   assert.equal(queued.status, 202);
   const { probeId } = (await queued.json()) as { probeId: string };
   assert.equal((await post('activate', { revision: 1, probeId, confirmed: true })).status, 409);
+  // The committed request leaves only an empty hint, a resend restores a consumed one, and an unstarted request is visible.
+  assert.equal(await readFile(wakeHint, 'utf8'), '');
+  await rm(wakeHint);
+  assert.equal((await post('probes', { revision: 1 }, probeKey)).status, 202);
+  assert.equal(await readFile(wakeHint, 'utf8'), '');
+  assert.equal((await (await get('/status')).json()).degraded, false);
+  await admin.query("UPDATE codexia_backup.operations SET created_at = now() - interval '6 minutes' WHERE id = $1", [probeId]);
+  assert.equal((await (await get('/status')).json()).degraded, true);
   assert.equal(await worker.processNext(), true);
   assert.equal((await (await get(`/config/probes/${probeId}`)).json()).status, 'PASSED');
   assert.equal((await (await get('/status')).json()).activeRevision, null);
@@ -411,6 +423,9 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
     policy,
     privateKeys,
     resticConfigDirectory,
+    run: async () => {
+      throw new Error('Unexpected run');
+    },
     probe: async () => ({ state: 'PASSED', reason: null, evidence: { retentionPolicyDryRun: true } }),
   });
   const freshProbe = await post('probes', { revision: 4 });
@@ -835,4 +850,40 @@ test('a manual backup that misses its window is blocked, a pre-admission runner 
   for (let attempt = 0; attempt < 20; attempt++) assert.equal((await observe()).statusCode, 422);
   const limited = await observe();
   assert.deepEqual([limited.statusCode, limited.json().code], [429, 'BACKUP_RATE_LIMITED']);
+  // rclone adds what it detected to an installed SFTP configuration, and the next install has to accept it.
+  const sftp = {
+    provider: 'sftp',
+    host: 'backups.fixture.test',
+    port: 22,
+    username: 'codexia',
+    prefix: scope.prefix,
+    hostKey: `ssh-ed25519 ${Buffer.concat([Buffer.from('\0\0\0\vssh-ed25519\0\0\0 '), Buffer.alloc(32, 1)]).toString('base64')}`,
+    credentialMode: 'sealed-sftp-key',
+    offVmPolicy: 'required',
+    schedule: 'disabled',
+  } as const;
+  const sftpEnvelope = sealBackupCredential(
+    keys.publicKey,
+    { resticPassword: 'R'.repeat(43), sftpPrivateKey: '-----BEGIN OPENSSH PRIVATE KEY-----\nfixture\n' },
+    backupCredentialBinding(sftp),
+  );
+  const store = new BackupConsoleStore(api);
+  await store.saveDraft(1, sftp, async () => {}, sftpEnvelope);
+  const sftpExecutor = new BackupConsoleExecutor({
+    pool: worker,
+    policy: { ...policy, ownerManagedDestinations: true },
+    privateKeys: new Map([[backupCredentialKeyId(keys.publicKey), keys.privateKey]]),
+    resticConfigDirectory: join(resticRoot, 'restic'),
+    async run() {},
+    async probe() {
+      await appendFile(join(resticRoot, 'restic', '2', 'rclone.conf'), 'shell_type = unix\nmd5sum_command = md5sum\n\n');
+      return { state: 'PASSED', reason: null };
+    },
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const probe = await store.enqueue('probe', randomUUID(), 2);
+    await sftpExecutor.processNext();
+    const recorded = await store.probe(probe.id);
+    assert.deepEqual([recorded.status, recorded.reasonCode], ['PASSED', null]);
+  }
 });

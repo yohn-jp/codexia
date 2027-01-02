@@ -440,12 +440,15 @@ def require_revocation_complete(state_dir, record, observe_live=True):
 
 
 def require_recovery_worker_stopped():
-    _, status = command(["systemctl", "--user", "show", "--property=LoadState",
-                         "--property=UnitFileState", "--property=ActiveState",
-                         "codexia-backup-executor.service"], (0, 4))
-    fields = dict(line.split("=", 1) for line in status.splitlines() if "=" in line)
-    require(fields.get("ActiveState") == "inactive" and
-            (fields.get("LoadState") == "not-found" or fields.get("UnitFileState") in ("disabled", "masked")))
+    # The dispatch service has no enablement of its own; its path and timer are what would start it again.
+    for unit in ("codexia-backup-dispatch.path", "codexia-backup-dispatch.timer", "codexia-backup-dispatch.service",
+                 "codexia-backup-executor.service"):
+        _, status = command(["systemctl", "--user", "show", "--property=LoadState",
+                             "--property=UnitFileState", "--property=ActiveState", unit], (0, 4))
+        fields = dict(line.split("=", 1) for line in status.splitlines() if "=" in line)
+        require(fields.get("ActiveState") in ("inactive", "failed") and
+                (fields.get("LoadState") == "not-found" or
+                 fields.get("UnitFileState") in ("disabled", "masked", "static")))
 
 
 def restored_database_identity():

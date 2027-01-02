@@ -595,9 +595,12 @@ write_journal(){
 }
 require_restore_quiesced(){
   require_quiesced
-  local status=0
-  systemctl --user is-active --quiet codexia-backup-executor.service || status=$?
-  [[ "$status" == 3 || "$status" == 4 ]] || die 'Restore requires the backup executor to be stopped'
+  local unit state
+  # A running oneshot is `activating`, which is-active reports like a stopped unit, so read the state itself.
+  for unit in codexia-backup-dispatch.{path,timer,service} codexia-backup-executor.service; do
+    state="$(systemctl --user show "$unit" --property=ActiveState --value)" || die 'Restore requires the backup dispatch to be stopped'
+    [[ "$state" == inactive || "$state" == failed ]] || die 'Restore requires the backup dispatch to be stopped'
+  done
 }
 # The release that produced the backup converges ownership and privileges; a different candidate is never used.
 converge_restored_database(){

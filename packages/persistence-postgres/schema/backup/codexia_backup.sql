@@ -16,6 +16,7 @@ CREATE TABLE state (
   draft_revision integer REFERENCES revisions,
   active_revision integer REFERENCES revisions,
   applied_at timestamptz,
+  -- Unused. Kept because dropping it is a destructive change that requires separate approval.
   executor_seen_at timestamptz,
   executor_key_ids text[] NOT NULL DEFAULT '{}',
   executor_operator_origin text,
@@ -94,7 +95,7 @@ GRANT INSERT (id, request_id, kind, revision, maintenance_window_id) ON runs TO 
 GRANT INSERT (id, run_id, source_sha, manifest_sha256, receipt_sha256, api_ready) ON restore_drills TO codexia_backup_executor;
 GRANT INSERT (id, request_id, kind, revision, maintenance_window_id, schedule_slot_key, state, phase, reason_code, source_sha, image_digest, candidate_source_sha, candidate_image_digest)
   ON runs TO codexia_backup_executor;
-GRANT UPDATE (active_revision, applied_at, executor_seen_at, executor_key_ids, executor_operator_origin, active_health, active_usable, run_executor_enabled)
+GRANT UPDATE (active_revision, applied_at, executor_key_ids, executor_operator_origin, active_health, active_usable, run_executor_enabled)
   ON state TO codexia_backup_executor;
 GRANT UPDATE (state, reason_code, evidence, observed_at) ON operations TO codexia_backup_executor;
 GRANT UPDATE (state, phase, reason_code, source_sha, image_digest, candidate_source_sha, candidate_image_digest, manifest_sha256, evidence, observed_at)

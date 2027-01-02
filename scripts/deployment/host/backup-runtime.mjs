@@ -3,7 +3,6 @@ import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { withHostLock } from '../engine/lock.mjs';
 import { backupAdmin, prepareBackupDatabase, verifyBackupSocket } from './backup-database.mjs';
@@ -25,7 +24,8 @@ import {
 } from './common.mjs';
 
 const lifecycle = fileURLToPath(new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url));
-const unit = 'codexia-backup-executor.service';
+const triggers = ['codexia-backup-dispatch.path', 'codexia-backup-dispatch.timer'];
+const dispatch = 'codexia-backup-dispatch.service';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const hex64 = /^[a-f0-9]{64}$/u;
 const dormantPolicy = `${JSON.stringify({ ownerManagedDestinations: true, destinations: [], maintenanceWindows: [] })}\n`;
@@ -138,7 +138,6 @@ export async function provisionBackupRuntime(
 
   step('Prepare the approved Backup policy, credentials and runtime');
   let query;
-  let startTime;
   let keyId;
   let policySha;
   await withHostLock(state, async lock => {
@@ -244,8 +243,7 @@ export async function provisionBackupRuntime(
       0o600,
       uid,
     );
-    startTime = await query('database-clock.sql');
-    // The heartbeat reader must not inherit the closed preparation lease.
+    // The dispatch verification must not inherit the closed preparation lease.
     query = backupAdmin({ home, adminPassword, execute, env });
   });
   await lifecycleCall('attach-backup', current.image, policySha, recordSha);
@@ -269,27 +267,26 @@ export async function provisionBackupRuntime(
       ],
       lockedExecute,
     );
-    const { stdout: active } = await sys(['show', unit, '--property=ActiveState', '--value'], lockedExecute);
-    const { stdout: enabled } = await sys(['show', unit, '--property=UnitFileState', '--value'], lockedExecute);
-    if (enabled === 'masked' || (current.recoveryOperationId != null && active === 'inactive' && enabled === 'disabled')) return true;
+    const show = async (name, property) => (await sys(['show', name, `--property=${property}`, '--value'], lockedExecute)).stdout;
+    const active = await show(triggers[0], 'ActiveState');
+    const enabled = await show(triggers[0], 'UnitFileState');
+    const timer = await show(triggers[1], 'UnitFileState');
+    if ([enabled, timer].includes('masked') || (current.recoveryOperationId != null && active === 'inactive' && enabled === 'disabled'))
+      return true;
     if (current.recoveryOperationId != null)
-      check(active === 'active' && enabled === 'enabled', 'Restored executor state requires operator reconciliation');
+      check(active === 'active' && enabled === 'enabled', 'Restored dispatch state requires operator reconciliation');
     check(
       ['enabled', 'disabled'].includes(enabled) && ['active', 'inactive', 'failed'].includes(active),
-      'Unrecognized Backup executor state',
+      'Unrecognized Backup dispatch state',
     );
-    if (active !== 'active' || enabled !== 'enabled') await sys(['enable', '--now', unit], lockedExecute);
+    await sys(['enable', '--now', ...triggers], lockedExecute);
     return false;
   });
   if (!fenced) {
-    check(/^[0-9 :+.-]+$/u.test(startTime), 'The database clock is invalid');
-    const until = Date.now() + 15_000;
-    while (true) {
-      const heartbeat = await query('verify-heartbeat.sql', { prefix: `\\set key_id '${keyId}'\n\\set start_time '${startTime}'\n` });
-      if (heartbeat === 't') break;
-      check(Date.now() < until, 'Backup executor heartbeat was not observed');
-      await delay(250);
-    }
+    // The oneshot's own exit proves one dispatch ran; it takes the host lock, so it runs after the lease is released.
+    await sys(['start', dispatch]);
+    const published = await query('verify-dispatch.sql', { prefix: `\\set key_id '${keyId}'\n` });
+    check(published === 't', 'The Backup dispatch did not publish its capability');
   }
   return { selected: true, fenced };
 }

@@ -4,8 +4,9 @@
     "codexia-backup-runner": "backup-runner.sh",
     "codexia-backup-control": "backup-control.sh"
   },
-  "executorUnit": "codexia-backup-executor.service",
+  "triggerUnits": ["codexia-backup-dispatch.path", "codexia-backup-dispatch.timer"],
   "oneshotUnits": [
+    "codexia-backup-dispatch.service",
     "codexia-backup-run@.service",
     "codexia-backup-recover.service",
     "codexia-backup-deploy@.service",

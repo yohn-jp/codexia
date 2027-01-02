@@ -3,7 +3,6 @@ import { createPublicKey, randomUUID } from 'node:crypto';
 import { constants, existsSync } from 'node:fs';
 import { link, lstat, mkdir, open, readdir, readFile, rename, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import { z } from 'zod';
@@ -84,9 +83,9 @@ async function ensurePrivateBackupDirectory(path: string) {
   }
 }
 
-async function installResticFile(path: string, value: string) {
+async function installResticFile(path: string, value: string, comparable = (content: string) => content) {
   try {
-    if ((await readPrivateBackupFile(path)) === value) return;
+    if (comparable(await readPrivateBackupFile(path)) === comparable(value)) return;
     throw new Error('Existing Restic revision does not match the approved configuration');
   } catch (error) {
     if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') throw error;
@@ -113,6 +112,17 @@ async function installResticFile(path: string, value: string) {
   } finally {
     await directory.close();
   }
+}
+
+/**
+ * rclone records the shell it detected on an SFTP server in this file, and obscures a passphrase with a new salt each
+ * time. Every dispatch installs the revision again, so only what the approved revision decides is compared.
+ */
+function approvedSftpConfig(content: string) {
+  return content
+    .replace(/^(?:shell_type|md5sum_command|sha1sum_command) = .*\n/gmu, '')
+    .replace(/^key_file_pass = .*$/mu, 'key_file_pass = <obscured>')
+    .trimEnd();
 }
 
 async function installRefreshableRcloneFile(path: string, value: string) {
@@ -163,10 +173,20 @@ function obscureRclonePassword(value: string) {
 export const backupExecutorLock = 66502;
 export const restoredBackupUnknownReason = 'restored_outcome_unknown';
 
+/** Another holder owns the host or executor lock; the accepted request stays queued for a later dispatch. */
+export class BackupBusyError extends Error {
+  readonly code = 75;
+}
+
 export class BackupConsoleExecutor {
   private scheduleReconciled = false;
 
   constructor(private readonly options: ExecutorOptions) {}
+
+  /** False when the active configuration could not be applied to this host, so no run was started. */
+  get reconciled() {
+    return this.scheduleReconciled;
+  }
 
   async processNext(): Promise<boolean> {
     const { pool, privateKeys } = this.options;
@@ -180,7 +200,7 @@ export class BackupConsoleExecutor {
     try {
       const { rows } = await client.query<{ locked: boolean }>(SQL_PROCESS_NEXT_SELECT_STATEMENT, [backupExecutorLock]);
       locked = rows[0]?.locked ?? false;
-      if (!locked) return false;
+      if (!locked) throw new BackupBusyError('Another backup executor holds the lock');
       if (!this.scheduleReconciled) {
         try {
           const state = await readBackupState(client);
@@ -220,17 +240,13 @@ export class BackupConsoleExecutor {
       });
       if (!operation) {
         if (!this.scheduleReconciled || !this.options.run) return false;
-        try {
-          await this.options.recoverRuns?.();
-          // The fixed host runner acquires the host lock and repairs its durable intent first.
-          // Only after it reports idle can an unjournaled worker claim be retired safely.
-          await transaction(async () => {
-            await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS);
-            await client.query(SQL_PROCESS_NEXT_MARK_INTERRUPTED_RUNS_UNKNOWN);
-          });
-        } catch {
-          return false;
-        }
+        // The fixed host runner acquires the host lock and repairs its durable intent first.
+        // Only after it reports idle can an unjournaled worker claim be retired safely.
+        await this.options.recoverRuns?.();
+        await transaction(async () => {
+          await client.query(SQL_PROCESS_NEXT_UPDATE_RUNS);
+          await client.query(SQL_PROCESS_NEXT_MARK_INTERRUPTED_RUNS_UNKNOWN);
+        });
         const run = await transaction(async () => {
           const {
             rows: [queued],
@@ -244,8 +260,9 @@ export class BackupConsoleExecutor {
           await this.options.run(run.id);
         } catch (error) {
           const code = (error as { code?: string | number }).code;
+          const busy = code === 75 || code === '75';
           await transaction(async () => {
-            if (code === 75 || code === '75') {
+            if (busy) {
               const {
                 rows: [current],
               } = await client.query<{ state: string }>(SQL_GET_RUN_STATE, [run.id]);
@@ -256,6 +273,7 @@ export class BackupConsoleExecutor {
               await client.query(SQL_PROCESS_NEXT_RECORD_RUNNER_INTERRUPTION, [run.id]);
             }
           });
+          if (busy) throw new BackupBusyError('Backup host lock is busy');
           return true;
         }
         const {
@@ -463,7 +481,7 @@ export class BackupConsoleExecutor {
       );
       await installResticFile(keyFile, sealed.sftpPrivateKey);
       await installResticFile(knownHostsFile, knownHosts);
-      await installResticFile(join(directory, 'rclone.conf'), configFile);
+      await installResticFile(join(directory, 'rclone.conf'), configFile, approvedSftpConfig);
       return;
     }
     if (destination.provider === 'google-drive') {
@@ -565,9 +583,22 @@ export class BackupConsoleExecutor {
         'WantedBy=timers.target',
         '',
       ].join('\n');
-      await this.replacePrivateUnit(join(directory, `codexia-backup-scheduled@${revision}.timer`), contents);
-      await runUserSystemctl(['daemon-reload']);
-      await runUserSystemctl(['enable', '--now', `codexia-backup-scheduled@${revision}.timer`]);
+      // Every dispatch reconciles, so the user manager is reloaded only when the installed timer is not already this one.
+      const unit = `codexia-backup-scheduled@${revision}.timer`;
+      const installed = await readFile(join(directory, unit), 'utf8').catch(() => null);
+      const settled =
+        installed === contents &&
+        (await runUserSystemctl(['is-enabled', '--quiet', unit])
+          .then(() => runUserSystemctl(['is-active', '--quiet', unit]))
+          .then(
+            () => true,
+            () => false,
+          ));
+      if (!settled) {
+        await this.replacePrivateUnit(join(directory, unit), contents);
+        await runUserSystemctl(['daemon-reload']);
+        await runUserSystemctl(['enable', '--now', unit]);
+      }
     }
     const timerNames = await readdir(directory);
     for (const name of timerNames) {
@@ -670,32 +701,32 @@ export function protectedBackupRunner(executable: string, timeoutMs = 40 * 60_00
         },
       );
     });
+  /** Wait for one fixed unit; exit status 75 means the host lock was held and nothing was started. */
+  const startAndWait = async (unit: string) => {
+    await invoke(['reset-failed', unit]).catch(() => undefined);
+    try {
+      await invoke(['--wait', 'start', unit]);
+    } catch (error) {
+      const status = await new Promise<string | null>(resolveStatus => {
+        execFile(
+          systemctl,
+          ['--user', 'show', '--property=ExecMainStatus', '--value', unit],
+          { timeout: 5_000, maxBuffer: 256, env: environment },
+          (_statusError, stdout) => resolveStatus(stdout.trim() || null),
+        );
+      });
+      if (status === '75') throw new BackupBusyError('Backup host lock is busy');
+      throw error;
+    }
+  };
   return {
     run: async (runId: string) => {
       if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u.test(runId)) {
         throw new Error('Invalid backup run identity');
       }
-      const unit = `codexia-backup-run@${runId}.service`;
-      await invoke(['reset-failed', unit]).catch(() => undefined);
-      try {
-        await invoke(['--wait', 'start', unit]);
-      } catch (error) {
-        const status = await new Promise<string | null>(resolveStatus => {
-          execFile(
-            systemctl,
-            ['--user', 'show', '--property=ExecMainStatus', '--value', unit],
-            { timeout: 5_000, maxBuffer: 256, env: environment },
-            (_statusError, stdout) => resolveStatus(stdout.trim() || null),
-          );
-        });
-        if (status === '75') throw Object.assign(new Error('Backup host lock is busy'), { code: 75 });
-        throw error;
-      }
+      await startAndWait(`codexia-backup-run@${runId}.service`);
     },
-    recoverRuns: async () => {
-      await invoke(['reset-failed', 'codexia-backup-recover.service']).catch(() => undefined);
-      await invoke(['--wait', 'start', 'codexia-backup-recover.service']);
-    },
+    recoverRuns: () => startAndWait('codexia-backup-recover.service'),
   };
 }
 
@@ -796,25 +827,18 @@ async function main() {
     ...(runnerPath ? protectedBackupRunner(runnerPath) : {}),
     resticConfigDirectory: join(process.env.HOME ?? '/home/codexia', '.config/codexia-backup/restic'),
   });
-  const stop = new AbortController();
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => stop.abort());
   try {
-    while (!stop.signal.aborted) {
-      try {
-        if (await worker.processNext()) continue;
-      } catch {
-        process.stderr.write('Backup control plane executor could not process the queue.\n');
-      }
-      await setTimeout(2000, undefined, { signal: stop.signal }).catch(() => undefined);
-    }
+    // One bounded dispatch: drain the accepted requests, then exit. systemd.path and the timer start the next one.
+    while (await worker.processNext());
+    if (!worker.reconciled) throw new Error('The active backup configuration was not applied');
   } finally {
     await pool.end();
   }
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  void main().catch(() => {
-    process.stderr.write('Backup control plane executor could not start.\n');
-    process.exitCode = 1;
+  void main().catch(error => {
+    process.stderr.write('Backup control plane executor could not process the queue.\n');
+    process.exitCode = error instanceof BackupBusyError ? error.code : 1;
   });
 }

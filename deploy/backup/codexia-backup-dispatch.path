@@ -1,0 +1,9 @@
+[Unit]
+Description=Wake the Codexia backup dispatch
+
+[Path]
+PathExists=%h/.local/state/codexia-backup-wake/pending
+Unit=codexia-backup-dispatch.service
+
+[Install]
+WantedBy=default.target

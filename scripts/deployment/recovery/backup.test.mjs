@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, link, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -32,6 +32,7 @@ case "$*" in
   'is-active --quiet codexia-cloudflared.service')
     [[ "\${CODEXIA_TEST_CONNECTOR_STATE:-active}" == active ]] && exit 0
     exit 3;;
+  '--user show codexia-backup-'*' --property=ActiveState --value') echo inactive;;
   *) exit 4;;
 esac
 `,
@@ -329,14 +330,18 @@ test('a stopped enabled backup executor resumes before and after the release sym
     [
       '#!/bin/sh',
       'shift',
+      'legacy="$HOME/.config/systemd/user/codexia-backup-executor.service"',
       'case "$1:$*" in',
+      '  show:*executor.service*UnitFileState*) [ ! -e "$legacy" ] || cat "$legacy";;',
       '  show:*UnitFileState*) printf "%s\\n" "$FIXTURE_WORKER_ENABLED";;',
       '  show:*ActiveState*) cat "$FIXTURE_WORKER_STATE";;',
-      '  is-enabled:*) printf "%s\\n" "$FIXTURE_WORKER_ENABLED";;',
       '  stop:*) echo inactive > "$FIXTURE_WORKER_STATE";;',
-      '  start:*)',
+      '  enable:*)',
       '    test "$(readlink "$FIXTURE_CURRENT")" != "$FIXTURE_FAIL_RELEASE" || exit 1',
       '    echo active > "$FIXTURE_WORKER_STATE";;',
+      '  start:*executor.service) echo active > "$FIXTURE_WORKER_STATE";;',
+      '  disable:*dispatch.path*) echo inactive > "$FIXTURE_WORKER_STATE";;',
+      '  start:*--no-block*dispatch.service|disable:*executor.service|daemon-reload:*) ;;',
       '  is-active:*) grep -qx active "$FIXTURE_WORKER_STATE";;',
       '  *) exit 2;;',
       'esac',
@@ -352,6 +357,22 @@ test('a stopped enabled backup executor resumes before and after the release sym
     { selected: release, active: 'inactive', enabled: 'disabled', journalReady: 't', expected: 'inactive', success: true },
     { selected: release, active: 'inactive', enabled: 'masked', journalReady: 't', expected: 'inactive', success: true },
     { selected: release, active: 'inactive', enabled: 'enabled', journalReady: 'f', expected: 'inactive', success: false },
+    // A resident executor of an earlier release keeps the operator's enablement and is retired once.
+    { selected: previous, active: 'active', enabled: '', legacy: 'enabled', journalReady: 't', expected: 'active', success: true },
+    { selected: release, active: 'active', enabled: '', legacy: 'enabled', journalReady: 't', expected: 'active', success: true },
+    { selected: release, active: 'inactive', enabled: '', legacy: 'disabled', journalReady: 't', expected: 'inactive', success: true },
+    // A refused or failed replacement leaves the resident executor installed and running.
+    { selected: release, active: 'active', enabled: '', legacy: 'enabled', journalReady: 'f', expected: 'active', success: false },
+    {
+      selected: previous,
+      active: 'active',
+      enabled: '',
+      legacy: 'enabled',
+      journalReady: 't',
+      expected: 'active',
+      success: false,
+      failRelease: release,
+    },
     {
       selected: previous,
       active: 'inactive',
@@ -379,7 +400,11 @@ test('a stopped enabled backup executor resumes before and after the release sym
         ...env,
       },
     });
-  for (const { selected, active, enabled, journalReady, expected, success, failRelease = '' } of cases) {
+  const legacyUnit = path.join(fixture.home, '.config/systemd/user/codexia-backup-executor.service');
+  await mkdir(path.dirname(legacyUnit), { recursive: true });
+  for (const { selected, active, enabled, legacy, journalReady, expected, success, failRelease = '' } of cases) {
+    await rm(legacyUnit, { force: true });
+    if (legacy) await writeFile(legacyUnit, `${legacy}\n`);
     await rm(timings, { force: true });
     await rm(current, { force: true });
     await symlink(selected, current);
@@ -394,7 +419,8 @@ test('a stopped enabled backup executor resumes before and after the release sym
     assert.equal(result.status === 0, success, `${enabled}/${active}/${journalReady}: ${result.stderr}`);
     assert.equal((await readFile(workerState, 'utf8')).trim(), expected, `${enabled}/${active}/${journalReady}`);
     assert.equal(await readlink(current), failRelease ? previous : release);
-    if (active === 'active' || failRelease) {
+    if (legacy) await (legacy === 'enabled' && success ? assert.rejects(lstat(legacyUnit), { code: 'ENOENT' }) : lstat(legacyUnit));
+    if (!legacy && selected === previous && (active === 'active' || failRelease)) {
       const lines = (await readFile(timings, 'utf8')).trim().split('\n');
       assert.ok(lines.every(line => /^[a-z_]+ [0-9]+\.[0-9]{3}$/u.test(line)));
       const phases = lines.map(line => line.split(' ')[0]);
@@ -625,7 +651,7 @@ test('the protected run shares the deploy lock and recovers the API and its publ
       'case "$*" in "is-active --quiet codexia-cloudflared.service") exit 0;; esac',
       '[[ "$1" == --user && "$unit" == codexia-api.service ]] || exit 4',
       'state="$FIXTURE/api"',
-      'case "$2" in is-active) [[ -f "$state" ]] || exit 3;; start) touch "$state";; stop) [[ $(cat "$FIXTURE/gate") == closed ]] && rm -f "$state";; reset-failed) :;; *) exit 4;; esac',
+      'case "$2" in is-active) [[ -f "$state" ]] || exit 3;; start) touch "$state";; show) if [[ -f "$state" ]]; then echo active; else echo inactive; fi;; stop) [[ $(cat "$FIXTURE/gate") == closed ]] && rm -f "$state";; reset-failed) :;; *) exit 4;; esac',
     ],
     [path.join(fixture.bin, 'sudo')]: [
       '[[ "$1" == -n && "$2" == /usr/local/sbin/codexia-api-gate ]] || exit 4',

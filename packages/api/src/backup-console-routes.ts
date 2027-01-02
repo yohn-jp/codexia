@@ -26,6 +26,7 @@ import {
   SftpSetupError,
   type SshAddressResolver,
 } from './backup-sftp-setup.js';
+import { backupWakeHint } from './backup-wake.js';
 import type { createBetterAuthRuntime } from './better-auth.js';
 import { readCodexiaEnvironment } from './environment.js';
 import { type ContractAdmission, httpContract, httpContractLiteralHeader } from './http-contract.js';
@@ -268,11 +269,12 @@ export function loadBackupConsole(): BackupConsoleOptions | undefined {
     backupCredentialKeyId(publicKeyPem);
   }
   const policy = backupPolicySchema.parse(JSON.parse(readFileSync(policyPath, 'utf8')));
+  const wakePath = readCodexiaEnvironment('BACKUP_WAKE_FILE');
   const pool = new Pool({ connectionString: databaseUrl, max: 4, connectionTimeoutMillis: 5_000, statement_timeout: 8_000 });
   pool.on('error', () => undefined);
   return {
     policy,
-    store: new BackupConsoleStore(pool),
+    store: new BackupConsoleStore(pool, wakePath ? backupWakeHint(wakePath) : undefined),
     ...(publicKeyPem ? { publicKeyPem } : {}),
     closeStoreOnShutdown: true,
   };

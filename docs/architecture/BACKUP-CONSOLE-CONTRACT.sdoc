@@ -52,6 +52,12 @@ TITLE: VM 内での executor 配備
 MID: d0725335496c679d27bb735010196178
 STATEMENT: >>>
 固定host operationで標準Restic/rcloneと制限付き実行主体を宣言配備する。systemd service/timer/journalが実行、snapshotが保存結果の正本となる。APIはOwner/Passkey/CSRF/revisionを検証し、固定型操作を要求する。host lock・OS上の専用実行identity・秘密の分離を維持する。APIコンテナへ任意systemd/Podman/SSH権限を渡さない。常駐queue executorと実行結果を二重に記録するDB state machineは設けない。
+
+**受付と起動。** APIは受付の取引をcommitした後、専用の共有directoryに固定名の空markerを作る。markerは起床の合図であり、識別子、入力、命令、秘密を持たず、host側は内容を読まない。DBが唯一の受付正本である。APIの実行identityにはそのdirectoryへの書込みと通過だけを許し、一覧の読取り、user bus、Podman socket、他のhost pathを渡さない。directoryはhostの実行accountが所有する。同じ冪等キーの再送も合図を作り直す。
+
+**固定dispatch。** `systemd.path`がmarkerを検知して固定のoneshot unitを起動する。unitはmarkerを先に消費し、DBの受付を既存の排他で取り出して固定のprobe・run・recover unitへ委譲し、受付がなくなれば終了する。host lockの競合と中断は間隔を置いて再起動し、設定の適用失敗はunitの失敗状態として残して再実行を繰り返さない。起動時と低頻度のtimerが同じunitを起動し、書けなかった合図と中断した実行の回復を収束させる。
+
+**稼働の判定。** 周期的なheartbeatを設けない。dispatchは実行できる資格と実行可否が変化したときだけDBへ公開し、復元照合はそれを取り消す。長時間の実行を停止と判定しない。受付から5分を超えて開始されない要求がある場合は、状態を劣化として示す。これは未確認であり、失敗の確定ではない。起動の停止とfenceはpathとtimerの無効化またはmaskで表し、release追従と配備はこれを迂回しない。
 <<<
 
 [[/SECTION]]

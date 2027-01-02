@@ -123,7 +123,6 @@ interface State {
   applied_at: Date | null;
   active_usable: boolean;
   active_health: 'ready' | 'degraded' | 'unknown';
-  executor_live: boolean;
   executor_key_ids: string[];
   executor_operator_origin: string | null;
   run_executor_enabled: boolean;
@@ -287,7 +286,10 @@ function storedSftpHostKeyFingerprint(hostKey: string) {
 }
 
 export class BackupConsoleStore {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly wake: () => Promise<void> = async () => {},
+  ) {}
 
   close() {
     return this.pool.end();
@@ -321,6 +323,7 @@ export class BackupConsoleStore {
         run: BackupRun | null;
         last_verified_run: BackupRun | null;
         last_restore_drill: Record<string, unknown> | null;
+        stalled: boolean;
       }
     >(SQL_STATUS, [requestId ?? null]);
     if (!state) throw unavailable();
@@ -329,7 +332,9 @@ export class BackupConsoleStore {
       activeRevision: state.active_revision,
       enabled: state.active_revision !== null,
       status: state.active_revision === null ? 'DISABLED' : 'ACTIVE',
-      degraded: state.active_revision !== null && (!state.executor_live || !state.active_usable || state.active_health !== 'ready'),
+      degraded:
+        state.stalled ||
+        (state.active_revision !== null && (!state.run_executor_enabled || !state.active_usable || state.active_health !== 'ready')),
       appliedAt: state.applied_at?.toISOString() ?? null,
       lastVerifiedOffVmBackup: state.last_verified_run ? viewRun(state.last_verified_run) : 'unknown',
       restoreDrill: state.last_restore_drill ?? 'unknown',
@@ -394,13 +399,13 @@ export class BackupConsoleStore {
   }
 
   async enqueueRun(requestId: string, maintenanceWindowId: string): Promise<BackupRun> {
-    return this.mutate(async client => {
+    return this.accept(async client => {
       const existing = await this.existingRun(requestId, maintenanceWindowId, client);
       if (existing) {
         return existing;
       }
       const state = await readBackupState(client);
-      if (!state.executor_live || !state.run_executor_enabled) throw new BackupConsoleError(503, 'BACKUP_EXECUTOR_UNAVAILABLE');
+      if (!state.run_executor_enabled) throw new BackupConsoleError(503, 'BACKUP_EXECUTOR_UNAVAILABLE');
       const settings = await readBackupRevision(client, state.active_revision);
       if (!settings) throw conflict('BACKUP_DESTINATION_MISSING');
       if (!state.active_usable || state.active_health !== 'ready') throw conflict('BACKUP_DESTINATION_UNAVAILABLE');
@@ -490,7 +495,7 @@ export class BackupConsoleStore {
   }
 
   async enqueue(kind: Kind, requestId: string, revision: number, probeId?: string): Promise<BackupOperation> {
-    return this.mutate(async client => {
+    return this.accept(async client => {
       const existing = await this.request(requestId, client);
       if (existing) {
         if (existing.kind !== kind || existing.revision !== revision || existing.probe_id !== (probeId ?? null)) {
@@ -522,7 +527,7 @@ export class BackupConsoleStore {
       }
       const { rowCount: runCount } = await client.query(SQL_ENQUEUE_RUN_SELECT_RUNS);
       if (runCount) throw conflict('BACKUP_OPERATION_IN_PROGRESS');
-      if (!state.executor_live) throw new BackupConsoleError(503, 'BACKUP_EXECUTOR_UNAVAILABLE');
+      if (!state.run_executor_enabled) throw new BackupConsoleError(503, 'BACKUP_EXECUTOR_UNAVAILABLE');
       if (
         kind !== 'disable' &&
         (settings.destination.credentialMode === 'operator-role'
@@ -546,6 +551,13 @@ export class BackupConsoleStore {
       rows: [result],
     } = await client.query<BackupOperation>(SQL_FIND_OPERATION_BY_REQUEST, [requestId]);
     return result ?? null;
+  }
+
+  /** Commit a request (or find its earlier acceptance, so a resend also wakes), then hint the host. */
+  private async accept<T>(action: (client: PoolClient) => Promise<T>) {
+    const accepted = await this.mutate(action);
+    await this.wake();
+    return accepted;
   }
 
   private async mutate<T>(action: (client: PoolClient) => Promise<T>) {
