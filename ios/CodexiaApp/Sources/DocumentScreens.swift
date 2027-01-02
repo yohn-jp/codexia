@@ -1,4 +1,5 @@
 import CodexiaAPI
+import CodexiaAppCore
 import CodexiaEditor
 import CodexiaTransport
 import SwiftUI
@@ -169,6 +170,13 @@ private struct RevisionScreen: View {
                         } else if let message {
                             Text(message).font(.callout)
                         }
+                        NavigationLink("現在の版と比較") {
+                            RevisionComparisonScreen(account: account, projectID: projectID,
+                                                     documentID: documentID, summary: revision)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(restoring)
+                        .accessibilityIdentifier("revision.compare")
                         if allowsRestore, !isCurrent {
                             if !canRestore {
                                 Text("復元権限を確認できません。")
@@ -216,6 +224,146 @@ private struct RevisionScreen: View {
             message = "この原稿には未確定の保存があります。原稿を開いて保存または照合してから復元してください。"
         } catch {
             message = failureMessage(error)
+        }
+    }
+}
+
+private struct RevisionComparisonScreen: View {
+    @ObservedObject var account: AccountSession
+    let projectID: String
+    let documentID: String
+    let summary: Components.Schemas.PersistenceDocumentRevisionSummary
+
+    @State private var load = RevisionComparisonLoad()
+    @State private var builder = RevisionComparisonBuilder()
+    /// A retry restarts the screen's task, which cancels the read it replaces.
+    @State private var attempt = 0
+
+    var body: some View {
+        // One stable container: a modifier on the branches would restart the read at every phase change.
+        ZStack {
+            if case .failed(let failure) = load.phase {
+                unavailable(failure)
+            } else if !account.allows("read", projectID: projectID) {
+                // A revoked permission withdraws text that is already on screen.
+                unavailable(.permissionDenied)
+            } else if case .loaded(let comparison) = load.phase {
+                comparisonList(comparison)
+            } else {
+                ProgressView("2つの版を読み込んでいます")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("screen.comparison")
+        .navigationTitle("版の比較")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: attempt) { await reload() }
+    }
+
+    private func comparisonList(_ comparison: RevisionComparison) -> some View {
+        List {
+            Section {
+                LabeledContent("作品", value: account.projects.first { $0.id == projectID }?.title ?? "作品名未取得")
+                LabeledContent("原稿", value: comparison.title)
+                versionRow("履歴の版", comparison.selected)
+                versionRow("現在の版", comparison.current)
+            } footer: {
+                Text("サーバーの版どうしの比較です。端末の未保存の入力は含みません。本文は変更されません。")
+            }
+            Section("本文") {
+                if comparison.isSameRevision {
+                    Label("選んだ版は現在の版と同じです", systemImage: "equal.circle")
+                } else if comparison.hasSameText {
+                    Label("別の版ですが、本文は同じです", systemImage: "equal.circle")
+                }
+                if comparison.lines == nil {
+                    Label("変更が多いため、行ごとの差分は表示しません。各版の本文は履歴と読書画面で確認してください。",
+                          systemImage: "doc.badge.ellipsis")
+                }
+                ForEach(comparison.lines ?? []) { line in
+                    VStack(alignment: .leading, spacing: 4) {
+                        switch line.change {
+                        case .unchanged: EmptyView()
+                        case .onlyInSelected:
+                            Label("履歴の版のみ", systemImage: "minus.circle")
+                                .font(.footnote.weight(.semibold))
+                        case .onlyInCurrent:
+                            Label("現在の版のみ", systemImage: "plus.circle")
+                                .font(.footnote.weight(.semibold))
+                        }
+                        Text(line.text.isEmpty ? "（空行）" : line.text)
+                            .foregroundStyle(line.change == .unchanged ? .secondary : .primary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .refreshable { await reload() }
+    }
+
+    private func versionRow(_ label: String, _ version: RevisionComparison.Version) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.headline)
+            Text(version.createdAt, format: .dateTime.year().month().day().hour().minute())
+            Text("作者: \(version.authorID)\n版ID: \(version.id)")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func unavailable(_ failure: RevisionComparisonFailure) -> some View {
+        let (title, detail, retries) = switch failure {
+        case .signInRequired: ("再認証が必要です", "サインインし直してから比較してください。", false)
+        case .permissionDenied: ("閲覧権限を確認できません", "この作品を読む権限がある場合は、再試行してください。", true)
+        case .notFetched: ("版を取得できません", "版が見つからないか、接続できません。接続と履歴を確認してください。", true)
+        case .mismatch: ("比較できません", "応答が選んだ原稿の版と一致しません。", true)
+        case .failed(let status):
+            ("読み込みに失敗しました",
+             status.map { "サーバーが要求を処理できませんでした（HTTP \($0)）。" } ?? "サーバーの応答を確認できません。", true)
+        }
+        return ContentUnavailableView {
+            Label(title, systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(detail)
+        } actions: {
+            if retries {
+                Button("再試行") {
+                    Task {
+                        // A refused read also dropped the account's permissions; only this reads them again.
+                        if failure == .permissionDenied { await account.loadProjects() }
+                        attempt += 1
+                    }
+                }
+            }
+        }
+    }
+
+    private func reload() async {
+        let ticket = load.begin()
+        do {
+            // A save in flight from this device settles first, so that "current" includes it.
+            try await account.waitForSave(projectID: projectID, documentID: documentID)
+            // Server reads only: a cached snapshot is never presented as the current version.
+            let path = Operations.persistence_document_get.Input.Path(projectId: projectID, documentId: documentID)
+            let current = try await account.read { client in
+                try await client.persistence_document_get(.init(path: path)).ok.body.json
+            }
+            let selected = try await account.read { client in
+                try await client.persistence_document_get(.init(
+                    path: path, query: .init(revision: summary.id))).ok.body.json
+            }
+            // The line difference of a long manuscript takes seconds: it runs off the main actor, and not
+            // at all once this read is cancelled.
+            let comparison = try await builder.build(current: current, selected: selected, summary: summary,
+                                                     projectID: projectID, documentID: documentID)
+            guard !Task.isCancelled else { return }
+            load.finish(ticket, .success(comparison))
+        } catch {
+            // A cancelled read can also end as a network error.
+            guard !Task.isCancelled else { return }
+            load.finish(ticket, .failure(RevisionComparisonFailure(error)))
         }
     }
 }
