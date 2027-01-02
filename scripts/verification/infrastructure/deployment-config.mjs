@@ -2,13 +2,12 @@
 
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import YAML from 'yaml';
 import { operations } from '../../../app/src/generated/http/client.operations.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const YAML = createRequire(path.join(root, 'packages/http-contract/package.json'))('yaml');
 const read = relative => readFile(path.join(root, relative), 'utf8');
 const workerConfig = JSON.parse(await read('edge/frontend/wrangler.jsonc'));
 const edgePackage = JSON.parse(await read('edge/frontend/package.json'));
