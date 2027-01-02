@@ -158,7 +158,7 @@ function obscureRclonePassword(value: string) {
       { timeout: 10_000, maxBuffer: 4096, env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' } },
       (error, stdout) => {
         const obscured = stdout.trim();
-        if (error || !/^[A-Za-z0-9+/]+=*$/u.test(obscured)) {
+        if (error || !/^[A-Za-z0-9_-]+$/u.test(obscured)) {
           rejectResult(new Error('rclone could not obscure the SFTP key passphrase'));
           return;
         }
