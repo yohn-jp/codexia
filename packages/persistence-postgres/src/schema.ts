@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { escapeIdentifier, escapeLiteral, Pool, type PoolClient, type PoolConfig } from 'pg';
 import { containerDatabaseEndpoint, type PgschemaContainer, runPgschemaInContainer } from './pgschema-container.js';
+import { readQuery } from './query-assets.js';
 import {
   applicationSchemas,
   directoryReader,
@@ -29,34 +30,45 @@ export { packagedSchemaFingerprint } from './schema-source.js';
 const privilegeScript = fileURLToPath(new URL('../privileges/application-privileges.sql', import.meta.url));
 const pgschema = fileURLToPath(new URL('../bin/pgschema', import.meta.url));
 const roleName = /^[a-z][a-z0-9_]{0,62}$/u;
-const lock = "SELECT pg_advisory_lock(hashtext('codexia.persistence.schema'))";
-const unlock = "SELECT pg_advisory_unlock(hashtext('codexia.persistence.schema'))";
 const run = promisify(execFile);
+const LOCK_SQL = readQuery('schema/convergence/lock');
+const UNLOCK_SQL = readQuery('schema/convergence/unlock');
+const SET_PRIVILEGE_ROLES_SQL = readQuery('schema/convergence/set-privilege-roles');
+const DATA_OBJECTS_SQL = readQuery('schema/catalog/data-objects');
+const FOREIGN_OBJECTS_SQL = readQuery('schema/catalog/foreign-objects');
+const LIST_RELATIONS_SQL = readQuery('schema/catalog/list-relations');
+const FOREIGN_OWNER_SQL = readQuery('schema/catalog/foreign-owner');
+const CURRENT_DATABASE_SQL = readQuery('schema/catalog/current-database');
+const INVALID_INDEX_SQL = readQuery('schema/catalog/invalid-index');
+const PRESENT_NAMESPACES_SQL = readQuery('schema/catalog/present-namespaces');
+const MCP_GRANT_COLUMNS_SQL = readQuery('schema/migration/mcp-grant-columns');
+const OAUTH_RESOURCE_PRESENT_SQL = readQuery('schema/migration/oauth-resource-present');
+const OAUTH_RESOURCE_LEGACY_SQL = readQuery('schema/migration/oauth-resource-legacy');
+const OAUTH_CLIENT_LINK_PRESENT_SQL = readQuery('schema/migration/oauth-client-link-present');
+const OAUTH_RESOURCE_PENDING_SQL = readQuery('schema/migration/oauth-resource-pending');
+const RESET_ROLE_SQL = readQuery('schema/migration/reset-role');
+const AUTH_OWNER_SETUP_PRESENT_SQL = readQuery('schema/migration/auth-owner-setup-present');
+const CREATE_AUTH_SCHEMA_SQL = readQuery('schema/migration/create-auth-schema');
+const SET_AUTH_SEARCH_PATH_SQL = readQuery('schema/migration/set-auth-search-path');
+const SET_LOCK_TIMEOUT_SQL = readQuery('schema/migration/set-lock-timeout');
+const APPLICATION_OBJECTS_PRESENT_SQL = readQuery('schema/bootstrap/application-objects-present');
+const ENSURE_BACKUP_ROLES_SQL = readQuery('schema/backup/ensure-roles');
+const BACKUP_NAMESPACE_PRESENT_SQL = readQuery('schema/backup/namespace-present');
+const BACKUP_NAMESPACE_OWNED_SQL = readQuery('schema/backup/namespace-owned');
+const CREATE_BACKUP_SCHEMA_SQL = readQuery('schema/backup/create-schema');
+const SET_BACKUP_MARK_SQL = readQuery('schema/backup/set-mark');
+const COMMENT_BACKUP_MARK_SQL = readQuery('schema/backup/comment-mark');
+const REVOKE_BACKUP_PUBLIC_SQL = readQuery('schema/backup/revoke-public');
+const GRANT_BACKUP_USAGE_SQL = readQuery('schema/backup/grant-usage');
+const BACKUP_NAMESPACE_MARK_SQL = readQuery('schema/backup/namespace-mark');
+const INSERT_BACKUP_STATE_SQL = readQuery('schema/backup/insert-state');
+const SELECT_BACKUP_STATE_SQL = readQuery('schema/backup/select-state');
 export class NonAdditiveSchemaChangeError extends Error {
   readonly code = 'schema_change_not_additive';
 }
 // Initialization only ever creates: ordinary relational objects and non-destructive columns. Approved maintenance of an
 // installed database may also apply the removals that the declarations call for; other alters stay refused.
 const approvableTypes: ReadonlySet<string> = new Set(['table', 'table.index', 'table.constraint', 'table.trigger', 'function']);
-const backupRoles = `DO $$
-BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia_backup_api') THEN
-    CREATE ROLE codexia_backup_api NOLOGIN;
-  END IF;
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'codexia_backup_executor') THEN
-    CREATE ROLE codexia_backup_executor NOLOGIN;
-  END IF;
-  IF EXISTS (
-    SELECT FROM pg_roles
-    WHERE rolname IN ('codexia_backup_api', 'codexia_backup_executor')
-      AND (rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
-  ) OR EXISTS (
-    SELECT FROM pg_auth_members
-    WHERE member IN ('codexia_backup_api'::regrole, 'codexia_backup_executor'::regrole)
-  ) THEN
-    RAISE EXCEPTION 'Backup roles must be unprivileged and independent';
-  END IF;
-END $$;`;
 
 export interface SchemaRoleOptions {
   readonly ownerRole?: string;
@@ -111,10 +123,10 @@ async function withSchemaLock<T>(config: PoolConfig | string, work: (client: Poo
   try {
     const client = await pool.connect();
     try {
-      await client.query(lock);
+      await client.query(LOCK_SQL);
       return await work(client);
     } finally {
-      await client.query(unlock).catch(() => undefined);
+      await client.query(UNLOCK_SQL).catch(() => undefined);
       client.release(true);
     }
   } finally {
@@ -133,53 +145,19 @@ async function withSchemaSession<T>(config: PoolConfig | string, work: (client: 
 
 /** Data-bearing object identities, excluding rebuildable indexes. */
 async function dataCatalog(client: PoolClient, scope: 'app' | 'full' = 'app'): Promise<string> {
-  const result = await client.query(
-    `SELECT n.nspname, c.relname, c.relkind, a.attname, format_type(a.atttypid, a.atttypmod) AS type
-       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-       LEFT JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
-       WHERE n.nspname=ANY($1::text[]) AND c.relkind IN ('r','p','S')
-       ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C", a.attname COLLATE "C"`,
-    [scope === 'full' ? [...applicationSchemas, 'codexia_auth'] : applicationSchemas],
-  );
+  const result = await client.query(DATA_OBJECTS_SQL, [scope === 'full' ? [...applicationSchemas, 'codexia_auth'] : applicationSchemas]);
   return sha256(result.rows);
 }
 
 /** Objects pgschema does not model, or that belong to no declared authority, are never adopted or deleted. */
 async function requireNoForeignObjects(client: PoolClient, managedOnly = false): Promise<void> {
-  const foreign = await client.query<{ present: boolean }>(
-    `
-    SELECT EXISTS (
-      -- codexia_auth is the independent Better Auth authority and codexia_backup the independent operational journal.
-      SELECT 1 FROM pg_namespace WHERE NOT $2::boolean AND nspname <> ALL ($1::text[])
-        AND nspname NOT IN ('public', 'pg_catalog', 'information_schema', 'codexia_auth', 'codexia_backup')
-        AND nspname NOT LIKE 'pg_toast%' AND nspname NOT LIKE 'pg_temp_%'
-      -- Namespace dependencies also cover collations, operators, operator classes/families, conversions and text search objects.
-      UNION ALL SELECT 1 FROM pg_depend d JOIN pg_namespace n ON n.oid = d.refobjid
-        WHERE d.refclassid = 'pg_namespace'::regclass AND n.nspname = ANY ($1::text[])
-          AND d.classid IN ('pg_collation'::regclass, 'pg_operator'::regclass, 'pg_opclass'::regclass, 'pg_opfamily'::regclass,
-            'pg_conversion'::regclass, 'pg_ts_config'::regclass, 'pg_ts_dict'::regclass, 'pg_ts_parser'::regclass, 'pg_ts_template'::regclass)
-      UNION ALL SELECT 1 FROM pg_event_trigger
-      UNION ALL SELECT 1 FROM pg_publication
-      UNION ALL SELECT 1 FROM pg_foreign_server
-      UNION ALL SELECT 1 FROM pg_foreign_data_wrapper
-      UNION ALL SELECT 1 FROM pg_extension WHERE extname <> 'plpgsql'
-      UNION ALL SELECT 1 FROM pg_largeobject_metadata
-    ) AS present`,
-    [applicationSchemas, managedOnly],
-  );
+  const foreign = await client.query<{ present: boolean }>(FOREIGN_OBJECTS_SQL, [applicationSchemas, managedOnly]);
   if (foreign.rows[0]?.present !== false) throw new Error('Initialization refuses untracked database objects');
 }
 
 /** Check actual rows without retaining release or receipt state. */
 async function hasApplicationData(client: PoolClient, schemas: readonly string[] = applicationSchemas): Promise<boolean> {
-  const relations = await client.query<{ schema: string; relation: string }>(
-    `
-    SELECT n.nspname AS schema, c.relname AS relation
-      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = ANY($1) AND c.relkind IN ('r','p')
-      ORDER BY n.nspname, c.relname`,
-    [schemas],
-  );
+  const relations = await client.query<{ schema: string; relation: string }>(LIST_RELATIONS_SQL, [schemas]);
   for (const { schema, relation } of relations.rows) {
     const found = await client.query(
       `SELECT EXISTS (SELECT 1 FROM ${escapeIdentifier(schema)}.${escapeIdentifier(relation)} LIMIT 1) AS present`,
@@ -196,20 +174,12 @@ async function requireNoApplicationData(client: PoolClient): Promise<void> {
 
 /** pgschema inspects as the owner role and cannot see objects owned by anyone else, so require a single owner. */
 async function requireSingleOwner(client: PoolClient, owner: string, schemas: readonly string[] = applicationSchemas): Promise<void> {
-  const foreign = await client.query(
-    `
-    SELECT 1 FROM (
-      SELECT c.relowner AS owner, n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      UNION ALL SELECT p.proowner, n.nspname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-      UNION ALL SELECT t.typowner, n.nspname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
-    ) objects WHERE nspname = ANY($1) AND owner <> $2::regrole LIMIT 1`,
-    [schemas, requireRoleName(owner)],
-  );
+  const foreign = await client.query(FOREIGN_OWNER_SQL, [schemas, requireRoleName(owner)]);
   if (foreign.rowCount) throw new Error('Application schema objects are not all owned by the schema owner role');
 }
 
 async function observeDatabase(client: PoolClient): Promise<string> {
-  const database = (await client.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name;
+  const database = (await client.query<{ name: string }>(CURRENT_DATABASE_SQL)).rows[0]?.name;
   if (!database) throw new Error('Cannot observe PostgreSQL target database');
   return database;
 }
@@ -450,7 +420,7 @@ async function requireZeroDiff(planner: Planner, temporary: string, permitDerive
 }
 
 async function requireValidIndexes(client: PoolClient): Promise<void> {
-  const invalid = await client.query('SELECT 1 FROM pg_index WHERE NOT indisvalid LIMIT 1');
+  const invalid = await client.query(INVALID_INDEX_SQL);
   if (invalid.rowCount) throw new Error('Physical schema drift detected: invalid index');
 }
 
@@ -489,9 +459,7 @@ export async function convergeApplication(
       };
       // Plan existing schemas first. Missing namespaces are created only after all existing plans pass the allow-list.
       const present = new Set(
-        (
-          await client.query<{ nspname: string }>('SELECT nspname FROM pg_namespace WHERE nspname = ANY($1)', [applicationSchemas])
-        ).rows.map(row => row.nspname),
+        (await client.query<{ nspname: string }>(PRESENT_NAMESPACES_SQL, [applicationSchemas])).rows.map(row => row.nspname),
       );
       const observed = await planAll(
         planner,
@@ -596,12 +564,7 @@ async function completedTransforms(client: PoolClient, release: MigrationRelease
   const known = new Set(['mcp-coauthor-mode', 'mcp-resource-identifier', 'mcp-project-delegation']);
   if (release.candidate.some(step => !known.has(step.name)))
     throw new Error('Unknown semantic transformation; add an actual-state completion predicate');
-  const catalog = await client.query<{ name: string; columns: string[] }>(`
-    SELECT c.relname AS name, array_agg(a.attname::text ORDER BY a.attname) AS columns
-      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
-      WHERE n.nspname='codexia_auth' AND c.relkind IN ('r','p') AND c.relname IN ('mcp_client_grant','mcp_client_audit','member_mcp_grant')
-      GROUP BY c.relname`);
+  const catalog = await client.query<{ name: string; columns: string[] }>(MCP_GRANT_COLUMNS_SQL);
   const shapes = catalog.rows.map(row => ({
     coauthor: row.columns.includes('coauthor_project_ids'),
     old: row.columns.includes('project_ids'),
@@ -612,36 +575,13 @@ async function completedTransforms(client: PoolClient, release: MigrationRelease
   if (!shapes.some(shape => shape.old && !shape.coauthor)) completed.push('mcp-coauthor-mode');
   if (!shapes.some(shape => shape.old)) completed.push('mcp-project-delegation');
   if (shapes.some(shape => shape.new) && shapes.some(shape => shape.old)) throw new Error('Interrupted MCP delegation data shape');
-  const resourceCatalog = await client.query<{ present: boolean }>(
-    `SELECT to_regclass('codexia_auth."oauthResource"') IS NOT NULL AS present`,
-  );
+  const resourceCatalog = await client.query<{ present: boolean }>(OAUTH_RESOURCE_PRESENT_SQL);
   const resourcePresent = resourceCatalog.rows[0]?.present === true;
-  const resource = resourcePresent
-    ? await client.query<{ legacy: boolean }>(`SELECT EXISTS (
-        SELECT 1 FROM codexia_auth."oauthResource" WHERE identifier LIKE 'https://%/api'
-      ) AS legacy`)
-    : undefined;
+  const resource = resourcePresent ? await client.query<{ legacy: boolean }>(OAUTH_RESOURCE_LEGACY_SQL) : undefined;
   if (resourcePresent && resource?.rows[0]?.legacy) {
-    const links = await client.query<{ present: boolean }>(`SELECT
-      to_regclass('codexia_auth."oauthClientResource"') IS NOT NULL
-      AND to_regclass('codexia_auth."oauthClient"') IS NOT NULL AS present`);
+    const links = await client.query<{ present: boolean }>(OAUTH_CLIENT_LINK_PRESENT_SQL);
     if (links.rows[0]?.present !== true) throw new Error('OAuth resource rows have no client-link catalog to migrate');
-    const pending = await client.query<{ pending: boolean }>(`SELECT EXISTS (
-      SELECT 1 FROM codexia_auth."oauthResource" AS old
-      WHERE old.identifier LIKE 'https://%/api' AND NOT EXISTS (
-        SELECT 1 FROM codexia_auth."oauthResource" AS next WHERE next.identifier=regexp_replace(old.identifier, '/api$', '/mcp')
-      )
-      UNION ALL
-      SELECT 1 FROM codexia_auth."oauthClientResource" AS link
-      JOIN codexia_auth."oauthClient" AS client ON client."clientId"=link."clientId"
-      WHERE link."resourceId" LIKE 'https://%/api' AND (
-        client."clientDiscoveryId"='cimd' OR
-        (client."tokenEndpointAuthMethod"='client_secret_post' AND NOT EXISTS (
-          SELECT 1 FROM codexia_auth."oauthClientResource" AS next
-          WHERE next."clientId"=link."clientId" AND next."resourceId"=regexp_replace(link."resourceId", '/api$', '/mcp')
-        ))
-      )
-    ) AS pending`);
+    const pending = await client.query<{ pending: boolean }>(OAUTH_RESOURCE_PENDING_SQL);
     if (pending.rows[0]?.pending !== true) completed.push('mcp-resource-identifier');
   } else {
     completed.push('mcp-resource-identifier');
@@ -661,7 +601,7 @@ interface PlannedMigration extends PostgresMigration {
 
 async function executeParts(client: PoolClient, parts: readonly MigrationPart[]): Promise<void> {
   for (const part of parts) {
-    await client.query(part.role === undefined ? 'RESET ROLE' : `SET LOCAL ROLE ${requireRoleName(part.role)}`);
+    await client.query(part.role === undefined ? RESET_ROLE_SQL : `SET LOCAL ROLE ${requireRoleName(part.role)}`);
     await client.query(`SET LOCAL search_path TO ${escapeIdentifier(part.schema)}`);
     await client.query(`DO ${escapeLiteral(`BEGIN EXECUTE ${escapeLiteral(part.sql)}; END`)}`);
   }
@@ -730,9 +670,7 @@ async function planMigration(
     );
   };
   const present = new Set(
-    (await client.query<{ nspname: string }>('SELECT nspname FROM pg_namespace WHERE nspname = ANY($1)', [applicationSchemas])).rows.map(
-      row => row.nspname,
-    ),
+    (await client.query<{ nspname: string }>(PRESENT_NAMESPACES_SQL, [applicationSchemas])).rows.map(row => row.nspname),
   );
   const missing = applicationSchemas.filter(schema => !present.has(schema));
   await withScratchDatabase(client, database, owner, async scratch => {
@@ -778,8 +716,7 @@ async function planMigration(
     if (options.pgschemaContainer) throw new Error('Auth maintenance requires the native protected planner');
     if (!options.authRole) throw new Error('Auth maintenance requires its existing role');
     await requireSingleOwner(client, options.authRole, ['codexia_auth']);
-    const ownerSetup =
-      (await client.query("SELECT to_regclass('codexia_auth.owner_setup') IS NOT NULL AS present")).rows[0]?.present === true;
+    const ownerSetup = (await client.query(AUTH_OWNER_SETUP_PRESENT_SQL)).rows[0]?.present === true;
     await copyFile(path.join(directory, 'pgschema.toml'), path.join(temporary, 'pgschema.toml'));
     await withScratchDatabase(client, database, undefined, async desired => {
       await options.materializeAuth?.(desired, ownerSetup);
@@ -804,8 +741,8 @@ async function planMigration(
         const c = await pool.connect();
         try {
           await c.query('BEGIN');
-          await c.query('CREATE SCHEMA codexia_auth');
-          await c.query('SET LOCAL search_path TO codexia_auth');
+          await c.query(CREATE_AUTH_SCHEMA_SQL);
+          await c.query(SET_AUTH_SEARCH_PATH_SQL);
           if (source.trim()) await c.query(source);
           await executeParts(
             c,
@@ -885,14 +822,14 @@ export async function applyPostgresMigration(
     if (migration.parts.length) {
       await client.query('BEGIN');
       try {
-        await client.query("SET LOCAL lock_timeout TO '30s'");
+        await client.query(SET_LOCK_TIMEOUT_SQL);
         await executeParts(client, migration.parts);
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK').catch(() => undefined);
         throw error;
       }
-      await client.query('RESET ROLE');
+      await client.query(RESET_ROLE_SQL);
       await provePhysical(client, database, owner, directory, options.pgschemaContainer, temporary);
       if (options.materializeAuth) {
         // Reuse the planned declaration and compare it with the live Auth catalog.
@@ -951,15 +888,10 @@ export type SchemaObservation = 'pristine' | 'unconverged' | 'converged';
 export async function inspectPostgresSchema(config: PoolConfig | string): Promise<{ state: SchemaObservation; fingerprint: string }> {
   const fingerprint = await packagedSchemaFingerprint();
   return withSchemaSession(config, async (client, temporary) => {
-    const present = await client.query<{ present: boolean }>(
-      `SELECT EXISTS (
-           SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ANY ($1)
-           UNION ALL SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = ANY ($1)
-           UNION ALL SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = ANY ($1) AND t.typelem = 0
-           UNION ALL SELECT 1 FROM pg_namespace WHERE nspname = ANY ($2)
-         ) AS present`,
-      [applicationSchemas, applicationSchemas.slice(1)],
-    );
+    const present = await client.query<{ present: boolean }>(APPLICATION_OBJECTS_PRESENT_SQL, [
+      applicationSchemas,
+      applicationSchemas.slice(1),
+    ]);
     if (!present.rows[0]?.present) return { state: 'pristine', fingerprint };
     const database = await observeDatabase(client);
     try {
@@ -980,24 +912,27 @@ export async function inspectPostgresSchema(config: PoolConfig | string): Promis
 const backupInitializing = 'codexia-backup:initializing';
 const backupInitialized = 'codexia-backup:initialized';
 
+async function markBackupSchema(client: PoolClient, mark: typeof backupInitializing | typeof backupInitialized): Promise<void> {
+  await client.query(SET_BACKUP_MARK_SQL, [mark]);
+  await client.query(COMMENT_BACKUP_MARK_SQL);
+}
+
 export async function convergeBackupSchema(config: PoolConfig | string, directory = path.join(schemaDirectory, 'backup')): Promise<void> {
   return withSchemaSession(config, async (client, temporary) => {
     const database = await observeDatabase(client);
-    const present =
-      (await client.query<{ present: boolean }>("SELECT to_regnamespace('codexia_backup') IS NOT NULL AS present")).rows[0]?.present ===
-      true;
+    const present = (await client.query<{ present: boolean }>(BACKUP_NAMESPACE_PRESENT_SQL)).rows[0]?.present === true;
     if (present) {
-      const owned = await client.query("SELECT 1 FROM pg_namespace WHERE nspname = 'codexia_backup' AND nspowner = current_user::regrole");
+      const owned = await client.query(BACKUP_NAMESPACE_OWNED_SQL);
       if (!owned.rowCount) throw new Error('The backup schema is not owned by the administrator');
     } else {
       await client.query('BEGIN');
       try {
-        await client.query(backupRoles);
-        await client.query('CREATE SCHEMA codexia_backup');
+        await client.query(ENSURE_BACKUP_ROLES_SQL);
+        await client.query(CREATE_BACKUP_SCHEMA_SQL);
         // Created together with the namespace: an interrupted initialization stays identifiable until its last step.
-        await client.query(`COMMENT ON SCHEMA codexia_backup IS '${backupInitializing}'`);
-        await client.query('REVOKE ALL ON SCHEMA codexia_backup FROM PUBLIC');
-        await client.query('GRANT USAGE ON SCHEMA codexia_backup TO codexia_backup_api, codexia_backup_executor');
+        await markBackupSchema(client, backupInitializing);
+        await client.query(REVOKE_BACKUP_PUBLIC_SQL);
+        await client.query(GRANT_BACKUP_USAGE_SQL);
         await client.query(`GRANT CONNECT ON DATABASE ${escapeIdentifier(database)} TO codexia_backup_api, codexia_backup_executor`);
         await client.query('COMMIT');
       } catch (error) {
@@ -1008,9 +943,7 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
     // Only a namespace still carrying the initialization mark is an initialization (or its interrupted rerun, wherever
     // it stopped). Without the mark the journal is operating state: a lost table, the lost singleton or the loss of
     // every relation is data loss to stop on, never a create step to apply.
-    const initializing =
-      (await client.query("SELECT obj_description(to_regnamespace('codexia_backup'), 'pg_namespace') AS mark")).rows[0]?.mark ===
-      backupInitializing;
+    const initializing = (await client.query(BACKUP_NAMESPACE_MARK_SQL)).rows[0]?.mark === backupInitializing;
     await withScratchDatabase(client, database, undefined, async scratch => {
       const planner: Planner = { client, database, scratch, directory };
       const plan = await planSchema(planner, 'codexia_backup', temporary);
@@ -1028,11 +961,11 @@ export async function convergeBackupSchema(config: PoolConfig | string, director
         }
       }
     });
-    if (initializing) await client.query('INSERT INTO codexia_backup.state DEFAULT VALUES ON CONFLICT DO NOTHING');
-    const state = await client.query('SELECT singleton FROM codexia_backup.state WHERE singleton');
+    if (initializing) await client.query(INSERT_BACKUP_STATE_SQL);
+    const state = await client.query(SELECT_BACKUP_STATE_SQL);
     if (state.rowCount !== 1) throw new Error('Backup state singleton is missing');
     // The last write: from here on a missing object is a loss, not an unfinished initialization.
-    if (initializing) await client.query(`COMMENT ON SCHEMA codexia_backup IS '${backupInitialized}'`);
+    if (initializing) await markBackupSchema(client, backupInitialized);
   });
 }
 
@@ -1040,10 +973,7 @@ async function applyPrivileges(client: PoolClient, ownerRole: string, applicatio
   const script = await readFile(privilegeScript, 'utf8');
   await client.query('BEGIN');
   try {
-    await client.query("SELECT set_config('codexia.owner_role', $1, true), set_config('codexia.application_role', $2, true)", [
-      requireRoleName(ownerRole),
-      requireRoleName(applicationRole),
-    ]);
+    await client.query(SET_PRIVILEGE_ROLES_SQL, [requireRoleName(ownerRole), requireRoleName(applicationRole)]);
     await client.query(script);
     await client.query('COMMIT');
   } catch (error) {

@@ -462,7 +462,12 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       if (file.endsWith('/toolchain.json')) add('unit-root');
       continue;
     }
-    if (DB_CONTRACT_SOURCE_PATHS.has(file) || file.startsWith('packages/persistence-postgres/schema/')) add('db-contract');
+    if (
+      DB_CONTRACT_SOURCE_PATHS.has(file) ||
+      file.startsWith('packages/persistence-postgres/schema/') ||
+      file.startsWith('packages/persistence-postgres/queries/schema/')
+    )
+      add('db-contract');
     if (file === 'deploy/backup/backup.sh') add('db-contract');
     if (file === 'scripts/shared/aqua.mjs' || file.startsWith('deploy/tools/')) {
       // The common external CLI declaration drives production pgschema and isolated database fixtures.
