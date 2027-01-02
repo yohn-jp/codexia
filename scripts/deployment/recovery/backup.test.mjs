@@ -329,7 +329,18 @@ test('a stopped enabled backup executor resumes before and after the release sym
       '',
     ].join('\n'),
   );
-  await writeFile(path.join(fixture.bin, 'psql'), '#!/bin/sh\nprintf "%s\\n" "$FIXTURE_JOURNAL_READY"\n', { mode: 0o700 });
+  await writeFile(
+    path.join(fixture.bin, 'psql'),
+    [
+      '#!/bin/sh',
+      'case "$*" in',
+      '  *QUEUED*) if [ -n "$FIXTURE_QUEUE_RACE" ]; then if [ -e "$FIXTURE_QUEUE_RACE" ]; then echo f; else touch "$FIXTURE_QUEUE_RACE"; echo t; fi; exit; fi;;',
+      'esac',
+      'printf "%s\\n" "$FIXTURE_JOURNAL_READY"',
+      '',
+    ].join('\n'),
+    { mode: 0o700 },
+  );
   await writeFile(
     path.join(fixture.bin, 'systemctl'),
     [
@@ -441,6 +452,30 @@ test('a stopped enabled backup executor resumes before and after the release sym
       if (failRelease) assert.equal(phases.filter(phase => phase === 'start_worker').length, 2);
     }
   }
+  // An API acceptance between the first idle observation and stopping triggers refuses the switch without stranding
+  // the unchanged selected runtime. Exercise both a different release and same-selected legacy migration.
+  const queued = path.join(fixture.directory, 'queued-after-first-idle');
+  for (const selection of [previous, release]) {
+    await rm(queued, { force: true });
+    await rm(current, { force: true });
+    await symlink(selection, current);
+    await writeFile(legacyUnit, 'enabled\n');
+    await writeFile(path.join(previousDist, 'backup-console-executor.js'), 'export {};\n');
+    await writeFile(workerState, 'active\n');
+    const raced = follow({
+      BACKUP_RESUME_ENABLED: 'true',
+      FIXTURE_WORKER_ENABLED: '',
+      FIXTURE_JOURNAL_READY: 't',
+      FIXTURE_QUEUE_RACE: queued,
+    });
+    assert.notEqual(raced.status, 0);
+    assert.equal(await readlink(current), selection);
+    assert.equal(await readFile(workerState, 'utf8'), 'active\n');
+    if (selection === previous) await lstat(legacyUnit);
+    else await assert.rejects(lstat(legacyUnit), { code: 'ENOENT' });
+  }
+  await rm(legacyUnit, { force: true });
+
   // A split enablement must not be treated as a healthy enabled pair or silently override the operator.
   await rm(current, { force: true });
   await symlink(previous, current);

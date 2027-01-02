@@ -172,8 +172,12 @@ retire_legacy() {
     legacy_state=
 }
 require_idle_journal() {
-  [[ "$(backup_query "SELECT NOT EXISTS (SELECT 1 FROM codexia_backup.operations WHERE state IN ('QUEUED', 'RUNNING'))
-           AND NOT EXISTS (SELECT 1 FROM codexia_backup.runs WHERE state IN ('QUEUED', 'RUNNING')
+  local blocked="'QUEUED', 'RUNNING'"
+  # An unchanged selection may drain requests that arrived while its triggers were stopping. No in-flight or
+  # unresolved restored claim may be retried by this path.
+  [[ "${1:-}" != queued-ok ]] || blocked="'RUNNING'"
+  [[ "$(backup_query "SELECT NOT EXISTS (SELECT 1 FROM codexia_backup.operations WHERE state IN ($blocked))
+           AND NOT EXISTS (SELECT 1 FROM codexia_backup.runs WHERE state IN ($blocked)
                             OR (state = 'UNKNOWN' AND reason_code = 'restored_outcome_unknown'))")" == t ]]
 }
 extract_release() {
@@ -203,7 +207,15 @@ if [[ -L "$root/current" && "$(realpath -e -- "$root/current")" == "$release" ]]
       require_idle_journal
       trap 'result=$?; if (( result != 0 )); then stop_worker || echo "Backup dispatch needs operator recovery" >&2; fi; exit "$result"' EXIT
       stop_worker
-      require_idle_journal
+      if ! require_idle_journal; then
+        # The selected runtime did not change. Let it handle queued requests instead of stranding them with all
+        # triggers stopped. If an in-flight or unresolved restore claim remains, preserve the stopped fence.
+        require_idle_journal queued-ok
+        resume_previous
+        trap - EXIT
+        retire_legacy
+        exit 1
+      fi
       start_worker
       trap - EXIT
       retire_legacy
@@ -245,9 +257,13 @@ if [[ "$worker" == active || "$resume_worker" == true ]]; then
   [[ -L "$root/current" ]]
   ln -s -- "$(readlink -e -- "$root/current")" "$stage/previous"
   rollback() {
-    timed stop_worker stop_worker &&
-      require_idle_journal &&
-      mv -Tf -- "$stage/previous" "$root/current" && resume_previous
+    timed stop_worker stop_worker || return 1
+    if [[ "$(readlink -e -- "$root/current")" == "$(readlink -e -- "$stage/previous")" ]]; then
+      # A newly accepted request is still owned by the unchanged selected release.
+      require_idle_journal queued-ok && resume_previous
+    else
+      require_idle_journal && mv -Tf -- "$stage/previous" "$root/current" && resume_previous
+    fi
   }
   trap 'result=$?; if (( result != 0 )); then rollback || echo "Prior backup dispatch needs operator recovery" >&2; fi; rm -rf -- "$stage"; exit "$result"' EXIT
   timed stop_worker stop_worker
