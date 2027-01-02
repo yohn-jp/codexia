@@ -142,6 +142,7 @@ export function KnowledgeContextInspector({
 }) {
   const uniqueElementId = useId();
   const projectId = node.projectId;
+  const { canWrite } = useWorkAccess(node.projectId);
   const [mutationError, setMutationError] = useState('');
   const [busy, setBusy] = useState(false);
   const [mergeTarget, setMergeTarget] = useState('');
@@ -174,8 +175,14 @@ export function KnowledgeContextInspector({
     }
   };
 
+  const inUse = node.status !== 'retired' && !node.deletedAt;
+  const canEdit = canWrite && inUse;
+  /** Every change goes through here, so a submission without permission sends nothing and keeps its draft. */
+  const write = (action: () => Promise<unknown>, refreshBrowse = false): Promise<void> =>
+    canEdit ? mutate(action, refreshBrowse) : Promise.resolve();
+
   const aliasSave = (alias: KnowledgeAlias, status: KnowledgeAlias['status']): Promise<void> =>
-    mutate(
+    write(
       () =>
         api.savePersistenceAlias(projectId, node.id, {
           id: alias.id,
@@ -188,7 +195,7 @@ export function KnowledgeContextInspector({
     );
 
   const relationSave = (relation: KnowledgeRelation, status: KnowledgeRelation['status']): Promise<void> =>
-    mutate(
+    write(
       () =>
         api.savePersistenceRelation(projectId, relation.sourceId, {
           id: relation.id,
@@ -209,7 +216,7 @@ export function KnowledgeContextInspector({
     reviews?: FactDraft['reviews'],
     reviewsVersion?: number | null,
   ): Promise<void> =>
-    mutate(async () => {
+    write(async () => {
       try {
         await api.savePersistenceAssertion(projectId, assertion.id, {
           proposition,
@@ -265,9 +272,6 @@ export function KnowledgeContextInspector({
     }
     return [...byId.values()];
   }, [evidence, node.id]);
-  const { canWrite } = useWorkAccess(node.projectId);
-  const inUse = node.status !== 'retired' && !node.deletedAt;
-  const canEdit = canWrite && inUse;
 
   return (
     <section className={styles.root} aria-label={persistenceLabels.nodeDetail}>
@@ -414,7 +418,7 @@ export function KnowledgeContextInspector({
                 className={styles.form}
                 onSubmit={event => {
                   event.preventDefault();
-                  void mutate(async () => {
+                  void write(async () => {
                     const authoredSurface = surface;
                     const value = authoredSurface.trim();
                     await api.savePersistenceAlias(projectId, node.id, {
@@ -431,6 +435,7 @@ export function KnowledgeContextInspector({
                 <label className={styles.field}>
                   別名候補
                   <TextInput
+                    disabled={!canEdit}
                     value={surface}
                     onChange={event => {
                       const alias = event.currentTarget.value;
@@ -478,7 +483,7 @@ export function KnowledgeContextInspector({
                       ? targetNode
                       : undefined);
                   if (!other) return;
-                  void mutate(async () => {
+                  void write(async () => {
                     await api.savePersistenceRelation(projectId, node.id, {
                       id: crypto.randomUUID() as KnowledgeRelationId,
                       targetId: other.id,
@@ -500,6 +505,7 @@ export function KnowledgeContextInspector({
                 <label className={styles.field}>
                   関係の種類
                   <TextInput
+                    disabled={!canEdit}
                     value={relationType}
                     onChange={event => {
                       const relationType = event.currentTarget.value;
@@ -512,6 +518,7 @@ export function KnowledgeContextInspector({
                 <label className={styles.field}>
                   関係先
                   <Select
+                    disabled={!canEdit}
                     value={target}
                     onChange={event => {
                       const target = event.currentTarget.value;
@@ -622,7 +629,7 @@ export function KnowledgeContextInspector({
                             : undefined
                         }
                         onLink={(item, role) =>
-                          void mutate(async () => {
+                          void write(async () => {
                             try {
                               await api.linkPersistenceAssertionEvidence(projectId, assertion.id, {
                                 evidenceId: item.anchor.id,
@@ -710,7 +717,7 @@ export function KnowledgeContextInspector({
                 onSubmit={event => {
                   event.preventDefault();
                   if (!current || !documentId || !revisionId || !clean || !statement.trim() || !perspective.trim()) return;
-                  void mutate(async () => {
+                  void write(async () => {
                     await api.createPersistenceAnchorAssertion(projectId, documentId, current.anchor.id, {
                       id: crypto.randomUUID(),
                       nodeId: node.id,
@@ -749,6 +756,7 @@ export function KnowledgeContextInspector({
                 <label className={styles.field}>
                   命題
                   <TextArea
+                    disabled={!canEdit}
                     value={statement}
                     onChange={event => {
                       const statement = event.currentTarget.value;
@@ -762,6 +770,7 @@ export function KnowledgeContextInspector({
                   <label className={styles.field}>
                     種別
                     <Select
+                      disabled={!canEdit}
                       value={modality}
                       onChange={event => {
                         const modality = event.currentTarget.value as Modality;
@@ -778,6 +787,7 @@ export function KnowledgeContextInspector({
                   <label className={styles.field}>
                     視点
                     <TextInput
+                      disabled={!canEdit}
                       value={perspective}
                       onChange={event => {
                         const perspective = event.currentTarget.value;
@@ -899,7 +909,7 @@ export function KnowledgeContextInspector({
                   data-ux-control="KNO-02.C"
                   disabled={busy || !canEdit || !mergeConfirm || mergePreview.conflicts.length > 0}
                   onClick={() =>
-                    void mutate(async () => {
+                    void write(async () => {
                       const result = await api.applyPersistenceMerge(
                         projectId,
                         node.id,
@@ -925,6 +935,7 @@ export function KnowledgeContextInspector({
               <label className={styles.field}>
                 Storyの項目から選ぶ
                 <Select
+                  disabled={!canEdit}
                   value={storyOptions.some(option => option.id === storyEntityId) ? storyEntityId : ''}
                   onChange={event => setStoryEntityId(event.target.value)}
                 >
@@ -939,7 +950,7 @@ export function KnowledgeContextInspector({
             )}
             <label className={styles.field}>
               Story entity ID
-              <TextInput value={storyEntityId} onChange={event => setStoryEntityId(event.target.value)} />
+              <TextInput disabled={!canEdit} value={storyEntityId} onChange={event => setStoryEntityId(event.target.value)} />
             </label>
             <Button
               type="button"
@@ -947,7 +958,7 @@ export function KnowledgeContextInspector({
               className={styles.button}
               disabled={busy || !canEdit}
               onClick={() =>
-                void mutate(async () => {
+                void write(async () => {
                   const result = await api.savePersistenceNode(projectId, node.id, {
                     type: node.type,
                     name: node.name,
