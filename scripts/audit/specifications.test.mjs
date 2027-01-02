@@ -220,8 +220,13 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     const manifest = verifySpecifications(site, sha);
     assert.equal(manifest.sourceSha, sha);
     for (const path of ['scripts/strictdoc/inputs.mjs', 'scripts/strictdoc/output-links.mjs']) {
-      const sha256 = createHash('sha256').update(readFileSync(join(REPOSITORY_ROOT, path))).digest('hex');
-      assert.ok(manifest.inputContracts.some(input => input.path === path && input.sha256 === sha256), path);
+      const sha256 = createHash('sha256')
+        .update(readFileSync(join(REPOSITORY_ROOT, path)))
+        .digest('hex');
+      assert.ok(
+        manifest.inputContracts.some(input => input.path === path && input.sha256 === sha256),
+        path,
+      );
     }
     const publishedTrace = readFileSync(join(site, 'requirements/html/docs/requirements/REQUIREMENT-REGISTER.sdoc-TRACE.html'), 'utf8');
     assert.equal((publishedTrace.match(/REQUIREMENT-REGISTER\.sdoc\.html#meaning/gu) ?? []).length, 2);

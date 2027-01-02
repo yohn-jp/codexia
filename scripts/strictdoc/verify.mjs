@@ -11,6 +11,7 @@ import { primaryNavigationGroups, primaryRoute } from '../pages-ui/navigation.mj
 import { readRegularFile } from '../shared/read-regular-file.mjs';
 import { associateTraceCases } from './case-results.mjs';
 import { buildObligationTrace, TEST_ID } from './obligation-trace.mjs';
+import { rewriteStrictDocViewLinks } from './output-links.mjs';
 import {
   buildReverseTrace,
   checkDispositionAuthorities,
@@ -18,7 +19,6 @@ import {
   discoverPlatformSurfaces,
   discoverReverseSurfaces,
 } from './reverse-trace.mjs';
-import { rewriteStrictDocViewLinks } from './output-links.mjs';
 import { stripSourceComments } from './strip-source-comments.mjs';
 import { discoverTestSources } from './test-sources.mjs';
 import { readStrictDocToolchain } from './toolchain.mjs';
