@@ -1,0 +1,1 @@
+REVOKE ALL ON SCHEMA codexia_backup FROM PUBLIC

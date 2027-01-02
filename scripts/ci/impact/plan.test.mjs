@@ -572,6 +572,7 @@ test('DB contract source authorities select DB proof while retaining trace and a
     'packages/api/src/migrate-auth.ts',
     'packages/persistence-postgres/src/schema.ts',
     'packages/persistence-postgres/src/schema-source.ts',
+    'packages/persistence-postgres/queries/schema/backup/ensure-roles.sql',
   ]) {
     const selected = await plan([file]);
     assert.ok(selected.tasks.includes('db-contract'), file);

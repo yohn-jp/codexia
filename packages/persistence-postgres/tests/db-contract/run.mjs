@@ -117,6 +117,13 @@ async function sourceIdentity() {
   ];
   paths.push(...schemaFiles.map(name => `packages/persistence-postgres/schema/${name}`));
   paths.push('packages/persistence-postgres/scripts/install-pgschema.mjs');
+  const schemaQueries = 'packages/persistence-postgres/queries/schema';
+  paths.push(
+    ...(await readdir(path.join(root, schemaQueries), { recursive: true }))
+      .filter(name => name.endsWith('.sql'))
+      .sort()
+      .map(name => `${schemaQueries}/${name}`),
+  );
   return buildSourceIdentity({
     sourceSha,
     files: await Promise.all(paths.map(async file => ({ path: file, contents: await readFile(path.join(root, file)) }))),
