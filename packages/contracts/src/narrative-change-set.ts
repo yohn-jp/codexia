@@ -2,8 +2,8 @@ import { z } from 'zod/v4';
 import { codePointLength } from './index.js';
 
 export const SCENE_STATE_EVENT_KINDS = ['location', 'acquaintance', 'ownership', 'knowledge', 'attribute'] as const;
-/** Source plus its generated evidence metadata must fit this existing Story budget. */
-export const NARRATIVE_SOURCE_EVIDENCE_BYTES = 1_000_000;
+/** UTF-8 bytes of the source `JSON.stringify`; the registered proposal has its own limit, `MAX_PROPOSAL_BYTES`. */
+export const NARRATIVE_SOURCE_JSON_BYTES = 1_000_000;
 
 // Each `meta({ id })` shape is published once under `$defs` and referenced by every operation kind.
 const identitySchema = z.string().min(1).max(256).meta({ id: 'Id' });
@@ -228,7 +228,7 @@ export const narrativeChangeSetSchema = z
   })
   .strict()
   .refine(isNarrativeSourceJson, { message: 'NarrativeChangeSet exceeds source JSON limits or contains unsafe JSON' })
-  .refine(value => new TextEncoder().encode(JSON.stringify(value)).byteLength <= NARRATIVE_SOURCE_EVIDENCE_BYTES, {
+  .refine(value => new TextEncoder().encode(JSON.stringify(value)).byteLength <= NARRATIVE_SOURCE_JSON_BYTES, {
     message: 'NarrativeChangeSet exceeds the source size limit',
   });
 

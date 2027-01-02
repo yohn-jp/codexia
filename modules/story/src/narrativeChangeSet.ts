@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { ProposalEvidence } from '@codexia/contracts';
 import { orderKeyAt } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
-import { NARRATIVE_SOURCE_EVIDENCE_BYTES, type NarrativeChangeSet } from '@codexia/contracts/narrative-change-set';
+import type { NarrativeChangeSet } from '@codexia/contracts/narrative-change-set';
 import { coreProposalIdForChangeSet } from '@codexia/contracts/narrative-reference';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import {
@@ -536,8 +536,6 @@ export async function buildNarrativeChangeProposal(
       op.kind === 'scene.create' || op.kind === 'scene.insert' || op.kind === 'entity.create' ? (resultPaths[op.id] ?? []) : [],
     ),
   );
-  const evidenceBytes = Buffer.byteLength(JSON.stringify(evidence), 'utf8');
-  if (evidenceBytes > NARRATIVE_SOURCE_EVIDENCE_BYTES) fail('NarrativeChangeSet source evidence exceeds the Story evidence budget');
   return {
     summary: {
       changeSetId: changeSet.id,
