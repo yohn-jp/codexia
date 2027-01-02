@@ -11,7 +11,7 @@ import { synchronizeReleasePaths } from './sync-release-paths.mjs';
 // Independent of the production trace predicate: every registered test source in these fixtures is named *.test.<ext>.
 const isRegisteredTestFile = file => /\.test\.[cm]?[jt]sx?$/u.test(file);
 
-const { parse } = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('yaml');
+const { parse } = createRequire(import.meta.url)('yaml');
 
 function matchesWorkflowPaths(patterns, files) {
   return files.some(file => {
@@ -1049,7 +1049,7 @@ test('Linux Swift verification follows SwiftPM and generation inputs even in ful
       'scripts/ci/execution/group.mjs',
       'scripts/ci/execution/parallel.mjs',
       'scripts/ci/certification/reuse-merged-pr.mjs',
-      'scripts/ci/evidence/package.json',
+      'scripts/ci/package.json',
       'scripts/ci/evidence/task-inputs.mjs',
       'scripts/ci/evidence/validation.mjs',
       'scripts/ci/impact/evidence-checkout.mjs',

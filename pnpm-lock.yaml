@@ -822,11 +822,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/persistence-postgres
 
-  scripts/ci/evidence:
+  scripts/ci:
     dependencies:
       '@codexia/github':
         specifier: workspace:*
-        version: link:../../github
+        version: link:../github
       dependency-graph:
         specifier: 1.0.0
         version: 1.0.0

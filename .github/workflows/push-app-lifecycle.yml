@@ -83,7 +83,7 @@ on:
       - 'scripts/deployment/lifecycle/auth-flow.mjs'
       - 'scripts/ci/evidence/artifact-selection.mjs'
       - 'scripts/ci/evidence/download-artifacts.mjs'
-      - 'scripts/ci/evidence/package.json'
+      - 'scripts/ci/package.json'
       - '.github/workflows/push-app-lifecycle.yml'
       - '.github/workflows/backend-release.yml'
       # Documentation and isolated tests cannot change this host lifecycle.

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const { isSeq, parseDocument, stringify } = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('yaml');
+const { isSeq, parseDocument, stringify } = createRequire(import.meta.url)('yaml');
 
 // GitHub evaluates paths before checkout. Replace just the native filter so workflow jobs and permissions stay untouched.
 export function synchronizeReleasePaths(workflow, scope, component) {

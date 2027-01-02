@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { REQUIRED_VERIFICATION_JOBS } from '../../ci/impact/contract.mjs';
+import { PR_PROOF_SKIPPED_JOBS, REQUIRED_VERIFICATION_JOBS } from '../../ci/impact/contract.mjs';
 import {
   assertReleaseIdentity,
   assertVerificationJobs,
   assertVerificationLeafJobs,
   assertVerificationRunJobs,
-  PR_PROOF_SKIPPED_JOBS,
   releaseVerificationState,
   verifiedSourceRun,
 } from './policy.mjs';

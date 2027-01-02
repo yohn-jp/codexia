@@ -32,11 +32,7 @@ async function makeWorkspaceFixture(rootTestScript) {
     path.join(root, 'scripts/ci/evidence/coverage-inputs.mjs'),
     path.join(projectRoot, 'scripts/ci/evidence/coverage-inputs.mjs'),
   );
-  await symlink(
-    path.join(root, 'scripts/ci/evidence/node_modules'),
-    path.join(projectRoot, 'scripts/ci/evidence/node_modules'),
-    'junction',
-  );
+  await symlink(path.join(root, 'scripts/ci/node_modules'), path.join(projectRoot, 'scripts/ci/node_modules'), 'junction');
   await copyFile(runner, path.join(projectRoot, 'scripts/ci/execution/workspace.mjs'));
   await copyFile(path.join(root, 'scripts/ci/impact/contract.mjs'), path.join(projectRoot, 'scripts/ci/impact/contract.mjs'));
   await copyFile(path.join(root, 'scripts/ci/impact/workspace-graph.mjs'), path.join(projectRoot, 'scripts/ci/impact/workspace-graph.mjs'));
@@ -389,7 +385,7 @@ test('coverage fails when an owner no longer invokes an indirectly started test 
     await mkdir(path.dirname(path.join(projectRoot, file)), { recursive: true });
     await copyFile(path.join(root, file), path.join(projectRoot, file));
   }
-  const modules = 'scripts/ci/evidence/node_modules';
+  const modules = 'scripts/ci/node_modules';
   await symlink(path.join(root, modules), path.join(projectRoot, modules), 'junction');
   assert.equal(spawnSync('git', ['init', '-q'], { cwd: projectRoot }).status, 0);
   const complete = runProject(projectRoot, ['coverage']);

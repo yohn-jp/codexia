@@ -80,6 +80,16 @@ export async function lastPublishedSource(component, releases, source, history, 
   return sourceSha;
 }
 
+/**
+ * Read the ci-plan produced by the latest successful plan job of one Verify run. The caller decides which run it trusts
+ * and what the plan must certify.
+ */
+export async function readRunPlan({ run, runId, sourceSha, jobs, artifacts, repository, token, fetchImpl }) {
+  const planArtifact = selectLatestPlanArtifact(artifacts, jobs, { runId, sourceSha });
+  assertArtifactRunRepository(planArtifact, run);
+  return JSON.parse(await extractJsonEntry(await downloadArtifact(planArtifact, repository, token, fetchImpl), 'ci-plan.json'));
+}
+
 async function readVerifiedPlan(run, runId, repository, token) {
   assert.ok(token, 'Release requires Actions read permission');
   assert.ok(Number.isSafeInteger(runId) && runId > 0, 'Invalid trusted Verify run ID');
@@ -89,10 +99,7 @@ async function readVerifiedPlan(run, runId, repository, token) {
     paginateActionsInventory(github, github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: runId, filter: 'latest' }, 'jobs'),
     paginateActionsInventory(github, github.rest.actions.listWorkflowRunArtifacts, { owner, repo, run_id: runId }, 'artifacts'),
   ]);
-  const planArtifact = selectLatestPlanArtifact(artifacts, jobs, { runId, sourceSha: run.head_sha });
-  assertArtifactRunRepository(planArtifact, run);
-  const data = await extractJsonEntry(await downloadArtifact(planArtifact, repository, token), 'ci-plan.json');
-  const plan = validateVerificationPlan(JSON.parse(data));
+  const plan = validateVerificationPlan(await readRunPlan({ run, runId, sourceSha: run.head_sha, jobs, artifacts, repository, token }));
   assert.equal(plan.event, run.event);
   assert.equal(plan.sha, run.head_sha);
   return { plan, jobs };

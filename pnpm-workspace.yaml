@@ -3,7 +3,7 @@ packages:
   - modules/*
   - app
   - profiles/*
-  - scripts/ci/evidence
+  - scripts/ci
   - scripts/deployment
   - scripts/github
 syncInjectedDepsAfterScripts:

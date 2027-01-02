@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createVerificationPlan } from '../../ci/impact/plan.mjs';
 import { deploymentConfigIdentity } from '../../deployment/bootstrap/config-identity.mjs';
-import { frontendPushConfigMatches, lastPublishedSource, selectReleaseSource, verifiedReleaseEvent } from './source-gate.mjs';
+import { frontendPushConfigMatches, lastPublishedSource, readRunPlan, selectReleaseSource, verifiedReleaseEvent } from './source-gate.mjs';
 
 const sha = 'a'.repeat(40);
 const run = {
@@ -280,4 +281,52 @@ test('the actual manual Verify selector rejects a forged configuration input bef
     () => execFileSync(process.execPath, [fileURLToPath(new URL('../../ci/impact/plan.mjs', import.meta.url))], { env, stdio: 'pipe' }),
     /Manual Verify configuration input/u,
   );
+});
+
+test('a run plan is read only from the artifact produced by that run repository', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'codexia-run-plan-'));
+  try {
+    writeFileSync(path.join(directory, 'ci-plan.json'), JSON.stringify({ sha }));
+    execFileSync('zip', ['-q', 'plan.zip', 'ci-plan.json'], { cwd: directory });
+    const archive = readFileSync(path.join(directory, 'plan.zip'));
+    const artifact = {
+      id: 7,
+      name: 'ci-plan',
+      expired: false,
+      created_at: '2026-12-01T00:01:00Z',
+      size_in_bytes: archive.length,
+      digest: `sha256:${createHash('sha256').update(archive).digest('hex')}`,
+      workflow_run: { id: run.id, head_sha: sha, repository_id: 100, head_repository_id: 100 },
+    };
+    const input = {
+      run,
+      runId: run.id,
+      sourceSha: sha,
+      jobs: [
+        {
+          id: 1,
+          run_id: run.id,
+          run_attempt: 1,
+          head_sha: sha,
+          name: 'plan',
+          status: 'completed',
+          conclusion: 'success',
+          started_at: '2026-12-01T00:00:00Z',
+          completed_at: '2026-12-01T00:02:00Z',
+        },
+      ],
+      artifacts: [artifact],
+      repository: 'yohn-jp/codexia',
+      token: 'fixture',
+      fetchImpl: async url =>
+        String(url).startsWith('https://api.github.com/')
+          ? new Response(null, { status: 302, headers: { location: 'https://storage.example.invalid/plan.zip' } })
+          : new Response(archive),
+    };
+    assert.deepEqual(await readRunPlan(input), { sha });
+    const foreign = { ...artifact, workflow_run: { ...artifact.workflow_run, head_repository_id: 101 } };
+    await assert.rejects(readRunPlan({ ...input, artifacts: [foreign] }), { code: 'ERR_ASSERTION', actual: 101, expected: 100 });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

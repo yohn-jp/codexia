@@ -158,7 +158,7 @@ test('every declared coverage source and manifest input invalidates only its own
     'package.json',
     'pnpm-lock.yaml',
     'pnpm-workspace.yaml',
-    'scripts/ci/evidence/package.json',
+    'scripts/ci/package.json',
     'scripts/github/package.json',
     'scripts/ci/repowise-coverage/package.json',
     'scripts/ci/repowise-coverage/pnpm-lock.yaml',

@@ -49,7 +49,7 @@ async function fixture(t) {
     'scripts/ci/impact/contract.mjs',
     'scripts/ci/execution/workspace.mjs',
     '.github/workflows/verify.yml',
-    'scripts/ci/evidence/package.json',
+    'scripts/ci/package.json',
     'scripts/architecture/package.json',
     'scripts/architecture/pnpm-workspace.yaml',
     'scripts/architecture/pnpm-lock.yaml',
@@ -114,7 +114,7 @@ test('task input closure binds source, test, dependency, environment, toolchain,
     ['packages/core/src/index.ts', 'source change\n', 'source'],
     ['packages/core/index.test.mjs', 'test change\n', 'tests'],
     ['packages/core/package.json', 'dependency change\n', 'dependencies'],
-    ['scripts/ci/evidence/package.json', 'CI evidence dependency change\n', 'dependencies'],
+    ['scripts/ci/package.json', 'CI evidence dependency change\n', 'dependencies'],
     ['scripts/architecture/pnpm-lock.yaml', 'isolated architecture dependency change\n', 'dependencies'],
   ]) {
     await writeFile(path.join(root, file), nextSha);
@@ -458,7 +458,7 @@ test('affected requirements trace receives the exact source and isolated task en
   await rm(path.join(root, 'packages/core/index.test.mjs'));
   await symlink(path.join(sourceRoot, 'node_modules'), path.join(root, 'node_modules'));
   await symlink(path.join(sourceRoot, 'packages/core/node_modules'), path.join(root, 'packages/core/node_modules'));
-  await symlink(path.join(sourceRoot, 'scripts/ci/evidence/node_modules'), path.join(root, 'scripts/ci/evidence/node_modules'));
+  await symlink(path.join(sourceRoot, 'scripts/ci/node_modules'), path.join(root, 'scripts/ci/node_modules'));
   await symlink(path.join(sourceRoot, 'scripts/github/node_modules'), path.join(root, 'scripts/github/node_modules'));
   const trace = path.join(root, 'scripts/strictdoc/verify.mjs');
   await writeFile(

@@ -52,7 +52,7 @@ on:
       - scripts/ci/impact/contract.mjs
       - scripts/ci/evidence/artifact-selection.mjs
       - scripts/ci/evidence/download-artifacts*.mjs
-      - scripts/ci/evidence/package.json
+      - scripts/ci/package.json
       - scripts/release/components/policy.mjs
       - scripts/release/components/version*.mjs
       - scripts/release/components/record.mjs
