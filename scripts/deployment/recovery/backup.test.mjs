@@ -306,7 +306,12 @@ test('a stopped enabled backup executor resumes before and after the release sym
   // The installer archives this tree; a regular file survives link-restricting tar, as the image's node does.
   await writeFile(path.join(release, 'bin/node'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "$@"\n`, { mode: 0o755 });
   await writeFile(path.join(app, 'update-identity.json'), JSON.stringify(identity));
-  for (const file of ['backup-console-control.js', 'backup-console-executor.js']) await writeFile(path.join(dist, file), 'export {};\n');
+  const previousDist = path.join(previous, 'app/node_modules/@codexia/api/dist');
+  await mkdir(previousDist, { recursive: true });
+  await mkdir(path.join(previous, 'bin'), { recursive: true });
+  await writeFile(path.join(previous, 'bin/node'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} "$@"\n`, { mode: 0o755 });
+  await writeFile(path.join(dist, 'backup-console-control.js'), 'export {};\n');
+  await writeFile(path.join(dist, 'backup-console-executor.js'), "export const backupDispatchMode = 'oneshot';\n");
   await writeFile(path.join(localBin, 'codexia-backup-control'), '#!/bin/sh\n[ "$1" = recover ]\n', { mode: 0o700 });
   await writeFile(
     path.join(fixture.bin, 'podman'),
@@ -333,6 +338,7 @@ test('a stopped enabled backup executor resumes before and after the release sym
       'legacy="$HOME/.config/systemd/user/codexia-backup-executor.service"',
       'case "$1:$*" in',
       '  show:*executor.service*UnitFileState*) [ ! -e "$legacy" ] || cat "$legacy";;',
+      '  show:*dispatch.timer*UnitFileState*) if [ -n "$FIXTURE_TIMER_ENABLED" ]; then printf "%s\\n" "$FIXTURE_TIMER_ENABLED"; else printf "%s\\n" "$FIXTURE_WORKER_ENABLED"; fi;;',
       '  show:*UnitFileState*) printf "%s\\n" "$FIXTURE_WORKER_ENABLED";;',
       '  show:*ActiveState*) cat "$FIXTURE_WORKER_STATE";;',
       '  stop:*) echo inactive > "$FIXTURE_WORKER_STATE";;',
@@ -405,6 +411,10 @@ test('a stopped enabled backup executor resumes before and after the release sym
   for (const { selected, active, enabled, legacy, journalReady, expected, success, failRelease = '' } of cases) {
     await rm(legacyUnit, { force: true });
     if (legacy) await writeFile(legacyUnit, `${legacy}\n`);
+    await writeFile(
+      path.join(previousDist, 'backup-console-executor.js'),
+      legacy ? 'export {};\n' : "export const backupDispatchMode = 'oneshot';\n",
+    );
     await rm(timings, { force: true });
     await rm(current, { force: true });
     await symlink(selected, current);
@@ -431,6 +441,32 @@ test('a stopped enabled backup executor resumes before and after the release sym
       if (failRelease) assert.equal(phases.filter(phase => phase === 'start_worker').length, 2);
     }
   }
+  // A split enablement must not be treated as a healthy enabled pair or silently override the operator.
+  await rm(current, { force: true });
+  await symlink(previous, current);
+  await writeFile(workerState, 'active\n');
+  const split = follow({
+    BACKUP_RESUME_ENABLED: 'true',
+    FIXTURE_WORKER_ENABLED: 'enabled',
+    FIXTURE_TIMER_ENABLED: 'disabled',
+    FIXTURE_JOURNAL_READY: 't',
+  });
+  assert.notEqual(split.status, 0);
+  assert.equal(await readlink(current), previous);
+  assert.equal(await readFile(workerState, 'utf8'), 'active\n');
+
+  // The same selected older image must never be invoked by the bounded dispatch unit.
+  await writeFile(path.join(dist, 'backup-console-executor.js'), 'export {};\n');
+  await writeFile(legacyUnit, 'enabled\n');
+  await rm(current, { force: true });
+  await symlink(release, current);
+  await writeFile(workerState, 'active\n');
+  const retained = follow({ BACKUP_RESUME_ENABLED: 'true', FIXTURE_WORKER_ENABLED: '', FIXTURE_JOURNAL_READY: 't' });
+  assert.equal(retained.status, 0);
+  assert.equal(await readlink(current), release);
+  assert.equal(await readFile(legacyUnit, 'utf8'), 'enabled\n');
+  await rm(legacyUnit);
+  await writeFile(path.join(dist, 'backup-console-executor.js'), "export const backupDispatchMode = 'oneshot';\n");
   const packaged = path.join(fixture.directory, 'packaged-release');
   await rename(release, packaged);
   await rm(current);

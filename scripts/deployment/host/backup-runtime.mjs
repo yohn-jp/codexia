@@ -271,10 +271,15 @@ export async function provisionBackupRuntime(
     const active = await show(triggers[0], 'ActiveState');
     const enabled = await show(triggers[0], 'UnitFileState');
     const timer = await show(triggers[1], 'UnitFileState');
-    if ([enabled, timer].includes('masked') || (current.recoveryOperationId != null && active === 'inactive' && enabled === 'disabled'))
-      return true;
+    const timerActive = await show(triggers[1], 'ActiveState');
+    if ([enabled, timer].includes('masked')) return true;
+    check(enabled === timer, 'Backup trigger enablement differs; reconcile the operator fence before proceeding');
+    if (current.recoveryOperationId != null && active === 'inactive' && timerActive === 'inactive' && enabled === 'disabled') return true;
     if (current.recoveryOperationId != null)
-      check(active === 'active' && enabled === 'enabled', 'Restored dispatch state requires operator reconciliation');
+      check(
+        active === 'active' && timerActive === 'active' && enabled === 'enabled',
+        'Restored dispatch state requires operator reconciliation',
+      );
     check(
       ['enabled', 'disabled'].includes(enabled) && ['active', 'inactive', 'failed'].includes(active),
       'Unrecognized Backup dispatch state',

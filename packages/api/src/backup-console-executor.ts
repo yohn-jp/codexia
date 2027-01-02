@@ -170,6 +170,8 @@ function obscureRclonePassword(value: string) {
   });
 }
 
+// The release selector may use this runtime only with the bounded dispatch service.
+export const backupDispatchMode = 'oneshot';
 export const backupExecutorLock = 66502;
 export const restoredBackupUnknownReason = 'restored_outcome_unknown';
 

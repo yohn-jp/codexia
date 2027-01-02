@@ -110,9 +110,11 @@ export async function followBackupRelease(
   // An installed resident executor of an earlier release still carries the operator's choice until it is retired.
   const legacy = await enablementOf('codexia-backup-executor.service');
   const trigger = await enablementOf('codexia-backup-dispatch.path');
+  const timer = await enablementOf('codexia-backup-dispatch.timer');
   const enablement = legacy || trigger;
-  if (legacy === 'masked' || trigger === 'masked')
+  if ([legacy, trigger, timer].includes('masked'))
     return { selected: Boolean(current), provisioningPending: false, changed: false, fenced: true };
+  check(legacy || trigger === timer, 'Backup trigger enablement differs; reconcile the operator fence before proceeding');
   const recordBytes = await readProtectedFile(`${state}/deployed-release.json`, process.getuid(), 0o600);
   let record;
   try {

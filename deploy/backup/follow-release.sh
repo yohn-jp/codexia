@@ -38,14 +38,20 @@ running_id="${running##* }"
 # The path and timer are the boundary that lets accepted requests run; the service behind them is a bounded oneshot.
 triggers=(codexia-backup-dispatch.path codexia-backup-dispatch.timer)
 path_unit=${triggers[0]}
+timer_unit=${triggers[1]}
 dispatch=codexia-backup-dispatch.service
 # The resident executor of an earlier release. While it is installed its enablement is the operator's choice.
 legacy=codexia-backup-executor.service
 unit_property() { systemctl --user show "$1" --property="$2" --value; }
 legacy_state="$(unit_property "$legacy" UnitFileState)"
 unit_state="$legacy_state"
-[[ -n "$unit_state" ]] || unit_state="$(unit_property "$path_unit" UnitFileState)"
-for unit in "$legacy" "${triggers[@]}"; do
+if [[ -z "$unit_state" ]]; then
+  unit_state="$(unit_property "$path_unit" UnitFileState)"
+  [[ "$unit_state" == "$(unit_property "$timer_unit" UnitFileState)" ]] || {
+    echo 'Backup trigger enablement differs; reconcile the operator fence before proceeding' >&2; exit 1;
+  }
+fi
+for unit in "$legacy" "${triggers[@]}" "$dispatch"; do
   [[ "$(unit_property "$unit" UnitFileState)" != masked ]] || { echo BACKUP_EXECUTOR_FENCED; exit 0; }
 done
 case "$unit_state" in
@@ -62,7 +68,16 @@ if [[ "$BACKUP_RESUME_ENABLED" == true ]]; then
 fi
 # active, inactive or failed: whether accepted requests are currently being picked up.
 worker_state() {
-  if [[ -n "$legacy_state" ]]; then unit_property "$legacy" ActiveState; else unit_property "$path_unit" ActiveState; fi
+  local unit value running=inactive
+  for unit in "$legacy" "${triggers[@]}" "$dispatch"; do
+    value="$(unit_property "$unit" ActiveState)"
+    case "$value" in
+      active|activating|deactivating|reloading) running=active ;;
+      inactive|failed|'') ;;
+      *) return 1 ;;
+    esac
+  done
+  printf '%s\n' "$running"
 }
 if [[ "$BACKUP_PROVISION" == true && ! -e "$root/current" ]]; then
   case "$(worker_state)" in
@@ -114,7 +129,7 @@ ensure_restore_reconciled() {
 # The dispatch needs the host lock this script holds, so it is only queued here; it retries until the lock is free.
 enable_dispatch() {
   systemctl --user enable --now "${triggers[@]}" && systemctl --user start --no-block "$dispatch" &&
-    systemctl --user is-active --quiet "$path_unit"
+    systemctl --user is-active --quiet "$path_unit" && systemctl --user is-active --quiet "$timer_unit"
 }
 start_worker() {
   ensure_restore_reconciled &&
@@ -123,20 +138,28 @@ start_worker() {
 }
 # Stop new triggers first. The service is stopped only after the journal is proven idle.
 stop_worker() {
-  if [[ -n "$legacy_state" ]]; then systemctl --user stop "$legacy"; else
-    systemctl --user stop "${triggers[@]}" "$dispatch"
-  fi
+  systemctl --user stop "${triggers[@]}" &&
+    { [[ -z "$legacy_state" ]] || systemctl --user stop "$legacy"; } &&
+    systemctl --user stop "$dispatch" &&
+    [[ "$(worker_state)" == inactive ]]
 }
-# A release that still carries the resident executor goes back to it, without the triggers of the failed one.
+# Only an actual resident runtime can be restarted by the resident unit; the unit's presence alone is not authority.
 resume_previous() {
-  if [[ -n "$legacy_state" ]]; then
+  local mode
+  mode="$(cd "$root/current" && ./bin/node --input-type=module -e '
+    const executor = await import("./app/node_modules/@codexia/api/dist/backup-console-executor.js");
+    console.log(executor.backupDispatchMode === "oneshot" ? "oneshot" : "resident");
+  ')" || return 1
+  if [[ "$mode" == resident && -n "$legacy_state" ]]; then
     systemctl --user disable --now "${triggers[@]}" &&
       systemctl --user stop "$dispatch" &&
       ensure_restore_reconciled &&
       timed recover_worker "$HOME/.local/bin/codexia-backup-control" recover &&
       systemctl --user start "$legacy"
-  else
+  elif [[ "$mode" == oneshot ]]; then
     start_worker
+  else
+    return 1
   fi
 }
 # The operator's choice moves to the triggers before the resident unit that recorded it is removed.
@@ -163,28 +186,33 @@ verify_release() {
     const json = file => JSON.parse(readFileSync(file, "utf8"));
     if (!isDeepStrictEqual(json("app/update-identity.json"), json(process.argv[1]).identity)) process.exit(1);
     await import("./app/node_modules/@codexia/api/dist/backup-console-control.js");
-    await import("./app/node_modules/@codexia/api/dist/backup-console-executor.js");
+    const executor = await import("./app/node_modules/@codexia/api/dist/backup-console-executor.js");
+    if (executor.backupDispatchMode !== "oneshot") process.exit(2);
   ' "$record")
 }
 
 if [[ -L "$root/current" && "$(realpath -e -- "$root/current")" == "$release" ]]; then
-  timed validate_release verify_release "$release"
+  status=0
+  timed validate_release verify_release "$release" || status=$?
+  # The currently selected admitted older release remains on its resident service until an actual new image is selected.
+  if [[ "$status" == 2 && -n "$legacy_state" ]]; then echo BACKUP_EXECUTOR_FENCED; exit 0; fi
+  [[ "$status" == 0 ]]
   if [[ "$resume_worker" == true ]]; then
     if [[ -n "$legacy_state" ]]; then
       ensure_restore_reconciled
       require_idle_journal
-      trap 'result=$?; if (( result != 0 )); then resume_previous || echo "Prior backup executor needs operator recovery" >&2; fi; exit "$result"' EXIT
+      trap 'result=$?; if (( result != 0 )); then stop_worker || echo "Backup dispatch needs operator recovery" >&2; fi; exit "$result"' EXIT
       stop_worker
       require_idle_journal
       start_worker
+      trap - EXIT
       retire_legacy
       echo BACKUP_EXECUTOR_RESUMED
     else
-      case "$(worker_state)" in
-        active) ;;
-        inactive|failed) start_worker; echo BACKUP_EXECUTOR_RESUMED ;;
-        *) echo 'Backup dispatch is transitioning; retry after it settles' >&2; exit 1 ;;
-      esac
+      if [[ "$(unit_property "$path_unit" ActiveState)" != active || "$(unit_property "$timer_unit" ActiveState)" != active ]]; then
+        start_worker
+        echo BACKUP_EXECUTOR_RESUMED
+      fi
     fi
   elif [[ "$BACKUP_PROVISION" == true ]]; then
     retire_legacy
@@ -218,10 +246,11 @@ if [[ "$worker" == active || "$resume_worker" == true ]]; then
   ln -s -- "$(readlink -e -- "$root/current")" "$stage/previous"
   rollback() {
     timed stop_worker stop_worker &&
+      require_idle_journal &&
       mv -Tf -- "$stage/previous" "$root/current" && resume_previous
   }
   trap 'result=$?; if (( result != 0 )); then rollback || echo "Prior backup dispatch needs operator recovery" >&2; fi; rm -rf -- "$stage"; exit "$result"' EXIT
-  if [[ "$worker" == active ]]; then timed stop_worker stop_worker; fi
+  timed stop_worker stop_worker
   # A request accepted while the triggers were stopping keeps the current release.
   require_idle_journal
 fi
@@ -229,6 +258,7 @@ mv -Tf -- "$stage/current" "$root/current"
 if [[ "$worker" == active || "$resume_worker" == true ]]; then
   # The resident executor is removed only once the triggers have taken over, so a failure can still return to it.
   start_worker
+  trap 'rm -rf -- "$stage"' EXIT
   retire_legacy
 elif [[ "$BACKUP_PROVISION" == true ]]; then
   retire_legacy
