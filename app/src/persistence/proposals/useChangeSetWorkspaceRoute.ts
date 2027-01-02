@@ -29,15 +29,19 @@ function routeUrl(route: ChangeSetWorkspaceRoute | null): string {
 
 /** 専用画面の開閉は作品アドレスのqueryだけが持つ。直接開けて、原稿の経路と保護は変えない。 */
 export function useChangeSetWorkspaceRoute() {
-  const [route, setRoute] = useState(() => readRoute(window.location.href));
+  const [navigation, setNavigation] = useState(() => ({ route: readRoute(window.location.href), sequence: 0 }));
   useEffect(() => {
-    const sync = () => setRoute(readRoute(window.location.href));
+    const sync = () => {
+      const route = readRoute(window.location.href);
+      setNavigation(previous => ({ route, sequence: previous.sequence + 1 }));
+    };
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
   }, []);
-  const open = useCallback((next: ChangeSetWorkspaceRoute) => {
+  // 対象を開く要求と履歴移動だけが再確認を要求する。復帰時は保持した確認位置を使う。
+  const open = useCallback((next: ChangeSetWorkspaceRoute, reopen = true) => {
     window.history.pushState({ ...window.history.state, [PUSHED]: true }, '', routeUrl(next));
-    setRoute(next);
+    setNavigation(previous => ({ route: next, sequence: previous.sequence + (reopen ? 1 : 0) }));
   }, []);
   /** 表示する提案はアドレスが正本。画面内の選択もここへ書き、戻る・進むと表示を一致させる。閉じている間は何もしない。 */
   const select = useCallback((changeSetId: string) => {
@@ -45,17 +49,17 @@ export function useChangeSetWorkspaceRoute() {
     if (!current || current.changeSetId === changeSetId) return;
     const next = { changeSetId, operation: null };
     window.history.replaceState(window.history.state, '', routeUrl(next));
-    setRoute(next);
+    setNavigation(previous => ({ ...previous, route: next }));
   }, []);
   /** 別の画面へ移る直前に、履歴を戻らず現在のアドレスから外す。 */
   const dismiss = useCallback(() => {
     window.history.replaceState(window.history.state, '', routeUrl(null));
-    setRoute(null);
+    setNavigation(previous => ({ ...previous, route: null }));
   }, []);
   /** 作者が閉じる。この画面が積んだ履歴は戻して、同じアドレスを二重に残さない。 */
   const close = useCallback(() => {
     if (window.history.state?.[PUSHED]) window.history.back();
     else dismiss();
   }, [dismiss]);
-  return { route, open, select, close, dismiss };
+  return { ...navigation, open, select, close, dismiss };
 }

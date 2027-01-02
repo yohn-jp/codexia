@@ -166,8 +166,6 @@ export function PersistenceWorkspace({
   const proposalsNearSubject = usePendingProposals(projectId, !sessionBlocked);
   const changesRoute = useChangeSetWorkspaceRoute();
   const [diffView, setDiffView] = useState<DiffView>('inline');
-  // 示す提案はアドレスが持つ。示す操作は開く要求ごとにだけ変え、往復では動かさない。
-  const [workspaceRequest, setWorkspaceRequest] = useState(() => ({ operation: changesRoute.route?.operation ?? null, sequence: 0 }));
   // 対象の画面へ移ったときの、戻り先の選択。作業画面は隠したまま保持する。
   const [reviewReturn, setReviewReturn] = useState<{ projectId: string; changeSetId: string; operation: number | null }>();
   // The project an asynchronous result is applied for, compared after an await. It follows the committed project.
@@ -1666,13 +1664,12 @@ export function PersistenceWorkspace({
   const workspaceOpen = changesRoute.route !== null && projectId !== '' && !sessionBlocked;
   const openWorkspace = (changeSetId: string, operation: number | null = null): true => {
     setReviewReturn(undefined);
-    setWorkspaceRequest(previous => ({ operation, sequence: previous.sequence + 1 }));
     changesRoute.open({ changeSetId, operation });
     return true;
   };
   const resumeWorkspace = (destination: { changeSetId: string; operation: number | null }): void => {
     setReviewReturn(undefined);
-    changesRoute.open(destination);
+    changesRoute.open(destination, false);
   };
   const workspaceSuspended = !workspaceOpen && reviewReturn !== undefined && reviewReturn.projectId === projectId && !sessionBlocked;
   /** 作業画面を保持して執筆面へ移る。下の画面の inert を先に解き、移動先がfocusを受け取れるようにする。 */
@@ -2013,12 +2010,12 @@ export function PersistenceWorkspace({
               canWrite={canApprove}
               documentNames={documentNames}
               requestedChangeSetId={changesRoute.route?.changeSetId || undefined}
-              requestSequence={workspaceRequest.sequence}
+              requestSequence={changesRoute.sequence}
               applyBlocked={blockedReason}
               workspace={{
                 view: diffView,
                 onViewChange: setDiffView,
-                operation: workspaceRequest.operation,
+                operation: changesRoute.route?.operation ?? null,
                 onSelectedChange: selectInWorkspace,
                 onOpenTarget: openOperationTarget,
               }}

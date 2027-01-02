@@ -1069,6 +1069,22 @@ test('one ChangeSet is reached from a character and a term and returns to each t
   await operation(1).getByRole('button', { name: '対象の画面で見る' }).click();
   await openFromMarker('潮騒');
   await expect(operation(1)).toBeFocused();
+
+  // Two history entries for the same set select different operations. Browser Back/Forward must read the address,
+  // rather than reusing the last explicit marker request.
+  await page.evaluate(() => {
+    const address = new URL(window.location.href);
+    address.searchParams.set('op', '0');
+    window.history.pushState(window.history.state, '', address);
+  });
+  await page.goBack();
+  await expect(operation(1)).toBeFocused();
+  expect(new URL(page.url()).searchParams.get('op')).toBe('1');
+  await page.goForward();
+  await expect(operation(0)).toBeFocused();
+  expect(new URL(page.url()).searchParams.get('op')).toBe('0');
+  await page.goBack();
+  await expect(operation(1)).toBeFocused();
   expect(await readManuscriptMarkdown(page)).toBe(originalMarkdown);
 });
 
