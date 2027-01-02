@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -162,7 +162,7 @@ test('docs Markdown preserves every tracked blob without Repomix or working-tree
 
 test('real Repomix packs immutable Git blobs, skips unsafe input, reuses only verified snapshots', {
   skip: !process.env.CODEXIA_AUDIT_REPOMIX_BIN,
-}, () => {
+}, t => {
   const root = mkdtempSync(join(tmpdir(), 'audit-test-'));
   try {
     const repo = join(root, 'repo');
@@ -257,6 +257,43 @@ test('real Repomix packs immutable Git blobs, skips unsafe input, reuses only ve
     assert.deepEqual(readFileSync(join(root, 'site2', 'snapshots', second, 'docs.md')), docs);
     assert.equal(existsSync(join(root, 'site2', 'snapshots', first)), false);
     assert.equal(existsSync(join(cache, first)), false);
+    // Reuse the verified cache to avoid another Repomix run or a 900 MiB file.
+    const stat = fs.statSync;
+    for (const [site, exceedsBudget] of [
+      ['site4', false],
+      ['site5', true],
+    ]) {
+      const testCache = join(root, `${site}-cache`);
+      cpSync(join(cache, second), join(testCache, second), { recursive: true });
+      const sameTextError = new Error('Pages size budget exceeded');
+      let observed = false;
+      const injected = t.mock.method(fs, 'statSync', (file, ...args) => {
+        if (file !== join(testCache, second, 'manifest.json')) return stat(file, ...args);
+        observed = true;
+        if (!exceedsBudget) throw sameTextError;
+        return { size: 1_000_000_000 };
+      });
+      syncBuiltinESMExports();
+      const invoke = () =>
+        buildPortal({
+          root: repo,
+          site: join(root, site),
+          cache: testCache,
+          executable: '/does-not-exist',
+          heads: [{ branch: 'main', sha: second }],
+        });
+      try {
+        if (exceedsBudget) assert.throws(invoke);
+        else assert.equal(invoke().snapshots[second].status, 'blocked');
+        assert.equal(existsSync(join(root, site, 'manifest.json')), !exceedsBudget);
+      } finally {
+        injected.mock.restore();
+        syncBuiltinESMExports();
+      }
+      assert.ok(observed);
+      assert.equal(existsSync(join(root, site, 'snapshots', second)), false);
+      assert.equal(existsSync(join(testCache, second)), false);
+    }
     writeFileSync(join(cache, second, 'repomix.json'), 'tampered');
     const d = run('site3', [{ branch: 'main', sha: second }], '/does-not-exist');
     assert.equal(d.snapshots[second].status, 'blocked');
