@@ -153,6 +153,7 @@ const PROJECT_LIST_PAGE_SQL = readQuery('project/list-page');
 const DOCUMENT_GET_SQL = readQuery('document/get');
 const DOCUMENT_LIST_ALL_SQL = readQuery('document/list-all');
 const DOCUMENT_LIST_CHILDREN_SQL = readQuery('document/list-children');
+const DOCUMENT_LIST_BY_IDS_SQL = readQuery('document/list-by-ids');
 const DOCUMENT_GET_REVISION_SQL = readQuery('document/get-revision');
 const DOCUMENT_GET_REVISION_THROUGH_HEAD_SQL = readQuery('document/get-revision-through-head');
 const DOCUMENT_LIST_REVISIONS_SQL = readQuery('document/list-revisions');
@@ -196,6 +197,7 @@ const DOCUMENT_DELETE_SQL = readQuery('document/delete');
 const MODULE_GET_RECORD_SQL = readQuery('module/get-record');
 const MODULE_GET_RECORDS_SQL = readQuery('module/get-records');
 const MODULE_LIST_RECORDS_SQL = readQuery('module/list-records');
+const MODULE_LIST_HIERARCHY_CANDIDATES_SQL = readQuery('module/list-hierarchy-candidates');
 const REVIEW_LIST_APPLICATION_CANDIDATES_SQL = readQuery('review/list-application-candidates');
 const REVIEW_LIST_REFERENCES_SQL = readQuery('review/list-references');
 const MODULE_LIST_PORTABLE_MODULES_SQL = readQuery('module/list-portable-modules');
@@ -332,6 +334,48 @@ function readSetIdentity(entry: ChangeSetReadSetEntry): string[] | PersistenceEr
       ? 'Mention-link read-set ids must be evidenceId:nodeId'
       : 'Assertion-evidence read-set ids must be assertionId:evidenceId',
   );
+}
+
+/** Rejects a malformed creation before any state is read. */
+function hierarchyCreateTarget(command: CreateDocumentCommand, hierarchy: HierarchyDocumentCreate) {
+  const { projectId, documentId } = command;
+  const { kind, logicalId } = hierarchy;
+  const volume = kind === 'volume' ? undefined : hierarchy.volume;
+  const chapter = kind === 'scene' ? hierarchy.chapter : undefined;
+  const parentId = chapter?.documentId ?? volume?.documentId ?? null;
+  if (
+    !documentId ||
+    kind !== command.kind ||
+    !isHierarchyKind(kind) ||
+    typeof logicalId !== 'string' ||
+    !/^[A-Za-z0-9_-]{1,128}$/u.test(logicalId) ||
+    (kind !== 'volume' && !volume) ||
+    (kind === 'scene' && !chapter) ||
+    command.parentId !== parentId ||
+    command.appendToEnd !== true ||
+    (kind !== 'scene' && command.markdown !== '')
+  ) {
+    throw validationError('A hierarchy creation requires a canonical document and parent scope');
+  }
+  const paths = hierarchyDocumentPaths(hierarchy);
+  try {
+    assertProjectPath(paths.metadataPath);
+    if (paths.manuscriptPath) assertProjectPath(paths.manuscriptPath);
+    for (const reference of [volume, chapter]) {
+      if (reference && (!reference.lookupId || reference.lookupId.includes('/'))) throw new Error('Invalid parent path segment');
+    }
+  } catch {
+    throw validationError('A hierarchy creation requires path-safe identities');
+  }
+  return { projectId, documentId, logicalId, volume, chapter, parentId, paths };
+}
+
+type HierarchyCreateTarget = ReturnType<typeof hierarchyCreateTarget>;
+type HierarchyScope = { documents: readonly Document[]; mappingRows: readonly ModuleRecord[] };
+
+/** Stored ids use this exact form; no other text can name a document or be cast to its column type. */
+function isDocumentId(value: unknown): value is DocumentId {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(value);
 }
 
 export class PostgresTransaction implements PersistenceTransaction {
@@ -1871,32 +1915,33 @@ export class PostgresTransaction implements PersistenceTransaction {
       await this.assertVocabularySource(firstOperation.command, true);
     if (command.provenance.source === STORY_CHANGESET_SOURCE) {
       // Parents created earlier in the set exist only at application, which repeats each ordinary check.
+      const creations = command.operations.flatMap(operation =>
+        operation.type === 'document.create' && operation.hierarchy && operation.command.documentId
+          ? [hierarchyCreateTarget(operation.command, operation.hierarchy)]
+          : [],
+      );
+      const scope = await this.loadHierarchyScope(command.projectId, creations);
       const pending = new Set<DocumentId>();
-      for (const operation of command.operations) {
-        if (operation.type !== 'document.create' || !operation.hierarchy || !operation.command.documentId) continue;
-        await this.checkHierarchyCreate(operation.command, operation.hierarchy, pending);
-        pending.add(operation.command.documentId);
+      for (const creation of creations) {
+        await this.checkHierarchyCreate(creation, scope, pending);
+        pending.add(creation.documentId);
       }
       for (const operation of command.operations) {
         if (operation.type === 'story.hierarchy.save' && !pending.has(operation.command.documentId))
           await this.assertStoryHierarchyIdentity(operation.command);
       }
     } else if (firstOperation?.type === 'document.create' && firstOperation.hierarchy) {
-      const { documents, mappingRows } = await this.checkHierarchyCreate(firstOperation.command, firstOperation.hierarchy);
       // The validator bound every following operation to this new chapter. Check child identities and paths now,
       // then repeat the ordinary parent check at application once the earlier operation has created the chapter.
-      for (const child of command.operations.slice(1)) {
+      const parent = hierarchyCreateTarget(firstOperation.command, firstOperation.hierarchy);
+      const children = command.operations.slice(1).map(child => {
         if (child.type !== 'document.create' || !child.hierarchy) throw validationError('Invalid hierarchy batch');
-        await this.checkHierarchyCreate(
-          child.command,
-          child.hierarchy,
-          new Set(firstOperation.command.documentId ? [firstOperation.command.documentId] : []),
-          {
-            documents,
-            mappingRows,
-          },
-        );
-      }
+        return hierarchyCreateTarget(child.command, child.hierarchy);
+      });
+      // The project lock is held and nothing is written between these checks, so one read covers the whole batch.
+      const scope = await this.loadHierarchyScope(command.projectId, [parent, ...children]);
+      await this.checkHierarchyCreate(parent, scope);
+      for (const child of children) await this.checkHierarchyCreate(child, scope, new Set([parent.documentId]));
     }
     const id = command.id ?? (randomUUID() as ChangeSetId);
     const result = await this.query(CHANGE_SET_CREATE_SQL, [
@@ -2287,7 +2332,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       await this.assertHierarchyPathsAvailable(
         projectId,
         claimed,
-        await this.listModuleRecords(projectId, CORE_DOCUMENT_PATHS),
+        await this.listHierarchyCandidates(projectId, [], claimed, []),
         documentId,
       );
     }
@@ -2305,45 +2350,39 @@ export class PostgresTransaction implements PersistenceTransaction {
     });
   }
 
-  private async checkHierarchyCreate(
-    command: CreateDocumentCommand,
-    hierarchy: HierarchyDocumentCreate,
-    pending?: ReadonlySet<DocumentId>,
-    scope?: { documents: readonly Document[]; mappingRows: readonly ModuleRecord[] },
-  ) {
-    const { projectId, documentId } = command;
-    const { kind, logicalId } = hierarchy;
-    const volume = kind === 'volume' ? undefined : hierarchy.volume;
-    const chapter = kind === 'scene' ? hierarchy.chapter : undefined;
-    const parentId = chapter?.documentId ?? volume?.documentId ?? null;
-    if (
-      !documentId ||
-      kind !== command.kind ||
-      !isHierarchyKind(kind) ||
-      typeof logicalId !== 'string' ||
-      !/^[A-Za-z0-9_-]{1,128}$/u.test(logicalId) ||
-      (kind !== 'volume' && !volume) ||
-      (kind === 'scene' && !chapter) ||
-      command.parentId !== parentId ||
-      command.appendToEnd !== true ||
-      (kind !== 'scene' && command.markdown !== '')
-    ) {
-      throw validationError('A hierarchy creation requires a canonical document and parent scope');
-    }
-    const paths = hierarchyDocumentPaths(hierarchy);
-    try {
-      assertProjectPath(paths.metadataPath);
-      if (paths.manuscriptPath) assertProjectPath(paths.manuscriptPath);
-      for (const reference of [volume, chapter]) {
-        if (reference && (!reference.lookupId || reference.lookupId.includes('/'))) throw new Error('Invalid parent path segment');
-      }
-    } catch {
-      throw validationError('A hierarchy creation requires path-safe identities');
-    }
-    // The proposal batch holds the project lock and makes no writes between child checks.
-    // Actual application does write between checks and therefore always reads a fresh scope.
-    const documents = scope?.documents ?? (await this.listDocuments(projectId, undefined, MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1));
-    const mappingRows = scope?.mappingRows ?? (await this.listModuleRecords(projectId, CORE_DOCUMENT_PATHS));
+  /**
+   * Reads only the documents and path records that checks of these creations can act on. Application writes between
+   * checks, so it reads a fresh scope for each creation.
+   */
+  private async loadHierarchyScope(projectId: ProjectId, targets: readonly HierarchyCreateTarget[]): Promise<HierarchyScope> {
+    if (!targets.length) return { documents: [], mappingRows: [] };
+    const parentIds = targets.flatMap(({ volume, chapter }) => [volume, chapter].flatMap(parent => parent?.documentId ?? []));
+    const logicalIds = targets.map(target => target.logicalId);
+    const mappingRows = await this.listHierarchyCandidates(
+      projectId,
+      parentIds.filter(isDocumentId),
+      targets.flatMap(target => claimedHierarchyPaths(target.paths)),
+      logicalIds,
+    );
+    // A document claims an identity with its own id or with the one its path record names.
+    const ids = [...new Set([...parentIds, ...logicalIds, ...mappingRows.map(record => record.key)].filter(isDocumentId))];
+    const result = await this.query(DOCUMENT_LIST_BY_IDS_SQL, [projectId, ids]);
+    return { documents: result.rows.map(mapDocument), mappingRows };
+  }
+
+  private async listHierarchyCandidates(
+    projectId: ProjectId,
+    keys: readonly string[],
+    paths: readonly string[],
+    logicalIds: readonly string[],
+  ): Promise<readonly ModuleRecord[]> {
+    const result = await this.query(MODULE_LIST_HIERARCHY_CANDIDATES_SQL, [projectId, CORE_DOCUMENT_PATHS, keys, paths, logicalIds]);
+    return result.rows.map(row => mapModuleRecord(row));
+  }
+
+  private async checkHierarchyCreate(target: HierarchyCreateTarget, scope: HierarchyScope, pending?: ReadonlySet<DocumentId>) {
+    const { projectId, logicalId, volume, chapter, parentId, paths } = target;
+    const { documents, mappingRows } = scope;
     const documentById = new Map(documents.map(document => [document.id, document]));
     const mappingById = new Map(mappingRows.map(record => [record.key, record.value]));
     function matchesLookup(document: Document, lookupId: string): boolean {
@@ -2370,7 +2409,6 @@ export class PostgresTransaction implements PersistenceTransaction {
       throw new PersistenceError('conflict', 'The hierarchy identity already exists', { resource: 'hierarchy_id_exists', id: logicalId });
     }
     await this.assertHierarchyPathsAvailable(projectId, claimedHierarchyPaths(paths), mappingRows);
-    return { paths, documents, mappingRows };
   }
 
   private async createHierarchyDocument(
@@ -2378,7 +2416,9 @@ export class PostgresTransaction implements PersistenceTransaction {
     hierarchy: HierarchyDocumentCreate,
     authorId: string,
   ): Promise<DocumentWriteResult> {
-    const { paths } = await this.checkHierarchyCreate(command, hierarchy);
+    const target = hierarchyCreateTarget(command, hierarchy);
+    await this.checkHierarchyCreate(target, await this.loadHierarchyScope(command.projectId, [target]));
+    const { paths } = target;
     const created = await this.createDocument({ ...command, appendToEnd: true, authorId });
     await this.writeHierarchyPathMapping(
       {
