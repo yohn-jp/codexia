@@ -49,6 +49,7 @@ on:
       - deploy/product-contract.json
       - scripts/deployment/bootstrap/public-env.mjs
       - scripts/deployment/bootstrap/config-identity.mjs
+      - scripts/deployment/package.json
       - scripts/ci/impact/contract.mjs
       - scripts/ci/evidence/artifact-selection.mjs
       - scripts/ci/evidence/download-artifacts*.mjs

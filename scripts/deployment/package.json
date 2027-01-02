@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "Codexia Bootstrap CLI（Ubuntu 26.04 amd64 の .deb として配布）",
+  "exports": {
+    "./config-identity": "./bootstrap/config-identity.mjs"
+  },
   "bin": {
     "codexia-bootstrap": "./package/bin/codexia-bootstrap"
   },

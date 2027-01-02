@@ -824,6 +824,9 @@ importers:
 
   scripts/ci:
     dependencies:
+      '@codexia/bootstrap':
+        specifier: workspace:*
+        version: link:../deployment
       '@codexia/github':
         specifier: workspace:*
         version: link:../github

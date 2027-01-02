@@ -2,6 +2,7 @@
   "name": "@codexia/ci-evidence",
   "private": true,
   "dependencies": {
+    "@codexia/bootstrap": "workspace:*",
     "@codexia/github": "workspace:*",
     "dependency-graph": "1.0.0",
     "yaml": "catalog:production"

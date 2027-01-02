@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
-import { deploymentRepository } from '../../github/repository.mjs';
+import { createGitHubOctokit } from '@codexia/github/octokit';
+import { paginateActionsInventory, paginateGitHubArray } from '@codexia/github/paginate-actions';
+import { deploymentRepository } from '@codexia/github/repository';
 
 const PROOF_ENDPOINTS = [
   /^actions\/workflows\/verify\.yml$/u,
