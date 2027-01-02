@@ -2535,6 +2535,18 @@ test('NarrativeChangeSet text and source JSON limits preserve accepted Unicode a
   );
   assert.equal(overBytes.ok, false);
   assert.equal(proposals.length, 1);
+  // A source at its own limit registers even though the evidence adds metadata around it.
+  const atLimit = (extra: Record<string, string>) => ({
+    ...changeSet,
+    id: 'ncs-at-limit',
+    operations: [{ ...changeSet.operations[0], changes: { name: 'Uma', ...extra } }],
+  });
+  const filled = { first: '𠮷'.repeat(100_000), second: '𠮷'.repeat(100_000), third: 'a'.repeat(100_000) };
+  const used = Buffer.byteLength(JSON.stringify(atLimit({ ...filled, rest: '' })), 'utf8');
+  const accepted = await action.invoke(atLimit({ ...filled, rest: 'a'.repeat(1_000_000 - used) }), context);
+  assert.equal(accepted.ok, true, accepted.ok ? undefined : accepted.error.message);
+  assert.equal(proposals.length, 2);
+  assert.ok(Buffer.byteLength(JSON.stringify(proposals[1]?.evidence), 'utf8') > 1_000_000);
 });
 
 test('NarrativeChangeSet preserves unrestricted source IDs and maps unsafe IDs to Core-safe proposal IDs', async () => {
