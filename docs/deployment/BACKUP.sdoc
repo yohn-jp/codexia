@@ -20,7 +20,7 @@ OpenTofu State専用DBは製品DBの保全・復元から除外する。State喪
 
 Restic snapshotは復旧点の正本、systemd service/timer/journalは実行と結果の正本。独立ホストでsnapshotを取得し、論理fingerprint、role、Auth、最新宣言への直接DB planとAPI readinessを検証する。独立復旧資料の保全と実行環境の運用受入は別責務である。
 
-Ownerの登録・有効化・中断再開は固定Node.js host operationから既存 `codexia-owner-setup` helperへ直接委譲し、helperの配置と認証runtimeの準備はR4の固定Node.js操作が担当する。Backup release followも固定Node.js host operationがcommit済みFull Backend recordとhealthy APIを照合し、共通の `deploy/backup/follow-release.sh` を通じて既存の `backup-extract-runtime.sh` で同じimageのNode runtimeを検証・配置する。通常追従は明示選択済み `current` とenabled systemd executorだけが対象である。初回・dormant provisioningは明示承認のもとdisabled unitへruntimeを準備できるが、systemdを起動せず、masked unitには触れない。稼働中workerはsystemdで停止し、operation/run journalがidleであることを確認後にselectionを原子的に交換し、既存control helperのrecoverを実行してから再開する。失敗時は直前selectionを戻す。固定host operation `backup-runtime` が明示承認済みの初回・dormant構成の準備を所有する。Console/APIは既存の設定操作を所有する。
+Ownerの登録・有効化・中断再開は固定Node.js host operationから既存 `codexia-owner-setup` helperへ直接委譲し、helperの配置と認証runtimeの準備はR4の固定Node.js操作が担当する。Backup release followも固定Node.js host operationがcommit済みFull Backend recordとhealthy APIを照合し、共通の `deploy/backup/follow-release.sh` を通じて既存の `backup-extract-runtime.sh` で同じimageのNode runtimeを検証・配置する。通常追従は明示選択済み `current` とenabledなbackup dispatch(pathとtimer)だけが対象である。初回・dormant provisioningは明示承認のもとdisabled unitへruntimeを準備できるが、systemdを起動せず、masked unitには触れない。稼働中workerはsystemdで停止し、operation/run journalがidleであることを確認後にselectionを原子的に交換し、既存control helperのrecoverを実行してから再開する。失敗時は直前selectionを戻す。固定host operation `backup-runtime` が明示承認済みの初回・dormant構成の準備を所有する。Console/APIは既存の設定操作を所有する。
 <<<
 
 [[SECTION]]
@@ -141,7 +141,7 @@ MID: bcbb2f73941355d78bcdbb1403f58e30
 STATEMENT: >>>
 PostgreSQL・Restic・rclone・systemdを利用し、独自暗号、転送、commit marker、実行履歴DB、常駐queue executorを置かない。Consoleは同じ固定型操作を呼ぶ。復旧用の既存配備journalと独立復元照合、設定revision、host lockの責務は維持する。
 
-Backend releaseの追従は、選択済みrelease symlinkだけでは基盤構築の完了と判定しない。executor unitが未作成、または稼働実績のないdisabledなら、追従せず既存の初回構築を再開する。稼働中executorは待機中の回復確認でhost lockを短時間取得するため、配備とrelease追従は上限付きで取得を待ち、保持が続けば停止する。
+Backend releaseの追従は、選択済みrelease symlinkだけでは基盤構築の完了と判定しない。dispatch unitが未作成、または稼働実績のないdisabledなら、追従せず既存の初回構築を再開する。dispatchは回復確認でhost lockを短時間取得するため、配備とrelease追従は上限付きで取得を待ち、保持が続けば停止する。release追従はjournalが待機中であることを確認してから起動を止め、releaseを切り替えて起動を再開する。以前のreleaseの常駐executorが導入されている場合は、その有効状態を運用者の意図として引き継ぎ、新しいunitへ切り替える時に停止して撤去する。
 <<<
 
 [[/SECTION]]
@@ -212,8 +212,8 @@ STATEMENT: >>>
 **入場条件。** 次をすべて満たす場合だけ開始する。1つでも欠ける場合は無変更で停止する。
 
 - 復元操作ID、対象のhost・cluster、現在のDBがある場合はその実測OID、repository IDとsnapshot ID、復元点以後の書込みの扱いを指定した明示承認がある。
-- host lockを保持し、復元先のAPIとbackup executorが停止し、製品公開ゲートが閉じている。
-- 元のwriterとexecutorが停止しているか、再開できないことを示す証拠がある。元のVMが復元先と別の場合も必要である。
+- host lockを保持し、復元先のAPIとbackup dispatch(path、timer、service)が停止し、製品公開ゲートが閉じている。
+- 元のwriterとbackup dispatchが停止しているか、再開できないことを示す証拠がある。元のVMが復元先と別の場合も必要である。
 - repository ID、snapshot ID、dump SHA-256および論理fingerprintが独立復元の照合情報と一致する。
 - 復元先の基盤とDB roleは、既存の基盤収束で構成済みである。
 
@@ -254,7 +254,7 @@ codexia-backup restore REVISION SNAPSHOT_ID --approved --operation-id ID \
 | --- | --- | --- |
 | 設定リビジョン | `revisions`、`credentials`、`state` の下書き・適用中revisionと適用時刻 | 保証する |
 | 実行記録 | `runs`、`operations`、`restore_drills` | 保証する |
-| 稼働時刻 | `state.executor_seen_at` | 保証しない。executorが稼働中に周期的に更新するため、内容の欠落と区別できない |
+| 未使用の列 | `state.executor_seen_at` | 保証しない。書き込む主体がない |
 
 `state` のそのほかの列は保証する。
 
@@ -262,7 +262,7 @@ codexia-backup restore REVISION SNAPSHOT_ID --approved --operation-id ID \
 
 **資格の失効と利用者の再許可。** 復元点は、その後の失効、権限変更、利用者の停止より古い。証拠を記録する前に、session、code、access token、refresh token、同意、MCPの許可と利用者の委譲を削除し、未使用の招待を取り消し、追加利用者全員を停止する。この失効が残る限り公開しない。利用者は、公開後にOwnerがConsoleで有効にした者だけが戻る。割当はバックアップ時点の内容なので、有効にする前にOwnerが確認する。
 
-公開は、この手順では行わない。証拠を [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合, 復元点と公開承認の照合] に渡し、R3承認後に既存配備経路で起動する。snapshotは取得したrunが`RUNNING`のまま記録している。公開後、次の通常更新より前に、executorを停止・無効化し、この証拠を指定して`reconcile-restored-journal 証拠ファイル 証拠のSHA-256 executor停止記録のSHA-256`を実行する。同じ公開済み復旧操作・証拠・executor停止記録と、実際の対象host・DB cluster・DB OIDが一致する場合だけ取得元runを検証済みとし、ほかの未完了の処理は再実行しない。復元点より新しい版への更新は通常更新で [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 宣言的移行] に従う。
+公開は、この手順では行わない。証拠を [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合, 復元点と公開承認の照合] に渡し、R3承認後に既存配備経路で起動する。snapshotは取得したrunが`RUNNING`のまま記録している。公開後、次の通常更新より前に、backup dispatchのpathとtimerを停止・無効化し、この証拠を指定して`reconcile-restored-journal 証拠ファイル 証拠のSHA-256 executor停止記録のSHA-256`を実行する。同じ公開済み復旧操作・証拠・executor停止記録と、実際の対象host・DB cluster・DB OIDが一致する場合だけ取得元runを検証済みとし、ほかの未完了の処理は再実行しない。復元点より新しい版への更新は通常更新で [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 宣言的移行] に従う。
 <<<
 
 [[/SECTION]]

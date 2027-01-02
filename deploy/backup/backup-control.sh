@@ -37,10 +37,13 @@ case "${1:-}" in
     [[ ! -L "$lock" && ( ! -e "$lock" || ( -f "$lock" && -O "$lock" ) ) ]] || exit 1
     exec 9>>"$lock"
     flock --exclusive --nonblock 9 || exit 75
-    worker_state="$(systemctl --user show codexia-backup-executor.service --property=ActiveState --value)"
-    worker_enablement="$(systemctl --user show codexia-backup-executor.service --property=UnitFileState --value)"
-    [[ ( "$worker_state" == inactive || "$worker_state" == failed ) && "$worker_enablement" == disabled ]] ||
-      { echo 'Stop and disable the backup executor before reconciling a restored journal' >&2; exit 1; }
+    # The dispatch service is static; the resident executor of an earlier release may still be installed.
+    for unit in codexia-backup-dispatch.{path,timer,service} codexia-backup-executor.service; do
+      unit_state="$(systemctl --user show "$unit" --property=ActiveState --value)"
+      unit_enablement="$(systemctl --user show "$unit" --property=UnitFileState --value)"
+      [[ ( "$unit_state" == inactive || "$unit_state" == failed ) && "$unit_enablement" != enabled ]] ||
+        { echo 'Stop and disable the backup dispatch path and timer before reconciling a restored journal' >&2; exit 1; }
+    done
     if [[ "$1" == reconcile-restored-journal ]]; then
       [[ $# == 4 ]] || exit 1
       "${runtime_env[@]}" "$HOME/.local/bin/codexia-preflight-observe" verify-restored-journal "$3" "$4"

@@ -43,11 +43,18 @@ HealthRetries=3
 # A successful systemctl start now proves the real API healthcheck passed.
 Notify=healthy
 Volume=/var/lib/codexia-origin:/run/codexia:rw
+Volume=%h/.local/state/codexia-backup-wake/hint:/run/codexia-backup-wake:rw,z
+Environment=CODEXIA_BACKUP_WAKE_FILE=/run/codexia-backup-wake/pending
 # The origin directory's default ACL names the proxy and readiness accounts. The kernel intersects its mask with the
 # socket's creation mode, so the default umask 022 would leave them unable to connect to the API socket.
 PodmanArgs=--umask=0007
 
 [Service]
+# The hint directory is the only host path the API may signal the backup dispatch through. The host account owns it
+# and consumes the hint; the mapped API user is "other" there and may create the hint but not list the directory.
+# The private parent keeps every other host account away from it.
+ExecStartPre=/usr/bin/install -d -m 0700 %h/.local/state/codexia-backup-wake
+ExecStartPre=/usr/bin/install -d -m 0733 %h/.local/state/codexia-backup-wake/hint
 Restart=on-failure
 RestartSec=10
 TimeoutStartSec=120

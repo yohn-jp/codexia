@@ -1,4 +1,8 @@
-SELECT s.*, COALESCE(executor_seen_at > clock_timestamp() - interval '90 seconds', false) AS executor_live,
+SELECT s.*,
+   -- A request that nothing has started is unconfirmed, not failed.
+   EXISTS (SELECT 1 FROM codexia_backup.operations WHERE state = 'QUEUED' AND created_at < clock_timestamp() - interval '5 minutes')
+     OR EXISTS (SELECT 1 FROM codexia_backup.runs WHERE state = 'QUEUED' AND created_at < clock_timestamp() - interval '5 minutes')
+     AS stalled,
    CASE WHEN o.id IS NOT NULL THEN jsonb_build_object(
      'operationId', o.id, 'requestId', o.request_id, 'revision', o.revision, 'status', o.state,
      'phase', o.kind, 'reasonCode', o.reason_code, 'observedAt', o.observed_at

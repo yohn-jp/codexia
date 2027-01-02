@@ -158,10 +158,11 @@ export async function createFixtureReport(ctx) {
         /* Continue collecting the remaining diagnostics. */
       }
     }
-    await capture('Recent rootless service warnings and errors', () =>
+    // A failing ExecStartPre or podman run reports below warning priority, and its container is already removed.
+    await capture('Recent rootless service journal', () =>
       ctx.rootless(
         'journalctl',
-        ['--user', '--no-pager', '--since=5 minutes ago', '--priority=warning', '-u', 'codexia-api.service', '-u', 'codexia-db.service'],
+        ['--user', '--no-pager', '--since=5 minutes ago', '--lines=120', '-u', 'codexia-api.service', '-u', 'codexia-db.service'],
         opts,
       ),
     );

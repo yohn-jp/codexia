@@ -72,7 +72,7 @@ test('masked Backup unit fences a missing release without requesting provisionin
     },
   );
   assert.deepEqual(result, { selected: false, provisioningPending: false, changed: false, fenced: true });
-  assert.deepEqual(commands, ['systemctl']);
+  assert.deepEqual(commands, ['systemctl', 'systemctl', 'systemctl']);
 });
 
 test('approved dormant provisioning delegates a missing release to the shared systemd helper', async t => {

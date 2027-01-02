@@ -33,7 +33,7 @@ export async function installBackupEntrypoints(home, definitions, execute, env) 
   for (const [name, source] of Object.entries(definitions.commands))
     await installProtectedFile(`${commands}/${name}`, await readFile(asset(source)), 0o700);
   let changedUnit = false;
-  for (const name of [definitions.executorUnit, ...definitions.oneshotUnits])
+  for (const name of [...definitions.triggerUnits, ...definitions.oneshotUnits])
     if (await installProtectedFile(`${units}/${name}`, await readFile(asset(name)), 0o600)) changedUnit = true;
   if (changedUnit) await execute('systemctl', ['--user', 'daemon-reload'], { env });
 }
@@ -102,13 +102,19 @@ export async function followBackupRelease(
   const current = await statOf(`${backupRoot(home)}/current`);
   if (current) check(current.isSymbolicLink(), 'The selected backup runtime is not a canonical release symlink');
   const environment = { ...baseEnvironment(), ...userEnvironment({ home, uid: process.getuid() }) };
-  const { stdout: enablement } = await execute(
-    'systemctl',
-    ['--user', 'show', 'codexia-backup-executor.service', '--property=UnitFileState', '--value'],
-    { env: environment },
-  );
-  check(['', 'enabled', 'disabled', 'masked'].includes(enablement), 'Unrecognized backup executor enablement');
-  if (enablement === 'masked') return { selected: Boolean(current), provisioningPending: false, changed: false, fenced: true };
+  const enablementOf = async unit => {
+    const { stdout } = await execute('systemctl', ['--user', 'show', unit, '--property=UnitFileState', '--value'], { env: environment });
+    check(['', 'enabled', 'disabled', 'masked'].includes(stdout), 'Unrecognized backup dispatch enablement');
+    return stdout;
+  };
+  // An installed resident executor of an earlier release still carries the operator's choice until it is retired.
+  const legacy = await enablementOf('codexia-backup-executor.service');
+  const trigger = await enablementOf('codexia-backup-dispatch.path');
+  const timer = await enablementOf('codexia-backup-dispatch.timer');
+  const enablement = legacy || trigger;
+  if ([legacy, trigger, timer].includes('masked'))
+    return { selected: Boolean(current), provisioningPending: false, changed: false, fenced: true };
+  check(legacy || trigger === timer, 'Backup trigger enablement differs; reconcile the operator fence before proceeding');
   const recordBytes = await readProtectedFile(`${state}/deployed-release.json`, process.getuid(), 0o600);
   let record;
   try {
@@ -136,6 +142,8 @@ export async function followBackupRelease(
     return { selected: Boolean(current), provisioningPending: pending, changed: false, fenced: false };
   }
   step('Verify the committed Backend release and selected backup executor');
+  // The release switch below enables the dispatch units, so a provisioned host receives them first.
+  if (current) await installBackupEntrypoints(home, await backupEntrypoints(), execute, environment);
   const result = await execute('bash', [asset('follow-release.sh')], {
     env: {
       ...environment,

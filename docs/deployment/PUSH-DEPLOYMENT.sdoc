@@ -128,7 +128,7 @@ TITLE: 復元したBackendの公開
 [TEXT]
 MID: 00e2d794b76ea98a47a2d728c2d929e8
 STATEMENT: >>>
-R2で [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護された復旧契約] に従って隔離先を復旧する。公開ゲートを閉じ、APIと `codexia-backup-executor.service` を停止する。復元した実行journalが照合できるまでexecutorを無効のまま維持する。既存ownerとPasskeyを維持し、通常DB/Auth設定とclean API slotを使用する。通常の `codexia` host lock `~/.local/state/codexia-deploy/host.lock` の下で準備する。隔離先にlockがない場合のみmode `0700` のstate directoryと `umask 077` で作成する。
+R2で [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護された復旧契約] に従って隔離先を復旧する。公開ゲートを閉じ、APIを停止し、`codexia-backup-dispatch.path` と `codexia-backup-dispatch.timer` を停止・無効化する。`codexia-backup-dispatch.service` も停止していることを確認する。復元した実行journalが照合できるまでpathとtimerを無効のまま維持する。既存ownerとPasskeyを維持し、通常DB/Auth設定とclean API slotを使用する。通常の `codexia` host lock `~/.local/state/codexia-deploy/host.lock` の下で準備する。隔離先にlockがない場合のみmode `0700` のstate directoryと `umask 077` で作成する。
 
 最初に復旧intentのVM内共通読取り専用Preflightで対象を観測する。handoff未配置のplanで公開を承認しない。実host観測から対象値を確定し、バックアップ・復旧receiptは復旧担当の独立証跡から取得する。
 

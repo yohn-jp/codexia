@@ -1,0 +1,11 @@
+[Unit]
+Description=Reconcile accepted Codexia backup requests
+
+[Timer]
+# Boot recovers an interrupted run; the interval covers a wake hint that was never written.
+OnStartupSec=30s
+OnUnitInactiveSec=10min
+Unit=codexia-backup-dispatch.service
+
+[Install]
+WantedBy=timers.target

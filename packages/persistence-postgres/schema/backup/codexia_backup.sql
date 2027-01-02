@@ -16,6 +16,7 @@ CREATE TABLE state (
   draft_revision integer REFERENCES revisions,
   active_revision integer REFERENCES revisions,
   applied_at timestamptz,
+  -- Unused. Kept because dropping it is a destructive change that requires separate approval.
   executor_seen_at timestamptz,
   executor_key_ids text[] NOT NULL DEFAULT '{}',
   executor_operator_origin text,
