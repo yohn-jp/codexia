@@ -1028,22 +1028,28 @@ test('literal search reads bodies only for the places that title matches leave o
 
 test('a query without cased characters leaves unmatched bodies in the database and returns the same results', async () => {
   const p = await hierarchy();
+  const text = '𠮷の灯台。İ灯台 I\u05b0\u0307猫';
   await createHierarchy(p.id, {
     kind: 'scene',
     id: 's2',
     title: 'Second',
     volumeId: 'v1',
     chapterId: 'c1',
-    manuscriptBody: '𠮷の灯台。İ灯台',
+    manuscriptBody: text,
   });
   const { counted, reads } = countingHeadReads();
   const searching = new CoreStore({ persistence: counted });
   const { snapshot } = await core.reader(p.id);
   const [hit, ...rest] = (await searching.searchSnapshot(p.id, '灯台', 20, snapshot)).results;
   assert.deepEqual(rest, []);
-  assert.deepEqual([hit?.field, hit?.offset, hit?.length, hit?.snippet], ['body', 3, 2, '𠮷の灯台。İ灯台']);
+  assert.deepEqual([hit?.field, hit?.offset, hit?.length, hit?.snippet], ['body', 3, 2, text]);
   assert.deepEqual((await searching.searchSnapshot(p.id, '不在', 20, snapshot)).results, []);
   assert.equal(reads.loaded, 0, 'no full revision is read');
+  // Turkish/Azeri lowercasing can remove a dot above after an intervening mark outside U+0300–036F.
+  const query = '\u05b0猫';
+  const marked = await searching.searchSnapshot(p.id, query, 20, snapshot);
+  assert.equal(marked.results.length, text.toLocaleLowerCase().includes(query) ? 1 : 0);
+  assert.ok(reads.loaded > 0);
 });
 
 test('recursive deletion after native reorder preserves manuscript revision history', async () => {

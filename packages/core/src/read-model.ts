@@ -197,14 +197,14 @@ function cacheBounded<T extends CacheEntry>(cache: Map<string, T>, key: string, 
 
 /**
  * Whether the case-folded search finds a query exactly where the stored text spells it, so PostgreSQL may leave the
- * other bodies unsent. Cased characters, the combining marks that lowercasing can add (Lithuanian) and text that
- * PostgreSQL cannot receive (lone surrogates, NUL) do not qualify.
+ * other bodies unsent. Cased characters, Unicode marks (locale-sensitive lowercasing may add or remove marks), and
+ * text that PostgreSQL cannot receive (lone surrogates, NUL) do not qualify.
  */
 function matchesStoredTextExactly(query: string): boolean {
   return (
     !/\p{Surrogate}/u.test(query) &&
     !query.includes('\0') &&
-    !/[\u0300-\u036f]/u.test(query) &&
+    !/\p{Mark}/u.test(query) &&
     query === query.toLocaleLowerCase() &&
     query === query.toLocaleUpperCase()
   );
