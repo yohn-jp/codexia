@@ -226,6 +226,7 @@ struct ProjectScreen: View {
             .accessibilityLabel("\(scene.title)の操作")
             .accessibilityIdentifier("scene.actions.\(scene.id)")
         }
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         .contextMenu {
             if account.allows("write", projectID: projectID) {
                 Button("執筆", systemImage: "square.and.pencil") { open(scene) }

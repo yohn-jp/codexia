@@ -290,6 +290,8 @@ private struct LibraryView: View {
                         }
                     }
                     .padding(.vertical, 12)
+                    // Keeps the separator at the row's edge; a Label would otherwise pull it to its text.
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 }
                 .accessibilityIdentifier("project.\(project.id)")
             }
