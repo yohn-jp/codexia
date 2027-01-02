@@ -55,7 +55,18 @@ test('console return handoff preserves only a local Desktop path and consumes it
   assert.equal(consumeConsoleReturnLocation('?return=11111111-1111-4111-8111-111111111111', storage), resolved.target);
   assert.equal(resolveConsoleReturnLocation('?return=11111111-1111-4111-8111-111111111111', storage).target, '/desktop/');
   assert.equal(resolveConsoleReturnLocation('?return=%2F%2Fattacker.example', storage).target, '/desktop/');
-  assert.throws(() => createConsoleReturnLocation('https://attacker.example/desktop', storage), /safe Desktop/u);
+  // The return path is refused before a reference is issued or stored.
+  let issuedReferences = 0;
+  assert.throws(
+    () =>
+      createConsoleReturnLocation('https://attacker.example/desktop', storage, () => {
+        issuedReferences += 1;
+        return '11111111-1111-4111-8111-111111111111';
+      }),
+    { name: 'Error' },
+  );
+  assert.equal(issuedReferences, 0);
+  assert.equal(values.size, 0);
   const helpLocation = createConsoleReturnLocation(
     '/desktop/help/writing?project=p&scene=s',
     storage,

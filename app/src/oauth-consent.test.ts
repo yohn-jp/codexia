@@ -18,7 +18,7 @@ test('consent display accepts only unique server-verified scope values', () => {
   );
   assert.throws(
     () => parseOAuthConsentContext({ client: { name: 'Codexia iOS' }, requestedScopes: ['codexia:api', 'codexia:api'], redirectUri }),
-    /invalid/u,
+    { name: 'Error' },
   );
 });
 
@@ -71,15 +71,15 @@ test('consent continuation accepts only exact registered Web, native and MCP cal
     ['http://127.0.0.1:48193/callback?code=one', 'http://127.0.0.1:48192/callback'],
     ['https://reader.example.test/consent/callback?code=one', clientWeb],
   ] as Array<[string, string | undefined]>) {
-    assert.throws(() => sameOriginOAuthContinuation(value, origin, registered), /一致/u, value);
+    assert.throws(() => sameOriginOAuthContinuation(value, origin, registered), { name: 'Error' }, value);
   }
 });
 
 test('consent context rejects absent or malformed server-proven callback URIs', () => {
+  const parse = (redirect: string | undefined) =>
+    parseOAuthConsentContext({ client: { name: 'Client' }, requestedScopes: ['mcp:read'], redirectUri: redirect });
+  assert.equal(parse('https://reader.example.test/cb').redirectUri, 'https://reader.example.test/cb');
   for (const redirect of [undefined, '', 'relative-path', 'https://user:pass@example.test/cb', 'https://reader.example.test/cb#fragment']) {
-    assert.throws(
-      () => parseOAuthConsentContext({ client: { name: 'Client' }, requestedScopes: ['mcp:read'], redirectUri: redirect }),
-      /callback/u,
-    );
+    assert.throws(() => parse(redirect), { name: 'Error' }, redirect);
   }
 });

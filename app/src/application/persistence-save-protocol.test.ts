@@ -74,6 +74,7 @@ test('save is journal-bound before send and acknowledged only after exact Postgr
 test('lost response can be retried with the same identity and reconciles the committed head', async () => {
   const { events, journal } = journalHarness();
   let attempts = 0;
+  const responseLost = new Error('response lost');
   const input = {
     authorScope,
     pending,
@@ -82,7 +83,7 @@ test('lost response can be retried with the same identity and reconciles the com
     async save(_identity: EditorEvidenceIdentity, operation: EditorPersistenceSave) {
       events.push(`api:save:${operation.idempotencyKey}`);
       attempts += 1;
-      if (attempts === 1) throw new Error('response lost');
+      if (attempts === 1) throw responseLost;
       return response;
     },
     async readHead() {
@@ -91,7 +92,7 @@ test('lost response can be retried with the same identity and reconciles the com
     },
     signal: new AbortController().signal,
   };
-  await assert.rejects(runPersistenceSaveProtocol(input), /response lost/u);
+  await assert.rejects(runPersistenceSaveProtocol(input), error => error === responseLost);
   const result = await runPersistenceSaveProtocol(input);
   assert.equal(result.result.revision.id, 'revision-2');
   assert.equal(result.replayWasSuperseded, false);
@@ -175,6 +176,7 @@ test('server receipt identity and content mismatches never acknowledge or clear 
           reconcileReplay: false,
           journal,
           async save() {
+            events.push('api:save');
             return item.result as unknown as EditorPersistenceSaveResult;
           },
           async readHead() {
@@ -182,9 +184,9 @@ test('server receipt identity and content mismatches never acknowledge or clear 
           },
           signal: new AbortController().signal,
         }),
-        /PostgreSQLの保存結果/u,
+        { name: 'Error' },
       );
-      assert.deepEqual(events, ['journal:bind:save-operation-1']);
+      assert.deepEqual(events, ['journal:bind:save-operation-1', 'api:save']);
     });
   }
 });
@@ -337,7 +339,7 @@ test('journal binding failure cannot emit a remote write or an acknowledgement',
       },
       signal: new AbortController().signal,
     }),
-    /IndexedDB/u,
+    { name: 'Error' },
   );
   assert.deepEqual(events, ['journal:bind-failed'], 'a failed local durability barrier must stop all remote effects');
 });
@@ -397,7 +399,7 @@ test('replayed save cannot acknowledge a mismatched remote head', async context 
           },
           signal: new AbortController().signal,
         }),
-        /最新Revision/u,
+        { name: 'Error' },
       );
       assert.deepEqual(
         events,

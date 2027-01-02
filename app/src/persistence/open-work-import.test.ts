@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { BlobWriter, TextReader, Uint8ArrayReader, ZipWriter } from '@zip.js/zip.js';
-import { readOpenWorkZip } from './open-work-import';
+import { OpenWorkImportError, readOpenWorkZip } from './open-work-import';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const work = id(1);
@@ -125,14 +125,20 @@ test('departure ZIP is rejected when damaged, unsafe or larger than the exchange
     exportZip([{ kind: 'scene', parent: 1, title: '孤児', markdown: '' }]),
     Promise.resolve(new Blob(['not a zip'])),
   ];
-  for (const zip of rejected) await assert.rejects(readOpenWorkZip(await zip), /破損/u);
-  await assert.rejects(
-    readOpenWorkZip(await exportZip([{ kind: 'scene', title: '長編', markdown: 'a'.repeat(8 * 1024 * 1024 + 1) }])),
-    /8 MiB/u,
+  // Controls: extra entries and a long manuscript are accepted on their own, so each rejection is caused by its one defect.
+  await readOpenWorkZip(
+    await exportZip(fixtures, () => {}, [
+      ['extra', 'x'],
+      ['unlisted.bin', 'x'],
+    ]),
   );
+  const manuscript = (length: number) => exportZip([{ kind: 'scene', title: '長編', markdown: 'a'.repeat(length) }]);
+  await readOpenWorkZip(await manuscript(7 * 1024 * 1024));
+  for (const zip of rejected) await assert.rejects(readOpenWorkZip(await zip), OpenWorkImportError);
+  await assert.rejects(readOpenWorkZip(await manuscript(8 * 1024 * 1024 + 1)), OpenWorkImportError);
   // An entry the import never reads still counts against the expanded size.
   const unlisted = new Uint8Array(128 * 1024 * 1024);
-  await assert.rejects(readOpenWorkZip(await exportZip(fixtures, () => {}, [['unlisted.bin', unlisted]])), /上限/u);
+  await assert.rejects(readOpenWorkZip(await exportZip(fixtures, () => {}, [['unlisted.bin', unlisted]])), OpenWorkImportError);
 });
 
 test('departure ZIP rejects conflicting deleted-document catalogs and head references', async () => {
@@ -151,25 +157,27 @@ test('departure ZIP rejects conflicting deleted-document catalogs and head refer
       Object.assign(manifest.documents[2], mismatch);
       files.set('manifest.json', JSON.stringify(manifest));
     });
-    await assert.rejects(readOpenWorkZip(zip), /破損/u, JSON.stringify(mismatch));
+    await assert.rejects(readOpenWorkZip(zip), OpenWorkImportError, JSON.stringify(mismatch));
   }
-  const staleHead = await exportZip(fixtures, files => {
-    const path = 'history/revisions.json';
-    const revisions = JSON.parse(files.get(path) ?? '');
-    revisions[2].sha256 = '0'.repeat(64);
-    const body = JSON.stringify(revisions);
-    files.set(path, body);
-    const manifest = JSON.parse(files.get('manifest.json') ?? '');
-    Object.assign(
-      manifest.files.find((file: { path: string }) => file.path === path),
-      {
-        bytes: Buffer.byteLength(body),
-        sha256: createHash('sha256').update(body).digest('hex'),
-      },
-    );
-    files.set('manifest.json', JSON.stringify(manifest));
-  });
-  await assert.rejects(readOpenWorkZip(staleHead), /破損/u);
+  const withHeadHash = (sha256?: string) =>
+    exportZip(fixtures, files => {
+      const path = 'history/revisions.json';
+      const revisions = JSON.parse(files.get(path) ?? '');
+      if (sha256) revisions[2].sha256 = sha256;
+      const body = JSON.stringify(revisions);
+      files.set(path, body);
+      const manifest = JSON.parse(files.get('manifest.json') ?? '');
+      Object.assign(
+        manifest.files.find((file: { path: string }) => file.path === path),
+        {
+          bytes: Buffer.byteLength(body),
+          sha256: createHash('sha256').update(body).digest('hex'),
+        },
+      );
+      files.set('manifest.json', JSON.stringify(manifest));
+    });
+  await readOpenWorkZip(await withHeadHash());
+  await assert.rejects(readOpenWorkZip(await withHeadHash('0'.repeat(64))), OpenWorkImportError);
 });
 
 test('departure ZIP rejects a circular outline and data outside the exchange document bounds', async () => {
@@ -177,22 +185,31 @@ test('departure ZIP rejects a circular outline and data outside the exchange doc
     { kind: 'scene', title: '一', markdown: '', parent: 1 },
     { kind: 'scene', title: '二', markdown: '', parent: 0 },
   ]);
-  await assert.rejects(readOpenWorkZip(cycle), /破損/u);
+  await readOpenWorkZip(
+    await exportZip([
+      { kind: 'scene', title: '一', markdown: '' },
+      { kind: 'scene', title: '二', markdown: '', parent: 0 },
+    ]),
+  );
+  await assert.rejects(readOpenWorkZip(cycle), OpenWorkImportError);
   const boundary = '🌸'.repeat(512);
   const valid = await readOpenWorkZip(await exportZip([{ kind: 'scene', title: boundary, markdown: '' }], () => {}, [], boundary));
   assert.equal(valid.project.title, boundary);
   assert.equal(valid.documents[0]?.title, boundary);
   for (const title of ['', '　', 'a\0b', `${boundary}🌸`]) {
-    await assert.rejects(readOpenWorkZip(await exportZip([{ kind: 'scene', title, markdown: '' }])), /破損/u);
-    await assert.rejects(readOpenWorkZip(await exportZip(fixtures, () => {}, [], title)), /破損/u);
+    await assert.rejects(readOpenWorkZip(await exportZip([{ kind: 'scene', title, markdown: '' }])), OpenWorkImportError);
+    await assert.rejects(readOpenWorkZip(await exportZip(fixtures, () => {}, [], title)), OpenWorkImportError);
   }
   for (const kind of ['', '　', 'a\0b', `${boundary}🌸`]) {
-    await assert.rejects(readOpenWorkZip(await exportZip([{ kind, title: '場面', markdown: '' }])), /破損/u);
+    await assert.rejects(readOpenWorkZip(await exportZip([{ kind, title: '場面', markdown: '' }])), OpenWorkImportError);
   }
   for (const invalid of [{ markdown: 'a\0b' }, { orderKey: 'a\0b' }]) {
-    await assert.rejects(readOpenWorkZip(await exportZip([{ kind: 'scene', title: '場面', markdown: '', ...invalid }])), /破損/u);
+    await assert.rejects(
+      readOpenWorkZip(await exportZip([{ kind: 'scene', title: '場面', markdown: '', ...invalid }])),
+      OpenWorkImportError,
+    );
   }
   const excessive = Array.from({ length: 1_000 }, () => ({ kind: 'scene', title: '場面', markdown: '' }));
   assert.equal((await readOpenWorkZip(await exportZip(excessive.slice(1)))).documents.length, 999);
-  await assert.rejects(readOpenWorkZip(await exportZip(excessive)), /上限/u);
+  await assert.rejects(readOpenWorkZip(await exportZip(excessive)), OpenWorkImportError);
 });

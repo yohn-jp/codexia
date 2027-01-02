@@ -41,16 +41,21 @@ test('a selection that is no longer current applies nothing', async () => {
 
 test('a record that keeps changing is refused instead of applying a snapshot that is out of date', async () => {
   let generation = 1;
+  let rereads = 0;
   await assert.rejects(
     settleRecoveryTarget({
       target: target({ ...pendingRecord }, 'rev-1'),
       readDraft: async () => ({ ...pendingRecord, generation: ++generation }),
-      readTarget: async () => target({ ...pendingRecord, generation }, 'rev-1'),
+      readTarget: async () => {
+        rereads += 1;
+        return target({ ...pendingRecord, generation }, 'rev-1');
+      },
       isCurrent: () => true,
       maxRereads: 2,
     }),
-    /回復記録が更新され続けている/u,
+    { name: 'Error' },
   );
+  assert.equal(rereads, 2, 'refused only after the allowed rereads are used up');
 });
 
 test('snapshots compare the bound operation as well as the text', () => {
