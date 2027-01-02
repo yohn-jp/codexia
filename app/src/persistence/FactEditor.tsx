@@ -16,6 +16,7 @@ export function FactEditor({
   onDraft,
   busy,
   canEdit,
+  canWrite,
   evidenceVersion,
   documentLabels,
   onOpenEvidence,
@@ -26,6 +27,8 @@ export function FactEditor({
   onDraft: (edit: FactDraft | null) => void;
   busy: boolean;
   canEdit: boolean;
+  /** Without write permission the saved impact stays readable; drafts, decisions and saving do not. */
+  canWrite: boolean;
   evidenceVersion: object;
   documentLabels: Record<string, string>;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
@@ -36,6 +39,32 @@ export function FactEditor({
   const dialog = useRef<HTMLDialogElement>(null);
   const formId = useId();
   const [showSaved, setShowSaved] = useState(false);
+  const savedImpact = (
+    <FactImpactPreview
+      key="saved"
+      proposition={assertion.proposition}
+      projectId={assertion.projectId}
+      assertionId={assertion.id}
+      busy={busy || !canWrite}
+      active={showSaved}
+      onRequest={() => setShowSaved(true)}
+      evidenceVersion={evidenceVersion}
+      documentLabels={documentLabels}
+      onOpenEvidence={onOpenEvidence}
+    />
+  );
+  if (!canWrite)
+    return (
+      <>
+        {draft ? (
+          <p className={styles.guidance}>
+            {draft.version === assertion.version ? '保持している下書き' : '命題が更新されました。以前の版の下書き'}: {draft.name}：
+            {draft.value}
+          </p>
+        ) : null}
+        {confirmed || assertion.status === 'proposed' ? savedImpact : null}
+      </>
+    );
   const editable = canEdit && fields !== null && (confirmed || assertion.status === 'proposed');
   if (draft && (!editable || draft.version !== assertion.version))
     return (
@@ -129,20 +158,7 @@ export function FactEditor({
           )}
         </form>
       </Modal>
-      {!draft && (
-        <FactImpactPreview
-          key="saved"
-          proposition={assertion.proposition}
-          projectId={assertion.projectId}
-          assertionId={assertion.id}
-          busy={busy}
-          active={showSaved}
-          onRequest={() => setShowSaved(true)}
-          evidenceVersion={evidenceVersion}
-          documentLabels={documentLabels}
-          onOpenEvidence={onOpenEvidence}
-        />
-      )}
+      {!draft && savedImpact}
       {confirmed && next !== null && draft?.preview === true && (
         <FactImpactPreview
           key={JSON.stringify([name, value])}

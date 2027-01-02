@@ -2885,6 +2885,79 @@ test('an assertion supported from another document can be confirmed and its open
   await first.locator('summary').first().click();
   await expect(first).toContainText('前回の判断は「意図的に維持」');
 
+  // From the subject's impact to the quoted manuscript and back: the draft and its candidates stay, and the manuscript left is one step away.
+  await other.locator('summary').first().click();
+  await other.getByRole('button', { name: /原稿を開く/u }).click();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('最初の本文');
+  await expect(statements).toContainText('下書き: 色：黒');
+  await expect(preview).toContainText('変更案への判断は、変更を保存すると記録します。');
+  await page.getByRole('button', { name: '参照前の原稿へ戻る', exact: true }).click();
+  await expect(page.getByRole('heading', { name: scene.title })).toBeVisible();
+
+  // Without write permission everything stays readable, and no form takes input or sends anything; drafts are kept.
+  const detail = page.getByRole('region', { name: persistenceLabels.nodeDetail });
+  const alias = detail.getByRole('textbox', { name: '別名候補' });
+  // The session check can remount the detail with its disclosures closed.
+  const disclose = async (label: string) => {
+    const disclosure = detail.locator(`details:has(> summary:text-is("${label}"))`);
+    if ((await disclosure.getAttribute('open')) === null) await disclosure.locator('> summary').click();
+  };
+  await showSubjectTab(page, '概要');
+  await disclose('別名を追加');
+  await alias.fill('尖塔');
+  await showSubjectTab(page, '作中事実');
+  await disclose('命題候補を作成');
+  const candidate = detail.getByRole('textbox', { name: '命題', exact: true });
+  await candidate.fill('塔は高い。');
+  const sessionPath = '**/api/session';
+  await page.route(sessionPath, async route => {
+    const response = await route.fetch();
+    const session = (await response.json()) as Record<string, unknown>;
+    const principal = { role: 'member', createProjects: false, projects: [{ projectId: project.id, permissions: ['read'] }] };
+    await route.fulfill({ response, json: { ...session, principal } });
+  });
+  const recheckSession = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await recheckSession();
+  await expect(page.getByText('この作品の知識を変更する権限がありません。参照と影響の確認だけができます。')).toBeVisible();
+  await expect(statements).toContainText('保持している下書き: 色：黒');
+  await expect(statements.getByRole('button', { name: '項目と値を編集', exact: true })).toHaveCount(0);
+  await expect(save).toHaveCount(0);
+  await expect(statements.getByRole('button', { name: '命題を退役' })).toBeDisabled();
+  await statements.getByRole('button', { name: '保存済みの設定を見直す' }).click();
+  await other.locator('summary').first().click();
+  await expect(other.getByLabel('見直しの判断')).toBeDisabled();
+  const writes: string[] = [];
+  const recordWrite = (request: import('@playwright/test').Request) => {
+    if (request.method() !== 'GET' && new URL(request.url()).pathname.startsWith(root)) writes.push(request.url());
+  };
+  page.on('request', recordWrite);
+  const submit = (field: import('@playwright/test').Locator) =>
+    field.evaluate(element => (element as HTMLInputElement).form?.requestSubmit());
+  await disclose('命題候補を作成');
+  await expect(candidate).toHaveValue('塔は高い。');
+  await expect(candidate).toBeDisabled();
+  await expect(detail.getByRole('textbox', { name: '視点' })).toBeDisabled();
+  await submit(candidate);
+  await showSubjectTab(page, '概要');
+  await disclose('別名を追加');
+  await expect(alias).toHaveValue('尖塔');
+  await expect(alias).toBeDisabled();
+  await submit(alias);
+  await showSubjectTab(page, '関係');
+  await disclose('関係を追加');
+  await expect(detail.getByRole('textbox', { name: '関係の種類' })).toBeDisabled();
+  await expect(detail.getByRole('combobox', { name: '関係先' })).toBeDisabled();
+  await submit(detail.getByRole('textbox', { name: '関係の種類' }));
+  await showSubjectTab(page, '作中事実');
+  expect(writes).toEqual([]);
+  page.off('request', recordWrite);
+  await page.unroute(sessionPath);
+  await recheckSession();
+  await expect(statements.getByRole('button', { name: '項目と値を編集', exact: true })).toBeVisible();
+  await disclose('命題候補を作成');
+  await expect(candidate).toBeEnabled();
+  await expect(candidate).toHaveValue('塔は高い。');
+
   // Saving the manuscript changes the quoted text; the open list does not keep the old quote.
   await expect(statements).not.toContainText('書き直した本文。');
   await replaceManuscript(page, '書き直した本文。');
