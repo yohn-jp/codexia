@@ -3,18 +3,16 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import YAML from 'yaml';
 import { readApprovedOpenapi } from '../../packages/http-contract/scripts/approved-openapi.mjs';
 import { containsCredentialPattern } from '../audit/publication-policy.mjs';
-import { apiReferencePage, decoratePage } from '../pages-ui/navigation.mjs';
+import { apiReferencePage, decoratePage, escapeHtml as esc } from '../pages-ui/navigation.mjs';
 import pagesApiPackage from './package.json' with { type: 'json' };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const self = fileURLToPath(import.meta.url);
-const contractRequire = createRequire(join(root, 'packages/http-contract/package.json'));
-const YAML = contractRequire('yaml');
 const contractRelative = 'packages/http-contract/openapi/codexia.openapi.yaml';
 const routesRelative = 'packages/http-contract/test/fixtures/admitted-routes.json';
 const contractPackageRelative = 'packages/http-contract/package.json';
@@ -29,7 +27,6 @@ const scalarImport = lockData.importers?.['.']?.devDependencies?.['@scalar/api-r
 const esbuildImport = lockData.importers?.['.']?.devDependencies?.esbuild;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
-const esc = value => String(value).replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 export function renderSecuritySchemes(schemes) {
   assert.ok(

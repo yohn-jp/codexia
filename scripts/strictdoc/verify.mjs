@@ -7,11 +7,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { assertInternalLinks } from '../audit/pages-links.mjs';
 import { PAGES_ORIGIN } from '../audit/pages-origin.mjs';
-import { rewriteStrictDocViewLinks } from '../audit/specifications.mjs';
 import { primaryNavigationGroups, primaryRoute } from '../pages-ui/navigation.mjs';
 import { readRegularFile } from '../shared/read-regular-file.mjs';
 import { associateTraceCases } from './case-results.mjs';
 import { buildObligationTrace, TEST_ID } from './obligation-trace.mjs';
+import { rewriteStrictDocViewLinks } from './output-links.mjs';
 import {
   buildReverseTrace,
   checkDispositionAuthorities,

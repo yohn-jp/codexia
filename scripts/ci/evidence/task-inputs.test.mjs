@@ -261,6 +261,7 @@ test('browser input proofs bind the Chromium image for every lane', async t => {
     new URL('../../strictdoc/test-source-path.mjs', import.meta.url),
     path.join(mutatedRoot, 'scripts/strictdoc/test-source-path.mjs'),
   );
+  await cp(new URL('../../strictdoc/inputs.mjs', import.meta.url), path.join(mutatedRoot, 'scripts/strictdoc/inputs.mjs'));
   const { captureTaskInputSource: captureWithChangedChromiumImage } = await import(
     pathToFileURL(path.join(mutatedScripts, 'task-inputs.mjs')).href
   );

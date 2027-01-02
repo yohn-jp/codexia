@@ -13,10 +13,9 @@ import {
   BOOTSTRAP_TRACE_INPUTS,
   isDesignProjectionModel,
   isNonExecutableDocumentation,
-  isRequirementsTraceInput,
   ROOT_VERIFICATION_DOCUMENTS,
-  taskUsesPostgresFixture,
-} from '../evidence/task-inputs.mjs';
+} from '../../strictdoc/inputs.mjs';
+import { isRequirementsTraceInput, taskUsesPostgresFixture } from '../evidence/task-inputs.mjs';
 import {
   BROWSER_SHARDS,
   CONFORMANCE_TASKS,
@@ -476,7 +475,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     if (file === 'deploy/quadlet/codexia-db.container') {
       add('oci-full', ...VERIFICATION_TASKS.filter(taskUsesPostgresFixture));
     }
-    if (file.startsWith('scripts/strictdoc/')) {
+    if (file.startsWith('scripts/strictdoc/') && file !== 'scripts/strictdoc/inputs.mjs') {
       add('requirements-trace');
       // The CI task-input declaration imports this module.
       if (file === 'scripts/strictdoc/test-source-path.mjs') add('unit-root');

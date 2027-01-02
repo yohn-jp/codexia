@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import YAML from 'yaml';
 import { readApprovedOpenapi } from '../../packages/http-contract/scripts/approved-openapi.mjs';
 import { LIKEC4_OPERATIONS_VIEW_ID, LIKEC4_SOURCE_PATH, LIKEC4_VERSION, LIKEC4_VIEW_ID } from '../architecture/contract.mjs';
 import { LIKEC4_PUBLIC_BUNDLE, LIKEC4_PUBLIC_LICENSE } from '../architecture/webcomponent.mjs';
-import { primaryNavigationGroups, primaryRoute } from '../pages-ui/navigation.mjs';
+import { escapeHtml as esc, primaryNavigationGroups, primaryRoute } from '../pages-ui/navigation.mjs';
 import { verifyDocsMarkdown } from './export.mjs';
 import { generateManualActions } from './manual-actions.mjs';
 import { assertFragment, assertInternalLinks, localTarget, readPageFile } from './pages-links.mjs';
@@ -19,14 +19,12 @@ import { verifySpecifications } from './specifications.mjs';
 import { statusBadge } from './status.mjs';
 
 const self = fileURLToPath(import.meta.url);
-const YAML = createRequire(new URL('../../packages/http-contract/package.json', import.meta.url))('yaml');
 const PRIMARY_ROUTES = primaryNavigationGroups.flatMap(({ items }) => items.map(([id]) => primaryRoute(id)));
 const MAX_SITE_BYTES = 900 * 1024 * 1024;
 const SHA = /^[a-f0-9]{40}$/u;
 const SNAPSHOT_OUTPUT = /^(?:repomix\.json|docs\.md|part-\d{4,}\.json)$/u;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
-const esc = value => String(value).replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 function canonicalOrigin(value) {
   assert.ok(value === PAGES_ORIGIN, 'Pages origin must be the canonical public repository site');

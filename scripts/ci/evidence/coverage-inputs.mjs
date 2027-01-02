@@ -84,6 +84,7 @@ export async function captureCoverageInputClosure({ root, runtime, invocation, w
     'scripts/ci/browser/image-digests.mjs',
     'scripts/ci/evidence/input-proof.mjs',
     'scripts/ci/evidence/task-inputs.mjs',
+    'scripts/strictdoc/inputs.mjs',
     'scripts/ci/evidence/coverage-inputs.mjs',
     'scripts/ci/repowise-coverage/coverage-contract.mjs',
     'scripts/ci/repowise-coverage/write-shard.mjs',
