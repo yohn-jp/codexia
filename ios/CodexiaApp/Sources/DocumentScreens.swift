@@ -15,6 +15,15 @@ struct ReadingScreen: View {
             return try await account.loadDocument(projectID: projectID, documentID: documentID)
         } content: { document in
             ManuscriptReader(text: document.text)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if document.isOfflineSnapshot {
+                        Label("端末に取得済みの版を表示しています", systemImage: "wifi.slash")
+                            .font(.footnote)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity)
+                            .background(.bar)
+                    }
+                }
                 .navigationTitle(document.title)
         }
         .accessibilityIdentifier("screen.reading")

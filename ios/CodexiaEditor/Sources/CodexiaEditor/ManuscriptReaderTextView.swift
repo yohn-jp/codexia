@@ -46,8 +46,95 @@ private func prepareReaderMarkdown(_ nodes: [ManuscriptMarkupNode], tokenPrefix:
 private func readerFont(size: CGFloat, weight: UIFont.Weight, traits: UIFontDescriptor.SymbolicTraits = []) -> UIFont {
     let system = UIFont.systemFont(ofSize: size, weight: weight)
     var descriptor = system.fontDescriptor.withDesign(.serif) ?? system.fontDescriptor
-    if !traits.isEmpty, let styled = descriptor.withSymbolicTraits(traits) { descriptor = styled }
+    // Keep the weight's bold trait when adding italics, as in an emphasized word in a heading.
+    if !traits.isEmpty, let styled = descriptor.withSymbolicTraits(descriptor.symbolicTraits.union(traits)) {
+        descriptor = styled
+    }
     return UIFont(descriptor: descriptor, size: size)
+}
+
+private struct ReaderHeading {
+    var text = AttributedString()
+    var firstLine = Int.max
+    var lastLine = 0
+}
+
+/// The full syntax knows what each block is but drops line breaks and indentation. Headings are taken
+/// from its result, code blocks keep their source lines, and other lines interpret inline syntax.
+private func readerMarkdownText(_ source: String) -> AttributedString {
+    var headings: [Int: ReaderHeading] = [:]
+    var codeLines: Set<Int> = []
+    var blockOptions = AttributedString.MarkdownParsingOptions()
+    blockOptions.appliesSourcePositionAttributes = true
+    if let blocks = try? AttributedString(markdown: source, options: blockOptions) {
+        for run in blocks.runs {
+            guard let components = run.presentationIntent?.components else { continue }
+            let position = run.markdownSourcePosition
+            // A heading inside a quote or list stays as source, with that block's marks.
+            if components.count == 1, case .header = components[0].kind {
+                var heading = headings[components[0].identity] ?? ReaderHeading()
+                let isBreak = run.inlinePresentationIntent.map {
+                    $0.contains(.softBreak) || $0.contains(.lineBreak)
+                } ?? false
+                var piece = isBreak ? AttributedString("\n") : AttributedString(blocks[run.range])
+                piece.presentationIntent = nil
+                piece.inlinePresentationIntent = (run.inlinePresentationIntent ?? []).union(.stronglyEmphasized)
+                heading.text.append(piece)
+                if let position {
+                    heading.firstLine = min(heading.firstLine, position.startLine)
+                    heading.lastLine = max(heading.lastLine, position.endLine)
+                }
+                headings[components[0].identity] = heading
+            } else if let position, components.contains(where: {
+                if case .codeBlock = $0.kind { return true }
+                return false
+            }) {
+                codeLines.formUnion(position.startLine...max(position.startLine, position.endLine))
+            }
+        }
+    }
+
+    // Source positions count lines from one.
+    let lines = source.components(separatedBy: "\n")
+    var headingStarts: [Int: ReaderHeading] = [:]
+    var headingRest: Set<Int> = []
+    for heading in headings.values where heading.firstLine <= min(heading.lastLine, lines.count) {
+        headingStarts[heading.firstLine] = heading
+        // A Setext heading does not open with a mark; its underline follows the text.
+        let isSetext = !lines[heading.firstLine - 1].drop(while: { $0 == " " }).hasPrefix("#")
+        let end = heading.lastLine + (isSetext ? 1 : 0)
+        if end > heading.firstLine { headingRest.formUnion((heading.firstLine + 1)...end) }
+    }
+
+    let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    var pieces: [AttributedString] = []
+    var prose: [String] = []
+    func endProse() {
+        guard !prose.isEmpty else { return }
+        let text = prose.joined(separator: "\n")
+        pieces.append((try? AttributedString(markdown: text, options: options)) ?? AttributedString(text))
+        prose = []
+    }
+    for (number, line) in zip(1..., lines) {
+        if let heading = headingStarts[number] {
+            endProse()
+            pieces.append(heading.text)
+        } else if headingRest.contains(number) {
+            continue
+        } else if codeLines.contains(number) {
+            endProse()
+            pieces.append(AttributedString(line))
+        } else {
+            prose.append(line)
+        }
+    }
+    endProse()
+    var result = AttributedString()
+    for (index, piece) in pieces.enumerated() {
+        if index > 0 { result.append(AttributedString("\n")) }
+        result.append(piece)
+    }
+    return result
 }
 
 @MainActor
@@ -57,10 +144,18 @@ func manuscriptReaderAttributedText(_ source: String, font: UIFont) -> NSAttribu
 
 @MainActor
 private func renderReaderMarkdown(_ prepared: ReaderMarkdown, font: UIFont) -> NSAttributedString {
-    let markdown = (try? AttributedString(markdown: prepared.source)) ?? AttributedString(prepared.source)
+    let markdown = readerMarkdownText(prepared.source)
     let result = NSMutableAttributedString(attributedString: NSAttributedString(markdown))
     let fullRange = NSRange(location: 0, length: result.length)
-    if result.length > 0 { result.addAttribute(.font, value: font, range: fullRange) }
+    if result.length > 0 {
+        result.addAttribute(.font, value: font, range: fullRange)
+        // Attributed text without a color draws black, which is unreadable in dark appearance.
+        result.addAttribute(.foregroundColor, value: UIColor.label, range: fullRange)
+        // Room between lines for Japanese text and its ruby.
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = font.pointSize * 0.4
+        result.addAttribute(.paragraphStyle, value: paragraph, range: fullRange)
+    }
 
     var offset = 0
     for run in markdown.runs {

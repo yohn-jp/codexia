@@ -36,5 +36,17 @@ final class ManuscriptReaderTests: XCTestCase {
         XCTAssertEqual(CTRubyAnnotationGetTextForPosition(dot, .after) as String?, "﹅")
         XCTAssertNil(rendered.attribute(.underlineStyle, at: emphasisRange.location, effectiveRange: nil))
     }
+
+    func testParagraphBreaksAndIndentationSurviveReading() {
+        let body = "　澪は窓を開けた。\n「寒いね」\n\n　翌朝。"
+        let code = "\n```\n# 注記\n```"
+        let headings = "## *朝*の章 ##\n昼の章\n===\n"
+        let rendered = manuscriptReaderAttributedText(headings + body + code, font: .systemFont(ofSize: 18))
+
+        // Only real headings lose their marks, and keep their inline emphasis.
+        XCTAssertEqual(rendered.string, "朝の章\n昼の章\n" + body + code)
+        let italic = rendered.attribute(.font, at: 0, effectiveRange: nil) as? UIFont
+        XCTAssertTrue(italic?.fontDescriptor.symbolicTraits.contains(.traitItalic) == true)
+    }
 }
 #endif

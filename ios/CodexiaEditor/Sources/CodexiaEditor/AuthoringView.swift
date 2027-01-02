@@ -7,6 +7,15 @@ public typealias EditorProtectionHandler = @Sendable (EditorState.Snapshot) asyn
 public enum ReferenceScreen: String, CaseIterable, Identifiable {
     case reading, history, review, knowledge, settings
     public var id: String { rawValue }
+    public var systemImage: String {
+        switch self {
+        case .reading: return "book"
+        case .history: return "clock.arrow.circlepath"
+        case .review: return "checklist"
+        case .knowledge: return "books.vertical"
+        case .settings: return "gearshape"
+        }
+    }
     public var title: String {
         switch self {
         case .reading: return "読む"
@@ -26,7 +35,9 @@ public enum ReferenceScreen: String, CaseIterable, Identifiable {
 
 /// An editor surface that delegates durable protection to its host before leaving.
 public struct AuthoringView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding private var state: EditorState
+    private let documentTitle: String?
     private let onProtect: EditorProtectionHandler?
     private let readingDictionary: ReadingDictionary
     private let latestReading: () -> Int
@@ -40,12 +51,14 @@ public struct AuthoringView: View {
 
     public init(
         state: Binding<EditorState>,
+        documentTitle: String? = nil,
         onProtect: EditorProtectionHandler? = nil,
         readingDictionary: ReadingDictionary = .disabled,
         latestReading: @escaping () -> Int = { 0 },
         referenceContent: ((ReferenceScreen) -> AnyView)? = nil
     ) {
         self._state = state
+        self.documentTitle = documentTitle
         self.onProtect = onProtect
         self.readingDictionary = readingDictionary
         self.latestReading = latestReading
@@ -54,14 +67,29 @@ public struct AuthoringView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            Label(protectionStatus, systemImage: protectionSymbol)
+            VStack(alignment: .leading, spacing: 4) {
+                if let documentTitle {
+                    Text(documentTitle)
+                        .font(.headline)
+                        // Leave the manuscript room above the keyboard at accessibility sizes.
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("editor.document-title")
+                }
+                Label {
+                    Text(protectionStatus)
+                        .foregroundStyle(isAtRisk ? Color.primary : Color.secondary)
+                } icon: {
+                    Image(systemName: protectionSymbol)
+                        .foregroundStyle(isAtRisk ? Color.orange : Color.secondary)
+                }
                 .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(Color(uiColor: .secondarySystemBackground))
                 .accessibilityIdentifier("editor.protection-status")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color(uiColor: .secondarySystemBackground))
             if let recovered = state.recoveredComposition {
                 VStack(spacing: 8) {
                     ScrollView {
@@ -87,7 +115,7 @@ public struct AuthoringView: View {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu("参照") {
                     ForEach(referenceContent == nil ? [.reading] : ReferenceScreen.allCases) { screen in
-                        Button(screen.title) { reference = screen }
+                        Button(screen.title, systemImage: screen.systemImage) { reference = screen }
                             .accessibilityIdentifier(screen.uxControlID ?? "reference.\(screen.rawValue)")
                     }
                 }
@@ -119,7 +147,17 @@ public struct AuthoringView: View {
                         referenceContent(screen)
                     } else {
                         ManuscriptReader(text: state.text)
-                            .navigationTitle(screen.title)
+                            // The sheet reads the editor's buffer, which can be ahead of the saved revision.
+                            .safeAreaInset(edge: .top, spacing: 0) {
+                                if state.hasLocalEdits {
+                                    Label("サーバー未確定の変更を含む本文です", systemImage: "pencil.line")
+                                        .font(.footnote)
+                                        .padding(.vertical, 8)
+                                        .frame(maxWidth: .infinity)
+                                        .background(.bar)
+                                }
+                            }
+                            .navigationTitle(documentTitle ?? screen.title)
                             .navigationBarTitleDisplayMode(.inline)
                     }
                 }
@@ -149,10 +187,13 @@ public struct AuthoringView: View {
         return onProtect == nil ? "未編集" : "保存済み"
     }
 
+    /// Input that would be lost if the app ended now.
+    private var isAtRisk: Bool { !isProtecting && !state.isCurrentVersionProtected }
+
     private var protectionSymbol: String {
         if isProtecting { return "lock.fill" }
         if state.isComposing { return "keyboard" }
-        if state.hasLocalEdits { return state.canLeave ? "lock.fill" : "lock.open" }
+        if state.hasLocalEdits { return state.canLeave ? "lock.fill" : "exclamationmark.triangle.fill" }
         return onProtect == nil ? "pencil.line" : "checkmark.circle.fill"
     }
 
