@@ -260,6 +260,24 @@ final class AuthoringFlowUITests: XCTestCase {
         XCTAssertEqual(restored.value as? String, original)
     }
 
+    func testInboxMarksReadAndReturnsToTheDraft() throws {
+        let app = launch(["--codexia-fixture-api", "--initial-screen", "writing"])
+        let editor = app.textViews["原稿本文"]
+        tap(editor)
+        editor.typeText("Q")
+        wait(app.staticTexts["save.status"], "label CONTAINS %@", "サーバーに保存済み")
+        let draft = try XCTUnwrap(editor.value as? String)
+        tap(app.buttons["参照"])
+        tap(app.buttons["reference.inbox"])
+        expect(element(app, containing: "通知（未読 1 件）"))
+        capture(app, "screen-inbox")
+        tap(app.buttons["inbox.read.notice-1"])
+        expect(element(app, containing: "通知（未読 0 件）"))
+        XCTAssertFalse(app.buttons["inbox.read.notice-1"].exists)
+        tap(app.buttons["閉じる"])
+        wait(app.textViews["原稿本文"], "value == %@", draft)
+    }
+
     func testKnowledgeAndProposalReview() {
         let app = launch(["--codexia-fixture-api", "--initial-screen", "outline"])
         tap(app.buttons["project.knowledge"])

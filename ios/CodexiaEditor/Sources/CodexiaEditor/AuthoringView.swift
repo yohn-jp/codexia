@@ -5,7 +5,7 @@ import UIKit
 public typealias EditorProtectionHandler = @Sendable (EditorState.Snapshot) async throws -> Void
 
 public enum ReferenceScreen: String, CaseIterable, Identifiable {
-    case reading, history, review, knowledge, settings
+    case reading, history, review, knowledge, inbox, settings
     public var id: String { rawValue }
     public var systemImage: String {
         switch self {
@@ -13,6 +13,7 @@ public enum ReferenceScreen: String, CaseIterable, Identifiable {
         case .history: return "clock.arrow.circlepath"
         case .review: return "checklist"
         case .knowledge: return "books.vertical"
+        case .inbox: return "tray"
         case .settings: return "gearshape"
         }
     }
@@ -22,13 +23,14 @@ public enum ReferenceScreen: String, CaseIterable, Identifiable {
         case .history: return "履歴"
         case .review: return "レビュー"
         case .knowledge: return "知識"
+        case .inbox: return "受信箱"
         case .settings: return "設定"
         }
     }
     public var uxControlID: String? {
         switch self {
         case .reading: return "CTRL-WRT-01.B"
-        case .history, .review, .knowledge, .settings: return nil
+        case .history, .review, .knowledge, .inbox, .settings: return nil
         }
     }
 }

@@ -281,3 +281,16 @@ private func committed(_ outcome: DocumentSave.Outcome) throws -> Schema.SaveDoc
     pending.cancel()
     _ = await pending.result
 }
+
+@Test func inboxReadsChangeOnlyTheNamedNotice() async throws {
+    let client = try transport().strictClient
+    #expect(try await client.jobs_list_get().ok.body.json.map(\.status) == [.running, .error])
+    #expect(try await client.inbox_list_get().ok.body.json.unreadCount == 1)
+    #expect(await rejection { _ = try await client.inbox_item_read_post(.init(path: .init(inboxId: "unknown"))).ok }
+            == "404 NOT_FOUND")
+    #expect(try await client.inbox_list_get().ok.body.json.unreadCount == 1)
+    _ = try await client.inbox_item_read_post(.init(path: .init(inboxId: "notice-1"))).ok
+    let read = try await client.inbox_list_get().ok.body.json
+    #expect(read.unreadCount == 0)
+    #expect(read.items.map(\.read) == [true])
+}

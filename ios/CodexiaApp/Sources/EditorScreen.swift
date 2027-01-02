@@ -582,6 +582,8 @@ struct ProductEditorScreen: View {
             ReviewScreen(account: model.account, projectID: model.projectID, allowsActions: false)
         case .knowledge:
             KnowledgeScreen(account: model.account, projectID: model.projectID)
+        case .inbox:
+            JobInboxScreen(account: model.account)
         case .settings:
             SettingsScreen(account: model.account)
         }

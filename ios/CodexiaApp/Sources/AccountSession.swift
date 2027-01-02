@@ -115,6 +115,23 @@ final class AccountSession: ObservableObject {
 
     var serverOrigin: URL? { config?.origin }
 
+    /// The sign-in a response must still belong to before it is shown.
+    var sessionScope: SessionScope? { status.isSignedIn ? lifetime.scope : nil }
+
+    /// Reports job changes until the stream ends. It holds no session operation, so it never delays signing out.
+    func followJobEvents(
+        opened: @escaping @MainActor @Sendable () -> Void,
+        changed: @escaping @MainActor @Sendable () -> Void
+    ) async throws {
+        guard let session, let config, sessionScope != nil else { throw OAuthError.signInRequired }
+        let transport = try session.makeTransport()
+        guard transport.origin == config.origin else { throw APITransportError.invalidOrigin }
+        try await transport.consumeJobEvents(opened: { await opened() }) { event in
+            if event.data != nil { await changed() }
+            return true
+        }
+    }
+
     func restoreSession() async {
         guard let session else { return }
         // A retry shows that it is running.
@@ -992,7 +1009,7 @@ final class AccountSession: ObservableObject {
                     self.projectEventGeneration += 1
                 } catch {
                     guard !Task.isCancelled, self.lifetime.scope == scope else { break }
-                    if let eventError = error as? ProjectEventsError,
+                    if let eventError = error as? EventStreamError,
                        eventError == .rejected(status: 401) || eventError == .rejected(status: 403) {
                         if eventError == .rejected(status: 401) { self.status = .reauthenticationRequired }
                         await self.clearOfflineOwnerForCurrentSession()

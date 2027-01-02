@@ -51,7 +51,7 @@ until [[ $(ss -H -ltnp "sport = :$port") == *"pid=$bridge,"* ]]; do
 done
 
 # `peach open` runs until its own simulator closes. Identify that simulator on the dedicated bridge.
-for screen in library outline writing history review knowledge settings reading; do
+for screen in library outline writing history review knowledge inbox settings reading; do
   exec {log}< <(exec "${open[@]}" --port "$port" --new --ephemeral --theme light --arg --initial-screen --arg "$screen" 2>&1)
   opened=$!
   ready=0

@@ -17,6 +17,7 @@ struct ProjectScreen: View {
     @State private var searchMessage: String?
     @State private var section: ProjectSection?
     @State private var isPreparingEditorLeave = false
+    @State private var showingInbox = false
 
     private var title: String {
         account.projects.first(where: { $0.id == projectID })?.title ?? "作品"
@@ -46,6 +47,13 @@ struct ProjectScreen: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "本文と構成を検索")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("受信箱", systemImage: "tray") { showingInbox = true }
+                    .accessibilityIdentifier("inbox.entry")
+            }
+        }
+        .jobInboxSheet(isPresented: $showingInbox, account: account)
         .task {
             await model.load()
 #if DEBUG
