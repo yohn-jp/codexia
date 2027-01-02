@@ -325,7 +325,7 @@ test('a run plan is read only from the artifact produced by that run repository'
     };
     assert.deepEqual(await readRunPlan(input), { sha });
     const foreign = { ...artifact, workflow_run: { ...artifact.workflow_run, head_repository_id: 101 } };
-    await assert.rejects(readRunPlan({ ...input, artifacts: [foreign] }), /Artifact source repository ID mismatch/u);
+    await assert.rejects(readRunPlan({ ...input, artifacts: [foreign] }), { code: 'ERR_ASSERTION', actual: 101, expected: 100 });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
