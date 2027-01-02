@@ -49,6 +49,7 @@ import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from '.
 import { panelGroupLabels } from '../workspace/labels';
 import { availableModulePanels } from './AvailableModulePanels';
 import { readWorkspaceEvidence, type WorkspaceAuthoringCoordinator } from './authoring-composition';
+import { authoringMenu } from './command-menu';
 import { revealableEvidence } from './evidence-source';
 import { persistenceLabels } from './labels';
 import { extractMarkdownHeadings } from './markdownOutline';
@@ -1129,6 +1130,52 @@ export function PersistenceWorkspace({
     });
   }
 
+  function assistantBlocked() {
+    if (!availableContributions.some(item => item.id === 'assistant.context')) return 'AI連携はこの構成では利用できません。';
+    if (!projectId) return '作品を選択するとAIに依頼できます';
+    return moduleSnapshot ? null : '作品情報を準備しています';
+  }
+  function assistantCommand() {
+    const capture = coordinator.capture();
+    return commandGate.bind({
+      id: 'TOOL-01.A',
+      scope: { authorScope, projectId },
+      args: { action: 'compose' },
+      label: 'AIに依頼',
+      isCurrent: () => capture.isCurrent() && projectIdRef.current === projectId,
+      blocked: assistantBlocked,
+      request: () => requestPanel({ id: 'module:assistant.context', getFocusTarget: panel => panel }) ?? false,
+    });
+  }
+  function reviseSelectionCommand() {
+    const current = coordinator.readSession();
+    const selection = editorRef.current?.getSelection();
+    const capture = coordinator.capture();
+    return commandGate.bind({
+      id: 'TOOL-01.A',
+      scope: { authorScope, projectId, documentId: current?.document.id ?? '', revisionId: current?.revision.id ?? '' },
+      args: { action: 'revise-selection', from: selection?.from ?? -1, to: selection?.to ?? -1 },
+      label: '選択範囲をAI推敲',
+      isCurrent: () => {
+        const selected = editorRef.current?.getSelection();
+        return (
+          capture.isCurrent() &&
+          projectIdRef.current === projectId &&
+          coordinator.readSession()?.document.id === current?.document.id &&
+          selected?.from === selection?.from &&
+          selected?.to === selection?.to &&
+          selected?.text === selection?.text
+        );
+      },
+      blocked: () => {
+        if (coordinator.isSessionBlocked()) return '作品を確認できません。';
+        if (editorRef.current?.isComposing()) return '入力の確定後に操作できます。';
+        return assistantBlocked() ?? (selection?.text.trim() ? null : '本文範囲を選択してください。');
+      },
+      request: () => requestSelectedRevision(),
+    });
+  }
+
   function anchorBlocked() {
     if (!canWrite || coordinator.isSessionBlocked()) return '本文の根拠を変更する権限がありません。';
     const projection = coordinator.readProjection();
@@ -1197,8 +1244,13 @@ export function PersistenceWorkspace({
       ? [
           {
             label: 'AI推敲',
-            disabled: !moduleSnapshot || !projectId,
-            run: requestSelectedRevision,
+            disabled: assistantBlocked() !== null,
+            run: () =>
+              void reviseSelectionCommand()
+                .request()
+                .then(result => {
+                  if ('reason' in result) setNotice(result.reason);
+                }),
           },
         ]
       : []),
@@ -1872,6 +1924,8 @@ export function PersistenceWorkspace({
       manuscriptViewCommand('WRT-01.B'),
       manuscriptViewCommand('WRT-02.A'),
       anchorCommand(),
+      assistantCommand(),
+      reviseSelectionCommand(),
       reviewCommand(),
       workspaceCommand(),
       ...proposalsNearSubject.changeSets.map(item => reviewCommand(item.id, item)),
@@ -1946,14 +2000,8 @@ export function PersistenceWorkspace({
                     tone="chrome"
                     size="dense"
                     disabled={!projectId || !moduleSnapshot}
-                    title={
-                      !projectId
-                        ? '作品を選択するとAIに依頼できます'
-                        : !moduleSnapshot
-                          ? '作品情報を準備しています'
-                          : '開いている原稿についてAIへの依頼を組み立てる'
-                    }
-                    onClick={() => requestPanel({ id: assistantPanel.id, getFocusTarget: panel => panel })}
+                    title={assistantBlocked() ?? '開いている原稿についてAIへの依頼を組み立てる'}
+                    onClick={() => void assistantCommand().request()}
                   >
                     AIに依頼
                   </Button>
@@ -1991,6 +2039,7 @@ export function PersistenceWorkspace({
             panels={panels}
             commands={workspaceCommands}
             commandSource={{
+              menu: authoringMenu,
               candidates: getAuthorCommands,
               subscribe: listener => {
                 const subscription = coordinator.actor.subscribe(listener);

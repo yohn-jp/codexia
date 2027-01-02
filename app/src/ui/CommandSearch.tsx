@@ -1,12 +1,16 @@
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from './Button';
+import type { CommandMenuSlot } from './CommandMenu';
 import * as styles from './CommandSearch.css';
 import { type CommandCandidate, type CommandResult, commandKey, executeCommand } from './command-contract';
 import { TextInput } from './Field';
 import { Modal, useShownModal } from './Modal';
 import { StatusMessage } from './StatusMessage';
+import { useCommandShortcut } from './use-command-shortcut';
 
 export interface CommandSource {
+  /** Fixed positions of the directional menu; the commands themselves come from `candidates`. */
+  menu?: readonly CommandMenuSlot[];
   candidates(): readonly CommandCandidate[];
   subscribe(listener: () => void): () => void;
   snapshot(): unknown;
@@ -122,29 +126,7 @@ export function CommandSearch({ source }: { source: CommandSource }) {
     setFailure('');
     setOpen(true);
   };
-  const shortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (
-      event.defaultPrevented ||
-      event.isComposing ||
-      event.keyCode === 229 ||
-      source.composing() ||
-      event.repeat ||
-      open ||
-      !(event.ctrlKey || event.metaKey) ||
-      !event.shiftKey ||
-      event.altKey ||
-      event.key.toLowerCase() !== 'p' ||
-      document.querySelector('dialog[open]')
-    )
-      return;
-    event.preventDefault();
-    show();
-  });
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => shortcut(event);
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, []);
+  useCommandShortcut('p', source, open, show);
   return (
     <>
       <Button type="button" tone="toolbar" size="toolbar" aria-keyshortcuts="Control+Shift+P Meta+Shift+P" onClick={show}>

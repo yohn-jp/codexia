@@ -34,7 +34,10 @@ export const origin = style({
   '@container': { [narrow]: { display: 'none' } },
   '@media': { [narrowViewport]: { display: 'none' } },
 });
+/** Why an operation at this position cannot run, shown where the author looks for it. */
+export const reason = style({ display: 'block', color: themeVars.muted, fontWeight: 400 });
 export const action = style({
+  flexDirection: 'column',
   minInlineSize: 0,
   overflowWrap: 'anywhere',
   selectors: {

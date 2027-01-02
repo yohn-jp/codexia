@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, useLayoutEffect, useRef } from 'react';
+import { type PointerEvent as ReactPointerEvent, useId, useLayoutEffect, useRef } from 'react';
 import { Button } from './Button';
 import * as styles from './CommandCluster.css';
 import { type CommandCandidate, commandKey } from './command-contract';
@@ -19,7 +19,16 @@ const point = (event: ReactPointerEvent): Point => ({ x: event.clientX, y: event
 /** Explicitly opened small local command cluster. Native buttons remain the ordinary path.
  * The pointer gesture is only a presentation candidate until release into the same live command.
  */
-export function CommandCluster({ commands, assistance = true }: { commands: readonly DirectionalCommand[]; assistance?: boolean }) {
+export function CommandCluster({
+  commands,
+  assistance = true,
+  label = '方向で選ぶ操作',
+}: {
+  commands: readonly DirectionalCommand[];
+  assistance?: boolean;
+  label?: string;
+}) {
+  const id = useId();
   const root = useRef<HTMLFieldSetElement>(null);
   const hold = useRef<Hold | undefined>(undefined);
   const shown = useRef<HTMLButtonElement | undefined>(undefined);
@@ -159,7 +168,7 @@ export function CommandCluster({ commands, assistance = true }: { commands: read
       ref={root}
       className={styles.cluster}
       data-assistance={assistance ? 'on' : 'off'}
-      aria-label="方向で選ぶ操作"
+      aria-label={label}
       onPointerDown={begin}
       onPointerMove={move}
       onPointerUp={release}
@@ -183,23 +192,34 @@ export function CommandCluster({ commands, assistance = true }: { commands: read
         }
       }}
     >
-      {commands.map(({ direction, command }) => (
-        <Button
-          key={commandKey(command.invocation)}
-          type="button"
-          tone="outline"
-          size="compact"
-          className={assistance ? `${styles.positions[direction]} ${styles.action}` : styles.action}
-          data-direction={direction}
-          data-command-key={commandKey(command.invocation)}
-          disabled={command.admission().kind !== 'available'}
-          onClick={event => {
-            if (!hold.current) void command.request({ invoker: event.currentTarget });
-          }}
-        >
-          {command.label}
-        </Button>
-      ))}
+      {commands.map(({ direction, command }, index) => {
+        const admission = command.admission();
+        const reason = admission.kind === 'available' ? undefined : admission.reason;
+        return (
+          <Button
+            // A revision or generation change keeps the same button, and with it the author's focus.
+            key={`${direction}:${command.invocation.id}`}
+            type="button"
+            tone="outline"
+            size="compact"
+            className={assistance ? `${styles.positions[direction]} ${styles.action}` : styles.action}
+            data-direction={direction}
+            data-command-key={commandKey(command.invocation)}
+            disabled={reason !== undefined}
+            aria-describedby={reason ? `${id}-${index}` : undefined}
+            onClick={event => {
+              if (!hold.current) void command.request({ invoker: event.currentTarget });
+            }}
+          >
+            {command.label}
+            {reason ? (
+              <small id={`${id}-${index}`} className={styles.reason} aria-hidden="true">
+                {reason}
+              </small>
+            ) : null}
+          </Button>
+        );
+      })}
       {assistance ? (
         <Button
           type="button"

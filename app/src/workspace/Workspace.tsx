@@ -17,6 +17,7 @@ import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resiz
 import type { UiMode } from '../application/navigation';
 import { Button } from '../ui/Button';
 import { buttonStyle } from '../ui/button.css';
+import { CommandMenu } from '../ui/CommandMenu';
 import { CommandSearch, type CommandSource } from '../ui/CommandSearch';
 import { type CommandCandidate, createCommandGate } from '../ui/command-contract';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -923,8 +924,63 @@ export function Workspace({
     });
   }
 
+  /** A temporary reference never changes the saved layout; the panel list and the menu request it here. */
+  function referenceCommand(panel: WorkspacePanel) {
+    const identity = workspaceIdentityRef.current;
+    const token = revealTokenRef.current;
+    return commandGate.bind({
+      id: 'DISPLAY-01.A',
+      scope: { workspace: scope, project: referenceScope ?? null, mode },
+      args: { panelId: panel.id, action: 'reference' },
+      group: '一時参照',
+      label: `${panel.title}を一時参照`,
+      isCurrent: () => workspaceIdentityRef.current === identity && revealTokenRef.current === token,
+      blocked: () => (changingRef.current ? '配置を変更中です。' : null),
+      request: ({ panelId }) => revealPanel({ id: panelId }, 'reference'),
+    });
+  }
+  function viewCommand(action: 'focus-writing' | 'layout' | 'panel-list' | 'close-reference', label: string) {
+    const identity = workspaceIdentityRef.current;
+    return commandGate.bind({
+      id: 'DISPLAY-01.A',
+      scope: { workspace: scope, project: referenceScope ?? null, mode },
+      args: { action },
+      group: '配置',
+      label,
+      isCurrent: () => workspaceIdentityRef.current === identity,
+      blocked: () => {
+        // Toggling the arrangement chrome or opening the list changes no layout, so a running change does not block it.
+        if (changingRef.current && (action === 'focus-writing' || action === 'close-reference')) return '配置を変更中です。';
+        if (action === 'close-reference' && !referenceId) return '一時参照は開いていません。';
+        if (action === 'focus-writing' && (layoutEditing || !mountedIds.has('editor') || !catalog.get('editor')?.destination))
+          return '原稿を表示しているときに使えます。';
+        return null;
+      },
+      request: () => {
+        if (action === 'focus-writing') focusWriting();
+        else if (action === 'close-reference') closeReference();
+        else if (action === 'layout') toggleLayoutEditing();
+        else if (panelMenuRef.current) {
+          panelMenuRef.current.open = true;
+          panelMenuTriggerRef.current?.focus({ preventScroll: true });
+        }
+      },
+    });
+  }
   function getPanelCommands() {
-    return panels.map(panelCommand);
+    return [
+      ...panels.map(panelCommand),
+      ...panels.filter(panel => panel.id !== 'editor' && panel.id !== 'outline').map(referenceCommand),
+      viewCommand('focus-writing', maximizedPanelId === 'editor' ? '元の配置に戻す' : workspaceLabels.focusWriting),
+      viewCommand('layout', layoutEditing ? '配置の編集を終了' : '配置を編集'),
+      viewCommand('panel-list', 'パネル一覧を開く'),
+      viewCommand('close-reference', '一時参照を閉じる'),
+    ];
+  }
+  function toggleLayoutEditing() {
+    if (!layoutEditing && panelMenuRef.current?.open) panelMenuRef.current.open = false;
+    if (!layoutEditing && referenceId) closeReference(false);
+    setLayoutEditing(!layoutEditing);
   }
   /** Search lists the owner's ungrouped operations, then the panels, then its longer destination groups. */
   function searchCandidates() {
@@ -1310,7 +1366,7 @@ export function Workspace({
                           type="button"
                           disabled={changing}
                           aria-label={`${panel.title}を一時参照`}
-                          onClick={() => revealPanel({ id: panel.id }, 'reference')}
+                          onClick={() => void referenceCommand(panel).request()}
                         >
                           参照
                         </Button>
@@ -1357,6 +1413,7 @@ export function Workspace({
           ))}
         </div>
       </details>
+      {commandSource?.menu ? <CommandMenu source={{ ...commandSource, candidates: searchCandidates }} slots={commandSource.menu} /> : null}
       {commandSource ? <CommandSearch source={{ ...commandSource, candidates: searchCandidates }} /> : null}
       <div className={styles.layoutActions}>
         {!layoutEditing && mountedIds.has('editor') && catalog.get('editor')?.destination ? (
@@ -1368,7 +1425,7 @@ export function Workspace({
             aria-pressed={maximizedPanelId === 'editor'}
             title={maximizedPanelId === 'editor' ? '元の配置に戻す' : '原稿だけを広く表示する'}
             disabled={changing}
-            onClick={focusWriting}
+            onClick={() => void viewCommand('focus-writing', workspaceLabels.focusWriting).request()}
           >
             {workspaceLabels.focusWriting}
           </Button>
@@ -1379,11 +1436,7 @@ export function Workspace({
           type="button"
           title="ドラッグまたはSpaceと矢印キーで配置"
           aria-expanded={layoutEditing}
-          onClick={() => {
-            if (!layoutEditing && panelMenuRef.current?.open) panelMenuRef.current.open = false;
-            if (!layoutEditing && referenceId) closeReference(false);
-            setLayoutEditing(!layoutEditing);
-          }}
+          onClick={() => void viewCommand('layout', workspaceLabels.layout).request()}
         >
           {workspaceLabels.layout}
         </Button>

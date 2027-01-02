@@ -1938,3 +1938,83 @@ test('the library, the guide and a manuscript keep their addresses and protect t
   await at(scenePath);
   await expect(editor(page)).toContainText('!');
 });
+
+preparedAuthorTest(
+  'directional menu reaches the existing commands without confirming on its own or changing the saved layout',
+  { tag: '@author-desktop' },
+  async ({ page, authorizeAuthor }) => {
+    await createOAuthWritingFixture(authorizeAuthor, page);
+    const input = editor(page);
+    await replaceManuscript(page, '道具を使う前の本文。');
+    const layouts = () =>
+      page.evaluate(() =>
+        JSON.stringify(Object.entries(localStorage).filter(([key]) => key.includes('workspace') && !key.includes('workspace-recent'))),
+      );
+    const menu = page.locator('dialog[open]');
+    const at = (direction: string) => menu.locator(`button[data-direction="${direction}"]`);
+
+    // Keyboard: fixed directions, a reason instead of a moved position, and Escape back to writing.
+    await input.focus();
+    await page.keyboard.press('Control+Shift+E');
+    await expect(at('north')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(at('east')).toBeDisabled();
+    await expect(at('east')).toHaveAccessibleDescription(/./u);
+    await page.keyboard.press('Escape');
+    await expect(at('east')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(input).toBeFocused();
+
+    // A held Enter stops at the level it opened instead of confirming the command that receives focus.
+    await page.keyboard.press('Control+Shift+E');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await expect(menu.getByRole('heading', { name: '配置' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+
+    // A temporary reference from the menu keeps the saved layout and the manuscript.
+    const saved = await layouts();
+    await page.getByRole('button', { name: '道具', exact: true }).click();
+    await at('north').click();
+    await at('north').click();
+    await expect(page.locator('[data-reference-panel="inspector"]')).toBeVisible();
+    expect(await layouts()).toBe(saved);
+    await expectMarkdown(page, '道具を使う前の本文。');
+
+    // Marking: holding only shows a candidate, and releasing over it requests the existing command.
+    const drag = async (x: number, y: number, release: boolean) => {
+      const origin = await menu.locator('button[data-marking]').boundingBox();
+      if (!origin) throw new Error('marking origin is not visible');
+      const from = { x: origin.x + origin.width / 2, y: origin.y + origin.height / 2 };
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + x, from.y + y, { steps: 5 });
+      if (release) await page.mouse.up();
+    };
+    await page.getByRole('button', { name: '道具', exact: true }).click();
+    await drag(-100, 0, true);
+    await expect(menu.getByRole('heading', { name: '配置' })).toBeVisible();
+    const focusWriting = page.locator('button[aria-pressed]', { hasText: workspaceLabels.focusWriting });
+    await drag(0, -70, false);
+    await expect(focusWriting).toHaveAttribute('aria-pressed', 'false');
+    await page.mouse.up();
+    await expect(menu).toHaveCount(0);
+    await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
+
+    // Saving from the menu goes through the same command as the toolbar button.
+    await input.focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('続き。');
+    await page.keyboard.press('Control+Shift+E');
+    await at('south').click();
+    await at('west').click();
+    await expectServerSaved(page);
+    await expectMarkdown(page, '道具を使う前の本文。続き。');
+  },
+);
