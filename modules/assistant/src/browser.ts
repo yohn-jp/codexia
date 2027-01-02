@@ -130,7 +130,7 @@ function mountRewrite(root: HTMLElement, context: BrowserModuleContext, form: Pa
             const rewrite = (candidate as RecordValue).text;
             if (typeof rewrite !== 'string' || !rewrite) continue;
             const propose = form.button('この候補をレビューへ送る');
-            propose.dataset.requires = 'propose';
+            propose.dataset.action = 'assistant.rewrite.propose';
             const proposeStatus = form.status();
             const proposeResult = form.el('div');
             bind(

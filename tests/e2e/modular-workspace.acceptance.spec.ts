@@ -1039,7 +1039,7 @@ test('AI panel restores focus from maximization and releases only explicitly aut
 test('AI request previews saved context and hands off without sending or applying anything', async ({ page, authorizeAuthor }) => {
   // biome-ignore lint/suspicious/noSkippedTests: only Full installs the Assistant contribution.
   test.skip(profile !== 'full', 'Requires the Assistant contribution.');
-  const { project, scene, author } = await openFixtureScene(page, authorizeAuthor);
+  const { project, scene, scenes, author } = await openFixtureScene(page, authorizeAuthor);
   const saved = await readPersistedDocument(author, project.id, scene.document.id);
   const origin = new URL(page.url()).origin;
   const prompts: string[] = [];
@@ -1094,6 +1094,45 @@ test('AI request previews saved context and hands off without sending or applyin
   await expect(request).toContainText('"purpose": "continuation"');
   await expect(request).not.toContainText(saved.markdown.trim());
 
+  const hiddenPassages = ['The first line of the story.', 'A submerged brass archive waits below Lantern Harbor.'] as const;
+  expect(saved.markdown).toContain(hiddenPassages[0]);
+  const nextScene = scenes[1];
+  assert.ok(nextScene);
+  const future = await readPersistedDocument(author, project.id, nextScene.document.id);
+  expect(future.markdown).toContain(hiddenPassages[1]);
+  await panel.getByRole('button', { name: '読者の反応', exact: true }).click();
+  const readerPreview = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/actions/assistant.context.preview'));
+  await panel.getByRole('button', { name: '文脈を確認' }).click();
+  const readerResult = (await (await readerPreview).json()) as { ok: boolean; data: { scope: string; parts: Array<{ kind: string }> } };
+  expect(readerResult.ok).toBe(true);
+  expect(readerResult.data.scope).toBe('reader');
+  expect(readerResult.data.parts.map(part => part.kind)).not.toContain('manuscript');
+  for (const passage of hiddenPassages) expect(JSON.stringify(readerResult.data.parts)).not.toContain(passage);
+  await expect(panel.getByText(/読者の視点・/u)).toBeVisible();
+  await expect(panel.getByText('この視点では、作者だけの本文・メモ・未確定の知識を含めません', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: '依頼文を作成' }).click();
+  const readerRequest = panel.locator('pre').filter({ hasText: 'get_context_package' });
+  await expect(readerRequest).toContainText('"scope": "reader"');
+  await expect(readerRequest).not.toContainText(saved.markdown.trim());
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await panel.getByRole('button', { name: '依頼文をコピー' }).click();
+  await expect(panel.getByText('コピーしました。', { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(await readerRequest.textContent());
+
+  await panel.getByRole('button', { name: 'プロンプトをコピー', exact: true }).click();
+  const promptResponse = page.waitForResponse(response =>
+    new URL(response.url()).pathname.endsWith('/actions/assistant.context.prompt.preview'),
+  );
+  await panel.getByRole('button', { name: 'プロンプトを作成' }).click();
+  const promptResult = (await (await promptResponse).json()) as { ok: boolean; data: { system: string; prompt: string } };
+  expect(promptResult.ok).toBe(true);
+  const expectedPrompt = `${promptResult.data.system}\n\n${promptResult.data.prompt}`;
+  const promptBody = JSON.parse(promptResult.data.prompt) as { context: Array<{ kind: string }> };
+  expect(promptBody.context.map(part => part.kind)).not.toContain('manuscript');
+  for (const passage of hiddenPassages) expect(expectedPrompt).not.toContain(passage);
+  await panel.getByRole('button', { name: 'プロンプトをコピー', exact: true }).and(panel.locator('button:not([aria-pressed])')).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expectedPrompt);
+  await panel.getByRole('button', { name: '続きを書く', exact: true }).click();
   await panel.getByRole('button', { name: 'ローカルAI', exact: true }).click();
   const generate = panel.getByRole('button', { name: 'ローカル生成' });
   await expect(generate).toBeDisabled();
@@ -1168,6 +1207,121 @@ test('AI request previews saved context and hands off without sending or applyin
   await panel.getByRole('button', { name: '依頼文を作成' }).click();
   await expect(panel.getByText('選択範囲が保存済みの本文にありません。', { exact: false })).toBeVisible();
   await expect(panel.locator('pre').filter({ hasText: 'まだ保存していない一文' })).toHaveCount(0);
+});
+
+test('AI selection rewrite keeps generation available without propose and sends only an explicit ChangeSet', async ({
+  page,
+  authorizeAuthor,
+}) => {
+  // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns the Assistant contribution.
+  test.skip(profile !== 'full', 'Requires the Assistant contribution.');
+  const { project, scene, author } = await openFixtureScene(page, authorizeAuthor, 0, true);
+  const sentence = '夜の駅で彼をゆっくりと見つけた。';
+  const replacement = '夜の駅で彼を見つけた。';
+  await replaceManuscript(page, sentence);
+  await expectServerSaved(page);
+  const before = await readPersistedDocument(author, project.id, scene.document.id);
+  const origin = new URL(page.url()).origin;
+  await using modelApi = createHttpServer((request, response) => {
+    const cors = { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'content-type' };
+    if (request.method === 'OPTIONS') response.writeHead(204, cors).end();
+    else if (request.url === '/v1/models')
+      response.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'request-model' }] }));
+    else {
+      request.resume();
+      response.writeHead(200, { ...cors, 'content-type': 'text/event-stream' });
+      response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: replacement } }] })}\n\ndata: [DONE]\n\n`);
+    }
+  });
+  modelApi.listen(0, '127.0.0.1');
+  await once(modelApi, 'listening');
+  const address = modelApi.address();
+  assert.ok(address && typeof address !== 'string');
+  const sessionPath = '**/api/session';
+  const actionsPath = `**/api/projects/${project.id}/actions`;
+  const member = (permissions: string[]) => ({ role: 'member', createProjects: false, projects: [{ projectId: project.id, permissions }] });
+  // Project the actual author API responses through the existing UI permission boundary.
+  await page.route(sessionPath, async route => {
+    const response = await route.fetch();
+    const session = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({ response, json: { ...session, principal: member(['read', 'write']) } });
+  });
+  await page.route(actionsPath, async route => {
+    const response = await route.fetch();
+    const result = (await response.json()) as { actions: Array<{ effect: string }> };
+    await route.fulfill({ response, json: { ...result, actions: result.actions.filter(action => action.effect !== 'propose') } });
+  });
+  const reloadSession = async () => {
+    const response = page.waitForResponse(item => new URL(item.url()).pathname === '/api/session');
+    await page.reload();
+    return (await (await response).json()) as { principal: { role: string } };
+  };
+  const openAndGenerate = async () => {
+    await expect(manuscriptEditor(page)).toBeVisible();
+    await manuscriptEditor(page).press('ControlOrMeta+a');
+    const selectionMenu = page.locator('.pg-editor-selection-menu');
+    await selectionMenu.locator('summary').press('Enter');
+    await selectionMenu.getByRole('button', { name: 'AI推敲', exact: true }).press('Enter');
+    const panel = page.locator('[data-reference-panel="module:assistant.context"]');
+    await expect(panel.getByRole('button', { name: '選択範囲', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await panel.getByRole('button', { name: 'ローカルAI', exact: true }).click();
+    await openConnectionSettings(panel);
+    await panel.getByLabel('ポート番号（127.0.0.1に固定）').fill(String(address.port));
+    await panel.getByRole('button', { name: '接続を診断してモデルを取得' }).click();
+    await expect(panel.getByRole('combobox', { name: 'モデル', exact: true })).toHaveValue('request-model');
+    await panel.getByRole('button', { name: 'ローカル生成' }).click();
+    await expect(panel.getByText('生成が完了しました。', { exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: '結果をコピー' })).toBeVisible();
+    return panel;
+  };
+  expect((await reloadSession()).principal.role).toBe('member');
+  await openPanelMenu(page);
+  const toolbar = workspaceToolbar(page);
+  await toolbar.getByRole('searchbox', { name: 'パネルを検索' }).fill('用語辞典');
+  await toolbar.getByRole('button', { name: '用語辞典を表示', exact: true }).click();
+  await closePanelMenu(page);
+  const terms = page.locator('[data-workspace-panel="module:search.terms"]');
+  await expect(terms).toContainText('Beacon Quay');
+  await expect(terms.getByRole('button', { name: '用語「Beacon Quay」の参照先を開く', exact: true })).toBeVisible();
+  await expect(terms.getByRole('button', { name: '用語「Beacon Quay」の削除案を作成', exact: true, includeHidden: true })).toBeHidden();
+  await expect(terms.getByLabel('用語', { exact: true })).toBeHidden();
+  await expect(terms.getByLabel('表記', { exact: true })).toBeHidden();
+
+  await openPanelMenu(page);
+  await toolbar.getByRole('searchbox', { name: 'パネルを検索' }).fill('意味インデックスとプライバシー');
+  const settingsRead = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/actions/semantic.settings.read'));
+  await toolbar.getByRole('button', { name: '意味インデックスとプライバシーを表示', exact: true }).click();
+  await closePanelMenu(page);
+  const settingsResult = (await (await settingsRead).json()) as { ok: boolean; data: { settings: { rerankerEnabled: boolean } } };
+  expect(settingsResult.ok).toBe(true);
+  const semantic = page.locator('[data-workspace-panel="module:semantic.index"]');
+  const currentSetting = `並べ替えの現在設定: ${settingsResult.data.settings.rerankerEnabled ? '有効' : '無効'}`;
+  await expect(semantic.getByText(currentSetting, { exact: true })).toBeVisible();
+  await expect(semantic.getByRole('button', { name: '設定案を作成', exact: true })).toBeHidden();
+  const restricted = await openAndGenerate();
+  await expect(restricted.locator('button').filter({ hasText: '置換案をレビューへ送る' })).toBeHidden();
+  await expect(restricted.getByLabel('提案する文章（必要な部分だけに直してください）')).toBeHidden();
+  expect(await readPersistedDocument(author, project.id, scene.document.id)).toEqual(before);
+
+  await page.unroute(sessionPath);
+  await page.unroute(actionsPath);
+  expect((await reloadSession()).principal.role).toBe('owner');
+  const permitted = await openAndGenerate();
+  await expect(permitted.getByLabel('提案する文章（必要な部分だけに直してください）')).toHaveValue(replacement);
+  const result = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/actions/assistant.rewrite.propose'));
+  await permitted.getByRole('button', { name: '置換案をレビューへ送る', exact: true }).click();
+  const response = await result;
+  expect(response.request().postDataJSON()).toMatchObject({
+    input: { sceneId: scene.document.id, selectedText: sentence, replacementText: replacement },
+  });
+  const proposed = (await response.json()) as { ok: boolean; data: { changeSet: { id: string } } };
+  expect(proposed.ok).toBe(true);
+  const path = `/api/v1/persistence/projects/${project.id}/changesets/${proposed.data.changeSet.id}`;
+  const fetched = await author.fetch(path);
+  expect(fetched.ok()).toBe(true);
+  const { changeSet } = (await fetched.json()) as { changeSet: { id: string; status: string } };
+  expect(changeSet).toMatchObject({ id: proposed.data.changeSet.id, status: 'proposed' });
+  expect(await readPersistedDocument(author, project.id, scene.document.id)).toEqual(before);
 });
 
 test('desktop workspace presets, arbitrary docking, panel visibility and layout persistence preserve drafts', async ({

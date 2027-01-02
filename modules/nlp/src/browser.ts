@@ -84,7 +84,7 @@ function mountCandidates(root: HTMLElement, context: BrowserModuleContext, form:
           form.el('span', `${candidate.occurrenceCount} 回`),
         );
         const ignore = form.button('候補から外す');
-        ignore.dataset.requires = 'propose';
+        ignore.dataset.action = 'nlp.ignoreCandidates';
         const onIgnore = async () => {
           ignore.disabled = true;
           try {
@@ -131,7 +131,6 @@ function mountDictionary(root: HTMLElement, context: BrowserModuleContext, form:
     tone.append(option);
   }
   const save = form.button('同義語グループを提案', 'primary');
-  save.dataset.requires = 'propose';
   const status = form.status();
   const onClick = async () => {
     const group = words.value
@@ -155,7 +154,9 @@ function mountDictionary(root: HTMLElement, context: BrowserModuleContext, form:
   };
   save.addEventListener('click', onClick);
   cleanup.push(() => save.removeEventListener('click', onClick));
-  root.append(form.stack(form.field('関連する語句（2語以上）', words), form.field('文脈', tone), form.actions(save), status));
+  const proposal = form.stack(form.field('関連する語句（2語以上）', words), form.field('文脈', tone), form.actions(save), status);
+  proposal.dataset.action = 'nlp.saveSynonymGroup';
+  root.append(proposal);
 }
 
 export const browserModule: BrowserModuleDefinition = {

@@ -185,9 +185,9 @@ export function mountRequest(
   const replacement = el('textarea');
   replacement.rows = 4;
   const send = form.button('置換案をレビューへ送る');
-  send.dataset.requires = 'propose';
   const sendStatus = status();
   const proposal = form.stack(field('提案する文章（必要な部分だけに直してください）', replacement), actions(send), sendStatus);
+  proposal.dataset.action = 'assistant.rewrite.propose';
   const localPane = section(
     null,
     localHelp,

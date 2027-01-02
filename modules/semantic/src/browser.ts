@@ -293,7 +293,7 @@ function mountContradictions(root: HTMLElement, context: BrowserModuleContext, f
         );
         item.append(references);
         const dismiss = form.button('棄却案を作成');
-        dismiss.dataset.requires = 'propose';
+        dismiss.dataset.action = 'semantic.contradictions.dismiss';
         const onDismiss = async () => {
           dismiss.disabled = true;
           try {
@@ -334,23 +334,29 @@ function mountIndex(root: HTMLElement, context: BrowserModuleContext, form: Pane
   const rebuild = form.button('インデックスを再構築', 'primary');
   const cancel = form.button('中止');
   cancel.disabled = true;
+  const rerankState = form.help('並べ替えの現在設定を確認しています。');
   const rerank = form.el('input');
   rerank.type = 'checkbox';
   const save = form.button('設定案を作成');
-  save.dataset.requires = 'propose';
   const privacy = form.help(
     '文の埋め込みと検索結果の並べ替えはStationのCPUで処理し、作品の内容を外部サービスへ送りません。モデルファイルがない場合だけダウンロードします。モデルと検索用の索引はStationのキャッシュに保存します。',
   );
   let runningTask: string | null = null;
   const onRefresh = async () => {
+    rerankState.textContent = '並べ替えの現在設定を確認しています。';
     try {
       const [index, settings] = await Promise.all([
         invoke(context, 'semantic.index.status', {}),
         invoke(context, 'semantic.settings.read', {}),
       ]);
       status.textContent = `${index.indexAvailable ? `${String(index.passageCount)} 文を索引済み` : '現在の原稿の意味インデックスはまだありません'} · 並べ替え用モデル ${index.rerankerLoaded ? '読み込み済み' : '未読み込み'}`;
-      rerank.checked = Boolean((settings.settings as { rerankerEnabled?: boolean }).rerankerEnabled);
+      const enabled = (settings.settings as { rerankerEnabled?: unknown } | undefined)?.rerankerEnabled;
+      if (typeof enabled === 'boolean') {
+        rerank.checked = enabled;
+        rerankState.textContent = `並べ替えの現在設定: ${enabled ? '有効' : '無効'}`;
+      } else rerankState.textContent = '並べ替えの現在設定を確認できません。';
     } catch (error) {
+      rerankState.textContent = '並べ替えの現在設定を確認できません。';
       status.textContent = `${message(error)} 状態を更新して再試行してください。`;
     }
   };
@@ -391,13 +397,10 @@ function mountIndex(root: HTMLElement, context: BrowserModuleContext, form: Pane
   listen(cancel, onCancel, cleanup);
   listen(save, onSave, cleanup);
   bindCancel(context, cleanup, onCancel);
-  root.append(
-    form.stack(
-      form.section(null, status, form.actions(refresh, rebuild, cancel)),
-      form.section('並べ替え', form.consent('検索でCPUによる並べ替えを標準で使う', rerank), form.actions(save)),
-      form.section('プライバシー', privacy),
-    ),
-  );
+  const proposal = form.section('並べ替え', form.consent('検索でCPUによる並べ替えを標準で使う', rerank), form.actions(save));
+  proposal.dataset.action = 'semantic.settings.update';
+  const statusSection = form.section(null, status, rerankState, form.actions(refresh, rebuild, cancel));
+  root.append(form.stack(statusSection, proposal, form.section('プライバシー', privacy)));
   void onRefresh();
 }
 
