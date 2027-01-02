@@ -166,12 +166,8 @@ export function PersistenceWorkspace({
   const proposalsNearSubject = usePendingProposals(projectId, !sessionBlocked);
   const changesRoute = useChangeSetWorkspaceRoute();
   const [diffView, setDiffView] = useState<DiffView>('inline');
-  // 作業画面へ示す対象は、開く要求ごとにだけ変える。画面内の選択や往復では読み直さない。
-  const [workspaceRequest, setWorkspaceRequest] = useState(() => ({
-    changeSetId: changesRoute.route?.changeSetId ?? '',
-    operation: changesRoute.route?.operation ?? null,
-    sequence: 0,
-  }));
+  // 示す提案はアドレスが持つ。示す操作は開く要求ごとにだけ変え、往復では動かさない。
+  const [workspaceRequest, setWorkspaceRequest] = useState(() => ({ operation: changesRoute.route?.operation ?? null, sequence: 0 }));
   // 対象の画面へ移ったときの、戻り先の選択。作業画面は隠したまま保持する。
   const [reviewReturn, setReviewReturn] = useState<{ projectId: string; changeSetId: string; operation: number | null }>();
   // The project an asynchronous result is applied for, compared after an await. It follows the committed project.
@@ -1629,7 +1625,7 @@ export function PersistenceWorkspace({
                 元の対象へ戻る
               </Button>
             )}
-          <Button type="button" tone="outline" size="control" disabled={!projectId} onClick={() => openWorkspace('')}>
+          <Button type="button" tone="outline" size="control" disabled={!projectId} onClick={() => void workspaceCommand().request()}>
             専用画面で開く
           </Button>
           {nativeReview !== null && !workspaceOpen && !workspaceSuspended && (
@@ -1670,7 +1666,7 @@ export function PersistenceWorkspace({
   const workspaceOpen = changesRoute.route !== null && projectId !== '' && !sessionBlocked;
   const openWorkspace = (changeSetId: string, operation: number | null = null): true => {
     setReviewReturn(undefined);
-    setWorkspaceRequest(previous => ({ changeSetId, operation, sequence: previous.sequence + 1 }));
+    setWorkspaceRequest(previous => ({ operation, sequence: previous.sequence + 1 }));
     changesRoute.open({ changeSetId, operation });
     return true;
   };
@@ -1685,6 +1681,15 @@ export function PersistenceWorkspace({
       changesRoute.dismiss();
       setReviewReturn({ projectId, changeSetId, operation });
     });
+  };
+  /** 移動に失敗したら作業画面へ戻し、そこで失敗を伝える。 */
+  const restoringOnFailure = async (destination: { changeSetId: string; operation: number | null }, move: () => Promise<unknown>) => {
+    try {
+      await move();
+    } catch (error) {
+      if (projectIdRef.current === projectId && !coordinator.isSessionBlocked()) resumeWorkspace(destination);
+      throw error;
+    }
   };
   /** 一覧の描画を待って、対象IDを持つ項目へfocusを移す。 */
   const focusSubject = (kind: string, id: string) => (panel: HTMLElement) => ({
@@ -1718,12 +1723,16 @@ export function PersistenceWorkspace({
     if (typeof nodeId === 'string') hub.open({ kind: 'knowledge', id: nodeId }, undefined, 'facts');
     requestPanel({ id: 'inspector', getFocusTarget: focusSubject('assertion', assertionId) });
   };
-  const openOperationTarget = (changeSet: ChangeSet, index: number): void => {
+  const openOperationTarget = async (changeSet: ChangeSet, index: number): Promise<void> => {
     const operation = changeSet.operations[index];
     const target = operation && operationSubjects(operation)[0];
     if (!target || coordinator.isSessionBlocked()) return;
     leaveWorkspace(changeSet.id, index);
-    if (target.kind === 'document') void navigateReference(`documents/${target.id}.md`, { documentId: target.id, keepReference: true });
+    const destination = { changeSetId: changeSet.id, operation: index };
+    if (target.kind === 'document')
+      await restoringOnFailure(destination, () =>
+        navigateReference(`documents/${target.id}.md`, { documentId: target.id, keepReference: true }),
+      );
     else if (target.kind === 'story-artifact') {
       // Storyの記録は原稿ではないため、知識パネルの対象として示す。IDは所有するpathの記録名から得る。
       const entityId = /([^/]+?)(?:\/(?:profile|volume|chapter))?\.yaml$/u.exec(target.id)?.[1];
@@ -1731,7 +1740,9 @@ export function PersistenceWorkspace({
       requestPanel({ id: 'inspector', getFocusTarget: focusSubject(target.kind, target.id) });
     } else if (target.kind === 'knowledge') openSubject({ kind: 'knowledge', id: target.id });
     else if (target.kind === 'assertion')
-      void openAssertion(target.id, operation.type === 'evidence.assertion.save' ? operation.command.proposition.nodeId : undefined);
+      await restoringOnFailure(destination, () =>
+        openAssertion(target.id, operation.type === 'evidence.assertion.save' ? operation.command.proposition.nodeId : undefined),
+      );
     else requestPanel({ id: 'vocabulary', getFocusTarget: focusSubject(target.kind, target.id) });
   };
   const selectInWorkspace = useCallback(
@@ -1742,17 +1753,43 @@ export function PersistenceWorkspace({
     },
     [changesRoute.select],
   );
-  function workspaceCommand() {
+  /** 作業画面を開く入口は同じ候補を通し、現在の作品・提案・操作を再検査する。 */
+  function workspaceCommand(proposal?: ChangeSet, operation: number | null = null) {
     const capture = coordinator.capture();
     return commandGate.bind({
       id: 'REV-01.A',
       scope: { authorScope, projectId },
-      args: { destination: 'workspace' },
+      args: { destination: 'workspace', changeSetId: proposal?.id ?? null, version: proposal?.version ?? null, operation },
       label: 'ChangeSet作業画面を開く',
       isCurrent: () => capture.isCurrent() && projectIdRef.current === projectId,
       blocked: () => (projectId && !sessionBlocked ? null : '作品を確認できません。'),
-      request: () => openWorkspace(''),
+      request: () => openWorkspace(proposal?.id ?? '', operation),
     });
+  }
+  function resumeCommand(destination: { projectId: string; changeSetId: string; operation: number | null }) {
+    const capture = coordinator.capture();
+    return commandGate.bind({
+      id: 'REV-01.A',
+      scope: { authorScope, projectId },
+      args: { destination: 'resume', changeSetId: destination.changeSetId, operation: destination.operation },
+      label: 'ChangeSetレビューへ戻る',
+      isCurrent: () => capture.isCurrent() && projectIdRef.current === destination.projectId,
+      blocked: () => (sessionBlocked ? '作品を確認できません。' : null),
+      request: () => {
+        resumeWorkspace(destination);
+        return true;
+      },
+    });
+  }
+  /** 対象カードが指定する提案と操作の候補。検索には並べず、実行時の再検査にだけ使う。 */
+  function subjectWorkspaceCommands() {
+    return proposalsNearSubject.changeSets.flatMap(proposal =>
+      [null, ...proposal.operations.keys()].map(operation => workspaceCommand(proposal, operation)),
+    );
+  }
+  function requestWorkspaceFor(changeSetId: string, operation: number | null): void {
+    const proposal = proposalsNearSubject.changeSets.find(item => item.id === changeSetId);
+    if (proposal) void workspaceCommand(proposal, operation).request();
   }
   const openReview = (changeSetId: string, invoker?: HTMLElement) => {
     flushSync(() => {
@@ -1846,7 +1883,11 @@ export function PersistenceWorkspace({
     ];
   }
   useLayoutEffect(() => {
-    currentCommands.current = getAuthorCommands;
+    currentCommands.current = () => [
+      ...getAuthorCommands(),
+      ...subjectWorkspaceCommands(),
+      ...(reviewReturn ? [resumeCommand(reviewReturn)] : []),
+    ];
     return () => {
       currentCommands.current = () => [];
     };
@@ -1861,7 +1902,7 @@ export function PersistenceWorkspace({
       canWrite={canApprove}
       blockedReason={blockedReason}
       onOpenReview={(id, invoker) => void reviewCommand(id).request({ invoker })}
-      onOpenWorkspace={openWorkspace}
+      onOpenWorkspace={requestWorkspaceFor}
     >
       <div className={workspaceRoot}>
         <div className="pg-preserved-editor-parking" hidden inert aria-hidden="true" ref={attachEditorPortalParking} />
@@ -1922,11 +1963,11 @@ export function PersistenceWorkspace({
                 )}
                 <JobInbox sessionBlocked={sessionBlocked} />
                 <ProposalReadStatus onOpenList={() => void reviewCommand().request()} />
-                <Button type="button" tone="chrome" size="dense" disabled={!projectId} onClick={() => openWorkspace('')}>
+                <Button type="button" tone="chrome" size="dense" disabled={!projectId} onClick={() => void workspaceCommand().request()}>
                   ChangeSet
                 </Button>
                 {workspaceSuspended && reviewReturn !== undefined && (
-                  <Button type="button" tone="chrome" size="dense" onClick={() => resumeWorkspace(reviewReturn)}>
+                  <Button type="button" tone="chrome" size="dense" onClick={() => void resumeCommand(reviewReturn).request()}>
                     ChangeSetレビューへ戻る
                   </Button>
                 )}
@@ -1971,7 +2012,7 @@ export function PersistenceWorkspace({
               review={nativeReview}
               canWrite={canApprove}
               documentNames={documentNames}
-              requestedChangeSetId={workspaceRequest.changeSetId || undefined}
+              requestedChangeSetId={changesRoute.route?.changeSetId || undefined}
               requestSequence={workspaceRequest.sequence}
               applyBlocked={blockedReason}
               workspace={{
@@ -1982,8 +2023,11 @@ export function PersistenceWorkspace({
                 onOpenTarget: openOperationTarget,
               }}
               onOpenDocument={async id => {
-                leaveWorkspace(nativeReview.getSnapshot().context.selectedId, null);
-                await navigateReference(`documents/${id}.md`, { documentId: id, keepReference: true });
+                const changeSetId = nativeReview.getSnapshot().context.selectedId;
+                leaveWorkspace(changeSetId, null);
+                await restoringOnFailure({ changeSetId, operation: null }, () =>
+                  navigateReference(`documents/${id}.md`, { documentId: id, keepReference: true }),
+                );
               }}
               onOpenSource={async (anchor, quote) => {
                 leaveWorkspace(nativeReview.getSnapshot().context.selectedId, null);

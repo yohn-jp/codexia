@@ -1071,3 +1071,67 @@ test('one ChangeSet is reached from a character and a term and returns to each t
   await expect(operation(1)).toBeFocused();
   expect(await readManuscriptMarkdown(page)).toBe(originalMarkdown);
 });
+
+test('the workspace follows the address across history and recovers when a target cannot be opened', async ({ page, authorizeAuthor }) => {
+  expect(databaseUrl, 'native review browser checks require the disposable PostgreSQL fixture').toBeTruthy();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { project, scene, author } = await createOAuthWritingFixture(
+    authorizeAuthor,
+    page,
+    'desktop',
+    'Native review history',
+    originalMarkdown,
+  );
+  const created = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents`, {
+    method: 'POST',
+    headers: { Origin: author.origin, 'Idempotency-Key': crypto.randomUUID() },
+    data: { kind: 'scene', orderKey: 'z', title: '別の場面', markdown: originalMarkdown },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const other = ((await created.json()) as { document: { id: string } }).document;
+  const propose = async (documentId: string) => {
+    const base = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents/${documentId}`);
+    const { revision } = (await base.json()) as { revision: { id: string } };
+    const response = await author.fetch(`/api/projects/${project.id}/actions/core.operation.save`, {
+      method: 'POST',
+      headers: { Origin: author.origin },
+      data: {
+        input: {
+          documentId,
+          baseRevisionId: revision.id,
+          changes: [{ fromUtf16: 0, toUtf16: 3, insert: '書き直した' }],
+          idempotencyKey: crypto.randomUUID(),
+        },
+      },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return ((await response.json()) as { data: { changeSet: { id: string } } }).data.changeSet.id;
+  };
+  const onOther = await propose(other.id);
+  const onScene = await propose(scene.id);
+  await page.reload();
+  const errors: Error[] = [];
+  page.on('pageerror', error => errors.push(error));
+
+  const workspace = page.getByRole('region', { name: 'ChangeSet作業画面' });
+  const card = workspace.locator('.native-changeset-card');
+  const shownId = () => new URL(page.url()).searchParams.get('changes');
+  await page.getByRole('button', { name: 'ChangeSet', exact: true }).first().click();
+  await expect(card).toContainText(onScene);
+  await workspace.locator('.native-changeset-select').filter({ hasText: onOther }).click();
+  await expect(card).toContainText(onOther);
+  expect(shownId()).toBe(onOther);
+  await page.goBack();
+  await expect(workspace).toHaveCount(0);
+  await page.goForward();
+  await expect(card).toContainText(onOther);
+  expect(shownId()).toBe(onOther);
+
+  await page.route(`**/api/v1/persistence/projects/${project.id}/documents/${other.id}**`, route => route.abort());
+  await workspace.getByRole('button', { name: '対象の画面で見る' }).click();
+  await expect(workspace).toBeVisible();
+  await expect(card).toContainText(onOther);
+  await expect(workspace.getByRole('alert').filter({ hasText: '参照先を開けませんでした' })).toBeVisible();
+  expect(await readManuscriptMarkdown(page)).toBe(originalMarkdown);
+  expect(errors).toEqual([]);
+});

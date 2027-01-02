@@ -102,7 +102,7 @@ export function NativeChangeSetReview({
     /** 開く要求ごとに示す操作の順番。 */
     operation: number | null;
     onSelectedChange(changeSetId: string): void;
-    onOpenTarget(changeSet: ChangeSet, index: number): void;
+    onOpenTarget(changeSet: ChangeSet, index: number): Promise<void>;
   };
 }) {
   const principal = useSessionPrincipal();
@@ -149,21 +149,30 @@ export function NativeChangeSetReview({
   }, [load, projectId, reviewBusy]);
 
   useEffect(() => {
-    if (!projectId || busy || !requestedChangeSetId) return;
-    if (requestedChangeSetId === loadedRequest.current && requestSequence === loadedSequence.current) return;
+    if (!requestedChangeSetId) {
+      loadedRequest.current = undefined;
+      loadedSequence.current = requestSequence;
+      return;
+    }
+    if (!projectId || busy) return;
+    const reopened = requestSequence !== loadedSequence.current;
+    if (requestedChangeSetId === loadedRequest.current && !reopened) return;
     loadedRequest.current = requestedChangeSetId;
     loadedSequence.current = requestSequence;
-    load(requestedChangeSetId);
-  }, [busy, load, projectId, requestedChangeSetId, requestSequence]);
+    // 画面内の選択を反映しただけの要求は読み直さず、確認の位置を保つ。
+    if (reopened || reviewActor.getSnapshot().context.selectedId !== requestedChangeSetId) load(requestedChangeSetId);
+  }, [busy, load, projectId, requestedChangeSetId, requestSequence, reviewActor]);
 
+  const onSelectedChange = workspace?.onSelectedChange;
   const inspect = useCallback(
     (id: string) => {
       cancelSourceInspection();
       setSourceQuote(null);
       setMessage('');
       reviewActor.send({ type: 'SELECT.REQUESTED', id });
+      onSelectedChange?.(id);
     },
-    [cancelSourceInspection, reviewActor],
+    [cancelSourceInspection, onSelectedChange, reviewActor],
   );
 
   const updateAfterAction = useCallback(
@@ -244,10 +253,10 @@ export function NativeChangeSetReview({
     revealOperation(pendingOperation.current);
     pendingOperation.current = null;
   }, [busy, currentId, requestedChangeSetId, requestSequence, revealOperation, reviewActor]);
-  const onSelectedChange = workspace?.onSelectedChange;
+  // 対象を指定せず開いた場合は、最初に表示した提案をアドレスへ書く。
   useEffect(() => {
-    if (currentId && currentId === selectedId) onSelectedChange?.(currentId);
-  }, [currentId, selectedId, onSelectedChange]);
+    if (!requestedChangeSetId && currentId && currentId === selectedId) onSelectedChange?.(currentId);
+  }, [requestedChangeSetId, currentId, selectedId, onSelectedChange]);
   const firstOperation = current?.operations[0];
   const reason = current?.provenance.details.reason;
   const groups = [
@@ -356,7 +365,13 @@ export function NativeChangeSetReview({
               view={workspace?.view}
             />
             {workspace !== undefined && operationSubjects(operation).length > 0 && (
-              <Button tone="outline" size="control" type="button" disabled={busy} onClick={() => workspace.onOpenTarget(current, index)}>
+              <Button
+                tone="outline"
+                size="control"
+                type="button"
+                disabled={busy}
+                onClick={() => void workspace.onOpenTarget(current, index).catch(error => setMessage(errorText(error)))}
+              >
                 対象の画面で見る
               </Button>
             )}
@@ -679,7 +694,10 @@ export function NativeChangeSetReview({
               documentNames={documentNames}
               navigationDisabled={busy}
               labelOperation={operationTypeLabel}
-              onOpenChangeSet={id => load(id)}
+              onOpenChangeSet={id => {
+                load(id);
+                onSelectedChange?.(id);
+              }}
               {...(onOpenDocument ? { onOpenDocument } : {})}
             />
           )}

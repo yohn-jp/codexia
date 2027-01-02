@@ -39,10 +39,13 @@ export function useChangeSetWorkspaceRoute() {
     window.history.pushState({ ...window.history.state, [PUSHED]: true }, '', routeUrl(next));
     setRoute(next);
   }, []);
-  /** 画面内で選んだ提案を、開き直しや再読み込みの起点にする。 */
+  /** 表示する提案はアドレスが正本。画面内の選択もここへ書き、戻る・進むと表示を一致させる。閉じている間は何もしない。 */
   const select = useCallback((changeSetId: string) => {
-    if (readRoute(window.location.href)?.changeSetId === changeSetId) return;
-    window.history.replaceState(window.history.state, '', routeUrl({ changeSetId, operation: null }));
+    const current = readRoute(window.location.href);
+    if (!current || current.changeSetId === changeSetId) return;
+    const next = { changeSetId, operation: null };
+    window.history.replaceState(window.history.state, '', routeUrl(next));
+    setRoute(next);
   }, []);
   /** 別の画面へ移る直前に、履歴を戻らず現在のアドレスから外す。 */
   const dismiss = useCallback(() => {
