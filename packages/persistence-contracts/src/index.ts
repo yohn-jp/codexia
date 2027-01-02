@@ -262,6 +262,11 @@ export interface DocumentHeadRevisionHash extends DocumentRevisionKey {
   sha256: string | null;
 }
 
+export interface DocumentHeadRevisionText extends DocumentHeadRevisionHash {
+  /** Null when the revision is missing or its body does not contain the requested text. */
+  markdown: string | null;
+}
+
 export const KNOWLEDGE_NODE_STATUSES = ['proposed', 'confirmed', 'retired'] as const;
 export const KNOWLEDGE_ALIAS_STATUSES = ['proposed', 'confirmed', 'ambiguous', 'retired'] as const;
 export const KNOWLEDGE_RELATION_STATUSES = ['proposed', 'confirmed', 'rejected', 'retired'] as const;
@@ -891,6 +896,12 @@ export interface PersistenceReader {
   getDocumentHeadMarkdownBytes(projectId: ProjectId, heads: readonly DocumentRevisionKey[]): Promise<number | null>;
   /** Resolve the hashes of exact pairs in input order without requesting revision bodies. */
   getDocumentHeadRevisionHashes(projectId: ProjectId, heads: readonly DocumentRevisionKey[]): Promise<readonly DocumentHeadRevisionHash[]>;
+  /** Like `getDocumentHeadRevisionHashes`, with the body of each revision that contains `text` code point for code point. */
+  getDocumentHeadRevisionsContaining(
+    projectId: ProjectId,
+    heads: readonly DocumentRevisionKey[],
+    text: string,
+  ): Promise<readonly DocumentHeadRevisionText[]>;
   /** A document's history, newest first, without the bodies. */
   listRevisions(projectId: ProjectId, documentId: DocumentId, limit: number, before?: string): Promise<DocumentRevisionSummaryPage>;
   /** Full revisions of the ancestry of one head, in the order and with the cursor of `listRevisions`. */

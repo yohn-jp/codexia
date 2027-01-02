@@ -30,6 +30,7 @@ import {
   type Document,
   type DocumentHeadRevisionHash,
   type DocumentHeadRevisionLookup,
+  type DocumentHeadRevisionText,
   type DocumentId,
   type DocumentRevision,
   type DocumentRevisionKey,
@@ -523,11 +524,14 @@ export class PostgresTransaction implements PersistenceTransaction {
   private async selectDocumentHeadRevisions(
     projectId: ProjectId,
     heads: readonly DocumentRevisionKey[],
-    projection: 'body' | 'hash' | 'bytes',
+    projection: 'body' | 'hash' | 'bytes' | { containing: string },
   ) {
     if (heads.length === 0) return [];
-    const fields =
-      projection === 'body'
+    const containing = typeof projection === 'object';
+    // "C" compares bytes, so the test is an exact substring of the stored text whatever the database collation.
+    const fields = containing
+      ? 'revision.sha256, CASE WHEN strpos(revision.markdown COLLATE "C", $4) > 0 THEN revision.markdown END AS markdown'
+      : projection === 'body'
         ? 'revision.project_id, revision.document_id, revision.id, revision.parent_revision_id, revision.markdown, revision.sha256, revision.author_id, revision.created_at'
         : 'revision.sha256';
     const selection =
@@ -535,14 +539,14 @@ export class PostgresTransaction implements PersistenceTransaction {
         ? 'CASE WHEN count(revision.id) = count(*) THEN sum(octet_length(revision.markdown)) END AS markdown_bytes'
         : `requested.document_id AS requested_document_id, requested.revision_id AS requested_revision_id, ${fields}`;
     const result = await this.query(
-      // biome-ignore lint/plugin/no-inline-postgres-sql: The body/hash/byte projection selects fixed internal columns and ordering.
+      // biome-ignore lint/plugin/no-inline-postgres-sql: The body/hash/byte/match projection selects fixed internal columns and ordering.
       `SELECT ${selection}
        FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY
          AS requested(document_id, revision_id, request_order)
        LEFT JOIN document_revision AS revision
          ON revision.project_id = $1 AND revision.document_id = requested.document_id AND revision.id = requested.revision_id
        ${projection === 'bytes' ? '' : 'ORDER BY requested.request_order'}`,
-      [projectId, heads.map(head => head.documentId), heads.map(head => head.revisionId)],
+      [projectId, heads.map(head => head.documentId), heads.map(head => head.revisionId), ...(containing ? [projection.containing] : [])],
     );
     return result.rows;
   }
@@ -572,6 +576,19 @@ export class PostgresTransaction implements PersistenceTransaction {
       documentId: asString(row.requested_document_id) as DocumentId,
       revisionId: asString(row.requested_revision_id) as RevisionId,
       sha256: row.sha256 === null ? null : asString(row.sha256).trim(),
+    }));
+  }
+
+  async getDocumentHeadRevisionsContaining(
+    projectId: ProjectId,
+    heads: readonly DocumentRevisionKey[],
+    text: string,
+  ): Promise<readonly DocumentHeadRevisionText[]> {
+    return (await this.selectDocumentHeadRevisions(projectId, heads, { containing: text })).map(row => ({
+      documentId: asString(row.requested_document_id) as DocumentId,
+      revisionId: asString(row.requested_revision_id) as RevisionId,
+      sha256: row.sha256 === null ? null : asString(row.sha256).trim(),
+      markdown: row.markdown === null ? null : asString(row.markdown),
     }));
   }
 

@@ -31,7 +31,7 @@ import {
   type SnapshotIndex,
 } from './snapshot-index.js';
 import type { Manifest, SnapshotLifecycle, StoredFile } from './snapshot-lifecycle.js';
-import { makeSnapshotReader, resolveSnapshotFiles } from './snapshot-reader.js';
+import { makeSnapshotReader, resolveSnapshotFiles, resolveSnapshotTextContaining } from './snapshot-reader.js';
 
 /** Several works at the document limit, each keeping a few superseded revisions; entries are only short keys and numbers. */
 const REVISION_CHARACTER_COUNT_LIMIT = 10_000;
@@ -193,6 +193,21 @@ function cacheBounded<T extends CacheEntry>(cache: Map<string, T>, key: string, 
     currentBytes -= oldest[1].bytes;
   }
   return currentBytes;
+}
+
+/**
+ * Whether the case-folded search finds a query exactly where the stored text spells it, so PostgreSQL may leave the
+ * other bodies unsent. Cased characters, Unicode marks (locale-sensitive lowercasing may add or remove marks), and
+ * text that PostgreSQL cannot receive (lone surrogates, NUL) do not qualify.
+ */
+function matchesStoredTextExactly(query: string): boolean {
+  return (
+    !/\p{Surrogate}/u.test(query) &&
+    !query.includes('\0') &&
+    !/\p{Mark}/u.test(query) &&
+    query === query.toLocaleLowerCase() &&
+    query === query.toLocaleUpperCase()
+  );
 }
 
 export class CoreReadModel {
@@ -492,7 +507,11 @@ export class CoreReadModel {
         }
         continue;
       }
-      const bodies = await this.resolveSnapshotFiles(projectId, files);
+      const bodies = matchesStoredTextExactly(query)
+        ? await resolveSnapshotTextContaining(files, heads =>
+            this.persistence.read(reader => reader.getDocumentHeadRevisionsContaining(pid(projectId), heads, query)),
+          )
+        : (await this.resolveSnapshotFiles(projectId, files)).map(file => file?.content ?? null);
       // The volume/chapter bodies aren't Story files. Use the exact native revisions in the selected snapshot,
       // not a new read of the documents' current heads.
       const missing = batch.flatMap((document, position) =>
@@ -516,8 +535,7 @@ export class CoreReadModel {
       }
       results.push(
         ...batch.flatMap((document, position) => {
-          const entry = bodies[position];
-          const raw = entry?.content ?? native.get(document.id)?.markdown ?? '';
+          const raw = bodies[position] ?? native.get(document.id)?.markdown ?? '';
           const body = manuscriptBody(raw);
           return matchesIn(document, 'body', body, raw.length - body.length);
         }),
