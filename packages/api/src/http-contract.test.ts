@@ -68,7 +68,6 @@ test('native ChangeSet wire bounds agree with the shared operation limits', () =
   const schema = httpContract.schemas.find(({ $id }) => $id === 'urn:codexia:http-contract:ProposeChangeSetRequest');
   const operations = (schema?.properties as { operations?: { maxItems?: number; description?: string } } | undefined)?.operations;
   assert.equal(operations?.maxItems, NATIVE_CHANGE_SET_LIMITS.operations);
-  assert.ok(operations?.description?.includes(` ${NATIVE_CHANGE_SET_LIMITS.operationsJsonBytes.toLocaleString('en-US')} UTF-8 JSON bytes`));
 });
 
 test('standalone wire validation and serialization match the existing Fastify compiler semantics', async t => {

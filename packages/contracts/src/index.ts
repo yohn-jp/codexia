@@ -4,6 +4,13 @@ import { exceedsProposalByteLimit, MAX_PROPOSAL_BYTES, normalizedOperation, norm
 import { PUBLISHING_EPISODES_KEY } from './publishing-episodes.js';
 import { PUBLISHING_SHARE_GRANTS_KEY } from './publishing-share-grants.js';
 
+export {
+  DOCUMENT_TITLE_MAX_LENGTH,
+  LITERAL_SEARCH_QUERY_MAX_LENGTH,
+  MAX_ACTIVE_DOCUMENTS_PER_PROJECT,
+  NATIVE_CHANGE_SET_LIMITS,
+  NATIVE_OPERATION_TEXT,
+} from './limits.js';
 export const CONTRACT_VERSION = 1 as const;
 /** An additional user's client applies directly only while the user holds all of these on the work. */
 export const COAUTHOR_PERMISSIONS = ['write', 'approve'] as const;
@@ -11,22 +18,12 @@ export const MAX_JOB_INPUT_BYTES = 8 * 1024 * 1024;
 export const MAX_JOB_OUTPUT_BYTES = 8 * 1024 * 1024;
 /** Maximum size in bytes of a complete open-work export ZIP. */
 export const OPEN_WORK_EXPORT_BYTES = 128 * 1024 * 1024;
-/** Business bounds of one native Knowledge ChangeSet proposal, shared by the service and the MCP input. */
-export const NATIVE_CHANGE_SET_LIMITS = Object.freeze({ operations: 50, operationsJsonBytes: 256_000 });
-/** Non-blank native operation text, in Unicode code points; the HTTP contract declares the same scalar. */
-export const NATIVE_OPERATION_TEXT = Object.freeze({ minLength: 1, maxLength: 512, pattern: '.*\\S.*' });
 /** Longest `search.query` text, shared by the search module and the MCP input. */
 export const MODULE_SEARCH_QUERY_MAX_LENGTH = 512;
 /** Longest Assistant context question, shared by the action, its panels and the MCP input. */
 export const ASSISTANT_QUESTION_MAX_LENGTH = 4_000;
-/** Longest document title an author or agent may set, in Unicode code points; the HTTP contract declares the same limit. */
-export const DOCUMENT_TITLE_MAX_LENGTH = 256;
 /** Longest saved scenario label, shared by the story action, its panel and the MCP input. */
 export const SCENARIO_LABEL_MAX_LENGTH = 256;
-/** Active documents one work may hold; a read of one more detects an overflow. The HTTP archive declares the same limit. */
-export const MAX_ACTIVE_DOCUMENTS_PER_PROJECT = 999;
-/** Longest literal search text, shared by the store, the `core.search` action and the Desktop form. The HTTP limit is declared in TypeSpec. */
-export const LITERAL_SEARCH_QUERY_MAX_LENGTH = 512;
 /** Business text length in Unicode code points, the unit TypeSpec and Zod count; `String.length` counts UTF-16 units. */
 export function codePointLength(value: string): number {
   let length = 0;
