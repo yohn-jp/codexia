@@ -56,6 +56,7 @@ test('policy-only changes run full configured rules while ordinary source checks
   writeConfig(false);
   cpSync(pluginPath, path.join(fixtureRoot, 'no-render-ref-write.grit'));
   cpSync(checkPath, path.join(fixtureRoot, 'scripts/ci/biome/check.mjs'));
+  cpSync(path.join(scriptDirectory, 'policy-inputs.mjs'), path.join(fixtureRoot, 'scripts/ci/biome/policy-inputs.mjs'));
   mkdirSync(path.join(fixtureRoot, 'scripts/ci/impact'), { recursive: true });
   cpSync(path.join(scriptDirectory, '../impact/contract.mjs'), path.join(fixtureRoot, 'scripts/ci/impact/contract.mjs'));
   writeFileSync(
