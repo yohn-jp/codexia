@@ -1,0 +1,10 @@
+# エージェント用補助資産
+/.agents/
+/.claude/
+
+# 依存・生成物・テスト実行結果
+**/node_modules/**
+**/dist/**
+**/coverage/**
+**/test-results/**
+**/playwright-report/**
