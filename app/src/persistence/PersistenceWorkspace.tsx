@@ -1705,20 +1705,34 @@ export function PersistenceWorkspace({
       window.setTimeout(() => observer.disconnect(), 5000);
     },
   });
+  /** 命題は、結び付く知識の事実タブで対象IDの項目を示す。知識を特定できなければパネルだけを開く。 */
+  const openAssertion = async (assertionId: string, proposedNodeId: unknown): Promise<void> => {
+    const nodeId =
+      typeof proposedNodeId === 'string'
+        ? proposedNodeId
+        : await api.persistenceAssertion(projectId, assertionId).then(
+            read => read.assertion.proposition.nodeId,
+            () => undefined,
+          );
+    if (projectIdRef.current !== projectId || coordinator.isSessionBlocked()) return;
+    if (typeof nodeId === 'string') hub.open({ kind: 'knowledge', id: nodeId }, undefined, 'facts');
+    requestPanel({ id: 'inspector', getFocusTarget: focusSubject('assertion', assertionId) });
+  };
   const openOperationTarget = (changeSet: ChangeSet, index: number): void => {
     const operation = changeSet.operations[index];
     const target = operation && operationSubjects(operation)[0];
     if (!target || coordinator.isSessionBlocked()) return;
     leaveWorkspace(changeSet.id, index);
-    const nodeId = operation.type === 'evidence.assertion.save' ? operation.command.proposition.nodeId : undefined;
     if (target.kind === 'document') void navigateReference(`documents/${target.id}.md`, { documentId: target.id, keepReference: true });
-    else if (target.kind === 'story-artifact') void navigateReference(target.id, { keepReference: true });
-    else if (target.kind === 'knowledge') openSubject({ kind: 'knowledge', id: target.id });
-    else if (typeof nodeId === 'string') {
-      hub.open({ kind: 'knowledge', id: nodeId }, undefined, 'facts');
+    else if (target.kind === 'story-artifact') {
+      // Storyの記録は原稿ではないため、知識パネルの対象として示す。IDは所有するpathの記録名から得る。
+      const entityId = /([^/]+?)(?:\/(?:profile|volume|chapter))?\.yaml$/u.exec(target.id)?.[1];
+      if (entityId) hub.open({ kind: 'story', id: entityId });
       requestPanel({ id: 'inspector', getFocusTarget: focusSubject(target.kind, target.id) });
-    } else
-      requestPanel({ id: target.kind === 'vocabulary' ? 'vocabulary' : 'inspector', getFocusTarget: focusSubject(target.kind, target.id) });
+    } else if (target.kind === 'knowledge') openSubject({ kind: 'knowledge', id: target.id });
+    else if (target.kind === 'assertion')
+      void openAssertion(target.id, operation.type === 'evidence.assertion.save' ? operation.command.proposition.nodeId : undefined);
+    else requestPanel({ id: 'vocabulary', getFocusTarget: focusSubject(target.kind, target.id) });
   };
   const selectInWorkspace = useCallback(
     (changeSetId: string) => {
