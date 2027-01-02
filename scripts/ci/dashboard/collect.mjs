@@ -12,7 +12,7 @@ export { collectInventoryPage, collectRevision, identity, selectRuns } from './c
 
 const SOURCE = fileURLToPath(new URL('./site/', import.meta.url));
 
-const { parse } = createRequire(new URL('../evidence/package.json', import.meta.url))('yaml');
+const { parse } = createRequire(import.meta.url)('yaml');
 
 function parseWorkflowGraph(source) {
   const jobs = parse(source)?.jobs;

@@ -20,7 +20,7 @@ import {
 import { createVerificationPlan, matchesFullModelOciPath } from './plan.mjs';
 import { synchronizeRepowisePostgres } from './sync-repowise-postgres.mjs';
 
-const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
+const require = createRequire(import.meta.url);
 const { parse } = require('yaml');
 const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
 const fullModelWorkflow = parse(readFileSync(new URL('../../../.github/workflows/full-model-oci-acceptance.yml', import.meta.url), 'utf8'));

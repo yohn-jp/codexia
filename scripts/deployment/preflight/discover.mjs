@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { selectLatestPlanArtifact } from '../../ci/evidence/artifact-selection.mjs';
-import { extractJsonEntry } from '../../ci/evidence/download-artifacts.mjs';
 import { readArtifactFiles } from '../../github/archive.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
 import { actionsRepository, matchesRunRepository } from '../../github/repository.mjs';
 import { downloadArtifact } from '../../github/transfer.mjs';
-import { selectReleaseSource } from '../../release/components/source-gate.mjs';
+import { readRunPlan, selectReleaseSource } from '../../release/components/source-gate.mjs';
 import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
 import { selectExactMainVerifyRun } from '../../verification/artifacts/frontend.mjs';
@@ -160,10 +158,16 @@ export async function discoverRequest(env, fetchImpl = fetch) {
             pages(actions.listWorkflowRunArtifacts, { run_id: run.id }, 'artifacts'),
             pages(actions.listJobsForWorkflowRun, { run_id: run.id, filter: 'latest' }, 'jobs'),
           ]);
-          const artifact = selectLatestPlanArtifact(inventory, verificationJobs, { runId: run.id, sourceSha: source });
-          const plan = JSON.parse(
-            await extractJsonEntry(await downloadArtifact(artifact, context.repository, env.GH_TOKEN, fetchImpl), 'ci-plan.json'),
-          );
+          const plan = await readRunPlan({
+            run,
+            runId: run.id,
+            sourceSha: source,
+            jobs: verificationJobs,
+            artifacts: inventory,
+            repository: context.repository,
+            token: env.GH_TOKEN,
+            fetchImpl,
+          });
           try {
             assertFrontendConfigurationCertification(run, plan, source, env.CODEXIA_DEPLOYMENT_CONFIG_IDENTITY, verificationJobs);
             return run.id;

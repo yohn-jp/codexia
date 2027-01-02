@@ -322,7 +322,7 @@ const SWIFT_LINUX_INPUTS = new Set([
   '.github/workflows/verify.yml',
   'scripts/ci/certification/certify.mjs',
   'scripts/ci/certification/reuse-merged-pr.mjs',
-  'scripts/ci/evidence/package.json',
+  'scripts/ci/package.json',
   'scripts/ci/evidence/task-inputs.mjs',
   'scripts/ci/evidence/validation.mjs',
   'scripts/ci/execution/group.mjs',
@@ -662,7 +662,7 @@ export function readSwiftWorkflowUnchanged({ files, event, base, sha, cwd }) {
     const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 * 1024, ...(cwd ? { cwd } : {}) });
     const previous = event === 'pull_request' ? git('merge-base', '--all', base, sha).trim() : base;
     if (!/^[a-f0-9]{40}$/u.test(previous)) return false;
-    const { parseDocument } = createRequire(new URL('../evidence/package.json', import.meta.url))('yaml');
+    const { parseDocument } = createRequire(import.meta.url)('yaml');
     const projection = revision => {
       const doc = parseDocument(git('show', `${revision}:.github/workflows/verify.yml`), { strict: true, uniqueKeys: true });
       if (doc.errors.length || doc.warnings.length) throw new Error('Unrecognized Verify workflow');

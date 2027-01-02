@@ -244,6 +244,20 @@ export const CERTIFICATION_DEPENDENCIES = Object.freeze([
   'oci',
 ]);
 
+// GitHub emits these literal matrix-name placeholders when entire families are skipped.
+export const PR_PROOF_SKIPPED_JOBS = Object.freeze([
+  'full-model-oci',
+  'biome',
+  `unit-\${{ matrix.group }}`,
+  `types-\${{ matrix.group }}`,
+  'profile-core',
+  'profile-full',
+  `oci-\${{ matrix.profile }}`,
+]);
+// Supplemental coverage is PR-only and must be skipped on a protected main push.
+// Its presence is optional for historical Verify runs; it is never a release prerequisite.
+export const ADVISORY_PR_COVERAGE_JOB = 'repowise-coverage';
+
 /** The optional Full-model workload is not an evidence producer in the certified 22-job inventory.
  * Its selected result must still gate the single required certification check.
  * @param {{ full_model_oci: boolean }} plan

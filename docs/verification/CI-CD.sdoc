@@ -74,13 +74,15 @@ MID: 863ee755a7a019ae05637dcac0a9993b
 STATEMENT: >>>
 | 責務 | 正本となる実装 |
 | --- | --- |
-| task inventory、group、producer依存、必須job名 | [ci-contract.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/contract.mjs) |
+| task inventory、group、producer依存、必須job名、認定で許容するskip job名 | [ci-contract.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/contract.mjs) |
 | 影響範囲の選択、planの検証、digest | [plan.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/plan.mjs) |
 | taskごとの入力閉包証明の検証 | [ci-task-input-proof.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/input-proof.mjs) |
 | task producerの起動、入力証明の生成、coverage入力inventory | [group.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/execution/group.mjs), [ci-task-input-proof.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/input-proof.mjs), [ci-coverage-inputs.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/coverage-inputs.mjs) |
 | workspaceの前提条件と実行 | [ci-workspace.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/execution/workspace.mjs), [group.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/execution/group.mjs) |
 | 検証DAG | [verify.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify.yml) は `profile-core` と `profile-full` について [verify-profile.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify-profile.yml) を呼び出す。各callが該当profileのBuildを所有し、Browser matrixは `profile-full` だけが持つ。 |
 | 同一runのartifact取得と最終認定 | [verify.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify.yml) は [download-artifacts.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/download-artifacts.mjs) を使い、selectorで検証した各不変artifact IDを取得し、SHA-256を検証してplanまたはreportのJSONだけを展開する。Certificationは一度に最大2件の選択済みreportを取得する。各reportには専用出力directoryがあり、失敗したbatchで認定を止める前に両方の取得結果を確定する。[certify.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/certification/certify.mjs) が取得した証拠を検証する。 |
+| CI基盤の実行時依存 | [package.json](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/package.json)（`@codexia/ci-evidence`）。計画・実行・証跡・認定の処理が使うpackage依存はこのmanifestに宣言し、製品の検証対象workspaceには含めない。PlaywrightやTypeScript等の製品toolchainは、それを使うtaskの限定installが用意する。 |
+| 1つのVerify runのplan取得 | [source-gate.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/release/components/source-gate.mjs) の `readRunPlan`。配備側はCIのartifact選択と展開を直接参照しない。 |
 | release適格性とexact main source | [policy.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/release/components/policy.mjs), [verify-source.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/release/components/verify-source.mjs) |
 
 変更パスは Git の NUL 区切り差分で取得し、改名元と改名先を別々に判定する。PR の三点比較、セキュリティ検査のマージ結果、統合候補の親とツリーの照合は、それぞれの認定条件に従う。

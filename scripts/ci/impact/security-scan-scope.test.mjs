@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-const require = createRequire(new URL('../../../packages/core/package.json', import.meta.url));
+const require = createRequire(import.meta.url);
 const { parse } = require('yaml');
 const workflow = parse(readFileSync(new URL('../../../.github/workflows/security-scans.yml', import.meta.url), 'utf8'));
 const scope = workflow.jobs.gitleaks.steps.find(step => step.id === 'history');

@@ -99,7 +99,7 @@ export async function captureCoverageInputClosure({ root, runtime, invocation, w
     'package.json',
     'pnpm-lock.yaml',
     'pnpm-workspace.yaml',
-    'scripts/ci/evidence/package.json',
+    'scripts/ci/package.json',
     'scripts/github/package.json',
     'scripts/ci/repowise-coverage/package.json',
     'scripts/ci/repowise-coverage/pnpm-lock.yaml',

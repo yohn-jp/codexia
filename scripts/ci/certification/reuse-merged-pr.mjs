@@ -8,14 +8,13 @@ import { deploymentConfigIdentity } from '../../deployment/bootstrap/config-iden
 // Read-only certification of a merged PR's source tree; never promote PR bytes here.
 import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
 import { downloadArtifact } from '../../github/transfer.mjs';
-import { ADVISORY_PR_COVERAGE_JOB, PR_PROOF_SKIPPED_JOBS } from '../../release/components/policy.mjs';
 import { resolveProducerJobAttempts, selectLatestEvidenceArtifacts, selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
 import { extractJsonEntry, selectedArtifacts } from '../evidence/download-artifacts.mjs';
 import { isSkippedProfileBrowserPlaceholder, normalizeVerificationJobs } from '../evidence/job-name.mjs';
 import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
 import { createGitHubProofClient } from '../evidence/proof-client.mjs';
 import { assertPlanEvidence } from '../evidence/validation.mjs';
-import { CERTIFICATION_DEPENDENCIES, changedPaths } from '../impact/contract.mjs';
+import { ADVISORY_PR_COVERAGE_JOB, CERTIFICATION_DEPENDENCIES, changedPaths, PR_PROOF_SKIPPED_JOBS } from '../impact/contract.mjs';
 import {
   assertExactSwiftWorkflowImpact,
   createVerificationPlan,

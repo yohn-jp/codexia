@@ -9,7 +9,7 @@ import {
   WORKSPACES,
 } from './contract.mjs';
 
-const requireEvidence = createRequire(new URL('../evidence/package.json', import.meta.url));
+const require = createRequire(import.meta.url);
 const sections = ['dependencies', 'optionalDependencies', 'devDependencies', 'peerDependencies'];
 
 export function workspaceOwner(file, workspaces = WORKSPACES) {
@@ -20,7 +20,7 @@ export function workspaceOwner(file, workspaces = WORKSPACES) {
 // task fingerprints. Missing/unknown workspace declarations are never an
 // empty dependency graph.
 export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
-  const { DepGraph } = requireEvidence('dependency-graph');
+  const { DepGraph } = require('dependency-graph');
   const graph = new DepGraph();
   const byName = new Map();
   for (const workspace of workspaces) {
