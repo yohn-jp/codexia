@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BROWSER_SHARDS, VERIFICATION_GROUPS } from '../ci/impact/contract.mjs';
 import { decoratePage, escapeHtml as esc } from '../pages-ui/navigation.mjs';
 import { isDesignProjectionModel, isNativeSpecification } from '../strictdoc/inputs.mjs';
+import { listStrictDocOutputFiles as files, rewriteStrictDocViewLinks } from '../strictdoc/output-links.mjs';
 import { readStrictDocToolchain } from '../strictdoc/toolchain.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -80,6 +81,8 @@ const TRACE_INPUTS = [
   'scripts/strictdoc/verify.mjs',
   'scripts/strictdoc/test-sources.mjs',
   'scripts/strictdoc/test-source-path.mjs',
+  'scripts/strictdoc/inputs.mjs',
+  'scripts/strictdoc/output-links.mjs',
   'scripts/strictdoc/obligation-trace.mjs',
   'scripts/strictdoc/reverse-trace.mjs',
   'scripts/strictdoc/case-results.mjs',
@@ -961,23 +964,6 @@ function publicTraceability(report, sourceSha, receipt = { status: 'NOT_AVAILABL
   return { trace, html: decorated };
 }
 
-function files(root) {
-  const result = [];
-  function walk(dir) {
-    for (const name of readdirSync(dir).sort()) {
-      const path = join(dir, name),
-        stat = lstatSync(path);
-      assert.ok(!stat.isSymbolicLink(), 'Symlink in StrictDoc output');
-      if (stat.isDirectory()) walk(path);
-      else {
-        assert.ok(stat.isFile(), 'Non-regular StrictDoc output');
-        result.push(relative(root, path).split(sep).join('/'));
-      }
-    }
-  }
-  walk(root);
-  return result;
-}
 // StrictDoc's static export has no Japanese catalog. Limit substitutions to
 // generated controls, keeping authored titles, node bodies and IDs intact.
 function localizeStrictDoc(html, name, sourceSha) {
@@ -1022,36 +1008,6 @@ function localizeStrictDoc(html, name, sourceSha) {
     page: { id: 'specifications', sha: sourceSha },
     nativeLayout: true,
   });
-}
-
-// StrictDoc emits anchor links to table/trace views that only exist in the document view.
-export function rewriteStrictDocViewLinks(htmlRoot) {
-  const paths = files(htmlRoot).filter(name => /\.sdoc(?:-DEEP-TRACE|-TRACE|-TABLE)?\.html$/u.test(name));
-  const anchors = new Map(
-    paths.map(name => {
-      const source = readFileSync(join(htmlRoot, name), 'utf8');
-      return [resolve(htmlRoot, name), new Set([...source.matchAll(/\s+id="([^"]+)"/gu)].map(match => match[1]))];
-    }),
-  );
-  for (const name of paths) {
-    const file = join(htmlRoot, name);
-    const source = readFileSync(file, 'utf8');
-    const viewSuffix = /-(?:DEEP-TRACE|TRACE|TABLE)\.html$/u;
-    const updated = source.replace(
-      /\bhref="((?:\.\.?\/)*[^"#?:]*?\.sdoc-(?:DEEP-TRACE|TRACE|TABLE)\.html)?#([^"]+)"/gu,
-      (link, reference, fragment) => {
-        const view = reference ?? basename(file);
-        if (!viewSuffix.test(view)) return link;
-        const document = view.replace(viewSuffix, '.html');
-        const decoded = decodeURIComponent(fragment);
-        if (anchors.get(resolve(dirname(file), view))?.has(decoded) || !anchors.get(resolve(dirname(file), document))?.has(decoded))
-          return link;
-        return `href="${document}#${fragment}"`;
-      },
-    );
-    writeFileSync(file, updated);
-  }
-  return paths;
 }
 
 function publishStrictDocLinks(htmlRoot, sourceSha) {

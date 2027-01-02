@@ -96,6 +96,7 @@ const requirementsTracePublicationModules = new Set([
   'scripts/audit/pages-links.mjs',
   'scripts/audit/pages-origin.mjs',
   'scripts/audit/specifications.mjs',
+  'scripts/strictdoc/output-links.mjs',
   'scripts/pages-ui/navigation.mjs',
   'scripts/shared/html-document.mjs',
 ]);
