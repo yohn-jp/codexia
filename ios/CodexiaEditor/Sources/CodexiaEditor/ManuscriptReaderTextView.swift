@@ -155,6 +155,9 @@ private func renderReaderMarkdown(_ prepared: ReaderMarkdown, font: UIFont) -> N
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = font.pointSize * 0.4
         result.addAttribute(.paragraphStyle, value: paragraph, range: fullRange)
+        // Kanji share code points across languages: without this, glyphs and line breaking follow the
+        // device language instead of Japanese.
+        result.addAttribute(NSAttributedString.Key(kCTLanguageAttributeName as String), value: "ja", range: fullRange)
     }
 
     var offset = 0
@@ -213,7 +216,8 @@ private func applyBouten(to text: NSMutableAttributedString) {
             var offset = range.location
             for character in base {
                 let length = String(character).utf16.count
-                if !character.isWhitespace {
+                // Like `text-emphasis` on the Web reading surfaces, punctuation carries no mark.
+                if !character.isWhitespace && !character.isPunctuation {
                     let dot = CTRubyAnnotationCreateWithAttributes(.center, .none, .after, "﹅" as CFString, [:] as CFDictionary)
                     text.addAttribute(key, value: dot, range: NSRange(location: offset, length: length))
                 }
@@ -251,6 +255,7 @@ struct ManuscriptReaderTextView: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.adjustsFontForContentSizeCategory = true
         view.accessibilityIdentifier = "reader.text"
+        view.accessibilityLanguage = "ja"
         context.coordinator.container = container
         return view
     }
