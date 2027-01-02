@@ -247,7 +247,7 @@ test('term and query lengths count Unicode code points through proposal and regi
   const query = findAction(actions, 'search.query').inputSchema;
   const longestQuery = '𠮷'.repeat(MODULE_SEARCH_QUERY_MAX_LENGTH);
   assert.doesNotThrow(() => query.parse({ query: longestQuery }));
-  assert.throws(() => query.parse({ query: `${longestQuery}𠮷` }), new RegExp(`${MODULE_SEARCH_QUERY_MAX_LENGTH} characters`, 'u'));
+  assert.throws(() => query.parse({ query: `${longestQuery}𠮷` }), { code: 'invalid_input' });
 });
 
 test('a term registry never grows past 1 MiB and an oversized one can still be listed and shrunk', async () => {

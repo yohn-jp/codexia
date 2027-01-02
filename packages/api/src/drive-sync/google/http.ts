@@ -48,14 +48,18 @@ async function errorReason(response: Response): Promise<string | undefined> {
 async function classify(response: Response, effect: GoogleRequest['effect'], now: number): Promise<GoogleDriveError> {
   const { status } = response;
   const after = retryAfterMs(response.headers.get('retry-after'), now);
-  const fail = (kind: DriveErrorKind, retryable = false, message = `Google request failed with status ${status}`) =>
-    new GoogleDriveError(kind, message, status, after === undefined ? undefined : Math.ceil(after / 1_000), retryable);
+  const fail = (
+    kind: DriveErrorKind,
+    retryable = false,
+    message = `Google request failed with status ${status}`,
+    reason?: GoogleDriveError['reason'],
+  ) => new GoogleDriveError(kind, message, status, after === undefined ? undefined : Math.ceil(after / 1_000), retryable, reason);
   if (status === 429) return fail('rate_limited', true);
   if (status === 403) {
     const reason = await errorReason(response);
     if (reason === 'SERVICE_DISABLED' || reason === 'accessNotConfigured') {
       const message = 'Enable the Google Drive API and the Google Docs API in the Google Cloud project of the OAuth client';
-      return fail('forbidden', false, message);
+      return fail('forbidden', false, message, 'service_disabled');
     }
     return reason && rateLimitReasons.has(reason) ? fail('rate_limited', reason !== 'dailyLimitExceeded') : fail('forbidden');
   }

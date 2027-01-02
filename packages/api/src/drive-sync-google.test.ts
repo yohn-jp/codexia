@@ -4,6 +4,7 @@ import test from 'node:test';
 import { DriveError, type DriveErrorKind } from './drive-sync/drive-client.js';
 import { type GoogleDriveCredential, GoogleDriveCredentialVault } from './drive-sync/google/credential-vault.js';
 import { GoogleDriveClient } from './drive-sync/google/drive-api.js';
+import { GoogleDriveError } from './drive-sync/google/errors.js';
 import { GoogleHttp } from './drive-sync/google/http.js';
 import { createGoogleDriveProvider } from './drive-sync/google/index.js';
 import { GoogleDriveProvider } from './drive-sync/google/provider.js';
@@ -60,14 +61,28 @@ test('a write whose outcome is unknown is not sent again', async () => {
   }
 });
 
-test('a disabled Docs API is reported as such and not retried', async () => {
-  let calls = 0;
-  const api = client(async () => {
-    calls += 1;
-    return json({ error: { status: 'PERMISSION_DENIED', details: [{ reason: 'SERVICE_DISABLED' }] } }, 403);
-  });
-  await assert.rejects(api.getDocument('doc-1'), error => kind('forbidden')(error) && /Docs API/u.test((error as Error).message));
-  assert.equal(calls, 1);
+test('a disabled Google API is told apart from an ordinary 403 and neither is retried', async () => {
+  const cases = [
+    { error: { status: 'PERMISSION_DENIED', details: [{ reason: 'SERVICE_DISABLED' }] }, reason: 'service_disabled' },
+    { error: { errors: [{ reason: 'accessNotConfigured' }] }, reason: 'service_disabled' },
+    { error: { errors: [{ reason: 'insufficientFilePermissions' }] }, reason: undefined },
+  ];
+  for (const { error: body, reason } of cases) {
+    let calls = 0;
+    const api = client(async () => {
+      calls += 1;
+      return json({ error: body }, 403);
+    });
+    await assert.rejects(api.getDocument('doc-1'), error => {
+      assert.ok(error instanceof GoogleDriveError);
+      assert.deepEqual(
+        { kind: error.kind, status: error.status, retryable: error.retryable, reason: error.reason },
+        { kind: 'forbidden', status: 403, retryable: false, reason },
+      );
+      return true;
+    });
+    assert.equal(calls, 1);
+  }
 });
 
 test('an expired access token is refreshed once', async () => {

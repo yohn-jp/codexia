@@ -9,6 +9,8 @@ export class GoogleDriveError extends DriveError {
     retryAfterSeconds?: number,
     /** Google definitely did not apply the request and repeating it may succeed. */
     readonly retryable = false,
+    /** Tells apart causes that share a kind and status. */
+    readonly reason?: 'service_disabled',
   ) {
     super(kind, message, retryAfterSeconds);
   }
