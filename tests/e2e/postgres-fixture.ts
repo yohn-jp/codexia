@@ -204,6 +204,10 @@ async function moveToManuscriptEnd(editor: Locator): Promise<void> {
 export async function fillDraft(page: Page, text: string): Promise<void> {
   await replaceManuscript(page, text);
   await expectDeviceDraft(page, text);
+  // The protection inspection is complete; return to ordinary authoring controls.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pg-save-state-detail')).toBeHidden();
+  await expect(page.locator('.pg-save-state button[popovertarget]')).toBeFocused();
 }
 
 export async function seedWritingProject(
