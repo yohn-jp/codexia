@@ -31,18 +31,15 @@ export const root = style({
   fontSize: '11px',
   textAlign: 'right',
   selectors: {
-    '&[open]': { justifyItems: 'stretch', textAlign: 'start' },
+    '&[open]': { flex: '1 1 100%', order: 2, justifyItems: 'stretch', textAlign: 'start' },
   },
-  '@media': { '(max-width: 1100px)': { selectors: { '&[open]': { flex: '1 1 100%', order: 2 } } } },
 });
 
 export const detail = style({
-  position: 'absolute',
-  zIndex: '2',
-  insetBlockStart: 'calc(100% + 4px)',
-  insetInlineEnd: '0',
-  inlineSize: 'min(25rem, 90vw)',
+  // A disclosure kept open by the author must not mask the workspace below it.
+  position: 'static',
   minInlineSize: '0',
+  maxInlineSize: '100%',
   maxBlockSize: 'min(40dvh, 20rem)',
   overflow: 'auto',
   padding: '8px 12px',
@@ -50,7 +47,6 @@ export const detail = style({
   borderRadius: '4px',
   background: themeVars.paper,
   boxShadow: themeVars.shadowPopover,
-  '@media': { '(max-width: 1100px)': { position: 'static', inlineSize: 'auto', maxInlineSize: '100%' } },
 });
 
 export const detailText = style({ margin: '3px 0', fontSize: '11px', lineHeight: '1.4' });

@@ -2269,13 +2269,17 @@ test('a failed workspace record write keeps the last saved layout and reload res
 
   // A newer guard denial must not hide the recovery action for the earlier write error.
   const editor = manuscriptEditor(page);
+  await openLayoutEditing(page);
   await editor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionstart', { data: 'にほんご', bubbles: true })));
-  await useLayoutControl(page, 'レビュー');
+  // Reaching a command palette while composing is intentionally blocked; an already open layout mode
+  // still has to reject changing the actual saved layout while the draft is unprotected.
+  await workspaceToolbar(page).getByRole('button', { name: 'レビュー', exact: true }).click();
   await expect(notice).toContainText('パネル配置は変更していません');
   await expect(notice).toContainText('保存できませんでした');
   const retry = notice.getByRole('button', { name: '現在の配置を再試行' });
   await expect(retry).toBeVisible();
   await editor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { data: '日本語', bubbles: true })));
+  await workspaceToolbar(page).getByRole('button', { name: workspaceLabels.layout, exact: true }).click();
   await page.evaluate(() => {
     const prototype = Storage.prototype as Storage & { __workspaceOriginalSetItem?: typeof Storage.prototype.setItem };
     if (prototype.__workspaceOriginalSetItem) prototype.setItem = prototype.__workspaceOriginalSetItem;

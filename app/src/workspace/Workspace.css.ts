@@ -34,6 +34,7 @@ const controlSelectors = {
 } satisfies StyleRule['selectors'];
 
 const workspaceSurfaceAnchor = '--st-workspace-surface';
+const workspaceControlsAnchor = '--st-workspace-controls';
 
 /** The entire floating coordinate space ends before its sibling notice, without changing its origin. */
 export const workspaceWithNotice = style({
@@ -42,12 +43,12 @@ export const workspaceWithNotice = style({
   flexDirection: 'column',
   minInlineSize: '0',
   minBlockSize: '0',
-  anchorScope: workspaceSurfaceAnchor,
+  anchorScope: `${workspaceSurfaceAnchor}, ${workspaceControlsAnchor}`,
 });
 
 /** Maximized frames retain their viewport offsets but stop at the bottom of the actual workspace. */
-const maximizedInsets = `145px 14px max(42px, anchor(${workspaceSurfaceAnchor} bottom, 42px)) 70px`;
-const narrowMaximizedInsets = `110px 7px max(35px, anchor(${workspaceSurfaceAnchor} bottom, 35px)) 50px`;
+const maximizedInsets = `anchor(${workspaceControlsAnchor} bottom, 145px) 14px max(42px, anchor(${workspaceSurfaceAnchor} bottom, 42px)) 70px`;
+const narrowMaximizedInsets = `anchor(${workspaceControlsAnchor} bottom, 110px) 7px max(35px, anchor(${workspaceSurfaceAnchor} bottom, 35px)) 50px`;
 
 /** Presentation of the workspace root; `--paper`, `--line` and `--toolbar-bg` are read by feature panels. */
 export const workspace = style({
@@ -128,7 +129,15 @@ export const controls = style({
   '@container': { 'st-main (max-width: 760px)': { paddingInline: '0.75rem' } },
 });
 
-export const compactControls = style({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', minHeight: themeVars.headerHeight });
+export const compactControls = style({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  minHeight: themeVars.headerHeight,
+  anchorName: workspaceControlsAnchor,
+  // The global bar and its disclosures must remain operable while a panel is maximized.
+  zIndex: '37',
+});
 
 export const toolbar = style({
   position: 'relative',

@@ -737,7 +737,7 @@ preparedAuthorTest('the manuscript opens and remains editable while its anchor r
     await anchorRequestStarted;
     const editor = manuscriptEditor(page);
     await expect(editor).toHaveText(original);
-    await expect(page.locator('.pg-editor-column').getByRole('status').filter({ hasText: '根拠を確認中' })).toBeVisible();
+    await expect(page.locator('.st-studio-topbar .pg-save-state').getByRole('status').filter({ hasText: '根拠を確認中' })).toBeVisible();
     await openResearchInspector(page);
     const evidence = page.locator('.pg-knowledge section').filter({ has: page.getByRole('heading', { name: '本文の根拠', exact: true }) });
     await expect(evidence.getByText('このRevisionに本文の根拠はありません。', { exact: false })).toHaveCount(0);
@@ -750,7 +750,7 @@ preparedAuthorTest('the manuscript opens and remains editable while its anchor r
     await expect(editor).toHaveText(original + addition);
     await expectDeviceDraft(page, original + addition);
     releaseAnchors();
-    await expect(page.locator('.pg-editor-column').getByRole('status').filter({ hasText: '根拠を確認中' })).toHaveCount(0);
+    await expect(page.locator('.st-studio-topbar .pg-save-state').getByRole('status').filter({ hasText: '根拠を確認中' })).toHaveCount(0);
     await expect(evidence.getByText('このRevisionに本文の根拠はありません。', { exact: false })).toBeVisible();
     await expect(editor).toHaveText(original + addition);
   } finally {
