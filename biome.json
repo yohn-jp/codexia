@@ -1286,7 +1286,9 @@
     {
       "includes": [
         "packages/{core,contracts,http-contract,module-runtime,persistence-contracts,persistence-postgres}/src/**/*.{test,spec}.{ts,tsx}",
-        "modules/*/src/**/*.{test,spec}.{ts,tsx}"
+        "modules/*/src/**/*.{test,spec}.{ts,tsx}",
+        "packages/api/src/**/*.{test,spec}.{ts,tsx}",
+        "packages/api/test/**/*.ts"
       ],
       "plugins": ["./scripts/ci/biome/plugins/no-node-assert-message-match.grit"]
     },
@@ -1327,6 +1329,7 @@
         "packages/persistence-postgres/src/postgres-transaction.ts",
         "packages/persistence-postgres/src/postgres-store.ts",
         "packages/persistence-postgres/src/project-audit.ts",
+        "packages/persistence-postgres/src/schema.ts",
         "packages/api/src/**/*.ts",
         "!packages/api/src/**/*.test.ts"
       ],

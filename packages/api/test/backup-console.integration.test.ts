@@ -123,6 +123,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   // An interrupted host recovery must preserve the claim until the real runner reports idle.
   const orphan = randomUUID();
   let hostBusy = true;
+  const hostBusyFailure = new Error('Host runner is busy');
   const recoveryWorker = new BackupConsoleExecutor({
     pool: workerPool,
     policy,
@@ -134,14 +135,14 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
       throw new Error('Unexpected run during recovery');
     },
     recoverRuns: async () => {
-      if (hostBusy) throw new Error('Host runner is busy');
+      if (hostBusy) throw hostBusyFailure;
     },
   });
   await admin.query(
     "INSERT INTO codexia_backup.runs (id, request_id, kind, state, phase, maintenance_window_id) VALUES ($1::uuid, $2, 'manual', 'RUNNING', 'starting', 'fixture-window')",
     [orphan, orphan],
   );
-  await assert.rejects(recoveryWorker.processNext(), /Host runner is busy/u);
+  await assert.rejects(recoveryWorker.processNext(), error => error === hostBusyFailure);
   assert.equal((await api.run(orphan)).status, 'RUNNING');
   hostBusy = false;
   await recoveryWorker.processNext();
