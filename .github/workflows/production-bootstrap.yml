@@ -52,7 +52,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node-pnpm
       - name: Install the frozen GitHub evidence reader
-        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter '@codexia/ci-evidence...' --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
 
       - name: Verify protected controller inputs
         run: |

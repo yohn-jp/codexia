@@ -1,0 +1,16 @@
+{
+  "name": "@codexia/github",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./archive": "./archive.mjs",
+    "./octokit": "./octokit.mjs",
+    "./paginate-actions": "./paginate-actions.mjs",
+    "./repository": "./repository.mjs",
+    "./transfer": "./transfer.mjs"
+  },
+  "dependencies": {
+    "@octokit/rest": "22.0.1",
+    "@zip.js/zip.js": "catalog:production"
+  }
+}

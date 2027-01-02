@@ -458,6 +458,7 @@ test('affected requirements trace receives the exact source and isolated task en
   await symlink(path.join(sourceRoot, 'node_modules'), path.join(root, 'node_modules'));
   await symlink(path.join(sourceRoot, 'packages/core/node_modules'), path.join(root, 'packages/core/node_modules'));
   await symlink(path.join(sourceRoot, 'scripts/ci/evidence/node_modules'), path.join(root, 'scripts/ci/evidence/node_modules'));
+  await symlink(path.join(sourceRoot, 'scripts/github/node_modules'), path.join(root, 'scripts/github/node_modules'));
   const trace = path.join(root, 'scripts/strictdoc/verify.mjs');
   await writeFile(
     trace,

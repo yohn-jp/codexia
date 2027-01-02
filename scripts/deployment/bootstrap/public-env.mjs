@@ -1,40 +1,9 @@
-import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
-import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { actionsRepository } from '../../github/repository.mjs';
+import { deploymentConfigIdentity } from './config-identity.mjs';
 
 const names = ['CODEXIA_PUBLIC_ORIGIN', 'CODEXIA_MANAGEMENT_HOSTNAME'];
-const validHost = value =>
-  typeof value === 'string' &&
-  value.length <= 253 &&
-  value.includes('.') &&
-  isIP(value) === 0 &&
-  value.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(label));
-
-export function deploymentConfigIdentity({ repositoryId, ownerId }, publicOrigin, managementHostname) {
-  if (
-    ![repositoryId, ownerId].every(id => Number.isSafeInteger(id) && id > 0) ||
-    typeof publicOrigin !== 'string' ||
-    !publicOrigin.startsWith('https://') ||
-    !validHost(publicOrigin.slice(8)) ||
-    !validHost(managementHostname) ||
-    publicOrigin.slice(8) === managementHostname
-  )
-    throw new Error('Invalid repository deployment configuration');
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        schemaVersion: 1,
-        repositoryId,
-        ownerId,
-        publicOrigin,
-        managementHostname,
-      }),
-    )
-    .digest('hex');
-}
-
 // Protected target identity is an operator-managed record. Unlike the
 // unqualified vars context it binds the selected repo, owner and both hosts.
 function assertProtectedTarget(target, { repository, repositoryId, ownerId }, origin, hostname, identity) {

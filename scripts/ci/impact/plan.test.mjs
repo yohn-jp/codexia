@@ -90,7 +90,7 @@ test('PR paths and completed-Verify release impact retain component build inputs
     ['Certified edge route contract', ['deploy/cloudflare/ui-routes.json'], [true, false]],
     ['Packaged Core dependency audit', ['scripts/verification/dependencies/audit-runtime.mjs'], [false, true]],
     ['Shared release evidence pagination', ['scripts/github/paginate-actions.mjs'], [true, true]],
-    ['Shared release evidence SDK', ['scripts/ci/evidence/github-rest-sdk.mjs'], [true, true]],
+    ['Shared release evidence SDK', ['scripts/github/package.json'], [true, true]],
     ['Docker context', ['.dockerignore'], [false, true]],
     ['Mixed Story changes', ['modules/story/src/browser.tsx', 'modules/story/src/index.ts'], [true, true]],
   ];

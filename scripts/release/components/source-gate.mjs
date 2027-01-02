@@ -5,14 +5,15 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { selectLatestPlanArtifact } from '../../ci/evidence/artifact-selection.mjs';
-import { downloadArtifact, extractJsonEntry } from '../../ci/evidence/download-artifacts.mjs';
+import { extractJsonEntry } from '../../ci/evidence/download-artifacts.mjs';
 import { validateVerificationPlan } from '../../ci/impact/plan.mjs';
-import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
+import { deploymentConfigIdentity } from '../../deployment/bootstrap/config-identity.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
 // A completed, exact-source Verify main run authorizes one component release.
 // Evaluate only after Verify completes. Only a net change to the same component supersedes a source.
 import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
+import { downloadArtifact } from '../../github/transfer.mjs';
 import { assertFrontendConfigurationCertification } from '../frontend/configuration-verification.mjs';
 import { assertComponentReleaseBinding } from './record.mjs';
 import { selectReleaseSource } from './source-selection.mjs';

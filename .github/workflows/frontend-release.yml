@@ -48,6 +48,7 @@ on:
       - deploy/cloudflare/**
       - deploy/product-contract.json
       - scripts/deployment/bootstrap/public-env.mjs
+      - scripts/deployment/bootstrap/config-identity.mjs
       - scripts/ci/impact/contract.mjs
       - scripts/ci/evidence/artifact-selection.mjs
       - scripts/ci/evidence/download-artifacts*.mjs
@@ -59,7 +60,9 @@ on:
       - scripts/github/repository.mjs
       - scripts/github/octokit.mjs
       - scripts/github/paginate-actions.mjs
-      - scripts/ci/evidence/github-rest-sdk.mjs
+      - scripts/github/archive.mjs
+      - scripts/github/transfer.mjs
+      - scripts/github/package.json
       - scripts/release/frontend/deployment-rollback.mjs
       - scripts/release/frontend/initial-publication.mjs
       - scripts/verification/infrastructure/deployment-config.mjs
@@ -134,7 +137,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen CI evidence dependencies
-        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter '@codexia/ci-evidence...' --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Verify completed source and select changed frontend paths
         id: gate
         env:
@@ -188,7 +191,7 @@ jobs:
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen CI evidence dependencies
-        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter '@codexia/ci-evidence...' --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Verify the selected production Cloudflare ingress
         env:
           CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET: ${{ vars.CODEXIA_DEPLOYMENT_CLOUDFLARE_TARGET }}
@@ -348,7 +351,7 @@ jobs:
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen CI evidence dependencies
-        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter '@codexia/ci-evidence...' --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Recheck component source after acquiring the deployment slot
         id: freshness
         env:

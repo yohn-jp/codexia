@@ -73,7 +73,7 @@ TUI は入力・選択・承認・進捗・差分・理由コードを提供す�
 [TEXT]
 MID: b5560b429c6b886a8ddae3b92675192e
 STATEMENT: >>>
-**Bootstrapの配布と起動前の準備（CLI-01）。** Bootstrapは、モノレポ内の独立workspace package（`scripts/deployment/package`）から生成するUbuntu 26.04 x86-64（Debian Architecture `amd64`）専用の `.deb` として配布する。他OS・他CPUへの対応や先行抽象化は行わない。配置・版管理・更新・削除はapt/dpkgに委譲し、パッケージ管理を再実装しない。npm Registry・GitHub Packages・npm互換tarball・汎用tarball・SEA・nfpm・独自のバージョンディレクトリやsymlink更新管理は採用しない。
+**Bootstrapの配布と起動前の準備（CLI-01）。** Bootstrapは、モノレポ内の独立workspace package（`scripts/deployment`）から生成するUbuntu 26.04 x86-64（Debian Architecture `amd64`）専用の `.deb` として配布する。他OS・他CPUへの対応や先行抽象化は行わない。配備の実行・配布は `@codexia/bootstrap` が所有し、GitHubのrepository identity・限定Octokit・成果物転送・検証済みZIP readerは共有workspace `@codexia/github` が所有する。共有workspaceは配備・CIへ依存せず、CIは配備の副作用なし設定identity（`bootstrap/config-identity.mjs`）だけを参照する。配置・版管理・更新・削除はapt/dpkgに委譲し、パッケージ管理を再実装しない。npm Registry・GitHub Packages・npm互換tarball・汎用tarball・SEA・nfpm・独自のバージョンディレクトリやsymlink更新管理は採用しない。
 
 **パッケージの内容。** `.deb` は既存のソース・資産を素のファイルのまま（ソース変換なし）同梱し、第三者のJS依存（`@clack/prompts`、`@zip.js/zip.js`）だけを `node_modules` として単一ファイルにまとめる。固定版の公式Node.js（`prestart-pins.json` のURL・SHA-256を生成時に照合）、共通engine・検証器・native host資産・OpenTofu構成・製品契約などの実行時資産を、既存正本から生成時に取り込む。複製実装・依存ピンの二重定義・第二CLIは持たない。コードと資産は `/usr/lib/codexia-bootstrap/`（root所有・非特権主体書込み不可）、入口は `/usr/bin/codexia-bootstrap` に置く。可変State・資格・ログ・生成物はパッケージが所有も上書きもせず、既存の正規状態領域と権限契約に従う。グローバルのNode.js・npm・corepackは要求も変更もしない。aptのDependsは入口の起動に必須なOS依存に限り、gh・cf・OpenTofu・aquaの固定版供給と検証は既存の供給契約が所有する。固定版cfは既存lockとレジストリ署名の照合後に .deb 生成時に収録する。導入済みBootstrapは収録済みのcfのみを起動し、npmやレジストリへのフォールバックを行わない。Podman、subuid/subgid、PostgreSQL、Quadlet等のR4の責務をDependsやmaintainer scriptへ移さない。maintainer scriptは導入前の対象OS・CPU確認だけを行い、配備ロジック・サービス構成・資格生成・独自の更新/rollback管理を持たない。
 

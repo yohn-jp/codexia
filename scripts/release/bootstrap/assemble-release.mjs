@@ -9,7 +9,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { assertCertifiedFrontend, assertCertifiedSources } from '../../deployment/engine/admission.mjs';
 import {
   BOOTSTRAP_RELEASE_FORMAT,
@@ -17,6 +16,7 @@ import {
   FRONTEND_IDENTITY_PATH,
   parseBootstrapManifest,
 } from '../../deployment/local/release.mjs';
+import { readArtifactFiles } from '../../github/archive.mjs';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const CERTIFICATE_FILE = 'backend-certificate.json';

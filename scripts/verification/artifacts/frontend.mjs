@@ -8,17 +8,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyReusableMainProof } from '../../ci/certification/reuse-merged-pr.mjs';
 import { selectLatestJobArtifact, selectLatestPlanArtifact } from '../../ci/evidence/artifact-selection.mjs';
-import {
-  downloadArtifact,
-  extractArtifactFiles,
-  extractJsonEntry,
-  MAX_ASSET_ARCHIVE,
-  MAX_ASSET_BYTES,
-} from '../../ci/evidence/download-artifacts.mjs';
+import { extractJsonEntry } from '../../ci/evidence/download-artifacts.mjs';
 import { createGitHubProofClient } from '../../ci/evidence/proof-client.mjs';
+import { extractArtifactFiles, MAX_ASSET_ARCHIVE, MAX_ASSET_BYTES } from '../../github/archive.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
+import { downloadArtifact } from '../../github/transfer.mjs';
 import { assertVerificationRunJobs, verifiedSourceRun } from '../../release/components/policy.mjs';
 import { compareComponentVersions, readComponentVersion } from '../../release/components/version.mjs';
 import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';

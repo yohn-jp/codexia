@@ -4,10 +4,11 @@ import { pathToFileURL } from 'node:url';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 import { deploymentRepository } from '../../github/repository.mjs';
+import { downloadArtifact } from '../../github/transfer.mjs';
 import { summarizeBrowserCoverage } from '../browser/shards.mjs';
 import { BROWSER_SHARDS, VERIFICATION_GROUPS } from '../impact/contract.mjs';
 import { resolveProducerJobAttempts, selectLatestJobArtifact } from './artifact-selection.mjs';
-import { assertTraceArtifact, downloadArtifact, readBrowserArtifact, readTraceArtifact } from './download-artifacts.mjs';
+import { assertTraceArtifact, readBrowserArtifact, readTraceArtifact } from './download-artifacts.mjs';
 import { normalizeVerificationJobs } from './job-name.mjs';
 
 const workflow = '.github/workflows/verify.yml';

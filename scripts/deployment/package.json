@@ -5,10 +5,14 @@
   "type": "module",
   "description": "Codexia Bootstrap CLI（Ubuntu 26.04 amd64 の .deb として配布）",
   "bin": {
-    "codexia-bootstrap": "./bin/codexia-bootstrap"
+    "codexia-bootstrap": "./package/bin/codexia-bootstrap"
   },
   "scripts": {
-    "build:deb": "node build-deb.mjs"
+    "build:deb": "node package/build-deb.mjs"
+  },
+  "dependencies": {
+    "@clack/prompts": "1.9.1",
+    "@codexia/github": "workspace:*"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

@@ -5,16 +5,9 @@ import { mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile } from 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import {
-  assertTraceArtifact,
-  downloadArtifact,
-  extractArtifactFiles,
-  extractJsonEntry,
-  readArtifactFiles,
-  readBrowserArtifact,
-  selectedArtifacts,
-  validateZipEntryPath,
-} from './download-artifacts.mjs';
+import { extractArtifactFiles, readArtifactFiles, validateZipEntryPath } from '../../github/archive.mjs';
+import { downloadArtifact } from '../../github/transfer.mjs';
+import { assertTraceArtifact, extractJsonEntry, readBrowserArtifact, selectedArtifacts } from './download-artifacts.mjs';
 
 const identity = { runId: '123', sourceSha: 'a'.repeat(40) };
 const bytes = Buffer.from('archive');

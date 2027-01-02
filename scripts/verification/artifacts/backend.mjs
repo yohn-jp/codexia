@@ -7,7 +7,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { selectLatestJobArtifact } from '../../ci/evidence/artifact-selection.mjs';
-import { downloadArtifact, extractArtifactFiles } from '../../ci/evidence/download-artifacts.mjs';
+import { extractArtifactFiles } from '../../github/archive.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 import {
@@ -16,6 +16,7 @@ import {
   matchesRunRepository,
   releaseRepositoryBinding,
 } from '../../github/repository.mjs';
+import { downloadArtifact } from '../../github/transfer.mjs';
 import { readComponentVersion } from '../../release/components/version.mjs';
 
 // Only the Full profile is published.

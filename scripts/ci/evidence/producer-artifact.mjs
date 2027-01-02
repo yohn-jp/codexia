@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
 import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
+import { downloadArtifact } from '../../github/transfer.mjs';
 import { resolveProducerJobAttempts, selectLatestJobArtifact } from './artifact-selection.mjs';
-import { downloadArtifact } from './download-artifacts.mjs';
 import { normalizeVerificationJobs } from './job-name.mjs';
 
 export function listProducerArtifacts(github, runId, artifactName, { owner, repo }) {

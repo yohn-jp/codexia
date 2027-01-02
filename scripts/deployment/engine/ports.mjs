@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
+import { readArtifactFiles } from '../../github/archive.mjs';
 import { publishInitialFrontend } from '../bootstrap/publish-frontend.mjs';
 import { targetEnvironment } from '../host/common.mjs';
 import { rootOperation } from '../host/root-operation.mjs';

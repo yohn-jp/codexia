@@ -4,12 +4,13 @@ import { execFileSync } from 'node:child_process';
 import { appendFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
+import { deploymentConfigIdentity } from '../../deployment/bootstrap/config-identity.mjs';
 // Read-only certification of a merged PR's source tree; never promote PR bytes here.
 import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
+import { downloadArtifact } from '../../github/transfer.mjs';
 import { ADVISORY_PR_COVERAGE_JOB, PR_PROOF_SKIPPED_JOBS } from '../../release/components/policy.mjs';
 import { resolveProducerJobAttempts, selectLatestEvidenceArtifacts, selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
-import { downloadArtifact, extractJsonEntry, selectedArtifacts } from '../evidence/download-artifacts.mjs';
+import { extractJsonEntry, selectedArtifacts } from '../evidence/download-artifacts.mjs';
 import { isSkippedProfileBrowserPlaceholder, normalizeVerificationJobs } from '../evidence/job-name.mjs';
 import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
 import { createGitHubProofClient } from '../evidence/proof-client.mjs';

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createVerificationPlan } from '../../ci/impact/plan.mjs';
-import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
+import { deploymentConfigIdentity } from '../../deployment/bootstrap/config-identity.mjs';
 import { frontendPushConfigMatches, lastPublishedSource, selectReleaseSource, verifiedReleaseEvent } from './source-gate.mjs';
 
 const sha = 'a'.repeat(40);
