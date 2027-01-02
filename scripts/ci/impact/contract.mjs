@@ -42,6 +42,7 @@ export function isOpenApiGenerationInput(file) {
   return (
     httpToolchainInputs.has(file) ||
     // The TypeSpec decorators read these business limits.
+    file === 'packages/contracts/package.json' ||
     file === 'packages/contracts/src/limits.js' ||
     file === 'packages/http-contract/src/limits.js' ||
     file === 'packages/http-contract/tspconfig.yaml' ||
