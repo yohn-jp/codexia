@@ -48,7 +48,14 @@ STATEMENT: >>>
 bash scripts/dev/setup.sh --persist-shell
 ```
 
-Maintenanceはキャッシュ復元後の実checkoutを再照合する。`--persist-shell` は隔離クラウドでのみ用い、Bashの起動ファイルにユーザー領域のenv.sh読込みを冪等に設定する。
+Maintenanceはキャッシュ復元後の実checkoutを再照合する。特定のPR、固定commit、継続中の作業ではcheckoutを更新しない。
+最新mainを対象とする新規の独立タスクでは、キャッシュされた実checkoutのmainが古くても取得先の現在のcommitまで前進してから準備する。専用の環境ではSetup/Maintenance、兼用環境では明示したmainタスクの開始時に、checkoutルートから次を実行する。
+
+```bash
+bash scripts/dev/setup.sh --latest-main --persist-shell
+```
+
+この選択はcleanなmainだけに適用する。未追跡を含めた変更、別branch、detached HEAD、ahead/divergent、fetch失敗時は停止し、既存作業を上書きしない。非適合のcheckoutは保存したまま、新しい独立checkoutをmainから用意する。強制resetやrebaseは行わない。最新化後は新しいソースのsetupを実行する。この入口がまだ存在しない旧キャッシュでは、初回は新規checkoutまたはCloudのReset cacheを用いる。`--persist-shell` は隔離クラウドでのみ用い、Bashの起動ファイルにユーザー領域のenv.sh読込みを冪等に設定する。
 
 **Claude Code Cloud:** 対象リポジトリ専用EnvironmentのSetup scriptに次を設定する。既にcheckoutがあればそのsourceを使い、まだなければ公開mainの一時checkoutから共通setupでtoolchainとpackage cacheを準備する。一時checkoutは終了時に削除する。キャッシュされたmainを実作業branchのauthorityにはしない。
 
@@ -87,11 +94,11 @@ TITLE: 開発時の検証と追加サービス
 [TEXT]
 MID: 9e92afa98b22fc2256a3eddf87b032d0
 STATEMENT: >>>
-通常のセッションは準備済みのNode/pnpmでAGENTS.mdの影響範囲に応じた検証コマンドを実行する。Cloudのコマンド実行プロセスでPATHが引き継がれる保証はないため、検証・監査コマンドは `bash scripts/dev/exec.sh pnpm test` のように共通入口から実行する。この入口は既存 `env.sh` を読み込み、`.node-version` の固定NodeとpackageManagerのpnpmを照合してから同じ引数でコマンドを実行する。未準備・不一致の場合はテストを開始せず理由付きで停止する。新規シェルで環境が引き継がれない場合は `source "$HOME/.local/share/codexia-dev/env.sh"` を使用する。branch切替やlockfile変更後は `bash scripts/dev/setup.sh` で再照合する。エージェントが独自にNodeの版を選択したりlockfileを更新したりしない。
+通常のセッションは準備済みのNode/pnpmでAGENTS.mdの影響範囲に応じた検証コマンドを実行する。Cloudのコマンド実行プロセスでPATHが引き継がれる保証はないため、検証・監査コマンドは `bash scripts/dev/exec.sh pnpm test` のように共通入口から実行する。この入口は既存 `env.sh` を読み込み、`.node-version` の固定NodeとpackageManagerのpnpmを照合してから同じ引数でコマンドを実行する。未準備・不一致の場合はテストを開始せず理由付きで停止する。新規シェルで環境が引き継がれない場合は `source "$HOME/.local/share/codexia-dev/env.sh"` を使用する。branch切替やlockfile変更後は `bash scripts/dev/setup.sh` で再照合する。setupは製品のdist生成を行わないため、必要なbuildは対象checkoutの既存検証入口で行う。エージェントが独自にNodeの版を選択したりlockfileを更新したりしない。
 
 RTKが利用できる場合は `rtk git status`、`rtk pnpm list`、`rtk test pnpm test` 等を探索・日常検証の出力削減に使う。仕様、レビュー対象diff、機械可読出力、失敗原因、正式な検証証拠は原文を用いる。失敗した副作用のある処理を圧縮の解除だけを目的に再実行しない。`rtk gain` は推定出力削減量の観測に使用し、総消費トークンの実測とは区別する。RTKのHook登録、API Proxy、MCP、独自フィルターは導入しない。`RTK_TELEMETRY=off` を設定する。
 
-Setupは既存の使い捨てDBサービスを起動し、実SQLでPostgreSQL 18を確認する。キャッシュから常駐サービスが復元されると仮定せず、SessionStart/Maintenanceで再照合する。検証時は次の既存入口で再確認し、DB接続情報を読み込む。
+Setupは自ら所有するprivateな使い捨てstate directoryを初期化してから既存のDBサービスの準備を呼び、実SQLでPostgreSQL 18を確認する。既存のstateや資格情報は削除しない。キャッシュから常駐サービスが復元されると仮定せず、SessionStart/Maintenanceで再照合する。検証時は次の既存入口で再確認し、DB接続情報を読み込む。
 
 ```bash
 bash scripts/dev/cloud-db.sh
