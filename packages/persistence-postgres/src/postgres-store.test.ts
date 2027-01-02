@@ -4,11 +4,13 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  type ChangeSet,
   type ChangeSetOperation,
   type ChangeSetResource,
   type CreateDocumentCommand,
   type DocumentId,
   type EvidenceId,
+  HIERARCHY_CREATE_SOURCE,
   type KnowledgeAliasId,
   type KnowledgeNode,
   type KnowledgeNodeId,
@@ -24,6 +26,7 @@ import {
   type SaveDocumentCommand,
 } from '@codexia/persistence-contracts';
 import { Client, Pool } from 'pg';
+import { operationWriteTargets } from './change-set-validation.js';
 import {
   assertPostgresSchemaConverged,
   createHostDatabasePool,
@@ -2620,4 +2623,161 @@ test('a Story ChangeSet applies source files and hierarchy attributes together o
   assert.equal(applied.changeSet.status, 'applied');
   assert.equal((await stored('core.artifacts', path))?.value.content, 'id: hero\n');
   assert.deepEqual((await stored('core.document-paths', document.id))?.value.metadata, { pov: 'hero' });
+});
+
+test('a hierarchy creation rejects reserved paths and claimed identities, and application rechecks them', async () => {
+  const project = await createProject(`hierarchy-scope-${randomUUID()}`);
+  const other = await createProject(`hierarchy-scope-other-${randomUUID()}`);
+  const createVolume = async (projectId: ProjectId) =>
+    (
+      await persistence.transaction(transaction =>
+        transaction.createDocument({
+          projectId,
+          kind: 'volume',
+          title: 'Volume',
+          orderKey: '0001',
+          markdown: '',
+          authorId: 'author',
+          idempotencyKey: randomUUID(),
+        }),
+      )
+    ).document;
+  const volume = await createVolume(project.id);
+  const otherVolume = await createVolume(other.id);
+  const register = async (projectId: ProjectId, logicalId: string, metadataId: string) => {
+    const { document } = await createDocument(projectId, 'body');
+    await persistence.transaction(transaction =>
+      transaction.saveHierarchyPathMapping({
+        projectId,
+        documentId: document.id,
+        metadataPath: `plot/volumes/${volume.id}/chapters/${logicalId}/chapter.yaml`,
+        metadata: { id: metadataId },
+      }),
+    );
+    return document;
+  };
+  const remove = (document: { id: DocumentId; version: number }) =>
+    persistence.transaction(transaction =>
+      transaction.deleteDocument({ projectId: project.id, documentId: document.id, expectedVersion: document.version }),
+    );
+  const active = await register(project.id, 'active-path', 'claimed-id');
+  await remove(await register(project.id, 'deleted-path', 'released-id'));
+  await register(other.id, 'foreign-path', 'foreign-id');
+
+  const chapter = (logicalId: string, parent = volume): ChangeSetOperation => ({
+    type: 'document.create',
+    command: {
+      projectId: parent.projectId,
+      documentId: randomUUID() as DocumentId,
+      kind: 'chapter',
+      parentId: parent.id,
+      title: logicalId,
+      orderKey: '0001',
+      markdown: '',
+      appendToEnd: true,
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+    },
+    hierarchy: { kind: 'chapter', logicalId, volume: { documentId: parent.id, lookupId: parent.id } },
+  });
+  const propose = (operations: ChangeSetOperation[]) =>
+    persistence.transaction(async transaction => {
+      const current = await transaction.getProject(project.id);
+      assert.ok(current);
+      return transaction.createChangeSet({
+        projectId: project.id,
+        authorId: 'author',
+        idempotencyKey: randomUUID(),
+        readSet: [],
+        writeSet: operations.flatMap(operation => operationWriteTargets(operation)),
+        provenance: { source: HIERARCHY_CREATE_SOURCE, actorId: 'author', details: { projectVersion: current.version } },
+        operations,
+      });
+    });
+  const conflictOn = (resource: string) => (error: unknown) =>
+    error instanceof PersistenceError && error.code === 'conflict' && error.details?.resource === resource;
+
+  await assert.rejects(propose([chapter('active-path')]), conflictOn('hierarchy_path_exists'));
+  await assert.rejects(propose([chapter('deleted-path')]), conflictOn('hierarchy_path_reserved'));
+  await assert.rejects(propose([chapter('claimed-id')]), conflictOn('hierarchy_id_exists'));
+  await assert.rejects(propose([chapter(active.id)]), conflictOn('hierarchy_id_exists'));
+  // Identities compare as exact text, and neither a deleted document nor another project claims one.
+  for (const free of [active.id.toUpperCase(), 'released-id', 'foreign-id', 'foreign-path']) await propose([chapter(free)]);
+  // A parent of another project is invisible to this project's read.
+  await assert.rejects(
+    propose([chapter('under-foreign-volume', { ...otherVolume, projectId: project.id })]),
+    conflictOn('hierarchy_parent_changed'),
+  );
+
+  // One read covers a batch, including a child's identity and its manuscript path.
+  const { document: manuscriptOwner } = await createDocument(project.id, 'body');
+  await persistence.transaction(transaction =>
+    transaction.saveHierarchyPathMapping({
+      projectId: project.id,
+      documentId: manuscriptOwner.id,
+      metadataPath: 'plot/elsewhere.yaml',
+      manuscriptPath: `manuscript/${volume.id}/batch/taken.md`,
+      metadata: {},
+    }),
+  );
+  const batch = (sceneId: string): ChangeSetOperation[] => {
+    const parent = chapter('batch');
+    assert.ok(parent.type === 'document.create' && parent.command.documentId);
+    const chapterId = parent.command.documentId;
+    return [
+      parent,
+      {
+        type: 'document.create',
+        command: {
+          projectId: project.id,
+          documentId: randomUUID() as DocumentId,
+          kind: 'scene',
+          parentId: chapterId,
+          title: sceneId,
+          orderKey: '0001',
+          markdown: 'body',
+          appendToEnd: true,
+          authorId: 'author',
+          idempotencyKey: randomUUID(),
+        },
+        hierarchy: {
+          kind: 'scene',
+          logicalId: sceneId,
+          volume: { documentId: volume.id, lookupId: volume.id },
+          chapter: { documentId: chapterId, lookupId: 'batch' },
+        },
+      },
+    ];
+  };
+  await assert.rejects(propose(batch('taken')), conflictOn('hierarchy_path_exists'));
+  await assert.rejects(propose(batch('claimed-id')), conflictOn('hierarchy_id_exists'));
+  await propose(batch('open-scene'));
+
+  // Two approved proposals for one identity: the project lock serializes application and the loser writes nothing.
+  const approved: ChangeSet[] = [];
+  for (const operations of [[chapter('raced')], [chapter('raced')]]) {
+    const { changeSet } = await propose(operations);
+    approved.push(
+      await persistence.transaction(transaction =>
+        transaction.approveChangeSet({
+          projectId: project.id,
+          changeSetId: changeSet.id,
+          expectedVersion: changeSet.version,
+          approvedBy: 'author',
+        }),
+      ),
+    );
+  }
+  const results = await Promise.allSettled(
+    approved.map(changeSet =>
+      persistence.transaction(transaction =>
+        transaction.applyChangeSet({ projectId: project.id, changeSetId: changeSet.id, expectedVersion: changeSet.version }),
+      ),
+    ),
+  );
+  const failures = results.filter(result => result.status === 'rejected');
+  assert.equal(failures.length, 1);
+  assert.ok(conflictOn('hierarchy_id_exists')(failures[0]?.reason));
+  const chapters = await directPool.query("SELECT id FROM document WHERE project_id = $1 AND kind = 'chapter'", [project.id]);
+  assert.equal(chapters.rowCount, 1);
 });
