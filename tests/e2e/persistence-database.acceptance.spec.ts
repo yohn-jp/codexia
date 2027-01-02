@@ -4571,7 +4571,57 @@ preparedAuthorTest(
     await storyOnly.getByRole('button', { name: '作品の設定で編集' }).click();
     const inspector = page.locator('[data-reference-panel="module:story.inspector"]');
     await expect(inspector.getByRole('region', { name: '選択した項目' })).toBeVisible();
-    await inspector.getByRole('button', { name: '「蒼井」を知識と根拠で開く' }).click();
+    await inspector.getByRole('button', { name: '設定項目を作る', exact: true }).click();
+    const creation = inspector.getByRole('region', { name: '設定項目の作成' });
+    const editing = inspector.getByRole('region', { name: '項目の編集' });
+    await expect(creation).toBeVisible();
+    await expect(editing).toBeVisible();
+    // Project the member's session and server action catalog through the existing UI permission boundary.
+    const sessionPath = '**/api/session';
+    const actionsPath = `**/api/projects/${projectId}/actions`;
+    await page.route(sessionPath, async route => {
+      const response = await route.fetch();
+      const session = (await response.json()) as Record<string, unknown>;
+      const principal = { role: 'member', createProjects: false, projects: [{ projectId, permissions: ['read'] }] };
+      await route.fulfill({ response, json: { ...session, principal } });
+    });
+    await page.route(actionsPath, async route => {
+      const response = await route.fetch();
+      const result = (await response.json()) as { actions: Array<{ effect: string }> };
+      await route.fulfill({ response, json: { ...result, actions: result.actions.filter(action => action.effect === 'read') } });
+    });
+    const recheckSession = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await recheckSession();
+    // Session revalidation closes the transient reference panel before the new authority is known.
+    await expect(inspector).toHaveCount(0);
+    await expect(storyOnly).toBeVisible();
+    await expect(storyOnly.getByRole('button', { name: '作品の設定で編集' })).toHaveCount(0);
+    // A member may still open the same Story panel via the normal workspace panel menu.
+    await openWorkspacePanelMenu(page);
+    const actionCatalog = page.waitForResponse(response => new URL(response.url()).pathname === `/api/projects/${projectId}/actions`);
+    await page.locator('.st-workspace-panel-menu').getByRole('button', { name: '作品の設定を表示', exact: true }).click();
+    expect((await actionCatalog).ok()).toBe(true);
+    const memberInspector = page.locator('[data-workspace-panel="module:story.inspector"]');
+    await memberInspector.getByRole('combobox', { name: '作品の設定項目' }).selectOption('char-other');
+    await expect(memberInspector.getByRole('region', { name: '選択した項目' })).toBeVisible();
+    await expect(memberInspector.getByRole('region', { name: '設定項目の作成' })).toBeHidden();
+    await expect(memberInspector.getByRole('region', { name: '項目の編集' })).toBeHidden();
+    await expect(memberInspector.getByRole('button', { name: /設定項目を作る|作成フォームを閉じる/u })).toBeHidden();
+    await memberInspector.getByText('元データを見る', { exact: true }).click();
+    await expect(memberInspector.locator('pre').filter({ hasText: '蒼井' }).first()).toBeVisible();
+    await memberInspector.getByRole('button', { name: '「蒼井」を知識と根拠で開く' }).click();
+    await expect(storyOnly).toBeVisible();
+    await expect(storyOnly.getByRole('button', { name: '作品の設定で編集' })).toHaveCount(0);
+    await page.unroute(sessionPath);
+    await page.unroute(actionsPath);
+    await recheckSession();
+    // The transient Knowledge reference is closed on revalidation, revealing the placed Story panel.
+    await expect(memberInspector.getByRole('button', { name: '設定項目を作る', exact: true })).toBeVisible();
+    await expect(memberInspector.getByRole('region', { name: '項目の編集' })).toBeVisible();
+    await page.getByRole('tab', { name: '知識と根拠', exact: true }).click();
+    await storyList.getByRole('button', { name: /^蒼井\s+人物.*Storyのみ$/u }).click();
+    await showSubjectTab(page, '概要');
+    await expect(storyOnly.getByRole('button', { name: '作品の設定で編集' })).toBeVisible();
     await expect(inspector).toHaveCount(0);
     await expect(storyOnly).toBeVisible();
 

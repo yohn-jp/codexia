@@ -2,6 +2,7 @@ import type { SnapshotId } from '@codexia/contracts';
 import { STORY_ENTITY_FIELDS, STORY_RELATION_LABELS, STORY_TYPE_LABELS } from '@codexia/contracts/story-entities';
 import { isStructuredNotes, type NotesBlock, type NotesSection } from '@codexia/contracts/story-notes';
 import { type ReactNode, useState } from 'react';
+import { useWorkAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
 import { StatusMessage } from '../../ui/StatusMessage';
 import { linkedKnowledge, type SubjectAssociations, type SubjectTab, soleKnowledgeSubject, subjectCategory } from './subject';
@@ -147,6 +148,7 @@ export interface StorySubjectDetailProps {
  */
 export function StorySubjectDetail(props: StorySubjectDetailProps) {
   const { entity, entities, tab, onOpen, sceneOpener, onEdit } = props;
+  const { canPropose } = useWorkAccess(props.projectId);
   const references = useStoryReferences(props.projectId, props.snapshot, entity.id, tab);
   const [requestedThread, setRequestedThread] = useState('');
   const wantsThread = entity.type === 'thread' && tab === 'appearances' && requestedThread === `${props.projectId}:${entity.id}`;
@@ -237,9 +239,11 @@ export function StorySubjectDetail(props: StorySubjectDetailProps) {
         ) : (
           <p className={styles.note}>{entity.raw.notes === undefined ? 'メモは未登録です。' : 'メモは設定パネルで確認してください。'}</p>
         )}
-        <Button type="button" tone="outline" size="compact" onClick={() => onEdit(entity.id)}>
-          作品の設定で編集
-        </Button>
+        {Boolean(canPropose) && (
+          <Button type="button" tone="outline" size="compact" onClick={() => onEdit(entity.id)}>
+            作品の設定で編集
+          </Button>
+        )}
       </>
     );
   } else if (tab === 'relations') {
