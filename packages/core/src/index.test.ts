@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { ChangeOperation, ChangeProposal, SnapshotId } from '@codexia/contracts';
-import { orderKeyAt } from '@codexia/contracts';
+import { MAX_PROPOSAL_BYTES, orderKeyAt } from '@codexia/contracts';
 import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
 import { type ChangeSet, type DocumentId, type JsonObject, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
@@ -2394,6 +2394,57 @@ test('a module ChangeSet registers typed writes against the action snapshot and 
   await assert.rejects(core.proposeModuleChange('story', snapshot, { ...input, proposalId: 'late' }, author), {
     code: 'conflict',
   });
+});
+
+test('a module ChangeSet is bounded by the bytes of the whole stored command', async () => {
+  const p = await project();
+  const snapshot = (await core.reader(p.id)).snapshot;
+  let stored = 0;
+  const measured = new CoreStore({
+    persistence: new Proxy(persistence, {
+      get(target, property) {
+        if (property !== 'transaction') return Reflect.get(target, property);
+        return <T>(work: Parameters<typeof persistence.transaction<T>>[0]) =>
+          target.transaction(tx =>
+            work(
+              new Proxy(tx, {
+                get(inner, member) {
+                  const value = Reflect.get(inner, member);
+                  if (member === 'createChangeSet')
+                    return (command: Parameters<typeof tx.createChangeSet>[0]) => {
+                      stored = Buffer.byteLength(JSON.stringify(command), 'utf8');
+                      return inner.createChangeSet(command);
+                    };
+                  return typeof value === 'function' ? value.bind(inner) : value;
+                },
+              }),
+            ),
+          );
+      },
+    }),
+  });
+  const propose = (proposalId: string, filler: number) =>
+    measured.proposeModuleChange(
+      'story',
+      snapshot,
+      {
+        proposalId,
+        operations: [
+          { type: 'story.artifact.save', effect: 'metadata', path: 'bible/characters/hero/profile.yaml', content: 'name: "𠮷"\n' },
+        ],
+        evidence: [{ id: 'source', snapshot, module: 'story', kind: 'source', paths: [], details: { filler: 'a'.repeat(filler) } }],
+      },
+      { actorId: 'author' },
+    );
+  await propose('base', 0);
+  // Source evidence alone may exceed 1 MiB while the whole command still fits.
+  const room = MAX_PROPOSAL_BYTES - stored;
+  assert.ok(room > 1024 * 1024);
+  const fits = await propose('fits', room);
+  assert.equal(stored, MAX_PROPOSAL_BYTES);
+  await assert.rejects(propose('over', room + 1), { code: 'change_set_too_large' });
+  assert.ok(!(await persistence.transaction(tx => tx.getChangeSetByIdempotencyKey(p.id as ProjectId, 'module:story:over'))));
+  assert.deepEqual(await propose('fits', room), fits);
 });
 
 test('a module ChangeSet creates hierarchy with its Story attributes in one indivisible set', async () => {

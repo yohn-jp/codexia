@@ -1,4 +1,5 @@
 import {
+  exceedsProposalByteLimit,
   isHierarchyKind,
   isPublishingRecordKey,
   MAX_ACTIVE_DOCUMENTS_PER_PROJECT,
@@ -22,6 +23,7 @@ import {
   type ChangeSetResult,
   type ChangeSetWriteSetEntry,
   type CoauthorAudit,
+  type CreateChangeSetCommand,
   type Document,
   type DocumentId,
   HIERARCHY_CREATE_SOURCE,
@@ -1250,7 +1252,7 @@ export class NativeChangeSets {
           }
         }
       }
-      const proposal = await tx.createChangeSet({
+      const command: CreateChangeSetCommand = {
         projectId,
         authorId: actorId,
         idempotencyKey,
@@ -1268,7 +1270,10 @@ export class NativeChangeSets {
             ...coauthorDetails(coauthor, snapshot.projectVersion),
           },
         },
-      });
+      };
+      // The limit covers what is stored, so source evidence and generated operations count together.
+      if (exceedsProposalByteLimit(command)) fail(413, 'change_set_too_large', 'The ChangeSet exceeds the proposal size limit');
+      const proposal = await tx.createChangeSet(command);
       const { changeSet } = await finishCoauthorChangeSet(tx, proposal, coauthor);
       return { id: changeSet.id, projectId: changeSet.projectId };
     });

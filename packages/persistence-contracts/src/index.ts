@@ -852,9 +852,12 @@ export interface PersistenceReader {
   /** Records for the given keys in one read; absent keys are left out and order is unspecified. */
   getModuleRecords(projectId: ProjectId, moduleId: string, keys: readonly string[]): Promise<readonly ModuleRecord[]>;
   listModuleRecords(projectId: ProjectId, moduleId?: string): Promise<readonly ModuleRecord[]>;
-  /** Portable exchange excludes internal authority payloads at the SQL boundary. */
+  /** Portable exchange excludes internal authority payloads at the SQL boundary.
+   * `authorityModuleReadLimit` caps the distinct omitted module ids that are returned.
+   */
   listPortableModuleRecords(
     projectId: ProjectId,
+    authorityModuleReadLimit: number,
   ): Promise<{ records: AsyncIterable<ModuleRecord>; omittedAuthorityModules: readonly string[] }>;
   getProject(projectId: ProjectId): Promise<Project | undefined>;
   /** Recent-project keyset page; `limit` includes the optional lookahead row. `ids` restricts the set before paging. */

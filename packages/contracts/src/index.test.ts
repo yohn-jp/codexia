@@ -10,6 +10,7 @@ import {
   snapshotKey,
   snapshotScopeRevision,
 } from './index.js';
+import { NARRATIVE_SOURCE_JSON_BYTES, narrativeChangeSetSchema } from './narrative-change-set.js';
 
 test('new decimal order keys sort after padded, unpadded, and reordered siblings', () => {
   const first = nextOrderKey([]);
@@ -313,4 +314,42 @@ test('vocabulary limits count Unicode code points', async () => {
   assert.equal(vocabularyExpression.safeParse('𠮷'.repeat(1001)).success, false);
   assert.equal(vocabularyMemo.safeParse('😀'.repeat(2000)).success, true);
   assert.equal(vocabularyMemo.safeParse('😀'.repeat(2001)).success, false);
+});
+
+test('narrative source limit counts the UTF-8 bytes of the whole source JSON', () => {
+  const source = (notes: string[]) => ({
+    schemaVersion: 1,
+    id: 'ncs-bytes',
+    projectId: 'project',
+    goal: '𠮷の"引用"\n\\',
+    status: 'proposed',
+    assessment: { confidence: 0.8, risk: 'low' },
+    operations: [
+      {
+        id: 'update',
+        kind: 'entity.update',
+        precondition: { kind: 'revision', value: 'r1' },
+        target: { entityId: 'hero' },
+        changes: { name: '名前', notes },
+        evidenceIds: [],
+        assessment: { confidence: 0.8, risk: 'low' },
+      },
+    ],
+    evidence: [],
+    diagnostics: { before: null, after: null },
+  });
+  const filled = (bytes: number) => {
+    const notes = Array.from({ length: 10 }, () => 'a'.repeat(99_000));
+    const used = Buffer.byteLength(JSON.stringify(source([...notes, ''])), 'utf8');
+    return source([...notes, 'a'.repeat(bytes - used)]);
+  };
+  for (const [bytes, accepted] of [
+    [NARRATIVE_SOURCE_JSON_BYTES - 1, true],
+    [NARRATIVE_SOURCE_JSON_BYTES, true],
+    [NARRATIVE_SOURCE_JSON_BYTES + 1, false],
+  ] as const) {
+    const input = filled(bytes);
+    assert.equal(Buffer.byteLength(JSON.stringify(input), 'utf8'), bytes);
+    assert.equal(narrativeChangeSetSchema.safeParse(input).success, accepted);
+  }
 });

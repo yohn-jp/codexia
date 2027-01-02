@@ -57,7 +57,10 @@ export function normalizedProposal(proposal: ChangeProposal): ChangeProposal {
 /** UTF-8 JSON capacity of one persisted proposal, its operations and metadata included. */
 export const MAX_PROPOSAL_BYTES = 8 * 1024 * 1024;
 
-/** Pass a normalized shape. An operation is part of its proposal, so the same limit rejects an unstorable operation early. */
-export function exceedsProposalByteLimit(value: ChangeOperation | ChangeProposal): boolean {
+/**
+ * Measures a proposal in the shape that gets stored: a normalized operation or proposal, or a ChangeSet registration command.
+ * An operation is part of its proposal, so the same limit rejects an unstorable operation early.
+ */
+export function exceedsProposalByteLimit(value: object): boolean {
   return new TextEncoder().encode(JSON.stringify(value)).length > MAX_PROPOSAL_BYTES;
 }
