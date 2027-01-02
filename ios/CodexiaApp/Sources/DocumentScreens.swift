@@ -237,22 +237,20 @@ private struct RevisionComparisonScreen: View {
     @State private var load = RevisionComparisonLoad()
 
     var body: some View {
-        Group {
-            // A revoked permission withdraws text that is already on screen.
-            if !account.allows("read", projectID: projectID) {
+        // One stable container: a modifier on the branches would restart the read at every phase change.
+        ZStack {
+            if case .failed(let failure) = load.phase {
+                unavailable(failure)
+            } else if !account.allows("read", projectID: projectID) {
+                // A revoked permission withdraws text that is already on screen.
                 unavailable(.permissionDenied)
+            } else if case .loaded(let comparison) = load.phase {
+                comparisonList(comparison)
             } else {
-                switch load.phase {
-                case .loading:
-                    ProgressView("2つの版を読み込んでいます")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case .loaded(let comparison):
-                    comparisonList(comparison)
-                case .failed(let failure):
-                    unavailable(failure)
-                }
+                ProgressView("2つの版を読み込んでいます")
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("screen.comparison")
         .navigationTitle("版の比較")
         .navigationBarTitleDisplayMode(.inline)
@@ -323,7 +321,15 @@ private struct RevisionComparisonScreen: View {
         } description: {
             Text(detail)
         } actions: {
-            if retries { Button("再試行") { Task { await reload() } } }
+            if retries {
+                Button("再試行") {
+                    Task {
+                        // A refused read also dropped the account's permissions; only this reads them again.
+                        if failure == .permissionDenied { await account.loadProjects() }
+                        await reload()
+                    }
+                }
+            }
         }
     }
 
@@ -341,8 +347,11 @@ private struct RevisionComparisonScreen: View {
                 try await client.persistence_document_get(.init(
                     path: path, query: .init(revision: summary.id))).ok.body.json
             }
-            let comparison = try RevisionComparison(current: current, selected: selected, summary: summary,
-                                                    projectID: projectID, documentID: documentID)
+            // The line difference of a long, rewritten manuscript takes seconds: keep it off the main actor.
+            let comparison = try await Task.detached { [summary, projectID, documentID] in
+                try RevisionComparison(current: current, selected: selected, summary: summary,
+                                       projectID: projectID, documentID: documentID)
+            }.value
             guard !Task.isCancelled else { return }
             load.finish(ticket, .success(comparison))
         } catch {
