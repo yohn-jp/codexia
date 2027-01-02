@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -27,7 +27,10 @@ function fixture(t) {
   copyFileSync(new URL('exec.sh', import.meta.url), join(repo, 'scripts/dev/exec.sh'));
   copyFileSync(new URL('hooks/pre-commit', import.meta.url), join(repo, 'scripts/dev/hooks/pre-commit'));
   // The existing toolchain fixture must not start real cloud services.
-  write(join(repo, 'scripts/dev/prepare-validation.sh'), '#!/bin/bash\nprintf "validation-setup\\n" >> "$FIXTURE_TRACE"\n');
+  write(
+    join(repo, 'scripts/dev/prepare-validation.sh'),
+    '#!/bin/bash\n[[ -d "$CODEXIA_CLOUD_STATE_DIR" && ! -L "$CODEXIA_CLOUD_STATE_DIR" && $(stat -c %a "$CODEXIA_CLOUD_STATE_DIR") == 700 ]] || exit 78\nprintf "validation-setup\\n" >> "$FIXTURE_TRACE"\n',
+  );
   const trace = join(root, 'trace');
   const env = {
     ...process.env,
@@ -172,6 +175,19 @@ test('cold Node 22 setup, warm cache, lock refresh and new-shell environment', {
   f.distribution('24.2.3');
   successful(f.run());
   assert.match(readFileSync(join(f.base, 'env.sh'), 'utf8'), /node-v24\.2\.3/);
+
+  const state = join(f.base, 'state');
+  const held = join(f.base, 'held-state');
+  const outside = join(f.home, 'other-state');
+  mkdirSync(outside);
+  f.write(join(state, 'test-postgres', 'runtime.env'), 'keep\n');
+  renameSync(state, held);
+  symlinkSync(outside, state);
+  const validationRuns = readFileSync(f.trace, 'utf8').match(/^validation-setup$/gm)?.length;
+  successful(f.run(options, ['--persist-shell']));
+  assert.equal(readFileSync(f.trace, 'utf8').match(/^validation-setup$/gm)?.length, validationRuns);
+  assert.equal(existsSync(join(outside, 'test-postgres')), false);
+  assert.equal(readFileSync(join(held, 'test-postgres', 'runtime.env'), 'utf8'), 'keep\n');
 });
 
 test('bad checksum and failed dependency install never publish a ready environment', { skip: process.platform !== 'linux' }, t => {
@@ -226,4 +242,76 @@ test('cloud command entry rejects a missing prepared environment rather than fal
   });
   assert.equal(result.status, 2);
   assert.match(result.stderr, /CODEXIA_DEV_NOT_READY/u);
+});
+
+test('explicit latest-main advances only the clean main checkout and runs the fetched setup', { skip: process.platform !== 'linux' }, t => {
+  const f = fixture(t);
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: f.env, encoding: 'utf8' }).trim();
+  git(f.repo, 'branch', '-m', 'main');
+  git(f.repo, 'add', '.');
+  git(f.repo, 'commit', '-qm', 'initial');
+  const initial = git(f.repo, 'rev-parse', 'HEAD');
+  const remote = join(f.repo, '..', 'remote.git');
+  const producer = join(f.repo, '..', 'producer');
+  git(f.repo, 'clone', '-q', '--bare', f.repo, remote);
+  git(f.repo, 'remote', 'add', 'origin', remote);
+  git(f.repo, 'clone', '-q', remote, producer);
+  const nextSetup = join(producer, 'scripts/dev/setup.sh');
+  f.write(nextSetup, `${readFileSync(nextSetup, 'utf8')}\nprintf newest > "$HOME/latest-setup"\n`);
+  f.write(join(producer, 'pnpm-lock.yaml'), 'latest lockfile\n');
+  git(producer, 'add', '.');
+  git(producer, 'commit', '-qm', 'advance remote');
+  git(producer, 'push', '-q', 'origin', 'main');
+  const latest = git(producer, 'rev-parse', 'HEAD');
+
+  const refuses = () => {
+    const before = git(f.repo, 'rev-parse', 'HEAD');
+    const status = git(f.repo, 'status', '--porcelain=v1', '--untracked-files=all');
+    assert.notEqual(f.run({}, ['--latest-main']).status, 0);
+    assert.equal(git(f.repo, 'rev-parse', 'HEAD'), before);
+    assert.equal(git(f.repo, 'status', '--porcelain=v1', '--untracked-files=all'), status);
+    assert.equal(existsSync(join(f.base, 'env.sh')), false);
+  };
+  const lockfile = join(f.repo, 'pnpm-lock.yaml');
+  f.write(lockfile, 'local edit\n');
+  refuses();
+  assert.equal(readFileSync(lockfile, 'utf8'), 'local edit\n');
+  git(f.repo, 'restore', 'pnpm-lock.yaml');
+  const untracked = join(f.repo, 'untracked');
+  f.write(untracked, 'keep\n');
+  refuses();
+  assert.equal(readFileSync(untracked, 'utf8'), 'keep\n');
+  rmSync(untracked);
+  git(f.repo, 'switch', '-qc', 'other');
+  refuses();
+  git(f.repo, 'switch', '-q', 'main');
+  git(f.repo, 'switch', '-q', '--detach', initial);
+  refuses();
+  git(f.repo, 'switch', '-q', 'main');
+
+  f.write(lockfile, 'divergent lockfile\n');
+  git(f.repo, 'add', 'pnpm-lock.yaml');
+  git(f.repo, 'commit', '-qm', 'diverge');
+  refuses();
+  assert.equal(readFileSync(lockfile, 'utf8'), 'divergent lockfile\n');
+  git(f.repo, 'switch', '-q', '--detach', latest);
+  git(f.repo, 'branch', '-f', 'main', latest);
+  git(f.repo, 'switch', '-q', 'main');
+  f.write(lockfile, 'unpublished lockfile\n');
+  git(f.repo, 'add', 'pnpm-lock.yaml');
+  git(f.repo, 'commit', '-qm', 'local ahead');
+  refuses();
+  assert.equal(readFileSync(lockfile, 'utf8'), 'unpublished lockfile\n');
+  git(f.repo, 'switch', '-q', '--detach', initial);
+  git(f.repo, 'branch', '-f', 'main', initial);
+  git(f.repo, 'switch', '-q', 'main');
+  git(f.repo, 'remote', 'set-url', 'origin', join(f.repo, '..', 'missing.git'));
+  refuses();
+  git(f.repo, 'remote', 'set-url', 'origin', remote);
+
+  successful(f.run({}, ['--latest-main', '--persist-shell']));
+  assert.equal(git(f.repo, 'rev-parse', 'HEAD'), latest);
+  assert.equal(readFileSync(lockfile, 'utf8'), 'latest lockfile\n');
+  assert.equal(readFileSync(join(f.home, 'latest-setup'), 'utf8'), 'newest');
+  assert.equal(git(f.repo, 'status', '--porcelain=v1', '--untracked-files=all'), '');
 });

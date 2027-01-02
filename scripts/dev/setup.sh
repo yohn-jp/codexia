@@ -4,8 +4,16 @@ set -euo pipefail
 umask 077
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
-[[ $# == 0 || ( $# == 1 && $1 == --persist-shell ) ]] || { echo 'Usage: bash scripts/dev/setup.sh [--persist-shell]' >&2; exit 2; }
-persist="${1:-}"
+persist=''
+latest_main=false
+usage() { echo 'Usage: bash scripts/dev/setup.sh [--latest-main] [--persist-shell]' >&2; exit 2; }
+for arg in "$@"; do
+  case "$arg" in
+    --persist-shell) [[ -z "$persist" ]] || usage; persist="$arg" ;;
+    --latest-main) [[ "$latest_main" == false ]] || usage; latest_main=true ;;
+    *) usage ;;
+  esac
+done
 for tool in git flock curl sha256sum tar realpath; do
   command -v "$tool" >/dev/null || { echo "SETUP_TOOL_MISSING: $tool" >&2; exit 1; }
 done
@@ -14,6 +22,27 @@ done
   echo 'SETUP_GIT_CHECKOUT: expected a Git checkout at the project root' >&2
   exit 1
 }
+# Only an explicitly requested latest-main task may move the working checkout.
+if [[ "$latest_main" == true ]]; then
+  changes="$(git status --porcelain=v1 --untracked-files=all)"
+  [[ "$(git symbolic-ref -q HEAD || true)" == refs/heads/main && -z "$changes" ]] || {
+    echo 'SETUP_MAIN_CHECKOUT: use a clean independent main checkout; existing work is not overwritten' >&2
+    exit 1
+  }
+  git fetch --no-tags origin refs/heads/main
+  target="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
+  git merge-base --is-ancestor HEAD "$target" || {
+    echo 'SETUP_MAIN_CHECKOUT: local main cannot fast-forward; use a fresh independent checkout' >&2
+    exit 1
+  }
+  git merge --ff-only --no-overwrite-ignore "$target"
+  [[ "$(git rev-parse HEAD)" == "$target" ]]
+  # The fetched revision may change this script; restart from the new source.
+  if [[ -n "$persist" ]]; then
+    exec bash "$root/scripts/dev/setup.sh" "$persist"
+  fi
+  exec bash "$root/scripts/dev/setup.sh"
+fi
 [[ -n "${CODEXIA_GIT_NAME:-}" && "${CODEXIA_GIT_EMAIL:-}" =~ ^[A-Za-z0-9._+-]+@users\.noreply\.github\.com$ && "$CODEXIA_GIT_NAME" =~ ^[A-Za-z0-9-]+$ ]] || {
   echo 'SETUP_GIT_IDENTITY: provide CODEXIA_GIT_NAME and CODEXIA_GIT_EMAIL in the cloud environment' >&2
   exit 1
@@ -218,7 +247,12 @@ fi
 # Cloud setup and SessionStart share one entry point; do not repeat host provisioning in CI.
 # The toolchain remains usable when the cloud provider cannot supply a deployment host.
 if [[ "${GITHUB_ACTIONS:-}" != true && ( "$persist" == --persist-shell || "${CLAUDE_CODE_REMOTE:-}" == true ) ]]; then
-  if ! bash scripts/dev/prepare-validation.sh; then
+  if [[ -L "$base/state" || -L "$CODEXIA_CLOUD_STATE_DIR" ||
+        ( -e "$base/state" && ( ! -d "$base/state" || ! -O "$base/state" ) ) ||
+        ( -e "$CODEXIA_CLOUD_STATE_DIR" && ( ! -d "$CODEXIA_CLOUD_STATE_DIR" || ! -O "$CODEXIA_CLOUD_STATE_DIR" ) ) ]] ||
+     ! mkdir -p -- "$CODEXIA_CLOUD_STATE_DIR"; then
+    echo 'CODEXIA_VALIDATION_BLOCKED: invalid disposable state directory' >&2
+  elif ! bash scripts/dev/prepare-validation.sh; then
     echo 'CODEXIA_VALIDATION_BLOCKED: full validation environment is not ready; do not report deployment acceptance' >&2
   fi
 fi
