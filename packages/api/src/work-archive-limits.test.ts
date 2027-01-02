@@ -233,6 +233,50 @@ test('portable export bounds the authority inventory and stops before records wh
   }
 });
 
+test('portable export counts project settings before later reads and authority inventory', async () => {
+  for (const [settingsCount, authorityCount] of [
+    [10_001, 0],
+    [10_000, 1],
+    [9_999, 1],
+  ] as const) {
+    let documentsRead = 0;
+    let inventoryLimit: number | undefined;
+    let recordsRead = 0;
+    const settings = Object.fromEntries(Array.from({ length: settingsCount }, (_, index) => [`secret${index}`, index]));
+    const pending = exportWorkArchive(
+      persistence({
+        getProject: async () => ({ id: projectId, title: 'Fixture', settings, version: 1, createdAt: '', updatedAt: '' }),
+        listDocuments: async () => {
+          documentsRead++;
+          return [{ id: documentId, parentId: null, kind: 'scene', title: 'Scene', orderKey: '0', headRevisionId: revisionId }];
+        },
+        listPortableModuleRecords: async (_project: unknown, limit: number) => {
+          inventoryLimit = limit;
+          return {
+            records: (async function* () {
+              recordsRead++;
+              yield { moduleId: 'story', key: 'note', value: {} };
+            })(),
+            omittedAuthorityModules: Array.from({ length: Math.min(authorityCount, limit) }, (_, index) => `core.authority.${index}`),
+          };
+        },
+      }),
+      projectId,
+    );
+    if (settingsCount + authorityCount <= 10_000) {
+      const archive = await pending;
+      assert.equal(archive.omittedRecords.length, 10_000);
+      assert.deepEqual(archive.project.settings, {});
+      assert.equal(recordsRead, 1);
+    } else {
+      await assert.rejects(pending, { status: 413, code: 'WORK_ARCHIVE_LIMIT' });
+      assert.equal(recordsRead, 0);
+    }
+    assert.equal(documentsRead, settingsCount > 10_000 ? 0 : 1);
+    assert.equal(inventoryLimit, settingsCount > 10_000 ? undefined : 10_001 - settingsCount);
+  }
+});
+
 test('portable export counts retained and omitted records separately and stops at the first excess', async () => {
   for (const count of [10_000, 10_001]) {
     let read = 0;
@@ -389,6 +433,39 @@ function sizedDocumentStore(documentCount: number, markdownFor: (index: number) 
     },
   });
 }
+test('archive export accounts for retained settings in the cumulative UTF-8 byte floor', async () => {
+  let headReads = 0;
+  let knowledgeReads = 0;
+  await assert.rejects(
+    exportWorkArchive(
+      persistence({
+        getProject: async () => ({
+          id: projectId,
+          title: 'Fixture',
+          settings: { note: 'あ'.repeat(MiB) },
+          version: 1,
+          createdAt: '',
+          updatedAt: '',
+        }),
+        getDocumentHeadMarkdownBytes: async () => 6 * MiB,
+        getDocumentHeadRevisions: async () => {
+          headReads++;
+          return [{ documentId, revisionId, revision: { id: revisionId, markdown: 'a'.repeat(6 * MiB) } }];
+        },
+        listAllKnowledgeNodes: async () => {
+          knowledgeReads++;
+          return [];
+        },
+        listEvidenceDocumentIds: async () => [],
+      }),
+      projectId,
+    ),
+    { status: 413, code: 'WORK_ARCHIVE_TOO_LARGE' },
+  );
+  assert.equal(headReads, 0);
+  assert.equal(knowledgeReads, 0);
+});
+
 const archiveOverhead = async (markdown: string) => {
   const store = sizedDocumentStore(1, () => markdown, { heads: 0, later: 0 });
   return Buffer.byteLength(JSON.stringify(await exportWorkArchive(store, projectId)), 'utf8');

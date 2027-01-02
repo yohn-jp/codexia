@@ -231,11 +231,12 @@ function assertBounded(value: unknown): void {
  * Lower bound of the final JSON size. Each retained value is serialized exactly as it
  * will appear in the archive, so crossing the limit is certain and later reads can stop.
  */
-function createExportSizeFloor(): (value: unknown) => void {
+function createExportSizeFloor(): (value: unknown) => number {
   let bytes = 0;
   return value => {
     bytes += Buffer.byteLength(JSON.stringify(value), 'utf8');
     if (bytes > MAX_ARCHIVE_BYTES) failTooLarge();
+    return bytes;
   };
 }
 /** The document a review basis names, or undefined when the basis is malformed. */
@@ -519,6 +520,10 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     if (!project) fail(404, 'WORK_NOT_FOUND', 'Work was not found');
     const omittedRecords: string[] = [];
     const addSizeFloor = createExportSizeFloor();
+    const archiveProject = { title: project.title, settings: safeSettings(project.settings, omittedRecords) };
+    checkSnapshotCount(omittedRecords.length, archiveLimit('omittedRecords') + 1, 'Omitted records');
+    let projectSizeFloor = addSizeFloor(archiveProject);
+    for (const omitted of omittedRecords) projectSizeFloor = addSizeFloor(omitted);
     const documentReadLimit = archiveLimit('documents') + 1;
     const documentRows = await reader.listDocuments(projectId, undefined, documentReadLimit);
     checkSnapshotCount(documentRows.length, documentReadLimit, 'Documents');
@@ -531,7 +536,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     // Raw UTF-8 Markdown bytes are a lower bound of the final serialized archive.
     const markdownBytes = await reader.getDocumentHeadMarkdownBytes(projectId, heads);
     if (markdownBytes === null) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A canonical manuscript revision is missing');
-    if (markdownBytes > MAX_ARCHIVE_BYTES) failTooLarge();
+    if (projectSizeFloor + markdownBytes > MAX_ARCHIVE_BYTES) failTooLarge();
     // Keep the exact size check below and batch body lookups in the same snapshot.
     const headBatchSize = 100;
     for (let offset = 0; offset < documentRows.length; offset += headBatchSize) {
@@ -603,8 +608,11 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const omittedReadLimit = archiveLimit('omittedRecords') - omittedRecords.length + 1;
     const { records: modules, omittedAuthorityModules } = await reader.listPortableModuleRecords(projectId, omittedReadLimit);
     checkSnapshotCount(omittedRecords.length + omittedAuthorityModules.length, archiveLimit('omittedRecords') + 1, 'Omitted records');
-    omittedRecords.push(...omittedAuthorityModules.map(moduleId => `${moduleId}:*`));
-    for (const omitted of omittedRecords) addSizeFloor(omitted);
+    for (const moduleId of omittedAuthorityModules) {
+      const omitted = `${moduleId}:*`;
+      omittedRecords.push(omitted);
+      addSizeFloor(omitted);
+    }
     const moduleRecords: WorkArchive['moduleRecords'] = [];
     for await (const item of modules) {
       if (item.moduleId === 'core.portable.archive' && item.key === 'unresolved-evidence') {
@@ -698,11 +706,9 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
       status: item.status,
     }));
     addSizeFloor(assertions);
-    const settings = safeSettings(project.settings, omittedRecords);
-    checkSnapshotCount(omittedRecords.length, archiveLimit('omittedRecords') + 1, 'Omitted records');
     const result: WorkArchive = {
       format: WORK_ARCHIVE_FORMAT,
-      project: { title: project.title, settings },
+      project: archiveProject,
       documents: documents.sort((a, b) => a.id.localeCompare(b.id)),
       knowledge: {
         nodes: nodes.sort((a, b) => a.id.localeCompare(b.id)),
