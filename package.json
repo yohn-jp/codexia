@@ -60,6 +60,7 @@
     "@codexia/persistence-contracts": "workspace:*",
     "@codexia/persistence-postgres": "workspace:*",
     "@babel/parser": "8.1.9",
-    "@babel/traverse": "8.1.8"
+    "@babel/traverse": "8.1.8",
+    "yaml": "catalog:production"
   }
 }

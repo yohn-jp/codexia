@@ -5,14 +5,12 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDesignProjectionModel, isNativeSpecification } from '../ci/evidence/task-inputs.mjs';
 import { BROWSER_SHARDS, VERIFICATION_GROUPS } from '../ci/impact/contract.mjs';
-import { decoratePage } from '../pages-ui/navigation.mjs';
+import { decoratePage, escapeHtml as esc } from '../pages-ui/navigation.mjs';
+import { isDesignProjectionModel, isNativeSpecification } from '../strictdoc/inputs.mjs';
 import { readStrictDocToolchain } from '../strictdoc/toolchain.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const esc = value =>
-  String(value).replace(/[&<>"']/gu, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
 function exactExecution(execution, sourceSha) {
   assert.ok(execution && typeof execution === 'object', 'StrictDoc execution identity missing');

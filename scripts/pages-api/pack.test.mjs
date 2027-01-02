@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import test from 'node:test';
+import YAML from 'yaml';
 import { prepareOpenApi, removeRemoteScalarFontFaces, renderSecuritySchemes } from './pack.mjs';
 
-const YAML = createRequire(new URL('../../packages/http-contract/package.json', import.meta.url))('yaml');
 const admitted = {
   current: ['GET /health/live'],
   target: ['GET /api/console/backups/status', 'POST /api/auth/codexia/setup/authorize'],

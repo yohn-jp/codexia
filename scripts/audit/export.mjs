@@ -6,6 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { escapeHtml } from '../pages-ui/navigation.mjs';
 import auditTools from './ci-tools/package.json' with { type: 'json' };
 import { containsCredentialPattern } from './publication-policy.mjs';
 import { statusBadge } from './status.mjs';
@@ -353,8 +354,6 @@ function cachedSnapshot(dir, sha, policyHash) {
   }
 }
 
-const escapeHtml = value =>
-  String(value).replace(/[&<>"']/gu, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 function sizeLabel(bytes) {
   return bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(2)} MB` : `${Math.ceil(bytes / 1000)} KB`;
 }

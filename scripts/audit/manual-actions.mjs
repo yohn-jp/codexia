@@ -1,13 +1,11 @@
 // Read-only manual Actions directory. Workflow YAML is the sole inventory authority.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import YAML from 'yaml';
+import { escapeHtml } from '../pages-ui/navigation.mjs';
 
-const YAML = createRequire(new URL('../../packages/http-contract/package.json', import.meta.url))('yaml');
 const workflows = fileURLToPath(new URL('../../.github/workflows/', import.meta.url));
-const escapeHtml = value =>
-  String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const base = 'https://github.com/yohn-jp/codexia/actions/workflows/';
 
 export function manualWorkflows() {
