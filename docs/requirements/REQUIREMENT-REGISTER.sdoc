@@ -1533,7 +1533,7 @@ UID: REQ-OPS-003
 TITLE: バックアップと隔離復元
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [バックアップ](../deployment/BACKUP.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `scripts/deployment/recovery/restore-drill.mjs
+IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh; scripts/deployment/recovery/restore-drill.mjs
 STATEMENT: >>>
 バックアップと隔離復元でPostgreSQL正本と運用状態の復旧を検証する。
 Resticによる暗号化済みsnapshotの取得、検証、独立隔離復元をサポートする。
@@ -1565,7 +1565,7 @@ MID: 3b0d4955a5e6732c8786dc25527f603a
 UID: OBL-REQ-OPS-003-O02
 TITLE: REQ-OPS-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [バックアップ](../deployment/BACKUP.sdoc)、[バックアップコンソール契約](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh`, `scripts/deployment/recovery/restore-drill.mjs
+IMPLEMENTATION_IDENTIFIERS: deploy/backup/backup.sh; scripts/deployment/recovery/restore-drill.mjs
 STATEMENT: Resticによる暗号化済みsnapshotの取得、検証、独立隔離復元をサポートする。
 RELATIONS:
 - TYPE: Parent
