@@ -284,14 +284,13 @@ private struct LibraryView: View {
                                 .foregroundStyle(.secondary)
                         }
                         if project.id == lastProjectID {
-                            Label("直前に開いた作品", systemImage: "bookmark.fill")
+                            // One Text, not a Label: a Label would pull the row separator in to its title.
+                            Text("\(Image(systemName: "bookmark.fill")) 直前に開いた作品")
                                 .font(.footnote)
                                 .foregroundStyle(.tint)
                         }
                     }
                     .padding(.vertical, 12)
-                    // Keeps the separator at the row's edge; a Label would otherwise pull it to its text.
-                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 }
                 .accessibilityIdentifier("project.\(project.id)")
             }

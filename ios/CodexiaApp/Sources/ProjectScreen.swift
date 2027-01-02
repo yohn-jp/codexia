@@ -199,7 +199,8 @@ struct ProjectScreen: View {
                         Text(scene.title)
                             .multilineTextAlignment(.leading)
                         if model.currentSceneID == scene.id {
-                            Label("直前に開いた原稿", systemImage: "bookmark.fill")
+                            // One Text, not a Label: a Label would pull the row separator in to its title.
+                            Text("\(Image(systemName: "bookmark.fill")) 直前に開いた原稿")
                                 .font(.footnote)
                                 .foregroundStyle(.tint)
                         }
@@ -226,7 +227,6 @@ struct ProjectScreen: View {
             .accessibilityLabel("\(scene.title)の操作")
             .accessibilityIdentifier("scene.actions.\(scene.id)")
         }
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         .contextMenu {
             if account.allows("write", projectID: projectID) {
                 Button("執筆", systemImage: "square.and.pencil") { open(scene) }
