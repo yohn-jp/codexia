@@ -127,6 +127,7 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
     const source = reading ? coordinator.getSessionProjection() : null;
     const reader = readingRef.current;
     const offset = source && reader && visibleReadingOffset(reader, readingDirection);
+    const invoker = source && window.document.activeElement;
     const intent = coordinator.currentSelectionIntent();
     const isCurrent = capturePositionRequest(coordinator, intent);
     void protectTransition(isCurrent, intent).then(allowed => {
@@ -143,6 +144,9 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
           current.document.projectId !== source.document.projectId
         )
           return;
+        // The author asked to edit again, so the editor takes the focus that the request left behind, but no other's.
+        const focused = window.document.activeElement;
+        if (focused === invoker || focused === window.document.body) editorRef.current?.focus();
         if (
           current.revision.id !== source.revision.id ||
           current.markdown !== source.markdown ||

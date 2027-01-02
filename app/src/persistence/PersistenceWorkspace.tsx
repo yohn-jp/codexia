@@ -1918,7 +1918,11 @@ export function PersistenceWorkspace({
         if (history) revisionHistory.toggle();
         else toggleReading();
         // Search has no invoking control in the manuscript, so the result must be brought into view.
-        return context?.invoker ? true : (requestPanel({ id: 'editor' }) ?? false);
+        if (context?.invoker) return true;
+        // Back to editing, the reveal hands focus to the editor, not to the panel frame, and without scrolling to the
+        // caret: the paragraph the author was reading stays in view.
+        const editor = !history && reading ? { focus: () => editorRef.current?.focus() } : undefined;
+        return requestPanel({ id: 'editor', ...(editor && { getFocusTarget: () => editor }) }) ?? false;
       },
     });
   }
