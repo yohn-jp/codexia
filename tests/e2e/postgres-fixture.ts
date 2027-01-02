@@ -98,7 +98,7 @@ export async function confirmWorkImport(page: Page): Promise<void> {
 export const manuscriptEditor = (page: Page) => page.getByRole('textbox', { name: '本文', exact: true });
 export async function openProtectionDetails(page: Page): Promise<Locator> {
   const details = page.locator('.pg-save-state');
-  if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) await details.locator('summary').click();
+  if (!(await details.locator('.pg-save-state-detail').isVisible())) await details.locator('button[popovertarget]').click();
   return details;
 }
 function currentSceneDrafts(page: Page) {

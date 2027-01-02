@@ -19,6 +19,7 @@ import {
   manuscriptEditor,
   openAccountMenu,
   openLayoutEditing,
+  openProtectionDetails,
   openWorkspacePanelMenu,
   placeEditor,
   readManuscriptMarkdown,
@@ -1293,14 +1294,17 @@ test('desktop preset sizing updates the live split and autosaves without replaci
   await expect(toolbar.getByRole('button', { name: '配置を保存' })).toHaveCount(0);
   expect(await editorPanel.evaluate(el => el.getBoundingClientRect().top)).toBe(closedEditorPanelTop);
 
-  const saveStatus = page.locator('.pg-save-state');
-  await expect(saveStatus).toHaveAttribute('open', '');
-  await saveStatus.locator('summary').click();
-  await expect(saveStatus).not.toHaveAttribute('open', '');
-  await saveStatus.locator('summary').click();
-  await expect(saveStatus.locator('.pg-save-state-detail')).toBeVisible();
-  await saveStatus.locator('summary').click();
-  await expect(saveStatus.locator('.pg-save-state-detail')).not.toBeVisible();
+  const saveStatus = await openProtectionDetails(page);
+  const saveDetail = saveStatus.locator('.pg-save-state-detail');
+  const saveTrigger = saveStatus.locator('button[popovertarget]');
+  await expect(saveDetail).toBeVisible();
+  await saveTrigger.click();
+  await expect(saveDetail).not.toBeVisible();
+  await saveTrigger.click();
+  await expect(saveDetail).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(saveDetail).not.toBeVisible();
+  await expect(saveTrigger).toBeFocused();
   await layoutToggle.click();
   await expect(workspace).toHaveAttribute('data-layout-editing', 'false');
   await expect(workspace.getByRole('group', { name: 'パネルの配置' })).toHaveCount(0);

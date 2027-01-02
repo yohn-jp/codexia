@@ -1,5 +1,5 @@
 import { useSelector } from '@xstate/react';
-import { useSyncExternalStore } from 'react';
+import { useId, useSyncExternalStore } from 'react';
 import {
   type PersistenceSaveProjection,
   persistenceSaveProjectionEqual,
@@ -88,12 +88,16 @@ export function SaveStateDisclosure({
   revisionCreatedAt,
   evidenceLoading,
 }: CoordinatorProps & { revisionCreatedAt: string; evidenceLoading: boolean }) {
+  const detailId = useId();
   const saveProjection = useSaveProjection(coordinator);
   const pendingSaveForDisplay = saveProjection.operationPending;
   const hasConflict = saveProjection.conflictRevisionId !== undefined;
   return (
-    <details className={`pg-save-state ${saveState.root}`} data-state={desktopDurabilityFor(saveProjection)}>
-      <summary
+    <div className={`pg-save-state ${saveState.root}`} data-state={desktopDurabilityFor(saveProjection)}>
+      <button
+        type="button"
+        // biome-ignore lint/suspicious/noUnknownAttribute: React 19 and its types use popoverTarget for native popovertarget.
+        popoverTarget={detailId}
         className={saveState.summary}
         aria-live={
           saveProjection.error || hasConflict || saveProjection.protection === 'failed' || saveProjection.protection === 'other-tab'
@@ -110,8 +114,8 @@ export function SaveStateDisclosure({
             · 根拠を確認中
           </span>
         )}
-      </summary>
-      <div className={`pg-save-state-detail ${saveState.detail}`}>
+      </button>
+      <div id={detailId} popover="auto" className={`pg-save-state-detail ${saveState.detail}`}>
         <p className={saveState.detailText}>
           この端末:{' '}
           {saveProjection.protection === 'protected'
@@ -168,7 +172,7 @@ export function SaveStateDisclosure({
           <p className={saveState.detailText}>復旧した下書きを作品に反映するには「今すぐ保存」を選んでください。</p>
         )}
       </div>
-    </details>
+    </div>
   );
 }
 

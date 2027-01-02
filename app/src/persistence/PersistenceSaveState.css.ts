@@ -1,7 +1,9 @@
 import { style } from '@vanilla-extract/css';
 import { themeVars } from '../theme.css';
 
-/** Save-state disclosure in the editor header. The summary shows the protection state; the detail explains it. */
+const saveStateAnchor = '--save-state-summary';
+
+/** Save-state disclosure in the global header. The summary shows the protection state; the detail explains it. */
 export const summary = style({
   minBlockSize: '32px',
   display: 'flex',
@@ -11,18 +13,21 @@ export const summary = style({
   borderRadius: '4px',
   color: themeVars.muted,
   cursor: 'pointer',
+  font: 'inherit',
+  background: themeVars.canvas,
+  anchorName: saveStateAnchor,
   maxInlineSize: 'min(20rem, 75vw)',
   whiteSpace: 'normal',
   textAlign: 'start',
   selectors: {
-    'details[open] > &': { justifySelf: 'end' },
-    'details[data-state="saved"] > &': { color: themeVars.success },
-    'details[data-state="uncertain"] > &': { color: themeVars.errorText },
+    '[data-state="saved"] > &': { color: themeVars.success },
+    '[data-state="uncertain"] > &': { color: themeVars.errorText },
   },
 });
 
 export const root = style({
   position: 'relative',
+  anchorScope: saveStateAnchor,
   display: 'grid',
   justifyItems: 'end',
   gap: '0.25rem',
@@ -30,16 +35,14 @@ export const root = style({
   color: themeVars.muted,
   fontSize: '11px',
   textAlign: 'right',
-  selectors: {
-    '&[open]': { flex: '1 1 100%', order: 2, justifyItems: 'stretch', textAlign: 'start' },
-  },
 });
 
 export const detail = style({
-  // A disclosure kept open by the author must not mask the workspace below it.
-  position: 'static',
-  minInlineSize: '0',
-  maxInlineSize: '100%',
+  position: 'fixed',
+  inset: 'auto 0.5rem 0.5rem auto',
+  margin: 0,
+  boxSizing: 'border-box',
+  inlineSize: 'min(25rem, calc(100vw - 1rem))',
   maxBlockSize: 'min(40dvh, 20rem)',
   overflow: 'auto',
   padding: '8px 12px',
@@ -47,6 +50,21 @@ export const detail = style({
   borderRadius: '4px',
   background: themeVars.paper,
   boxShadow: themeVars.shadowPopover,
+  color: themeVars.ink,
+  textAlign: 'start',
+  fontSize: '11px',
+  '@supports': {
+    '(position-area: block-end span-all) and (position-try-fallbacks: flip-block)': {
+      inset: 'auto',
+      positionAnchor: saveStateAnchor,
+      positionArea: 'block-end span-all',
+      justifySelf: 'anchor-center',
+      alignSelf: 'start',
+      marginBlock: '0.25rem',
+      marginInline: '0.5rem',
+      positionTryFallbacks: 'flip-block',
+    },
+  },
 });
 
 export const detailText = style({ margin: '3px 0', fontSize: '11px', lineHeight: '1.4' });

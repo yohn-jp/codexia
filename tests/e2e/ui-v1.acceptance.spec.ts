@@ -1231,7 +1231,7 @@ preparedAuthorTest(
     await openProtectionDetails(page);
     await expectServerSaved(page);
     await page.evaluate(() => {
-      const summary = document.querySelector('.pg-save-state summary');
+      const summary = document.querySelector('.pg-save-state button[popovertarget]');
       if (!summary) throw new Error('The save status disclosure is missing');
       const probe = window as Window & { __saveStatusChanges?: string[] };
       probe.__saveStatusChanges = [];
@@ -1242,7 +1242,7 @@ preparedAuthorTest(
     await editor(page).pressSequentially('abcdefgh', { delay: 140 });
     await expectMarkdown(page, 'abcdefgh');
     await expectDeviceDraft(page, 'abcdefgh');
-    const summary = page.locator('.pg-save-state summary');
+    const summary = page.locator('.pg-save-state button[popovertarget]');
     await expect(page.locator('.pg-save-state')).toHaveAttribute('data-state', 'draft');
     await expect(summary).toHaveAttribute('aria-live', 'off');
     expect(await page.evaluate(() => (window as Window & { __saveStatusChanges?: string[] }).__saveStatusChanges ?? [])).toEqual([]);
@@ -1292,7 +1292,7 @@ preparedAuthorTest('save details keep the confirmed work version separate from l
       .toBe(initial + firstAddition + secondAddition);
 
     await expect(details).toHaveAttribute('data-state', 'saving');
-    await expect(details.locator('summary')).toHaveAttribute('aria-live', 'off');
+    await expect(details.locator('button[popovertarget]')).toHaveAttribute('aria-live', 'off');
     await expect.poll(() => persistedMarkdown(author, project.id, scene.id)).toBe(initial);
 
     releaseFirst();
@@ -1959,11 +1959,11 @@ preparedAuthorTest(
       await expect(bar.locator('[data-ux-control="WRT-01.B"]')).toBeInViewport();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       const protection = bar.locator('.pg-save-state');
-      await protection.locator('summary').click();
+      await protection.locator('button[popovertarget]').click();
       await expect(protection.locator('.pg-save-state-detail')).toBeInViewport();
       const bounds = await protection.locator('.pg-save-state-detail').boundingBox();
       expect(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1).toBe(true);
-      await protection.locator('summary').click();
+      await protection.locator('button[popovertarget]').click();
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await replaceManuscript(page, '道具を使う前の本文。');

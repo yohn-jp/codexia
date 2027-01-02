@@ -573,7 +573,9 @@ export const warning = style({
 
 // Fit the saved rectangle to the Workspace without changing the saved geometry.
 const floatDisplayedLeft = `max(0px, min(${floatLeft}, calc(100% - ${floatWidth})))`;
-const floatDisplayedTop = `max(0px, min(${floatTop}, calc(100% - ${floatHeight})))`;
+// The compact bar is part of the Workspace but never part of its floating content area.
+const floatDisplayedTop = `max(anchor-size(${workspaceControlsAnchor} height, 0px), min(${floatTop}, calc(100% - ${floatHeight})))`;
+const floatAvailableHeight = `max(0px, calc(100% - ${floatDisplayedTop}))`;
 
 const floatFrameRule = (maximized: boolean): StyleRule => ({
   position: maximized ? 'fixed' : 'absolute',
@@ -581,7 +583,8 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
   display: 'flex',
   flexDirection: 'column',
   minWidth: '180px',
-  minHeight: maximized ? '0' : '150px',
+  boxSizing: 'border-box',
+  minHeight: maximized ? '0' : `min(150px, ${floatAvailableHeight})`,
   ...(maximized
     ? { inset: maximizedInsets, width: 'auto', height: 'auto', maxWidth: 'none', maxHeight: 'none', resize: 'none' }
     : {
@@ -590,7 +593,7 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
         width: floatWidth,
         height: floatHeight,
         maxWidth: `calc(100% - ${floatDisplayedLeft})`,
-        maxHeight: `calc(100% - ${floatDisplayedTop})`,
+        maxHeight: floatAvailableHeight,
         resize: 'both',
       }),
   border: `1px solid ${themeVars.line}`,
@@ -669,7 +672,8 @@ export const contextMenu = style({
 export const referenceFrame = style({
   position: 'absolute',
   insetInlineEnd: '0.5rem',
-  insetBlock: '3.5rem 0.5rem',
+  insetBlockStart: `max(3.5rem, anchor(${workspaceControlsAnchor} bottom, 3.5rem))`,
+  insetBlockEnd: '0.5rem',
   zIndex: '36',
   display: 'flex',
   flexDirection: 'column',

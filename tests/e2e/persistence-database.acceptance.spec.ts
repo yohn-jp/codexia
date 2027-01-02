@@ -1132,7 +1132,7 @@ preparedAuthorTest(
       expect.soft(await readManuscriptMarkdown(page)).toBe(expectedMarkdown);
       expect.soft(await editor.evaluate(() => window.getSelection()?.toString() ?? '')).toBe(selectionBefore);
       const protection = await openProtectionDetails(page);
-      await expect.soft(protection.locator('summary')).toHaveText('この入力はまだ保護されていません');
+      await expect.soft(protection.locator('button[popovertarget]')).toHaveText('この入力はまだ保護されていません');
       await expect.soft(protection).toContainText('現在の編集の回復記録を確認できません');
       expect.soft((await storedDocumentMarkdown(a.author.fetch, a.project.id, c.id)).markdown).toBe('C manuscript.');
     } finally {
@@ -1706,7 +1706,7 @@ preparedAuthorTest(
       expect.soft(new URL(page.url()).pathname).toContain(`/projects/${fixture.project.id}/scenes/${fixture.second.id}`);
       expect.soft(await readManuscriptMarkdown(page)).toBe(expectedMarkdown);
       const protection = await openProtectionDetails(page);
-      await expect.soft(protection.locator('summary')).toHaveText('この入力はまだ保護されていません');
+      await expect.soft(protection.locator('button[popovertarget]')).toHaveText('この入力はまだ保護されていません');
       await expect.soft(protection).toContainText('現在の編集の回復記録を確認できません');
       expect
         .soft((await readProjectDocuments(fixture.author.fetch, fixture.project.id)).some(document => document.id === fixture.second.id))
