@@ -1125,6 +1125,37 @@ test('the workspace follows the address across history and recovers when a targe
     expect(response.ok(), await response.text()).toBe(true);
     return ((await response.json()) as { data: { changeSet: { id: string } } }).data.changeSet.id;
   };
+  const projectPath = `/api/v1/persistence/projects/${project.id}`;
+  const [source, projectRead] = await Promise.all([author.fetch(`${projectPath}/documents/${other.id}`), author.fetch(projectPath)]);
+  expect(source.ok()).toBe(true);
+  expect(projectRead.ok()).toBe(true);
+  const { revision: sourceRevision } = (await source.json()) as { revision: { id: string } };
+  const { project: current } = (await projectRead.json()) as { project: { version: number } };
+  const evidenceProposal = await author.fetch(`${projectPath}/changesets`, {
+    method: 'POST',
+    headers: { Origin: author.origin, 'Idempotency-Key': crypto.randomUUID() },
+    data: {
+      projectVersion: current.version,
+      operations: [
+        {
+          type: 'evidence.anchor.save',
+          command: {
+            projectId: project.id,
+            id: crypto.randomUUID(),
+            documentId: other.id,
+            revisionId: sourceRevision.id,
+            fromUtf16: 0,
+            toUtf16: 3,
+            quoteSha256: createHash('sha256').update(originalMarkdown.slice(0, 3)).digest('hex'),
+            status: 'proposed',
+            expectedVersion: null,
+          },
+        },
+      ],
+    },
+  });
+  expect(evidenceProposal.ok(), await evidenceProposal.text()).toBe(true);
+  const evidenceId = ((await evidenceProposal.json()) as { changeSet: { id: string } }).changeSet.id;
   const onOther = await propose(other.id);
   const onScene = await propose(scene.id);
   await page.reload();
@@ -1150,6 +1181,54 @@ test('the workspace follows the address across history and recovers when a targe
   await expect(workspace).toBeVisible();
   await expect(card).toContainText(onOther);
   await expect(workspace.getByRole('alert').filter({ hasText: '参照先を開けませんでした' })).toBeVisible();
+  expect(await readManuscriptMarkdown(page)).toBe(originalMarkdown);
+  await page.unroute(`**/api/v1/persistence/projects/${project.id}/documents/${other.id}**`);
+  await workspace.locator('.native-changeset-select').filter({ hasText: evidenceId }).click();
+  await expect(card).toContainText(evidenceId);
+  await workspace.getByRole('button', { name: '引用元Revisionを確認' }).click();
+  const openSource = workspace.getByRole('button', { name: '原稿で確認' });
+  await expect(openSource).toBeVisible();
+  await page.route(`**/api/v1/persistence/projects/${project.id}/documents/${other.id}**`, route => route.abort());
+  await openSource.click();
+  await expect(workspace).toBeVisible();
+  expect(shownId()).toBe(evidenceId);
+  expect(new URL(page.url()).searchParams.get('op')).toBe('0');
+  await expect(workspace.getByRole('alert').filter({ hasText: '参照先を開けませんでした' })).toBeVisible();
+  expect(await readManuscriptMarkdown(page)).toBe(originalMarkdown);
+
+  // The old reference may fail after a different ChangeSet was opened in the same work.
+  const sourcePath = `**/api/v1/persistence/projects/${project.id}/documents/${other.id}**`;
+  await page.unroute(sourcePath);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let heldRequest: Request | undefined;
+  let answered = false;
+  const holdSource = async (route: Route) => {
+    if (heldRequest || route.request().method() !== 'GET') return route.continue();
+    heldRequest = route.request();
+    await held;
+    await route.abort().catch(() => undefined);
+    answered = true;
+  };
+  await page.route(sourcePath, holdSource);
+  try {
+    await openSource.click();
+    await expect.poll(() => Boolean(heldRequest)).toBe(true);
+    await expect(workspace).toBeHidden();
+    await requestWorkspaceCommand(page, 'ChangeSet作業画面を開く');
+    await workspace.locator('.native-changeset-select').filter({ hasText: onScene }).click();
+    await expect(card).toContainText(onScene);
+    expect(shownId()).toBe(onScene);
+  } finally {
+    release();
+    await expect.poll(() => answered).toBe(true);
+    await page.unroute(sourcePath, holdSource);
+  }
+  await expect(card).toContainText(onScene);
+  expect(shownId()).toBe(onScene);
+  await expect(workspace.getByRole('alert').filter({ hasText: '参照先を開けませんでした' })).toHaveCount(0);
   expect(await readManuscriptMarkdown(page)).toBe(originalMarkdown);
   expect(errors).toEqual([]);
 });

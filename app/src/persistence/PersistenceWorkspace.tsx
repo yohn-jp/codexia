@@ -171,6 +171,10 @@ export function PersistenceWorkspace({
   const [diffView, setDiffView] = useState<DiffView>('inline');
   // 対象の画面へ移ったときの、戻り先の選択。作業画面は隠したまま保持する。
   const [reviewReturn, setReviewReturn] = useState<{ projectId: string; changeSetId: string; operation: number | null }>();
+  const reviewReturnRef = useRef(reviewReturn);
+  useLayoutEffect(() => {
+    reviewReturnRef.current = reviewReturn;
+  }, [reviewReturn]);
   // The project an asynchronous result is applied for, compared after an await. It follows the committed project.
   const currentCommands = useRef<() => readonly CommandCandidate[]>(() => []);
   const securityDialog = useRef<SecurityDialogHandle>(null);
@@ -889,10 +893,16 @@ export function PersistenceWorkspace({
         (options?.range || options?.keepReference) &&
         coordinator.readSession()?.document.id === target.id &&
         !(await protectTransition(isReferenceCurrent, referenceIntent))
-      )
+      ) {
+        if (isReferenceCurrent()) throw new Error('回復JournalまたはIMEを確認できないため、参照先を開けませんでした。');
         return;
+      }
       if (!isReferenceCurrent()) return;
-      if (!(await selectDocument(target.id))) throw new Error('回復JournalまたはIMEを確認できないため、参照先を開けませんでした。');
+      const selection = selectDocument(target.id);
+      const selectionIntent = coordinator.currentSelectionIntent();
+      const selected = await selection;
+      if (projectIdRef.current !== projectId || coordinator.isSessionBlocked() || !coordinator.isSelectionCurrent(selectionIntent)) return;
+      if (!selected) throw new Error('回復JournalまたはIMEを確認できないため、参照先を開けませんでした。');
       const current = coordinator.readSession();
       if (
         current?.document.id !== target.id ||
@@ -969,20 +979,22 @@ export function PersistenceWorkspace({
     setNotice(revealed ? '現在のRevisionの根拠箇所を選択しました。' : EVIDENCE_POSITION_STALE);
   }, []);
 
-  async function openNodeEvidence(item: NodeEvidenceTarget): Promise<void> {
+  async function navigateNodeEvidence(item: NodeEvidenceTarget): Promise<void> {
     const { anchor, quote } = item;
-    if (!project || anchor.projectId !== projectId || !documentsById.has(anchor.documentId)) {
-      setPageError('この作品の根拠文書が見つかりません。');
-      return;
-    }
+    if (!project || anchor.projectId !== projectId || !documentsById.has(anchor.documentId))
+      throw new Error('この作品の根拠文書が見つかりません。');
+    await navigateReference(`documents/${anchor.documentId}.md`, {
+      documentId: anchor.documentId,
+      keepReference: true,
+      range: revealableEvidence(item)
+        ? { revision: { kind: 'id', value: anchor.revisionId }, start: anchor.fromUtf16, end: anchor.toUtf16, quote }
+        : null,
+    });
+  }
+
+  async function openNodeEvidence(item: NodeEvidenceTarget): Promise<void> {
     try {
-      await navigateReference(`documents/${anchor.documentId}.md`, {
-        documentId: anchor.documentId,
-        keepReference: true,
-        range: revealableEvidence(item)
-          ? { revision: { kind: 'id', value: anchor.revisionId }, start: anchor.fromUtf16, end: anchor.toUtf16, quote }
-          : null,
-      });
+      await navigateNodeEvidence(item);
     } catch (error) {
       if (projectIdRef.current === projectId && !coordinator.isSessionBlocked())
         setPageError(error instanceof Error ? error.message : '根拠文書を開けませんでした。');
@@ -1723,18 +1735,27 @@ export function PersistenceWorkspace({
   };
   const workspaceSuspended = !workspaceOpen && reviewReturn !== undefined && reviewReturn.projectId === projectId && !sessionBlocked;
   /** 作業画面を保持して執筆面へ移る。下の画面の inert を先に解き、移動先がfocusを受け取れるようにする。 */
-  const leaveWorkspace = (changeSetId: string, operation: number | null): void => {
+  const leaveWorkspace = (changeSetId: string, operation: number | null) => {
+    const destination = { projectId, changeSetId, operation };
     flushSync(() => {
       changesRoute.dismiss();
-      setReviewReturn({ projectId, changeSetId, operation });
+      setReviewReturn(destination);
     });
+    return destination;
   };
-  /** 移動に失敗したら作業画面へ戻し、そこで失敗を伝える。 */
-  const restoringOnFailure = async (destination: { changeSetId: string; operation: number | null }, move: () => Promise<unknown>) => {
+  /** まだ同じ移動の復帰先を保持している場合だけ、作業画面へ戻し失敗を伝える。 */
+  const restoringOnFailure = async (destination: NonNullable<typeof reviewReturn>, move: () => Promise<unknown>) => {
     try {
       await move();
     } catch (error) {
-      if (projectIdRef.current === projectId && !coordinator.isSessionBlocked()) resumeWorkspace(destination);
+      if (
+        projectIdRef.current !== projectId ||
+        coordinator.isSessionBlocked() ||
+        reviewReturnRef.current !== destination ||
+        changesRoute.isOpen()
+      )
+        return;
+      resumeWorkspace(destination);
       throw error;
     }
   };
@@ -1774,8 +1795,7 @@ export function PersistenceWorkspace({
     const operation = changeSet.operations[index];
     const target = operation && operationSubjects(operation)[0];
     if (!target || coordinator.isSessionBlocked()) return;
-    leaveWorkspace(changeSet.id, index);
-    const destination = { changeSetId: changeSet.id, operation: index };
+    const destination = leaveWorkspace(changeSet.id, index);
     if (target.kind === 'document')
       await restoringOnFailure(destination, () =>
         navigateReference(`documents/${target.id}.md`, { documentId: target.id, keepReference: true }),
@@ -2078,14 +2098,15 @@ export function PersistenceWorkspace({
               }}
               onOpenDocument={async id => {
                 const changeSetId = nativeReview.getSnapshot().context.selectedId;
-                leaveWorkspace(changeSetId, null);
-                await restoringOnFailure({ changeSetId, operation: null }, () =>
+                const destination = leaveWorkspace(changeSetId, null);
+                await restoringOnFailure(destination, () =>
                   navigateReference(`documents/${id}.md`, { documentId: id, keepReference: true }),
                 );
               }}
-              onOpenSource={async (anchor, quote) => {
-                leaveWorkspace(nativeReview.getSnapshot().context.selectedId, null);
-                await openNodeEvidence({ anchor, quote });
+              onOpenSource={async (anchor, quote, operation) => {
+                const changeSetId = nativeReview.getSnapshot().context.selectedId;
+                const destination = leaveWorkspace(changeSetId, operation);
+                await restoringOnFailure(destination, () => navigateNodeEvidence({ anchor, quote }));
               }}
             />
           </ChangeSetWorkspace>

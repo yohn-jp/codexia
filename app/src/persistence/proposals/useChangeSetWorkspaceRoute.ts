@@ -61,5 +61,6 @@ export function useChangeSetWorkspaceRoute() {
     if (window.history.state?.[PUSHED]) window.history.back();
     else dismiss();
   }, [dismiss]);
-  return { ...navigation, open, select, close, dismiss };
+  const isOpen = useCallback(() => readRoute(window.location.href) !== null, []);
+  return { ...navigation, open, select, close, dismiss, isOpen };
 }
