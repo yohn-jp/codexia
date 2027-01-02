@@ -365,7 +365,7 @@ export class BackupConsoleExecutor {
   }
 
   private async runProbe(client: PoolClient, revision: BackupRevision): Promise<ProbeResult> {
-    const { operatorCredential, privateKeys } = this.options;
+    const { operatorCredential } = this.options;
     let credential: BackupCredential | undefined;
     if (
       revision.destination.provider !== 'sftp' &&
@@ -433,8 +433,8 @@ export class BackupConsoleExecutor {
     await ensurePrivateBackupDirectory(directory);
     if (destination.provider === 'sftp') {
       if (!sealed.sftpPrivateKey) throw new Error('SFTP private key is unavailable');
-      const knownHost = destination.port === 22 ? destination.host : '[' + destination.host + ']:' + destination.port;
-      const knownHosts = knownHost + ' ' + destination.hostKey + '\n';
+      const knownHost = destination.port === 22 ? destination.host : `[${destination.host}]:${destination.port}`;
+      const knownHosts = `${knownHost} ${destination.hostKey}\n`;
       const keyFile = join(directory, 'sftp-private-key');
       const knownHostsFile = join(directory, 'known_hosts');
       const keyPassphrase = sealed.sftpKeyPassphrase ? await obscureRclonePassword(sealed.sftpKeyPassphrase) : null;
@@ -448,7 +448,7 @@ export class BackupConsoleExecutor {
         '\nkey_file = ' +
         keyFile +
         '\n' +
-        (keyPassphrase ? 'key_file_pass = ' + keyPassphrase + '\n' : '') +
+        (keyPassphrase ? `key_file_pass = ${keyPassphrase}\n` : '') +
         'known_hosts_file = ' +
         knownHostsFile +
         '\n';
@@ -456,10 +456,10 @@ export class BackupConsoleExecutor {
       await installResticFile(join(directory, 'password'), sealed.resticPassword);
       await installResticFile(
         join(directory, 'retention.json'),
-        JSON.stringify({
+        `${JSON.stringify({
           days: destination.retentionRequest?.days ?? 0,
           generations: destination.retentionRequest?.generations ?? 0,
-        }) + '\n',
+        })}\n`,
       );
       await installResticFile(keyFile, sealed.sftpPrivateKey);
       await installResticFile(knownHostsFile, knownHosts);
@@ -499,10 +499,10 @@ export class BackupConsoleExecutor {
       await installResticFile(join(directory, 'password'), sealed.resticPassword);
       await installResticFile(
         join(directory, 'retention.json'),
-        JSON.stringify({
+        `${JSON.stringify({
           days: destination.retentionRequest?.days ?? 0,
           generations: destination.retentionRequest?.generations ?? 0,
-        }) + '\n',
+        })}\n`,
       );
       await installRefreshableRcloneFile(join(directory, 'rclone.conf'), configFile);
       return;
@@ -524,10 +524,10 @@ export class BackupConsoleExecutor {
     await installResticFile(join(directory, 'password'), sealed.resticPassword);
     await installResticFile(
       join(directory, 'retention.json'),
-      JSON.stringify({
+      `${JSON.stringify({
         days: destination.retentionRequest?.days ?? 0,
         generations: destination.retentionRequest?.generations ?? 0,
-      }) + '\n',
+      })}\n`,
     );
     await installResticFile(join(directory, 'aws-credentials'), credentials);
     await installResticFile(join(directory, 'aws-region'), destination.region);
@@ -649,8 +649,6 @@ export function protectedBackupRunner(executable: string, timeoutMs = 40 * 60_00
     HOME: process.env.HOME ?? '/home/codexia',
     ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
     ...(process.env.DBUS_SESSION_BUS_ADDRESS ? { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS } : {}),
-    ...(process.env.CODEXIA_BACKUP_DESTINATION ? { CODEXIA_BACKUP_DESTINATION: process.env.CODEXIA_BACKUP_DESTINATION } : {}),
-    ...(process.env.CODEXIA_BACKUP_AGE_RECIPIENT ? { CODEXIA_BACKUP_AGE_RECIPIENT: process.env.CODEXIA_BACKUP_AGE_RECIPIENT } : {}),
   };
   const invoke = (args: string[]) =>
     new Promise<void>((resolveRun, rejectRun) => {

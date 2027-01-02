@@ -30,7 +30,6 @@ const hostPackages = Object.freeze([
   'slirp4netns',
   'fuse-overlayfs',
   'dbus-user-session',
-  'age',
   'jq',
   'iproute2',
   'util-linux',

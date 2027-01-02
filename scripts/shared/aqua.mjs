@@ -23,7 +23,6 @@ const normalizeArch = arch => (arch === 'x64' ? 'amd64' : arch);
 const normalizeOS = os => (os === 'win32' ? 'windows' : os);
 const nodeArch = arch => (arch === 'amd64' ? 'x64' : arch);
 const nodeOS = os => (os === 'windows' ? 'win32' : os);
-const canonicalName = name => (name === 'age-keygen' ? 'age' : name);
 const lockDigest = id => {
   const entry = locks.find(item => item.id === id);
   if (entry?.algorithm !== 'sha256' || !/^[a-f0-9]{64}$/i.test(entry.checksum)) {
@@ -33,7 +32,7 @@ const lockDigest = id => {
 };
 
 function declaration(name) {
-  const matches = config.packages.filter(entry => entry.name.split('@')[0].split('/').at(-1) === canonicalName(name));
+  const matches = config.packages.filter(entry => entry.name.split('@')[0].split('/').at(-1) === name);
   if (matches.length !== 1) throw new Error(`Undeclared aqua tool: ${name}`);
   const [repository, tag] = matches[0].name.split('@');
   return { repository, tag, version: tag.replace(/^v/u, '') };

@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -249,24 +248,6 @@ async function listFiles(directory, prefix = '') {
   return result.sort((left, right) => left.localeCompare(right, 'en'));
 }
 
-async function encryptStream(command, args, agePath, recipient, destination, label) {
-  const producer = spawn(command, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
-  const encryptor = spawn(agePath, ['-r', recipient, '-o', destination], { cwd: root, stdio: ['pipe', 'ignore', 'pipe'] });
-  const producerErrors = [];
-  const encryptorErrors = [];
-  producer.stderr.on('data', chunk => producerErrors.push(chunk));
-  encryptor.stderr.on('data', chunk => encryptorErrors.push(chunk));
-  producer.stdout.pipe(encryptor.stdin);
-  const [sourceResult, encryptionResult] = await Promise.all([once(producer, 'close'), once(encryptor, 'close')]);
-  if (sourceResult[0] !== 0 || encryptionResult[0] !== 0) {
-    const sourceMessage = Buffer.concat(producerErrors).toString('utf8').trim().slice(-400);
-    const encryptionMessage = Buffer.concat(encryptorErrors).toString('utf8').trim().slice(-400);
-    throw new Error(
-      `${label} stream failed (source=${sourceResult[0]}, age=${encryptionResult[0]}; ${sourceMessage}; ${encryptionMessage})`,
-    );
-  }
-}
-
 async function seedRestoreIdentity(applicationPool, authPool) {
   const identity = {
     ownerId: 'codexia-655-synthetic-owner',
@@ -421,76 +402,99 @@ async function prepareTblsReader({ adminPool, port, postgresPassword }) {
   return readerUrl;
 }
 
-async function verifyEncryptedRestore({
+// A real Restic repository on local disk stands in for the off-VM provider. The canonical helper admits only
+// provider backends, so the `restic` it resolves redirects that one repository to the local path.
+async function verifyResticRestore({
   tempDirectory,
   evidenceDirectory,
-  agePath,
+  resticPath,
   sourceContainer,
   postgresId,
   identity,
   expectedAuthFingerprint,
 }) {
-  const backup = path.join(evidenceDirectory, 'encrypted-backup-v2');
   const proof = path.join(evidenceDirectory, 'restore-proof');
-  await mkdir(backup);
   await mkdir(proof);
-  const ageDirectory = path.dirname(agePath);
-  const ageKeygen = path.join(ageDirectory, 'age-keygen');
-  const keyFile = path.join(tempDirectory, 'recovery-identity.txt');
-  invoke(ageKeygen, ['-o', keyFile]);
-  await chmod(keyFile, 0o400);
-  const recipient = output(ageKeygen, ['-y', keyFile]);
-  if (!/^age1[0-9a-z]+$/u.test(recipient)) throw new Error('age-keygen did not produce a synthetic recipient');
-
-  await encryptStream(
-    'podman',
-    ['exec', sourceContainer, 'pg_dump', '-U', 'postgres', '-d', 'codexia', '-Fc'],
-    agePath,
-    recipient,
-    path.join(backup, 'database.dump.age'),
-    'database dump',
+  const recoveryHome = path.join(tempDirectory, 'recovery-home');
+  const revision = path.join(recoveryHome, '.config/codexia-backup/restic/1');
+  const localBin = path.join(recoveryHome, '.local/bin');
+  await mkdir(revision, { recursive: true, mode: 0o700 });
+  await mkdir(localBin, { recursive: true, mode: 0o700 });
+  const repository = path.join(tempDirectory, 'restic-repository');
+  const resticEnv = {
+    PATH: process.env.PATH,
+    HOME: recoveryHome,
+    RESTIC_REPOSITORY: repository,
+    RESTIC_PASSWORD_FILE: path.join(revision, 'password'),
+  };
+  await writeFile(path.join(revision, 'password'), `${secret()}\n`, { mode: 0o600 });
+  const restic = args => output(resticPath, ['--no-cache', ...args], { env: resticEnv });
+  restic(['init', '--repository-version', '2']);
+  const repositoryId = JSON.parse(restic(['cat', 'config'])).id;
+  for (const [name, contents] of [
+    ['repository', 'rclone:codexia:contract\n'],
+    ['repository-id', `${repositoryId}\n`],
+    ['retention.json', '{"days":0,"generations":0}\n'],
+    ['rclone.conf', '[codexia]\ntype = drive\n'],
+  ])
+    await writeFile(path.join(revision, name), contents, { mode: 0o600 });
+  await writeFile(
+    path.join(localBin, 'restic'),
+    `#!/bin/sh\nunset RESTIC_REPOSITORY_FILE\nexec '${resticPath}' --repo '${repository}' "$@"\n`,
+    { mode: 0o700 },
   );
+  await writeFile(path.join(localBin, 'rclone'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+
   const dbOutput = invoke(
     'podman',
     ['exec', '-i', sourceContainer, 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'codexia'],
     {
-      input: `SET TIME ZONE 'UTC';\nSET DateStyle TO ISO, YMD;\nSELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)\nFROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace\nWHERE n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state','codexia_drive_sync') AND c.relkind IN ('r','p')\nORDER BY n.nspname, c.relname\n\\gexec\n`,
+      input: `SET TIME ZONE 'UTC';\nSET DateStyle TO ISO, YMD;\nSELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)\nFROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace\nWHERE n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state','codexia_drive_sync','codexia_backup') AND c.relkind IN ('r','p')\nORDER BY n.nspname, c.relname\n\\gexec\n`,
     },
   );
   const databaseFingerprint = digest(dbOutput);
-  invoke(agePath, ['-r', recipient, '-o', path.join(backup, 'manifest.age')], {
-    input: Buffer.from(`codexia-backup/v3\n${databaseFingerprint}\n`),
-  });
-  const checksums = [];
-  for (const name of ['database.dump.age', 'manifest.age']) {
-    checksums.push(`${digest(await readFile(path.join(backup, name)))}  ${name}`);
-  }
-  const checksumBody = `${checksums.join('\n')}\n`;
-  await writeFile(path.join(backup, 'SHA256SUMS'), checksumBody, { mode: 0o600 });
-  const artifactDigest = digest(Buffer.from(checksumBody));
-
-  // Keep a negative artifact with valid ciphertext checksums but a manifest
-  // whose authenticated database fingerprint disagrees with the restored
-  // PostgreSQL contents. The real drill must reject it after decryption.
-  const negativeBackup = path.join(evidenceDirectory, 'tampered-manifest-backup-v3');
-  await mkdir(negativeBackup);
-  await writeFile(path.join(negativeBackup, 'database.dump.age'), await readFile(path.join(backup, 'database.dump.age')), { mode: 0o600 });
-  invoke(agePath, ['-r', recipient, '-o', path.join(negativeBackup, 'manifest.age')], {
-    input: Buffer.from(`codexia-backup/v3\n${digest(Buffer.from('tampered database fingerprint'))}\n`),
-  });
-  const negativeChecksums = [];
-  for (const name of ['database.dump.age', 'manifest.age']) {
-    negativeChecksums.push(`${digest(await readFile(path.join(negativeBackup, name)))}  ${name}`);
-  }
-  await writeFile(path.join(negativeBackup, 'SHA256SUMS'), `${negativeChecksums.join('\n')}\n`, { mode: 0o600 });
+  const backup = (runId, fingerprint) => {
+    const tags = ['codexia', `codexia-run-${runId}`, `database-fingerprint-${fingerprint}`];
+    invoke(
+      resticPath,
+      [
+        '--no-cache',
+        'backup',
+        ...tags.flatMap(tag => ['--tag', tag]),
+        '--stdin-from-command',
+        '--stdin-filename',
+        'database.dump',
+        '--',
+        'podman',
+        'exec',
+        sourceContainer,
+        'pg_dump',
+        '-U',
+        'postgres',
+        '-d',
+        'codexia',
+        '-Fc',
+        '-Z0',
+      ],
+      { env: { ...process.env, ...resticEnv, HOME: process.env.HOME } },
+    );
+    return JSON.parse(restic(['snapshots', '--json', '--tag', `codexia-run-${runId}`]))[0].id;
+  };
+  const snapshotId = backup('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', databaseFingerprint);
+  // A snapshot whose recorded fingerprint disagrees with its restored contents. The real drill must reject it.
+  const tamperedSnapshotId = backup('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', digest('tampered database fingerprint'));
 
   // Source and restore use the same local rootless Podman store and pinned
   // PostgreSQL image, with independent containers and isolated restore data.
   assert.equal(process.platform, 'linux', 'Isolated restore requires a local Linux Podman host');
   assert.notEqual(process.getuid(), 0, 'Isolated restore must run as an unprivileged user');
+  // Rootless Podman keeps its store while the helper reads the recovery user's repository settings.
   const env = {
     ...process.env,
-    PATH: `${ageDirectory}:${process.env.PATH}`,
+    HOME: recoveryHome,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME ?? path.join(process.env.HOME, '.config'),
+    XDG_DATA_HOME: process.env.XDG_DATA_HOME ?? path.join(process.env.HOME, '.local/share'),
+    PATH: `${localBin}:${process.env.PATH}`,
     CODEXIA_PUSH_STATE_DIR: path.join(tempDirectory, 'restore-state'),
   };
   delete env.CONTAINER_HOST;
@@ -526,19 +530,22 @@ async function verifyEncryptedRestore({
     'restore proof query matches the API auth schema fingerprint source',
   );
   const canonicalBackup = path.join(root, 'deploy/backup/backup.sh');
-  const positiveLog = output('bash', [canonicalBackup, 'drill', backup, keyFile, '--approved'], { env });
+  const drill = id => ['restic-drill', '1', id, '--approved'];
+  const positiveLog = output('bash', [canonicalBackup, ...drill(snapshotId)], { env });
   assert.match(positiveLog, /Isolated restore verified: database fingerprint matches/u);
   await writeFile(path.join(proof, 'canonical-restore.txt'), `${positiveLog}\n`, { mode: 0o600 });
-  invoke('bash', [restoreScript, backup, keyFile, proof, pgImage, restoredImageId, identity.projectId], { env });
-  const negative = spawnSync('bash', [canonicalBackup, 'drill', negativeBackup, keyFile, '--approved'], {
+  const dump = path.join(tempDirectory, 'database.dump');
+  await writeFile(dump, invoke(resticPath, ['--no-cache', 'dump', snapshotId, '/database.dump'], { env: resticEnv }), { mode: 0o600 });
+  invoke('bash', [restoreScript, dump, proof, pgImage, restoredImageId, identity.projectId], { env });
+  const negative = spawnSync('bash', [canonicalBackup, ...drill(tamperedSnapshotId)], {
     cwd: root,
     env,
     encoding: 'utf8',
     maxBuffer: 8 * 1024 * 1024,
   });
-  assert.equal(negative.error, undefined, 'Tampered manifest drill must execute');
-  assert.equal(negative.status, 1, 'Tampered manifest restore must fail');
-  await writeFile(path.join(proof, 'tampered-manifest-rejection.txt'), `${negative.stdout}\n${negative.stderr}`, { mode: 0o600 });
+  assert.equal(negative.error, undefined, 'Tampered fingerprint drill must execute');
+  assert.equal(negative.status, 1, 'Tampered fingerprint restore must fail');
+  await writeFile(path.join(proof, 'tampered-fingerprint-rejection.txt'), `${negative.stdout}\n${negative.stderr}`, { mode: 0o600 });
   console.log(`Native rootless restore: ${podmanVersion}; elapsed ${((performance.now() - restoreStarted) / 1000).toFixed(3)}s`);
 
   const definitions = (await readFile(path.join(proof, 'auth-definitions.txt'), 'utf8')).trimEnd().split('\n');
@@ -557,18 +564,19 @@ async function verifyEncryptedRestore({
     owner_id: identity.ownerId,
     owner_email: identity.ownerEmail,
   });
-  const tamperedManifestRejection = await readFile(path.join(proof, 'tampered-manifest-rejection.txt'), 'utf8');
+  const rejection = await readFile(path.join(proof, 'tampered-fingerprint-rejection.txt'), 'utf8');
   assert.match(
-    tamperedManifestRejection,
+    rejection,
     /Restored database logical fingerprint mismatch/u,
-    'the canonical restore drill must reject a manifest that disagrees with the restored database despite valid ciphertext checksums',
+    'the canonical restore drill must reject a snapshot fingerprint that disagrees with the restored database',
   );
-  assert.doesNotMatch(tamperedManifestRejection, /Permission denied|cleanup failed/iu, 'rejection must come from the digest mismatch');
+  assert.doesNotMatch(rejection, /Permission denied|cleanup failed/iu, 'rejection must come from the digest mismatch');
   return {
     databaseFingerprint,
-    artifactDigest,
+    repositoryId,
+    snapshotId,
     restoredAuthFingerprint,
-    tamperedManifestRejected: true,
+    tamperedFingerprintRejected: true,
     podman: { version: podmanVersion, rootless: true, local: true, postgresImageId: restoredImageId },
   };
 }
@@ -595,18 +603,13 @@ async function main() {
   try {
     const arch = process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'x64' : undefined;
     if (!arch) throw new Error(`Unsupported database contract runner architecture ${process.arch}`);
-    const {
-      tbls: tblsPath,
-      age: agePath,
-      'age-keygen': ageKeygen,
-    } = await prepareAquaTools({
-      names: ['tbls', 'age', 'age-keygen'],
+    const { tbls: tblsPath, restic: resticPath } = await prepareAquaTools({
+      names: ['tbls', 'restic'],
       rootDirectory: path.join(tempDirectory, 'aqua'),
     });
     const { version: tblsVersion, archiveSha256: tblsArchiveSha256 } = aquaToolIdentity('tbls', { platform: process.platform, arch });
-    const { version: ageVersion, archiveSha256: ageArchiveSha256 } = aquaToolIdentity('age', { platform: process.platform, arch });
+    const { version: resticVersion, archiveSha256: resticArchiveSha256 } = aquaToolIdentity('restic', { platform: process.platform, arch });
     assert.equal(output(tblsPath, ['version']), tblsVersion);
-    assert.equal(path.dirname(agePath), path.dirname(ageKeygen));
 
     // Materialize the pinned pgTAP input with the existing checksum-verified downloader.
     // Only this archive is sent to the fixture image build context.
@@ -778,11 +781,11 @@ async function main() {
       ],
       { maxBuffer: 8 * 1024 * 1024 },
     );
-    stage = 'encrypted v2 isolated restore';
-    const restore = await verifyEncryptedRestore({
+    stage = 'Restic isolated restore';
+    const restore = await verifyResticRestore({
       tempDirectory,
       evidenceDirectory,
-      agePath,
+      resticPath,
       sourceContainer: containerName,
       postgresId,
       identity,
@@ -810,17 +813,18 @@ async function main() {
         postgresMajor: toolchain.postgresMajor,
         pgTap: { version: toolchain.pgtap.version, extensionVersion: toolchain.pgtap.version },
         tbls: { version: tblsVersion, archiveSha256: tblsArchiveSha256 },
-        age: { version: ageVersion, archiveSha256: ageArchiveSha256 },
+        restic: { version: resticVersion, archiveSha256: resticArchiveSha256 },
         podman: restore.podman,
       },
       schema: { migrationFingerprint, authFingerprint, catalogFingerprint },
       tests: { pgTap, drift, tblsReadOnly: true, roleContractSql: 'deploy/postgres/verify-roles.sql' },
       restore: {
-        format: 'codexia-backup/v3',
+        format: 'restic',
         encrypted: true,
         isolatedTargetNetwork: 'none',
         databaseFingerprint: restore.databaseFingerprint,
-        artifactSha256: restore.artifactDigest,
+        repositoryId: restore.repositoryId,
+        snapshotId: restore.snapshotId,
         authFingerprint: restore.restoredAuthFingerprint,
         ownerIdentity: {
           ownerId: identity.ownerId,
@@ -836,8 +840,6 @@ async function main() {
         tbls: 'tbls/',
         tblsFileCount: generatedTblsFiles.length,
         tblsFingerprint: tblsArtifactFingerprint,
-        encryptedBackup: 'encrypted-backup-v2/',
-        tamperedManifestBackup: 'tampered-manifest-backup-v3/',
         restoreProof: 'restore-proof/',
       },
     };
@@ -863,7 +865,7 @@ async function main() {
     );
     await writeFile(path.join(evidenceDirectory, 'manifest.json'), `${serialized}\n`, { flag: 'wx' });
     console.log(`DB contract PASS: PostgreSQL ${toolchain.postgresMajor}; ${pgTap.executed} pgTAP assertions; ${catalogFingerprint}`);
-    console.log(`Encrypted v2 restore PASS; evidence saved at ${path.relative(root, evidenceDirectory)}`);
+    console.log(`Restic restore PASS; evidence saved at ${path.relative(root, evidenceDirectory)}`);
   } catch (error) {
     throw new Error(`${stage}: ${error.message}`, { cause: error });
   } finally {

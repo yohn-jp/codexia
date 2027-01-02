@@ -250,13 +250,14 @@ def read_recovery_handoff(state_dir):
     require_fields({key: value[key] for key in
                     ("format", "operationId", "environment", "executorFenceSha256", "credentialsRecordSha256",
                      "postBackupWritesRecordSha256")}, {
-        "format": r"codexia-recovery-handoff/v1", "operationId": RECORD_ID,
+        "format": r"codexia-recovery-handoff/v2", "operationId": RECORD_ID,
         "environment": "codexia-production", "executorFenceSha256": RAW_HASH,
         "credentialsRecordSha256": RAW_HASH, "postBackupWritesRecordSha256": RAW_HASH,
     })
+    timestamp = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z"
     point = {
-        "id": r"codexia-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
-        "sourceHostId": RAW_HASH, "manifestSha256": RAW_HASH, "transferReceiptSha256": RAW_HASH,
+        "runId": r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", "takenAt": timestamp,
+        "sourceHostId": RAW_HASH, "repositoryId": RAW_HASH, "snapshotId": RAW_HASH, "dumpSha256": RAW_HASH,
         "restoreReceiptSha256": RAW_HASH, "databaseFingerprint": RAW_HASH,
     }
     if isinstance(value["backup"], dict) and ("sourceClusterId" in value["backup"] or "sourceDatabaseOid" in value["backup"]):
@@ -274,11 +275,9 @@ def read_recovery_handoff(state_dir):
     require_fields(value["release"], {
         "image": full_image_pattern(), "sourceSha": r"[a-f0-9]{40}", "frontendArtifactSha256": RAW_HASH,
     })
-    timestamp = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z"
     require_fields(value["window"], {"id": RECORD_ID, "notBefore": timestamp, "notAfter": timestamp})
     start, end = (datetime.fromisoformat(value["window"][key]) for key in ("notBefore", "notAfter"))
-    backup_time = datetime.strptime(source["id"].split("-")[1], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-    require(backup_time <= start < end)
+    require(datetime.fromisoformat(source["takenAt"]) <= start < end)
     require_fields(value["writerFence"], {
         "kind": r"(?:decommissioned|write-access-revoked)", "recordSha256": RAW_HASH,
     })
@@ -363,19 +362,26 @@ def assert_restored_target(record, database, host_id):
     require(target["authSchemaSha256"] == database["authSchemaSha256"])
 
 
+def require_committed_recovery_identity(value, record, evidence_digest):
+    require(value["format"] == "codexia-push-deployment/v1" and
+            value["recoveryOperationId"] == record["operationId"] and
+            value["recoveryEvidenceSha256"] == evidence_digest and
+            value["image"] == record["release"]["image"] and
+            value["identity"]["sourceSha"] == record["release"]["sourceSha"] and
+            all(value[key] == record[key] for key in ("repository", "repositoryId", "ownerId")) and
+            value["authMode"] == "better-auth" and
+            value["authSettingsSha256"] == record["target"]["settingsSha256"])
+
+
 def assert_published_recovery(state_dir, record, evidence_digest, backend, system_evidence):
     """An already committed recovery is read-only evidence, not another clean restore."""
     published = read_protected_record(state_dir / "deployed-release.json")
     require(published is not None and backend["state"] == "running" and system_evidence["gateState"] == "open")
     value = published[0]
     writer = backend["writer"]
-    require(matches_repository(value) and value["format"] == "codexia-push-deployment/v1" and
-            value["recoveryOperationId"] == record["operationId"] and
-            value["recoveryEvidenceSha256"] == evidence_digest and
-            value["image"] == writer["image"] == record["release"]["image"] and
-            value["identity"] == writer["identity"] and writer["identity"]["sourceSha"] == record["release"]["sourceSha"] and
-            value["authMode"] == writer["authMode"] == "better-auth" and
-            value["authSettingsSha256"] == record["target"]["settingsSha256"] and
+    require_committed_recovery_identity(value, record, evidence_digest)
+    require(matches_repository(value) and value["image"] == writer["image"] and
+            value["identity"] == writer["identity"] and value["authMode"] == writer["authMode"] and
             writer["settingsSha256"] == "sha256:" + record["target"]["settingsSha256"] and
             writer["ownerBindingSha256"] == record["target"]["ownerBindingSha256"])
 
@@ -416,8 +422,8 @@ def require_revocation_complete(state_dir, record, observe_live=True):
     require(found is not None)
     evidence = found[0]
     bound = {
-        "format": "codexia-restore-evidence/v1", "operationId": record["operationId"],
-        "backupId": record["backup"]["id"], "artifactSha256": record["backup"]["manifestSha256"],
+        "format": "codexia-restore-evidence/v2", "operationId": record["operationId"],
+        **{key: record["backup"][key] for key in ("runId", "repositoryId", "snapshotId", "dumpSha256", "takenAt")},
         "databaseFingerprint": record["backup"]["databaseFingerprint"],
         "clusterId": record["target"]["clusterId"], "databaseOid": record["target"]["databaseOid"],
         "releaseImage": record["release"]["image"],
@@ -442,6 +448,33 @@ def require_recovery_worker_stopped():
             (fields.get("LoadState") == "not-found" or fields.get("UnitFileState") in ("disabled", "masked")))
 
 
+def restored_database_identity():
+    return json_sql("codexia", """SELECT json_build_object('clusterId', system_identifier::text,
+        'databaseOid', (SELECT oid::text FROM pg_database WHERE datname=current_database()))
+        FROM pg_control_system();""")
+
+
+def verify_restored_journal(restore_digest, fence_digest, lock_fd):
+    require(re.fullmatch(RAW_HASH, restore_digest) and re.fullmatch(RAW_HASH, fence_digest))
+    state_dir = Path.home() / ".local/state/codexia-deploy"
+    verify_host_lock(state_dir, lock_fd)
+    handoff = read_protected_record(state_dir / "recovery-handoff.json")
+    published = read_protected_record(state_dir / "deployed-release.json")
+    require(handoff is not None and published is not None)
+    record, handoff_digest = handoff
+    release = published[0]
+    operation = record["operationId"]
+    require(re.fullmatch(RECORD_ID, operation) and record["format"] == "codexia-recovery-handoff/v2" and
+            record["executorFenceSha256"] == fence_digest)
+    require_committed_recovery_identity(release, record, handoff_digest)
+    restored = read_protected_record(state_dir / f"restore-{operation}.json")
+    require(restored is not None and restored[1] == restore_digest)
+    require_revocation_complete(state_dir, record, observe_live=False)
+    target = record["target"]
+    require(target["hostId"] == machine_identity() and
+            restored_database_identity() == {key: target[key] for key in ("clusterId", "databaseOid")})
+
+
 def verify_recovery_handoff(expected_digest, operation_id, image, source_sha, lock_fd):
     home = Path.home()
     state_dir = home / ".local/state/codexia-deploy"
@@ -458,9 +491,7 @@ def verify_recovery_handoff(expected_digest, operation_id, image, source_sha, lo
     publication_gate_closed()
     require(not legacy_tunnel_present(Path.home() / ".config/containers/systemd"))
     verify_secret_identities(record["target"]["secretSetSha256"], lock_fd)
-    database = json_sql("codexia", """SELECT json_build_object('clusterId', system_identifier::text,
-        'databaseOid', (SELECT oid::text FROM pg_database WHERE datname=current_database()))
-        FROM pg_control_system();""")
+    database = restored_database_identity()
     database["authSchemaSha256"] = read_auth_schema_fingerprint(os.environ["CODEXIA_AUTH_SCHEMA_QUERY"])
     database.update(restored_owner_settings(home / ".config/codexia-auth"))
     assert_restored_target(record, database, machine_identity())
@@ -1028,6 +1059,10 @@ if __name__ == "__main__":
         if sys.argv[1:2] == ["verify-secret-identities"]:
             require(len(sys.argv) == 3)
             verify_secret_identities(sys.argv[2], 9)
+            sys.exit(0)
+        if sys.argv[1:2] == ["verify-restored-journal"]:
+            require(len(sys.argv) == 4)
+            verify_restored_journal(*sys.argv[2:], lock_fd=9)
             sys.exit(0)
         if sys.argv[1:2] == ["verify-recovery-handoff"]:
             require(len(sys.argv) == 6)

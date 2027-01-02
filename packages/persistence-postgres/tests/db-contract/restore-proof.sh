@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 
-[[ $# == 6 ]] || exit 1
-backup="$1"; identity="$2"; proof="$3"; pg_image="$4"; pg_image_id="$5"; project_id="$6"
+[[ $# == 5 ]] || exit 1
+dump="$1"; proof="$2"; pg_image="$3"; pg_image_id="$4"; project_id="$5"
 contract_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 database="codexia-schema-proof-$(cat /proc/sys/kernel/random/uuid)"
 status=0
@@ -40,8 +40,7 @@ for attempt in $(seq 1 60); do
 done
 podman exec "$database" psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d codexia -c 'SELECT 1' >/dev/null
 
-age -d -i "$identity" "$backup/database.dump.age" |
-  podman exec -i "$database" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d codexia
+podman exec -i "$database" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d codexia < "$dump"
 podman exec -i "$database" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia \
   < "$contract_dir/restore-proof-auth.sql" > "$proof/auth-definitions.txt"
 podman exec -i "$database" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia \

@@ -154,10 +154,10 @@ model {
       metadata { trustBoundary 'operations' }
     }
   }
-  offsite = system 'VM外のS3互換ストレージ' {
+  offsite = system 'VM外のRestic repository' {
     #storage
     metadata { trustBoundary 'offsite-storage' }
-    s3 = externalSystem 'age暗号化backupオブジェクト' {
+    s3 = externalSystem 'Restic暗号化backup（R2/S3互換・SFTP・既存Drive）' {
       #storage
       metadata { trustBoundary 'offsite-storage' }
     }
@@ -213,7 +213,7 @@ model {
   operations.host -> codexia.backupExecutor 'host lock下の保護されたバックアップ処理を起動'
   codexia.backupExecutor -> codexia.postgres '静止済みPostgreSQLからbackupを取得'
   
-  codexia.backupExecutor -> offsite.s3 'age暗号化済みデータを転送し再取得'
+  codexia.backupExecutor -> offsite.s3 '承認済みrepositoryへsnapshotを保存し読み戻す'
 }
 
 views {

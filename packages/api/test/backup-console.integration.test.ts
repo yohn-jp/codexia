@@ -611,20 +611,21 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   await admin.query("INSERT INTO codexia_backup.operations (id, request_id, kind, revision) VALUES ($1, $1::uuid::text, 'probe', 2)", [
     queuedOperation,
   ]);
-  const selectedTransferReceipt = join(restoreDirectory, 'transfer-receipt.json');
-  const selectedTransferBytes = JSON.stringify({
-    format: 'codexia-backup-receipt/v1',
-    backupId: selectedRun,
-    sourceIdentity: sourceSha,
-    sha256sumsSha256: manifestSha,
-    markerSha256: 'e'.repeat(64),
-    verifiedAt: new Date().toISOString(),
+  const restoreEvidence = join(restoreDirectory, 'restore-evidence.json');
+  const restoreEvidenceBytes = JSON.stringify({
+    format: 'codexia-restore-evidence/v2',
+    operationId: 'restore-fixture',
+    runId: selectedRun,
+    repositoryId: 'd'.repeat(64),
+    snapshotId: 'e'.repeat(64),
+    dumpSha256: manifestSha,
+    databaseFingerprint: 'a'.repeat(64),
   });
-  await writeFile(selectedTransferReceipt, selectedTransferBytes, { mode: 0o600 });
-  const selectedTransferSha = createHash('sha256').update(selectedTransferBytes).digest('hex');
+  await writeFile(restoreEvidence, restoreEvidenceBytes, { mode: 0o600 });
+  const restoreEvidenceSha = createHash('sha256').update(restoreEvidenceBytes).digest('hex');
   const executorFenceSha = 'f'.repeat(64);
-  await assert.rejects(control.reconcileRestoredJournal(selectedTransferReceipt, '0'.repeat(64), executorFenceSha));
-  await control.reconcileRestoredJournal(selectedTransferReceipt, selectedTransferSha, executorFenceSha);
+  await assert.rejects(control.reconcileRestoredJournal(restoreEvidence, '0'.repeat(64), executorFenceSha));
+  await control.reconcileRestoredJournal(restoreEvidence, restoreEvidenceSha, executorFenceSha);
   const readRun = async (id: string) =>
     (await workerPool.query('SELECT state, reason_code, manifest_sha256 FROM codexia_backup.runs WHERE id = $1', [id])).rows[0];
   assert.deepEqual(await readRun(selectedRun), { state: 'REMOTE_VERIFIED', reason_code: null, manifest_sha256: manifestSha });
@@ -635,7 +636,7 @@ test('[TEST-AUTH-002-003] [TEST-OPS-004-001] [TEST-OPS-005-001] backup console r
   await admin.query("INSERT INTO codexia_backup.operations (id, request_id, kind, revision) VALUES ($1, $1::uuid::text, 'probe', 3)", [
     newProbe,
   ]);
-  await control.reconcileRestoredJournal(selectedTransferReceipt, selectedTransferSha, executorFenceSha);
+  await control.reconcileRestoredJournal(restoreEvidence, restoreEvidenceSha, executorFenceSha);
   assert.equal(await worker.processNext(), false);
   assert.equal((await workerPool.query('SELECT state FROM codexia_backup.operations WHERE id = $1', [newProbe])).rows[0].state, 'QUEUED');
   await control.manualFail(unknownRun, 'operator_reconciled');

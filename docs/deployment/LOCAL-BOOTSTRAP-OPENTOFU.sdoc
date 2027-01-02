@@ -166,7 +166,7 @@ Stateと実環境の差異を確認してから承認済みapplyを行う。作�
 
 復旧・import後の計画審査は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-iac, IaC実装契約] の `plan-guard.mjs` が行い、削除・置換と不在未観測のcreateを停止する。例外は下記の廃止資源の削除だけである。復旧の承認・オーケストレーションは後続工程が所有し、本設計は契約と境界だけを定める。
 
-[LINK: DOC-DEPLOYMENT-BACKUP, Backup] と [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引渡し] の**アプリケーションDB、owner ID、Passkey、既存秘密、age復号鍵、独立 S3/復旧証跡**についての要件は変更しない。新規 R4–R6 に通常バックアップ受入を先取りさせない。ACTIVE 後は既存の Console 主導のバックアップ運用に従う。復旧担当が意図せず State をアプリケーションDBの復元で巻き戻さないよう、論理DB単位で復元対象を区別する。
+[LINK: DOC-DEPLOYMENT-BACKUP, Backup] と [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引渡し] の**アプリケーションDB、owner ID、Passkey、既存秘密、Restic復旧パスワード、独立provider資格・復旧証跡（旧age成果物の保管要件を含む）**についての要件は変更しない。新規 R4–R6 に通常バックアップ受入を先取りさせない。ACTIVE 後は既存の Console 主導のバックアップ運用に従う。復旧担当が意図せず State をアプリケーションDBの復元で巻き戻さないよう、論理DB単位で復元対象を区別する。
 <<<
 
 [[/SECTION]]

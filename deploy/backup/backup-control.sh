@@ -41,6 +41,10 @@ case "${1:-}" in
     worker_enablement="$(systemctl --user show codexia-backup-executor.service --property=UnitFileState --value)"
     [[ ( "$worker_state" == inactive || "$worker_state" == failed ) && "$worker_enablement" == disabled ]] ||
       { echo 'Stop and disable the backup executor before reconciling a restored journal' >&2; exit 1; }
+    if [[ "$1" == reconcile-restored-journal ]]; then
+      [[ $# == 4 ]] || exit 1
+      "${runtime_env[@]}" "$HOME/.local/bin/codexia-preflight-observe" verify-restored-journal "$3" "$4"
+    fi
     ;;
   deploy-check)
     [[ $# == 1 ]] || { echo 'Invalid Restic backup preflight' >&2; exit 1; }
