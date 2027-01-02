@@ -152,6 +152,7 @@ actor FixtureServer: ClientTransport {
     private static let writes: Set = [
         "persistence_document_patch", "persistence_document_restore_post", "persistence_changeset_approve_post",
         "persistence_changeset_reject_post", "persistence_changeset_apply_post",
+        "inbox_item_read_post", "inbox_read_all_post",
     ]
 
     private let scenario: FixtureScenario
@@ -162,6 +163,7 @@ actor FixtureServer: ClientTransport {
     private var documents: [Schema.PersistenceDocument] = []
     private var revisions: [String: [Schema.PersistenceDocumentRevision]] = [:]
     private var changeSet: Schema.PersistenceChangeSetDesktopBody?
+    private var readNoticeIDs: Set<String> = []
 
     init(scenario: FixtureScenario = .normal, gate: FixtureGate = FixtureControl.gate) {
         self.scenario = scenario
@@ -352,9 +354,38 @@ actor FixtureServer: ClientTransport {
         case "persistence_node_evidence_get":
             guard projectNodes.contains(where: { $0.id == segment(after: "nodes") }) else { return notFound() }
             return try json(Schema.NodeEvidenceListBody(evidence: [.init(quote: "澪は窓を開けて")]))
+        case "jobs_list_get":
+            return try json(scenario == .empty ? [] : Self.sampleJobs)
+        case "inbox_list_get":
+            let items = inboxItems
+            return try json(Schema.InboxListBody(items: items, unreadCount: Int32(items.filter { !$0.read }.count)))
+        case "inbox_item_read_post":
+            let id = segment(after: "inbox")
+            guard inboxItems.contains(where: { $0.id == id }) else { return notFound() }
+            readNoticeIDs.insert(id)
+            return try json(Schema.InboxReadItemBody(item: inboxItems.first { $0.id == id }!))
+        case "inbox_read_all_post":
+            let unread = inboxItems.filter { !$0.read }.map(\.id)
+            readNoticeIDs.formUnion(unread)
+            return try json(Schema.InboxReadAllBody(marked: Int32(unread.count)))
         default:
             return notFound()
         }
+    }
+
+    private static let sampleJobs: [Schema.PublicJobBody] = [
+        .init(id: "job-running", _type: "analysis.style", status: .running, progress: 0.4, result: nil,
+              error: nil, createdAt: date, updatedAt: date, finishedAt: nil),
+        .init(id: "job-failed", _type: "analysis.continuity", status: .error, progress: nil, result: nil,
+              error: "解析を完了できませんでした。", errorCode: "JOB_INTERRUPTED", retryable: true,
+              createdAt: date, updatedAt: date, finishedAt: date),
+    ]
+
+    private var inboxItems: [Schema.InboxItemBody] {
+        guard scenario != .empty else { return [] }
+        return [.init(id: "notice-1", kind: .job_hyphen_complete, jobId: "job-failed", jobType: "analysis.continuity",
+                      title: "整合性の解析に失敗しました", body: "もう一度実行できます。", status: .error,
+                      read: readNoticeIDs.contains("notice-1"), userId: nil, projectKey: "fixture", createdAt: Self.date)]
     }
 
     private static let sampleNodes: [Components.Schemas.KnowledgeNodeBody] = [

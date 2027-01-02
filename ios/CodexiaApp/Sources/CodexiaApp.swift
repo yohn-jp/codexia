@@ -15,7 +15,7 @@ struct CodexiaApp: App {
 @MainActor
 enum DebugLaunch {
     enum Screen: String {
-        case library, outline, writing, history, review, knowledge, settings, reading
+        case library, outline, writing, history, review, knowledge, inbox, settings, reading
     }
 
     private(set) static var pending: Screen? = {
@@ -40,6 +40,7 @@ private struct LibraryView: View {
     @State private var path: [String] = []
     @State private var visibleAuthorID: String?
     @State private var showingAccount = false
+    @State private var showingInbox = false
     /// Only for this launch: marks the work the author came back from.
     @State private var lastProjectID: String?
 #if DEBUG
@@ -58,6 +59,12 @@ private struct LibraryView: View {
                 .navigationBarTitleDisplayMode(.large)
                 .accessibilityIdentifier("screen.library")
                 .toolbar {
+                    if account.status.isSignedIn {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("受信箱", systemImage: "tray") { showingInbox = true }
+                                .accessibilityIdentifier("inbox.entry")
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("設定", systemImage: "gearshape") { showingAccount = true }
                             .accessibilityIdentifier("account.entry")
@@ -69,6 +76,7 @@ private struct LibraryView: View {
                             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { showingAccount = false } } }
                     }
                 }
+                .jobInboxSheet(isPresented: $showingInbox, account: account)
                 .navigationDestination(for: String.self) { projectID in
                     // A link to another work replaces the path in place; the new identity drops the old work's state.
                     ProjectScreen(projectID: projectID, account: account)
@@ -207,6 +215,9 @@ private struct LibraryView: View {
         case .settings:
             _ = DebugLaunch.take()
             showingAccount = true
+        case .inbox:
+            _ = DebugLaunch.take()
+            showingInbox = true
         default:
             if let project = account.projects.first { path = [project.id] }
         }

@@ -353,6 +353,16 @@
     },
     {
       "kind": "nativeIosView",
+      "id": "JobInboxScreen",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
+      "kind": "nativeIosView",
+      "id": "JobRow",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
+      "kind": "nativeIosView",
       "id": "KnowledgeScreen",
       "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
     },
@@ -374,6 +384,11 @@
     {
       "kind": "nativeIosView",
       "id": "NodeScreen",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
+      "kind": "nativeIosView",
+      "id": "NoticeRow",
       "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
     },
     {
