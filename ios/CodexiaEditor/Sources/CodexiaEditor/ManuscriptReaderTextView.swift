@@ -195,6 +195,12 @@ private func renderReaderMarkdown(_ prepared: ReaderMarkdown, font: UIFont) -> N
     return result
 }
 
+/// The characters that `text-emphasis` on the Web reading surfaces marks: no spaces or punctuation,
+/// except the punctuation that CSS treats as symbols.
+private func carriesEmphasisMark(_ character: Character) -> Bool {
+    !character.isWhitespace && (!character.isPunctuation || "#%‰‱&§¶@＃％＆＠".contains(character))
+}
+
 /// Place emphasis on the side opposite the reading so nested ruby remains intact.
 private func applyBouten(to text: NSMutableAttributedString) {
     let key = NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)
@@ -204,7 +210,7 @@ private func applyBouten(to text: NSMutableAttributedString) {
         if let value {
             let ruby = value as! CTRubyAnnotation
             guard let reading = CTRubyAnnotationGetTextForPosition(ruby, .before) else { return }
-            let marks = String(repeating: "﹅", count: base.count) as CFString
+            let marks = String(base.map { carriesEmphasisMark($0) ? "﹅" : "　" }) as CFString
             var annotations: [Unmanaged<CFString>?] = [
                 Unmanaged.passUnretained(reading), Unmanaged.passUnretained(marks), nil, nil
             ]
@@ -216,8 +222,7 @@ private func applyBouten(to text: NSMutableAttributedString) {
             var offset = range.location
             for character in base {
                 let length = String(character).utf16.count
-                // Like `text-emphasis` on the Web reading surfaces, punctuation carries no mark.
-                if !character.isWhitespace && !character.isPunctuation {
+                if carriesEmphasisMark(character) {
                     let dot = CTRubyAnnotationCreateWithAttributes(.center, .none, .after, "﹅" as CFString, [:] as CFDictionary)
                     text.addAttribute(key, value: dot, range: NSRange(location: offset, length: length))
                 }
@@ -328,9 +333,11 @@ struct ManuscriptReaderTextView: UIViewRepresentable {
             view.layoutIfNeeded()
             let caret = view.caretRect(for: textPosition)
             let inset = view.textContainerInset
+            // Only the direction in which lines advance follows the position. The saved character can now
+            // sit inside a line, and following it along the line would cut off the line starts.
             let point = isVertical
-                ? CGPoint(x: max(-inset.right, caret.maxX - view.bounds.width + inset.right), y: max(-inset.top, caret.minY - inset.top))
-                : CGPoint(x: max(-inset.left, caret.minX - inset.left), y: max(-inset.top, caret.minY - inset.top))
+                ? CGPoint(x: max(-inset.right, caret.maxX - view.bounds.width + inset.right), y: -view.adjustedContentInset.top)
+                : CGPoint(x: -view.adjustedContentInset.left, y: max(-inset.top, caret.minY - inset.top))
             restoringPosition = true
             view.setContentOffset(point, animated: false)
             restoringPosition = false

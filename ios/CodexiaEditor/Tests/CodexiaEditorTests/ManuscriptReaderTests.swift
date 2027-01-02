@@ -106,8 +106,13 @@ final class ManuscriptReaderTests: XCTestCase {
 
         for (size, layout) in [(CGFloat(24), ManuscriptReaderLayout.horizontal), (24, .vertical), (18, .vertical), (18, .horizontal)] {
             await update(reader, ManuscriptReaderTextView(text: source, size: size, layout: layout))
+            XCTAssertEqual(coordinator.renderedSize, size)
+            XCTAssertEqual(coordinator.isVertical, layout == .vertical)
+            // The lines start where they did: nothing is scrolled off along a line.
+            let alongLine = layout == .vertical ? reader.view.contentOffset.y : reader.view.contentOffset.x
+            XCTAssertEqual(alongLine, 0, accuracy: 1, "\(layout.title) \(size)")
             let visible = coordinator.visibleUTF16Offset(in: reader.view)
-            // One line of drift is the limit of restoring by the first visible character.
+            // Restoring to the line that holds the first visible character drifts by less than a paragraph.
             XCTAssertLessThan(abs(visible - start), 40, "\(layout.title) \(size): \(start) -> \(visible)")
             XCTAssertEqual(reader.view.selectedRange, selection)
         }
