@@ -105,8 +105,7 @@ struct ProjectScreen: View {
                     )
                     // The navigation bar has no room beside the editor's actions, so the place gets its own line.
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if let location = model.location(
-                            ofScene: route.document.id, projectVersion: route.document.projectVersion) {
+                        if let location = model.editorLocation {
                             Text(location)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -486,6 +485,8 @@ final class ProjectContentsModel: ObservableObject {
     @Published private(set) var accessDenied = false
     /// The manuscript last opened from this outline, for as long as the work stays open.
     @Published private(set) var currentSceneID: String?
+    /// Fixed when the manuscript opens: its own saves advance the work version while it stays in place.
+    @Published private(set) var editorLocation: String?
     @Published private var activeLoadID: UUID?
     var isLoading: Bool { activeLoadID != nil }
     @Published private(set) var openingSceneID: String?
@@ -506,6 +507,7 @@ final class ProjectContentsModel: ObservableObject {
         loadFailed = false
         accessDenied = false
         currentSceneID = nil
+        editorLocation = nil
     }
 
     func markCurrent(_ sceneID: String) { currentSceneID = sceneID }
@@ -591,6 +593,7 @@ final class ProjectContentsModel: ObservableObject {
             let route = LoadedEditorRoute(document: document, prepared: prepared)
             editor = ProductEditorModel(route: route, account: account)
             currentSceneID = scene.id
+            editorLocation = location(ofScene: scene.id, projectVersion: document.projectVersion)
             onOpen(route)
         } catch is CancellationError {
             return
@@ -607,6 +610,7 @@ final class ProjectContentsModel: ObservableObject {
 
     func closeEditor() {
         editor = nil
+        editorLocation = nil
     }
 
     func prepareEditorForLeave() async -> Bool {
