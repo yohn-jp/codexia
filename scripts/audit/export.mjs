@@ -500,6 +500,7 @@ export function buildPortal({ root, site, cache, executable, heads, observedAt =
   mkdirSync(site, { recursive: true });
   mkdirSync(cache, { recursive: true });
   let bytes = 0;
+  const siteBudgetExceeded = new Error('Pages size budget exceeded');
   for (const sha of [...new Set(heads.map(head => head.sha))].sort(order)) {
     assert.match(sha, shaPattern);
     const cached = join(cache, sha);
@@ -511,14 +512,14 @@ export function buildPortal({ root, site, cache, executable, heads, observedAt =
         result = snapshot(root, sha, cached, executable, policyHash);
       }
       bytes += result.outputs.reduce((total, item) => total + item.bytes, 0) + statSync(join(cached, 'manifest.json')).size;
-      assert.ok(bytes <= maxSite, 'Pages size budget exceeded');
+      assert.ok(bytes <= maxSite, siteBudgetExceeded);
       mkdirSync(dirname(dest), { recursive: true });
       cpSync(cached, dest, { recursive: true, errorOnExist: true, force: false });
       // Read main docs from the observed Git commit, never from Repomix.
       if (heads.some(head => head.branch === 'main' && head.sha === sha)) {
         const { data, files } = exportDocsMarkdown(root, sha);
         bytes += data.length;
-        assert.ok(bytes <= maxSite, 'Pages size budget exceeded');
+        assert.ok(bytes <= maxSite, siteBudgetExceeded);
         writeFileSync(join(dest, 'docs.md'), data, { flag: 'wx' });
         result = {
           ...result,
@@ -535,7 +536,7 @@ export function buildPortal({ root, site, cache, executable, heads, observedAt =
     } catch (error) {
       rmSync(dest, { recursive: true, force: true });
       rmSync(cached, { recursive: true, force: true });
-      if (error.message === 'Pages size budget exceeded') throw error;
+      if (error === siteBudgetExceeded) throw error;
       manifest.snapshots[sha] = { status: 'blocked', reason: 'snapshot export or security verification failed' };
     }
   }
