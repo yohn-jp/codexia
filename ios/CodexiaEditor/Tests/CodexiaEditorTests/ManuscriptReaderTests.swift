@@ -39,9 +39,11 @@ final class ManuscriptReaderTests: XCTestCase {
 
     func testParagraphBreaksAndIndentationSurviveReading() {
         let body = "　澪は窓を開けた。\n「寒いね」\n\n　翌朝。"
-        let rendered = manuscriptReaderAttributedText("## 朝\n" + body, font: .systemFont(ofSize: 18))
+        let code = "\n```\n# 注記\n```"
+        let rendered = manuscriptReaderAttributedText("## 朝\n" + body + code, font: .systemFont(ofSize: 18))
 
-        XCTAssertEqual(rendered.string, "朝\n" + body)
+        // Only a real heading loses its mark.
+        XCTAssertEqual(rendered.string, "朝\n" + body + code)
     }
 }
 #endif

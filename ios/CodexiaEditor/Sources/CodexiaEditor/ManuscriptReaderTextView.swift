@@ -50,6 +50,60 @@ private func readerFont(size: CGFloat, weight: UIFont.Weight, traits: UIFontDesc
     return UIFont(descriptor: descriptor, size: size)
 }
 
+/// The full syntax knows what each block is but drops line breaks and indentation, so it only
+/// classifies lines. The displayed text keeps the source lines and interprets inline syntax.
+private func readerMarkdownText(_ source: String) -> AttributedString {
+    var headingLines: Set<Int> = []
+    var codeLines: Set<Int> = []
+    var blockOptions = AttributedString.MarkdownParsingOptions()
+    blockOptions.appliesSourcePositionAttributes = true
+    if let blocks = try? AttributedString(markdown: source, options: blockOptions) {
+        for run in blocks.runs {
+            guard let position = run.markdownSourcePosition, let intent = run.presentationIntent else { continue }
+            for component in intent.components {
+                switch component.kind {
+                case .header: headingLines.insert(position.startLine)
+                case .codeBlock: codeLines.formUnion(position.startLine...max(position.startLine, position.endLine))
+                default: break
+                }
+            }
+        }
+    }
+
+    let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    func inline(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    }
+    var pieces: [AttributedString] = []
+    var prose: [String] = []
+    func endProse() {
+        if !prose.isEmpty { pieces.append(inline(prose.joined(separator: "\n"))) }
+        prose = []
+    }
+    // Source positions count lines from one.
+    for (number, line) in zip(1..., source.components(separatedBy: "\n")) {
+        if codeLines.contains(number) {
+            endProse()
+            pieces.append(AttributedString(line))
+        } else if headingLines.contains(number) {
+            endProse()
+            var heading = inline(line.replacingOccurrences(of: "^ {0,3}#{1,6}[ \t]+", with: "",
+                                                           options: .regularExpression))
+            heading.inlinePresentationIntent = .stronglyEmphasized
+            pieces.append(heading)
+        } else {
+            prose.append(line)
+        }
+    }
+    endProse()
+    var result = AttributedString()
+    for (index, piece) in pieces.enumerated() {
+        if index > 0 { result.append(AttributedString("\n")) }
+        result.append(piece)
+    }
+    return result
+}
+
 @MainActor
 func manuscriptReaderAttributedText(_ source: String, font: UIFont) -> NSAttributedString {
     renderReaderMarkdown(prepareReaderMarkdown(source, tokenPrefix: UUID().uuidString.replacingOccurrences(of: "-", with: "")), font: font)
@@ -57,12 +111,7 @@ func manuscriptReaderAttributedText(_ source: String, font: UIFont) -> NSAttribu
 
 @MainActor
 private func renderReaderMarkdown(_ prepared: ReaderMarkdown, font: UIFont) -> NSAttributedString {
-    // Heading marks are not shown; headings keep the body style.
-    let source = prepared.source.replacingOccurrences(of: "(?m)^#{1,6}[ \t]+", with: "", options: .regularExpression)
-    // The default syntax drops the manuscript's line breaks and indentation into block intents.
-    let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-    let markdown = (try? AttributedString(markdown: source, options: options))
-        ?? AttributedString(source)
+    let markdown = readerMarkdownText(prepared.source)
     let result = NSMutableAttributedString(attributedString: NSAttributedString(markdown))
     let fullRange = NSRange(location: 0, length: result.length)
     if result.length > 0 {
