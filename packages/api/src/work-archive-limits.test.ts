@@ -207,6 +207,32 @@ test('portable archive reports internal authority namespaces without one omissio
   assert.deepEqual(archive.omittedRecords, ['core.authority.snapshots:*']);
 });
 
+test('portable export bounds the authority inventory and stops before records when it overflows', async () => {
+  for (const count of [0, 9_999, 10_000, 10_001]) {
+    let recordsRead = 0;
+    let readLimit: number | undefined;
+    const pending = exportWorkArchive(
+      persistence({
+        listPortableModuleRecords: async (_project: unknown, limit: number) => {
+          readLimit = limit;
+          return {
+            records: (async function* () {
+              recordsRead++;
+              yield { moduleId: 'story', key: 'note', value: {} };
+            })(),
+            omittedAuthorityModules: Array.from({ length: Math.min(count, limit) }, (_, index) => `core.authority.${index}`),
+          };
+        },
+      }),
+      projectId,
+    );
+    if (count <= 10_000) assert.equal((await pending).omittedRecords.length, count);
+    else await assert.rejects(pending, { status: 413, code: 'WORK_ARCHIVE_LIMIT' });
+    assert.equal(readLimit, 10_001);
+    assert.equal(recordsRead, count <= 10_000 ? 1 : 0);
+  }
+});
+
 test('portable export counts retained and omitted records separately and stops at the first excess', async () => {
   for (const count of [10_000, 10_001]) {
     let read = 0;

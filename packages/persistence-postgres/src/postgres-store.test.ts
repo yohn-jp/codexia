@@ -2271,12 +2271,26 @@ test('portable module inventory omits arbitrarily many retained authority record
     [project.id],
   );
   const result = await persistence.read(async reader => {
-    const { records, omittedAuthorityModules } = await reader.listPortableModuleRecords(project.id);
+    const { records, omittedAuthorityModules } = await reader.listPortableModuleRecords(project.id, 10_001);
     const retained: ModuleRecord[] = [];
     for await (const record of records) retained.push(record);
     return { records: retained, omittedAuthorityModules };
   });
   assert.deepEqual(result.omittedAuthorityModules, ['core.authority.snapshots']);
+  // Two more namespaces with duplicate rows, plus another project that must stay invisible.
+  const other = await createProject('Other authority inventory');
+  await directPool.query(
+    `INSERT INTO module_record(project_id,module_id,key,value)
+    SELECT row.project_id,row.module_id,row.key,'{}'::jsonb
+    FROM (VALUES ($1::uuid,'core.authority.b','1'),($1::uuid,'core.authority.b','2'),($1::uuid,'core.authority.a','1'),
+                 ($2::uuid,'core.authority.0','1')) AS row(project_id,module_id,key)`,
+    [project.id, other.id],
+  );
+  const namespaces = ['core.authority.a', 'core.authority.b', 'core.authority.snapshots'];
+  for (const limit of [0, 2, 3, 4]) {
+    const page = await persistence.read(reader => reader.listPortableModuleRecords(project.id, limit));
+    assert.deepEqual(page.omittedAuthorityModules, namespaces.slice(0, limit));
+  }
   assert.deepEqual(
     result.records.map(item => [item.moduleId, item.key, item.value]),
     [
