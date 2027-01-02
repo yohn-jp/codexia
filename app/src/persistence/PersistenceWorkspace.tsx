@@ -889,8 +889,10 @@ export function PersistenceWorkspace({
         (options?.range || options?.keepReference) &&
         coordinator.readSession()?.document.id === target.id &&
         !(await protectTransition(isReferenceCurrent, referenceIntent))
-      )
+      ) {
+        if (isReferenceCurrent()) throw new Error('回復JournalまたはIMEを確認できないため、参照先を開けませんでした。');
         return;
+      }
       if (!isReferenceCurrent()) return;
       if (!(await selectDocument(target.id))) throw new Error('回復JournalまたはIMEを確認できないため、参照先を開けませんでした。');
       const current = coordinator.readSession();
@@ -969,20 +971,22 @@ export function PersistenceWorkspace({
     setNotice(revealed ? '現在のRevisionの根拠箇所を選択しました。' : EVIDENCE_POSITION_STALE);
   }, []);
 
-  async function openNodeEvidence(item: NodeEvidenceTarget): Promise<void> {
+  async function navigateNodeEvidence(item: NodeEvidenceTarget): Promise<void> {
     const { anchor, quote } = item;
-    if (!project || anchor.projectId !== projectId || !documentsById.has(anchor.documentId)) {
-      setPageError('この作品の根拠文書が見つかりません。');
-      return;
-    }
+    if (!project || anchor.projectId !== projectId || !documentsById.has(anchor.documentId))
+      throw new Error('この作品の根拠文書が見つかりません。');
+    await navigateReference(`documents/${anchor.documentId}.md`, {
+      documentId: anchor.documentId,
+      keepReference: true,
+      range: revealableEvidence(item)
+        ? { revision: { kind: 'id', value: anchor.revisionId }, start: anchor.fromUtf16, end: anchor.toUtf16, quote }
+        : null,
+    });
+  }
+
+  async function openNodeEvidence(item: NodeEvidenceTarget): Promise<void> {
     try {
-      await navigateReference(`documents/${anchor.documentId}.md`, {
-        documentId: anchor.documentId,
-        keepReference: true,
-        range: revealableEvidence(item)
-          ? { revision: { kind: 'id', value: anchor.revisionId }, start: anchor.fromUtf16, end: anchor.toUtf16, quote }
-          : null,
-      });
+      await navigateNodeEvidence(item);
     } catch (error) {
       if (projectIdRef.current === projectId && !coordinator.isSessionBlocked())
         setPageError(error instanceof Error ? error.message : '根拠文書を開けませんでした。');
@@ -2083,9 +2087,10 @@ export function PersistenceWorkspace({
                   navigateReference(`documents/${id}.md`, { documentId: id, keepReference: true }),
                 );
               }}
-              onOpenSource={async (anchor, quote) => {
-                leaveWorkspace(nativeReview.getSnapshot().context.selectedId, null);
-                await openNodeEvidence({ anchor, quote });
+              onOpenSource={async (anchor, quote, operation) => {
+                const changeSetId = nativeReview.getSnapshot().context.selectedId;
+                leaveWorkspace(changeSetId, operation);
+                await restoringOnFailure({ changeSetId, operation }, () => navigateNodeEvidence({ anchor, quote }));
               }}
             />
           </ChangeSetWorkspace>

@@ -91,7 +91,7 @@ export function NativeChangeSetReview({
   /** 同じChangeSetを再び開く要求を区別する。 */
   requestSequence?: number;
   documentNames: ReadonlyMap<string, string>;
-  onOpenSource?: (anchor: SaveEvidenceAnchorCommand, quote: string) => Promise<void>;
+  onOpenSource?: (anchor: SaveEvidenceAnchorCommand, quote: string, operation: number) => Promise<void>;
   onOpenDocument?: (id: string) => Promise<void>;
   /** 未保存の原稿など、この画面の状態から適用できない理由。 */
   applyBlocked?: ((changeSet: ChangeSet) => string | undefined) | undefined;
@@ -445,7 +445,9 @@ export function NativeChangeSetReview({
                         size="control"
                         type="button"
                         className={styles.evidenceAction}
-                        onClick={() => void onOpenSource(operation.command, sourceQuote.quote).catch(error => setMessage(errorText(error)))}
+                        onClick={() =>
+                          void onOpenSource(operation.command, sourceQuote.quote, index).catch(error => setMessage(errorText(error)))
+                        }
                       >
                         原稿で確認
                       </Button>
