@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { SnapshotReader } from '@codexia/contracts';
+import { canonicalJsonText, type SnapshotReader } from '@codexia/contracts';
 import { z } from 'zod/v4';
 import type { StoryEntity } from '../domain/types.js';
 import { isRecord, type ObjectValue, readTextFile } from '../operations.js';
@@ -140,7 +140,7 @@ export function assertStateProposalFresh(
       proposal.event.kind !== e.kind ||
       proposal.event.subject !== e.subject ||
       proposal.event.object !== e.object ||
-      JSON.stringify(proposal.event.payload) !== JSON.stringify(e.payload)
+      canonicalJsonText(proposal.event.payload) !== canonicalJsonText(e.payload)
     ) {
       throw proposalError('State proposal does not match the appended event', staleCode);
     }
