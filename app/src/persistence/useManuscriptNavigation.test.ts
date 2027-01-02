@@ -43,6 +43,7 @@ async function returnToEditing(
     sameDocument = false,
     localResume = false,
     composeBeforePaint = false,
+    focusMoved = false,
   } = {},
 ) {
   let session: typeof shown = shown;
@@ -73,9 +74,13 @@ async function returnToEditing(
       }),
   } as unknown as WorkspaceAuthoringCoordinator;
   const frames: FrameRequestCallback[] = [];
+  let focused = 0;
+  // The control that asked to edit again holds the focus.
+  const page = { activeElement: {} as object, body: {} };
   globalThis.window = {
     innerWidth: 100,
     innerHeight: 100,
+    document: page,
     ...(localResume && {
       localStorage: { getItem: () => JSON.stringify({ sceneId: document.id, cursorSentenceIndex: 2, scrollTop: 37, textHash: 'same' }) },
     }),
@@ -92,6 +97,9 @@ async function returnToEditing(
         revealCaret: () => revealed.push(0) > 0,
         restorePosition: (position: { cursorSentenceIndex: number }) => revealed.push(position.cursorSentenceIndex) > 0,
         isComposing: () => composing,
+        focus: () => {
+          focused += 1;
+        },
       } as never,
     },
     setPageError: message => errors.push(message),
@@ -121,14 +129,15 @@ async function returnToEditing(
   navigation.readingRef.current = null;
   allow({ allowed: true });
   await new Promise(resolve => setImmediate(resolve));
+  if (focusMoved) page.activeElement = {};
   if (invalidate === 'beforePaint') epoch += 1;
   composing = composeBeforePaint;
   for (const frame of frames) frame(0);
-  return { revealed, errors, confirmations };
+  return { revealed, errors, confirmations, focused };
 }
 
 test('the reading position is applied only to the Revision and text it was read from', async () => {
-  assert.deepEqual(await returnToEditing({}), { revealed: [5], errors: [], confirmations: 1 });
+  assert.deepEqual(await returnToEditing({}), { revealed: [5], errors: [], confirmations: 1, focused: 1 });
   for (const change of [{ revision: { id: 'revision-2' } }, { markdown: '追記\n一段落目\n二段落目' }]) {
     const result = await returnToEditing(change);
     assert.deepEqual(result.revealed, []);
@@ -136,13 +145,17 @@ test('the reading position is applied only to the Revision and text it was read 
   }
 });
 
+test('returning to editing leaves the focus that another operation took', async () => {
+  assert.deepEqual(await returnToEditing({}, { focusMoved: true }), { revealed: [5], errors: [], confirmations: 1, focused: 0 });
+});
+
 test('a later selection or a refused confirmation keeps the reading view', async () => {
-  assert.deepEqual(await returnToEditing({}, { selected: true }), { revealed: [], errors: [], confirmations: 0 });
-  assert.deepEqual(await returnToEditing({}, { refused: true }), { revealed: [], errors: [], confirmations: 1 });
+  assert.deepEqual(await returnToEditing({}, { selected: true }), { revealed: [], errors: [], confirmations: 0, focused: 0 });
+  assert.deepEqual(await returnToEditing({}, { refused: true }), { revealed: [], errors: [], confirmations: 1, focused: 0 });
 });
 
 test('reopening identical text invalidates previous navigation work even with the same selection intent', async () => {
-  const dropped = { revealed: [], errors: [], confirmations: 0 };
+  const dropped = { revealed: [], errors: [], confirmations: 0, focused: 0 };
   assert.deepEqual(await returnToEditing({}, { invalidate: 'duringProtection' }), dropped);
   assert.deepEqual(await returnToEditing({}, { invalidate: 'beforePaint' }), { ...dropped, confirmations: 1 });
   assert.deepEqual(await returnToEditing({}, { opening: true }), { ...dropped, revealed: [0] });
@@ -252,11 +265,17 @@ test('a refreshed open editor keeps its current position instead of applying the
     revealed: [],
     errors: [],
     confirmations: 0,
+    focused: 0,
   });
 });
 
 test('a local writing position cannot overwrite a composition started before paint', async () => {
   const opened = { opening: true, localResume: true };
-  assert.deepEqual(await returnToEditing({}, opened), { revealed: [2], errors: [], confirmations: 0 });
-  assert.deepEqual(await returnToEditing({}, { ...opened, composeBeforePaint: true }), { revealed: [], errors: [], confirmations: 0 });
+  assert.deepEqual(await returnToEditing({}, opened), { revealed: [2], errors: [], confirmations: 0, focused: 0 });
+  assert.deepEqual(await returnToEditing({}, { ...opened, composeBeforePaint: true }), {
+    revealed: [],
+    errors: [],
+    confirmations: 0,
+    focused: 0,
+  });
 });

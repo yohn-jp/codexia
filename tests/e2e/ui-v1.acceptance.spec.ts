@@ -721,7 +721,8 @@ test('Desktop keeps the caret and selection through reading and back', async ({ 
     await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
     await expect(page.getByRole('region', { name: persistenceLabels.manuscriptReading })).toBeVisible();
     await page.getByRole('button', { name: persistenceLabels.backToEditing }).click();
-    await editor(page).focus();
+    // The editor takes the focus back from the toggle by itself.
+    await expect(editor(page)).toBeFocused();
     // CodeMirror writes its retained selection to the DOM in the same update that marks itself focused.
     await expect(page.locator('.cm-editor')).toHaveClass(/cm-focused/u);
     await expect
@@ -733,6 +734,12 @@ test('Desktop keeps the caret and selection through reading and back', async ({ 
       )
       .toEqual([anchor, head]);
   }
+  // The same by keyboard. The history of the editing surface survives the round trips.
+  await page.getByRole('button', { name: persistenceLabels.read, exact: true }).press('Enter');
+  await page.getByRole('button', { name: persistenceLabels.backToEditing }).press('Enter');
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.cm-placeholder')).toBeVisible();
 });
 
 test('Desktop opens a different document at its own viewport start', async ({ page, authorizeAuthor }) => {
