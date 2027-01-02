@@ -36,6 +36,10 @@ final class AccountSession: ObservableObject {
     @Published private(set) var projects: [Components.Schemas.Project] = []
     @Published private(set) var projectLoadMessage: String?
     @Published private(set) var projectLoadFailed = false
+    /// The list came from this device because the server could not be reached.
+    @Published private(set) var projectsAreOfflineSnapshot = false
+    /// The failed read was the next page, so a retry continues instead of replacing the list.
+    private var projectLoadFailedContinuing = false
     @Published private(set) var projectNextCursor: String?
     @Published private(set) var isLoadingProjects = false
     @Published private(set) var accountNotice: String?
@@ -274,6 +278,7 @@ final class AccountSession: ObservableObject {
         isLoadingProjects = true
         projectLoadFailed = false
         projectLoadMessage = nil
+        projectsAreOfflineSnapshot = false
         defer { isLoadingProjects = false }
         func sameSession() -> Bool {
             status.isSignedIn && lifetime.scope == scope
@@ -351,12 +356,18 @@ final class AccountSession: ObservableObject {
                 projects = cached.filter { allows("read", projectID: $0.id) }
                 projectNextCursor = nil
                 projectLoadMessage = "オフラインです。端末に取得済みの作品一覧を表示しています。"
+                projectsAreOfflineSnapshot = true
                 projectLoadFailed = false
             } else {
                 projectLoadMessage = failureMessage(error)
                 projectLoadFailed = true
+                projectLoadFailedContinuing = continuing && projectNextCursor != nil
             }
         }
+    }
+
+    func retryProjectLoad() async {
+        await loadProjects(continuing: projectLoadFailedContinuing)
     }
 
     func allows(_ permission: String, projectID: String) -> Bool {
