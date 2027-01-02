@@ -7,6 +7,7 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
     private let content: (Value) -> Content
     @State private var value: Value?
     @State private var failure: String?
+    @State private var readGeneration = 0
 
     init(load: @escaping @MainActor () async throws -> Value,
          @ViewBuilder content: @escaping (Value) -> Content) {
@@ -50,13 +51,17 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
     }
 
     private func reload() async {
+        // A newer read, such as a repeated retry, supersedes this one.
+        readGeneration += 1
+        let generation = readGeneration
         do {
             let loaded = try await load()
+            guard generation == readGeneration else { return }
             value = loaded
             failure = nil
         } catch {
             // A cancelled read can also end as a network error.
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, generation == readGeneration else { return }
             failure = failureMessage(error)
         }
     }
