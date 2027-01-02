@@ -1039,7 +1039,7 @@ test('AI panel restores focus from maximization and releases only explicitly aut
 test('AI request previews saved context and hands off without sending or applying anything', async ({ page, authorizeAuthor }) => {
   // biome-ignore lint/suspicious/noSkippedTests: only Full installs the Assistant contribution.
   test.skip(profile !== 'full', 'Requires the Assistant contribution.');
-  const { project, scene, author } = await openFixtureScene(page, authorizeAuthor);
+  const { project, scene, scenes, author } = await openFixtureScene(page, authorizeAuthor);
   const saved = await readPersistedDocument(author, project.id, scene.document.id);
   const origin = new URL(page.url()).origin;
   const prompts: string[] = [];
@@ -1094,8 +1094,20 @@ test('AI request previews saved context and hands off without sending or applyin
   await expect(request).toContainText('"purpose": "continuation"');
   await expect(request).not.toContainText(saved.markdown.trim());
 
+  const hiddenPassages = ['The first line of the story.', 'A submerged brass archive waits below Lantern Harbor.'] as const;
+  expect(saved.markdown).toContain(hiddenPassages[0]);
+  const nextScene = scenes[1];
+  assert.ok(nextScene);
+  const future = await readPersistedDocument(author, project.id, nextScene.document.id);
+  expect(future.markdown).toContain(hiddenPassages[1]);
   await panel.getByRole('button', { name: '読者の反応', exact: true }).click();
+  const readerPreview = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/actions/assistant.context.preview'));
   await panel.getByRole('button', { name: '文脈を確認' }).click();
+  const readerResult = (await (await readerPreview).json()) as { ok: boolean; data: { scope: string; parts: Array<{ kind: string }> } };
+  expect(readerResult.ok).toBe(true);
+  expect(readerResult.data.scope).toBe('reader');
+  expect(readerResult.data.parts.map(part => part.kind)).not.toContain('manuscript');
+  for (const passage of hiddenPassages) expect(JSON.stringify(readerResult.data.parts)).not.toContain(passage);
   await expect(panel.getByText(/読者の視点・/u)).toBeVisible();
   await expect(panel.getByText('この視点では、作者だけの本文・メモ・未確定の知識を含めません', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: '依頼文を作成' }).click();
@@ -1115,7 +1127,9 @@ test('AI request previews saved context and hands off without sending or applyin
   const promptResult = (await (await promptResponse).json()) as { ok: boolean; data: { system: string; prompt: string } };
   expect(promptResult.ok).toBe(true);
   const expectedPrompt = `${promptResult.data.system}\n\n${promptResult.data.prompt}`;
-  expect(expectedPrompt).not.toContain(saved.markdown.trim());
+  const promptBody = JSON.parse(promptResult.data.prompt) as { context: Array<{ kind: string }> };
+  expect(promptBody.context.map(part => part.kind)).not.toContain('manuscript');
+  for (const passage of hiddenPassages) expect(expectedPrompt).not.toContain(passage);
   await panel.getByRole('button', { name: 'プロンプトをコピー', exact: true }).and(panel.locator('button:not([aria-pressed])')).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expectedPrompt);
   await panel.getByRole('button', { name: '続きを書く', exact: true }).click();
@@ -1272,6 +1286,18 @@ test('AI selection rewrite keeps generation available without propose and sends 
   await expect(terms.getByRole('button', { name: '用語「Beacon Quay」の削除案を作成', exact: true, includeHidden: true })).toBeHidden();
   await expect(terms.getByLabel('用語', { exact: true })).toBeHidden();
   await expect(terms.getByLabel('表記', { exact: true })).toBeHidden();
+
+  await openPanelMenu(page);
+  await toolbar.getByRole('searchbox', { name: 'パネルを検索' }).fill('意味インデックスとプライバシー');
+  const settingsRead = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/actions/semantic.settings.read'));
+  await toolbar.getByRole('button', { name: '意味インデックスとプライバシーを表示', exact: true }).click();
+  await closePanelMenu(page);
+  const settingsResult = (await (await settingsRead).json()) as { ok: boolean; data: { settings: { rerankerEnabled: boolean } } };
+  expect(settingsResult.ok).toBe(true);
+  const semantic = page.locator('[data-workspace-panel="module:semantic.index"]');
+  const currentSetting = `並べ替えの現在設定: ${settingsResult.data.settings.rerankerEnabled ? '有効' : '無効'}`;
+  await expect(semantic.getByText(currentSetting, { exact: true })).toBeVisible();
+  await expect(semantic.getByRole('button', { name: '設定案を作成', exact: true })).toBeHidden();
   const restricted = await openAndGenerate();
   await expect(restricted.locator('button').filter({ hasText: '置換案をレビューへ送る' })).toBeHidden();
   await expect(restricted.getByLabel('提案する文章（必要な部分だけに直してください）')).toBeHidden();
@@ -1284,7 +1310,11 @@ test('AI selection rewrite keeps generation available without propose and sends 
   await expect(permitted.getByLabel('提案する文章（必要な部分だけに直してください）')).toHaveValue(replacement);
   const result = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/actions/assistant.rewrite.propose'));
   await permitted.getByRole('button', { name: '置換案をレビューへ送る', exact: true }).click();
-  const proposed = (await (await result).json()) as { ok: boolean; data: { changeSet: { id: string } } };
+  const response = await result;
+  expect(response.request().postDataJSON()).toMatchObject({
+    input: { sceneId: scene.document.id, selectedText: sentence, replacementText: replacement },
+  });
+  const proposed = (await response.json()) as { ok: boolean; data: { changeSet: { id: string } } };
   expect(proposed.ok).toBe(true);
   const path = `/api/v1/persistence/projects/${project.id}/changesets/${proposed.data.changeSet.id}`;
   const fetched = await author.fetch(path);
