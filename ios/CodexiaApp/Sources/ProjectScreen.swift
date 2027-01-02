@@ -103,9 +103,22 @@ struct ProjectScreen: View {
                         model: editor,
                         onLeave: closeEditor
                     )
-                    // Volume and chapter of the manuscript, under the editor's own title.
-                    .navigationSubtitle(model.location(
-                        ofScene: route.document.id, projectVersion: route.document.projectVersion) ?? "")
+                    // The navigation bar has no room beside the editor's actions, so the place gets its own line.
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if let location = model.location(
+                            ofScene: route.document.id, projectVersion: route.document.projectVersion) {
+                            Text(location)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.head)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal)
+                                .padding(.vertical, 4)
+                                .background(.bar)
+                                .accessibilityIdentifier("editor.location")
+                        }
+                    }
                 } else {
                     ProgressView("下書きを復元しています")
                 }
@@ -135,9 +148,9 @@ struct ProjectScreen: View {
             } header: {
                 VStack(alignment: .leading, spacing: 2) {
                     if let volume = chapter.volumeTitle {
-                        Text(volume).font(.footnote).foregroundStyle(.secondary)
+                        Text(volume).font(.footnote).foregroundStyle(Color.secondary)
                     }
-                    Text(chapter.title).font(.headline).foregroundStyle(.primary)
+                    Text(chapter.title).font(.headline).foregroundStyle(Color.primary)
                 }
                 .textCase(nil)
             }
