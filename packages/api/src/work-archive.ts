@@ -599,9 +599,11 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const assertionEvidence: WorkArchive['evidence']['assertionEvidence'] = [];
     const unresolved = emptyUnresolved();
     const retained = { anchors: archiveAnchors, mentions, assertionEvidence };
-    const { records: modules, omittedAuthorityModules } = await reader.listPortableModuleRecords(projectId);
+    // One more than the remaining capacity is enough to prove an overflow.
+    const omittedReadLimit = archiveLimit('omittedRecords') - omittedRecords.length + 1;
+    const { records: modules, omittedAuthorityModules } = await reader.listPortableModuleRecords(projectId, omittedReadLimit);
+    checkSnapshotCount(omittedRecords.length + omittedAuthorityModules.length, archiveLimit('omittedRecords') + 1, 'Omitted records');
     omittedRecords.push(...omittedAuthorityModules.map(moduleId => `${moduleId}:*`));
-    checkSnapshotCount(omittedRecords.length, archiveLimit('omittedRecords') + 1, 'Omitted records');
     for (const omitted of omittedRecords) addSizeFloor(omitted);
     const moduleRecords: WorkArchive['moduleRecords'] = [];
     for await (const item of modules) {

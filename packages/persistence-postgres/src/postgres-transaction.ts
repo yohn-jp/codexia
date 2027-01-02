@@ -1126,8 +1126,9 @@ export class PostgresTransaction implements PersistenceTransaction {
 
   async listPortableModuleRecords(
     projectId: ProjectId,
+    authorityModuleReadLimit: number,
   ): Promise<{ records: AsyncIterable<ModuleRecord>; omittedAuthorityModules: readonly string[] }> {
-    const omitted = await this.query(MODULE_LIST_PORTABLE_MODULES_SQL, [projectId]);
+    const omitted = await this.query(MODULE_LIST_PORTABLE_MODULES_SQL, [projectId, authorityModuleReadLimit]);
     return {
       // The JSON limit applies to retained output, not the stored row including metadata or excluded records.
       records: this.scanOpenWorkExport(projectId, 'moduleRecords', null),
