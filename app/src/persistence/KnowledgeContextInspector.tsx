@@ -9,6 +9,7 @@ import type {
 import { useEffect, useId, useMemo, useState } from 'react';
 import { api, type PersistenceAnchorView, type PersistenceNodeRead } from '../api';
 import { ApiError } from '../api-error';
+import { useWorkAccess } from '../session-access';
 import { Button } from '../ui/Button';
 import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -264,7 +265,9 @@ export function KnowledgeContextInspector({
     }
     return [...byId.values()];
   }, [evidence, node.id]);
-  const canEdit = node.status !== 'retired' && !node.deletedAt;
+  const { canWrite } = useWorkAccess(node.projectId);
+  const inUse = node.status !== 'retired' && !node.deletedAt;
+  const canEdit = canWrite && inUse;
 
   return (
     <section className={styles.root} aria-label={persistenceLabels.nodeDetail}>
@@ -275,6 +278,7 @@ export function KnowledgeContextInspector({
           {knowledgeTypeLabel(node.type)} · {knowledgeStatusLabel(node.status)}
         </p>
         <p className={styles.lead}>作品内の知識。別名・関係・保存済み根拠・命題を、確定状態と一緒に確認できます。</p>
+        {!canWrite && <p className={styles.guidance}>この作品の知識を変更する権限がありません。参照と影響の確認だけができます。</p>}
         <details className={styles.technical}>
           <summary className={styles.technicalSummary}>識別情報と保存済み属性</summary>
           <dl className={styles.technicalList}>
@@ -586,6 +590,7 @@ export function KnowledgeContextInspector({
                       )}
                       <FactEditor
                         canEdit={canEdit}
+                        canWrite={canWrite}
                         key={`fact:${projectId}:${assertion.id}:${assertion.version}`}
                         assertion={assertion}
                         draft={draft.facts[assertion.id]}
@@ -843,7 +848,7 @@ export function KnowledgeContextInspector({
               type="button"
               size="compact"
               className={`${styles.button} ${styles.mergePreviewButton}`}
-              disabled={busy || !canEdit || !mergeTarget}
+              disabled={busy || !inUse || !mergeTarget}
               onClick={() =>
                 void mutate(async () => {
                   setMergeConfirm(false);
@@ -882,6 +887,7 @@ export function KnowledgeContextInspector({
                     type="checkbox"
                     className={styles.confirmCheck}
                     checked={mergeConfirm}
+                    disabled={!canEdit}
                     onChange={event => setMergeConfirm(event.target.checked)}
                   />
                   統合元を退役し、参照を統合先に移すことを確認しました。
@@ -891,7 +897,7 @@ export function KnowledgeContextInspector({
                   size="compact"
                   className={styles.button}
                   data-ux-control="KNO-02.C"
-                  disabled={busy || !mergeConfirm || mergePreview.conflicts.length > 0}
+                  disabled={busy || !canEdit || !mergeConfirm || mergePreview.conflicts.length > 0}
                   onClick={() =>
                     void mutate(async () => {
                       const result = await api.applyPersistenceMerge(

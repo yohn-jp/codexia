@@ -2885,6 +2885,37 @@ test('an assertion supported from another document can be confirmed and its open
   await first.locator('summary').first().click();
   await expect(first).toContainText('前回の判断は「意図的に維持」');
 
+  // From the subject's impact to the quoted manuscript and back: the draft and its candidates stay, and the manuscript left is one step away.
+  await other.locator('summary').first().click();
+  await other.getByRole('button', { name: /原稿を開く/u }).click();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('最初の本文');
+  await expect(statements).toContainText('下書き: 色：黒');
+  await expect(preview).toContainText('変更案への判断は、変更を保存すると記録します。');
+  await page.getByRole('button', { name: '参照前の原稿へ戻る', exact: true }).click();
+  await expect(page.getByRole('heading', { name: scene.title })).toBeVisible();
+
+  // Without write permission the impact stays readable; drafts, decisions and changes are not offered.
+  const sessionPath = '**/api/session';
+  await page.route(sessionPath, async route => {
+    const response = await route.fetch();
+    const session = (await response.json()) as Record<string, unknown>;
+    const principal = { role: 'member', createProjects: false, projects: [{ projectId: project.id, permissions: ['read'] }] };
+    await route.fulfill({ response, json: { ...session, principal } });
+  });
+  const recheckSession = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await recheckSession();
+  await expect(page.getByText('この作品の知識を変更する権限がありません。参照と影響の確認だけができます。')).toBeVisible();
+  await expect(statements).toContainText('保持している下書き: 色：黒');
+  await expect(statements.getByRole('button', { name: '項目と値を編集', exact: true })).toHaveCount(0);
+  await expect(save).toHaveCount(0);
+  await expect(statements.getByRole('button', { name: '命題を退役' })).toBeDisabled();
+  await statements.getByRole('button', { name: '保存済みの設定を見直す' }).click();
+  await other.locator('summary').first().click();
+  await expect(other.getByLabel('見直しの判断')).toBeDisabled();
+  await page.unroute(sessionPath);
+  await recheckSession();
+  await expect(statements.getByRole('button', { name: '項目と値を編集', exact: true })).toBeVisible();
+
   // Saving the manuscript changes the quoted text; the open list does not keep the old quote.
   await expect(statements).not.toContainText('書き直した本文。');
   await replaceManuscript(page, '書き直した本文。');
