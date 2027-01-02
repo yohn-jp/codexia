@@ -6,8 +6,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { deploymentConfigIdentity } from '../../deployment/bootstrap/config-identity.mjs';
-import { actionsRepository } from '../../github/repository.mjs';
+import { deploymentConfigIdentity } from '@codexia/bootstrap/config-identity';
+import { actionsRepository } from '@codexia/github/repository';
 import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 import {
   BOOTSTRAP_TRACE_INPUTS,

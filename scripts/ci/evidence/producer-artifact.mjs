@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
-import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
-import { downloadArtifact } from '../../github/transfer.mjs';
+import { createGitHubOctokit } from '@codexia/github/octokit';
+import { paginateActionsInventory } from '@codexia/github/paginate-actions';
+import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '@codexia/github/repository';
+import { downloadArtifact } from '@codexia/github/transfer';
 import { resolveProducerJobAttempts, selectLatestJobArtifact } from './artifact-selection.mjs';
 import { normalizeVerificationJobs } from './job-name.mjs';
 

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
-import { deploymentRepository } from '../../github/repository.mjs';
-import { downloadArtifact } from '../../github/transfer.mjs';
+import { createGitHubOctokit } from '@codexia/github/octokit';
+import { paginateActionsInventory } from '@codexia/github/paginate-actions';
+import { deploymentRepository } from '@codexia/github/repository';
+import { downloadArtifact } from '@codexia/github/transfer';
 import { summarizeBrowserCoverage } from '../browser/shards.mjs';
 import { BROWSER_SHARDS, VERIFICATION_GROUPS } from '../impact/contract.mjs';
 import { resolveProducerJobAttempts, selectLatestJobArtifact } from './artifact-selection.mjs';

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAX_ASSET_ARCHIVE, MAX_ASSET_BYTES, withArtifactZip } from '../../github/archive.mjs';
-import { downloadArtifact, MAX_ARCHIVE } from '../../github/transfer.mjs';
+import { MAX_ASSET_ARCHIVE, MAX_ASSET_BYTES, withArtifactZip } from '@codexia/github/archive';
+import { downloadArtifact, MAX_ARCHIVE } from '@codexia/github/transfer';
 import { VERIFICATION_GROUPS } from '../impact/contract.mjs';
 
 const MAX_JSON = 4 * 1024 * 1024;

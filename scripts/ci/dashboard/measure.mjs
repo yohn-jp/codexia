@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
+import { createGitHubOctokit } from '@codexia/github/octokit';
+import { paginateActionsInventory } from '@codexia/github/paginate-actions';
 import { blockingChain, verifyWorkflowRevision } from './analysis.mjs';
 import { readVerifyGraph } from './collect.mjs';
 // Read-only observed timings. Unseparated legacy phases remain NOT_CHECKED.

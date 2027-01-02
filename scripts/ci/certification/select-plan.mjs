@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
-import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
+import { createGitHubOctokit } from '@codexia/github/octokit';
+import { paginateActionsInventory } from '@codexia/github/paginate-actions';
+import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '@codexia/github/repository';
 import { selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
 
 const { GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_OUTPUT, RUNNER_TEMP, CODEXIA_EXPECTED_SHA } = process.env;

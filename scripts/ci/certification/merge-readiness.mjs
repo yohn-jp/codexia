@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
-import { downloadArtifact } from '../../github/transfer.mjs';
+import { createGitHubOctokit } from '@codexia/github/octokit';
+import { paginateActionsInventory } from '@codexia/github/paginate-actions';
+import { downloadArtifact } from '@codexia/github/transfer';
 import { selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
 import { extractJsonEntry } from '../evidence/download-artifacts.mjs';
 import { validateVerificationPlan } from '../impact/plan.mjs';

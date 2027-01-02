@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { paginateGitHubArray } from '../../github/paginate-actions.mjs';
+import { createGitHubOctokit } from '@codexia/github/octokit';
+import { paginateGitHubArray } from '@codexia/github/paginate-actions';
 import { VERIFICATION_GROUPS } from '../impact/contract.mjs';
 import { createVerificationPlan, planDigest } from '../impact/plan.mjs';
 import {

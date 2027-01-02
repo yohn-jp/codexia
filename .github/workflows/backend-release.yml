@@ -48,6 +48,8 @@ on:
       - scripts/github/transfer.mjs
       - scripts/github/package.json
       - scripts/release/components/policy.mjs
+      - scripts/deployment/bootstrap/config-identity.mjs
+      - scripts/deployment/package.json
       - scripts/ci/impact/contract.mjs
       - scripts/ci/evidence/artifact-selection.mjs
       - scripts/ci/evidence/download-artifacts*.mjs

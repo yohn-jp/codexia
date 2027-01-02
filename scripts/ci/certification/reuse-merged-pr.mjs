@@ -4,10 +4,10 @@ import { execFileSync } from 'node:child_process';
 import { appendFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deploymentConfigIdentity } from '../../deployment/bootstrap/config-identity.mjs';
+import { deploymentConfigIdentity } from '@codexia/bootstrap/config-identity';
 // Read-only certification of a merged PR's source tree; never promote PR bytes here.
-import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
-import { downloadArtifact } from '../../github/transfer.mjs';
+import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '@codexia/github/repository';
+import { downloadArtifact } from '@codexia/github/transfer';
 import { resolveProducerJobAttempts, selectLatestEvidenceArtifacts, selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
 import { extractJsonEntry, selectedArtifacts } from '../evidence/download-artifacts.mjs';
 import { isSkippedProfileBrowserPlaceholder, normalizeVerificationJobs } from '../evidence/job-name.mjs';
