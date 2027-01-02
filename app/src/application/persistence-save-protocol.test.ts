@@ -180,6 +180,7 @@ test('server receipt identity and content mismatches never acknowledge or clear 
             return item.result as unknown as EditorPersistenceSaveResult;
           },
           async readHead() {
+            events.push('api:read-head');
             throw new Error('receipt validation must fail first');
           },
           signal: new AbortController().signal,
@@ -335,6 +336,7 @@ test('journal binding failure cannot emit a remote write or an acknowledgement',
         return response;
       },
       async readHead() {
+        events.push('api:unexpected-read');
         throw new Error('unexpected read');
       },
       signal: new AbortController().signal,
