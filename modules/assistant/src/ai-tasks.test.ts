@@ -9,6 +9,10 @@ test('an external request names the MCP read of its own perspective and carries 
     tool: 'get_context_package',
     arguments: { project_id: 'p', scene_id: 's', scope: 'reader', budget: 12288 },
   });
+  assert.deepEqual(externalContextCall({ ...request, purpose: 'setting-qa', scope: 'character', characterId: 'char-a' }), {
+    tool: 'get_context_package',
+    arguments: { project_id: 'p', scene_id: 's', scope: 'character', character_id: 'char-a', budget: 12288 },
+  });
   assert.deepEqual(externalContextCall({ ...request, purpose: 'revision', scope: 'author' }), {
     tool: 'get_writing_context',
     arguments: { project_id: 'p', scene_id: 's', purpose: 'revision', budget: 16384 },

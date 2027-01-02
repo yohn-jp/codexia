@@ -102,7 +102,6 @@ function attributionRow(
   const picker = select(form, ['不明 / モブ', ''], ...candidates.map((candidate): [string, string] => [candidate.name, candidate.id]));
   if (attribution.speakerEntityId) picker.value = attribution.speakerEntityId;
   const confirm = form.button('この話者をレビュー案として確定', 'primary');
-  confirm.dataset.requires = 'propose';
   const onConfirm = async () => {
     confirm.disabled = true;
     try {
@@ -127,7 +126,9 @@ function attributionRow(
     row.append(
       form.help(review.otherResolvableCount > 0 ? `この確定で他 ${review.otherResolvableCount} 行が解決` : '単独行（クラスタ波及なし）'),
     );
-  row.append(form.field('話者', picker), form.actions(confirm));
+  const proposal = form.stack(form.field('話者', picker), form.actions(confirm));
+  proposal.dataset.action = 'speaker.override';
+  row.append(proposal);
   (row as HTMLElement & { dispose?: () => void }).dispose = () => confirm.removeEventListener('click', onConfirm);
   return row;
 }
@@ -149,7 +150,6 @@ function mountAttribution(root: HTMLElement, context: BrowserModuleContext, form
   count.min = '1';
   count.max = '1000';
   const updateCount = form.button('話者数のレビュー案を作成');
-  updateCount.dataset.requires = 'propose';
   const needScene = () => {
     if (scenes.value) return false;
     status.textContent = '先にシーンを選択してください。';
@@ -249,14 +249,9 @@ function mountAttribution(root: HTMLElement, context: BrowserModuleContext, form
     node.addEventListener('click', handler);
     cleanups.push(() => node.removeEventListener('click', handler));
   }
-  root.append(
-    form.stack(
-      form.section(null, form.field('シーン', scenes), form.actions(run, voice)),
-      form.section(null, form.field('話者数', count), form.actions(updateCount)),
-      status,
-      results,
-    ),
-  );
+  const proposal = form.section(null, form.field('話者数', count), form.actions(updateCount));
+  proposal.dataset.action = 'speaker.count.update';
+  root.append(form.stack(form.section(null, form.field('シーン', scenes), form.actions(run, voice)), proposal, status, results));
   void loadScenes(context)
     .then(items => {
       for (const scene of items) scenes.append(new Option(scene.name, scene.id));
@@ -695,7 +690,7 @@ function mountEvaluation(root: HTMLElement, context: BrowserModuleContext, form:
   const run = form.button('全シーンを評価', 'primary');
   const refresh = form.button('保存済みレポートを再読込');
   const train = form.button('訂正データからモデルを再学習');
-  train.dataset.requires = 'propose';
+  train.dataset.action = 'speaker.retraining.run';
   const report = form.section('評価レポート');
   const gatesView = form.section('規則ゲート');
   const names = { scenes: new Map<string, string>(), characters: new Map<string, string>() };

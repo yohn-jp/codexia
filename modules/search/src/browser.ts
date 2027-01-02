@@ -357,7 +357,6 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, form: Pane
   const targetPath = element('input');
   targetPath.maxLength = 1024;
   const save = form.button('用語の提案を作成', 'primary');
-  save.dataset.requires = 'propose';
   const draw = async () => {
     if (context.signal.aborted) return;
     list.replaceChildren();
@@ -394,7 +393,7 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, form: Pane
           if (Array.isArray(term.ambiguousAliases) && term.ambiguousAliases.length)
             item.append(element('p', `曖昧・スコープ付き別名: ${term.ambiguousAliases.join('、')}`));
           const link = form.button(`知識「${name}」の参照先を提案`);
-          link.dataset.requires = 'propose';
+          link.dataset.action = 'search.terms.linkKnowledge';
           const onLink = async () => {
             if (context.signal.aborted) return;
             const target = targetPath.value.trim() || context.readCurrentEditor?.()?.documentPath || '';
@@ -420,7 +419,7 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, form: Pane
           const remove = form.button(
             typeof term.knowledgeId === 'string' ? `知識「${name}」の参照先解除案を作成` : `用語「${name}」の削除案を作成`,
           );
-          remove.dataset.requires = 'propose';
+          remove.dataset.action = 'search.terms.remove';
           const onRemove = async () => {
             if (context.signal.aborted) return;
             remove.disabled = true;
@@ -484,20 +483,15 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, form: Pane
   };
   context.signal.addEventListener('abort', onAbort, { once: true });
   cleanup.push(() => context.signal.removeEventListener('abort', onAbort));
-  root.append(
-    form.stack(
-      form.section('登録済みの用語', list),
-      form.section(
-        '用語を提案',
-        form.field('用語', canonical),
-        form.field('別名（読点またはカンマ区切り）', aliases),
-        form.field('参照先の文書パス（未入力なら開いている文書）', targetPath),
-        form.actions(save),
-      ),
-      status,
-      readingsSection(context, form, cleanup),
-    ),
+  const proposal = form.section(
+    '用語を提案',
+    form.field('用語', canonical),
+    form.field('別名（読点またはカンマ区切り）', aliases),
+    form.field('参照先の文書パス（未入力なら開いている文書）', targetPath),
+    form.actions(save),
   );
+  proposal.dataset.action = 'search.terms.propose';
+  root.append(form.stack(form.section('登録済みの用語', list), proposal, status, readingsSection(context, form, cleanup)));
   void draw();
 }
 

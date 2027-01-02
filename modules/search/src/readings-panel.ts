@@ -13,7 +13,6 @@ export function readingsSection(context: BrowserModuleContext, form: PanelForm, 
   const readings = element('input');
   const kind = element('input');
   const save = form.button('読みの提案を作成');
-  save.dataset.requires = 'propose';
 
   const call = async (id: string, input: unknown) => {
     const result = await context.invoke(id, input);
@@ -51,7 +50,7 @@ export function readingsSection(context: BrowserModuleContext, form: PanelForm, 
         item.append(element('strong', entry.surface), element('p', `読み: ${entry.readings.join('、')}`));
         if (entry.kind) item.append(element('small', entry.kind, 'help'));
         const remove = form.button(`読み「${entry.surface}」の削除案を作成`);
-        remove.dataset.requires = 'propose';
+        remove.dataset.action = 'search.readings.remove';
         listen(remove, 'search.readings.remove', () => ({ id: entry.id }), '削除案を作成しました。');
         item.append(remove);
         list.append(item);
@@ -84,13 +83,12 @@ export function readingsSection(context: BrowserModuleContext, form: PanelForm, 
   context.signal.addEventListener('abort', onAbort, { once: true });
   cleanup.push(() => context.signal.removeEventListener('abort', onAbort));
   void draw();
-  return form.section(
-    '作品の読み',
-    list,
+  const proposal = form.stack(
     form.field('表記', surface),
     form.field('読み（読点またはカンマ区切り）', readings),
     form.field('種別（任意）', kind),
     form.actions(save),
-    status,
   );
+  proposal.dataset.action = 'search.readings.propose';
+  return form.section('作品の読み', list, proposal, status);
 }
