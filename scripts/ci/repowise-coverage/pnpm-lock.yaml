@@ -172,7 +172,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  glob: 15.0.20
+  glob: 15.0.21
   minimatch: 11.0.31
 
 importers:
@@ -269,8 +269,8 @@ packages:
     resolution: {integrity: sha512-XjH1AECxf0giL2V1aU8vKyRR2ppRUb5c0EvT7zuJTokQ74bNo52zOtghqdWIqrhUD79fo3x0WfKZdOqxF6LG1Q==}
     engines: {node: '>=18'}
 
-  glob@15.0.20:
-    resolution: {integrity: sha512-zbhDoU5polLwHCs+HMtGxj9JmcOtIu/hZu1nJ2l5HPpG/63m5/RN+hxbbrkQ482YYTgcOLiU0XL8tTuHACVrzQ==}
+  glob@15.0.21:
+    resolution: {integrity: sha512-UMX6Kc86y1UWPutrMn4XqfqDsCQMwvZN58FhO9SKYQ4F4Ygj/u6E66XkbGSc2Fgkk8ePiGGqcxHSUhA8GBJceQ==}
     engines: {node: 20 || >=22}
 
   has-flag@4.0.0:
@@ -472,7 +472,7 @@ snapshots:
 
   get-east-asian-width@1.7.0: {}
 
-  glob@15.0.20:
+  glob@15.0.21:
     dependencies:
       minimatch: 11.0.31
       path-scurry: 4.1.8
@@ -555,7 +555,7 @@ snapshots:
   test-exclude@8.0.0:
     dependencies:
       '@istanbuljs/schema': 0.1.6
-      glob: 15.0.20
+      glob: 15.0.21
       minimatch: 11.0.31
 
   v8-to-istanbul@9.3.0:
