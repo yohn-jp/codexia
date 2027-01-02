@@ -7,23 +7,18 @@ import { WritingPalette } from '../../editor/WritingPalette';
 import type { CommandCandidate } from '../../ui/command-contract';
 import { Select, TextInput } from '../../ui/Field';
 import { visuallyHidden } from '../../ui/visually-hidden.css';
-import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
 import { persistenceLabels } from '../labels';
 import * as editorStyle from '../PersistenceEditor.css';
-import { ManualSaveButton } from '../SaveStateDisclosure';
 
 /**
  * The commands and display settings above the manuscript. A save, a Revision history, an anchor and a change of
  * view are requests: the save machine, the Coordinator and the workspace decide whether they are accepted.
  */
 export function EditorActions({
-  coordinator,
   documentKey,
   reading,
-  readingCommand,
   historyCommand,
   editorRef,
-  saveCommand,
   requestPrint,
   typography,
   setTypography,
@@ -34,13 +29,10 @@ export function EditorActions({
   selectionActions,
   reviewTools,
 }: {
-  coordinator: WorkspaceAuthoringCoordinator;
   documentKey: string;
   reading: boolean;
-  readingCommand: () => CommandCandidate;
   historyCommand: () => CommandCandidate;
   editorRef: RefObject<ManuscriptInputHandle | null>;
-  saveCommand: () => CommandCandidate;
   requestPrint: () => void;
   typography: TypographySettings;
   setTypography: Dispatch<SetStateAction<TypographySettings>>;
@@ -58,17 +50,6 @@ export function EditorActions({
   return (
     <fieldset className={`pg-editor-actions ${reading ? editorStyle.readingActions : editorStyle.actions}`} aria-label="原稿の操作">
       <legend className={visuallyHidden}>原稿の操作</legend>
-      <ManualSaveButton coordinator={coordinator} className={editorStyle.actionButton} command={saveCommand} />
-      <button
-        className={editorStyle.actionButton}
-        type="button"
-        data-ux-control="WRT-01.B"
-        aria-pressed={reading}
-        disabled={readingCommand().admission().kind !== 'available'}
-        onClick={event => void readingCommand().request({ invoker: event.currentTarget })}
-      >
-        {reading ? persistenceLabels.backToEditing : persistenceLabels.read}
-      </button>
       {!reading && (
         <>
           <details name={menuGroup} className={`pg-editor-selection-menu ${editorStyle.menu}`}>

@@ -20,12 +20,37 @@ export interface WritingFixture {
   second: FixtureDocument;
 }
 
+/** Requests the existing command through the ordinary search UI. */
+export async function requestWorkspaceCommand(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: '操作を検索', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '操作を検索' });
+  await dialog.getByLabel('操作を検索').fill(name);
+  await dialog.getByRole('button', { name, exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+export async function openWorkspacePanelMenu(page: Page): Promise<void> {
+  const menu = page.locator('.st-workspace-panel-menu');
+  if (await menu.evaluate(element => (element as HTMLDetailsElement).open)) return;
+  if (await menu.locator('summary').isVisible()) await menu.locator('summary').click();
+  else await requestWorkspaceCommand(page, 'パネル一覧を開く');
+}
+
+export async function openLayoutEditing(page: Page): Promise<void> {
+  const workspace = page.locator('.st-workspace');
+  if ((await workspace.getAttribute('data-layout-editing')) === 'true') return;
+  const toggle = workspace.getByRole('button', { name: workspaceLabels.layout, exact: true });
+  if (await toggle.isVisible()) await toggle.click();
+  else await requestWorkspaceCommand(page, '配置を編集');
+  await expect(workspace).toHaveAttribute('data-layout-editing', 'true');
+}
+
 /** Use a layout-editing command without leaving a previously closed layout editor on screen. */
 export async function useLayoutControl(page: Page, name: '執筆' | '調査' | 'レビュー'): Promise<void> {
   const toolbar = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
   const toggle = toolbar.getByRole('button', { name: workspaceLabels.layout, exact: true });
-  const open = (await toggle.getAttribute('aria-expanded')) === 'true';
-  if (!open) await toggle.click();
+  const open = (await page.locator('.st-workspace').getAttribute('data-layout-editing')) === 'true';
+  if (!open) await openLayoutEditing(page);
   await toolbar.getByRole('button', { name, exact: true }).click();
   if (!open) await toggle.click();
 }
@@ -275,8 +300,7 @@ export async function readPersistenceDrafts(page: Page): Promise<
 }
 
 export async function placeEditor(page: Page, ratio: number, panel = 'outline') {
-  const layout = page.getByRole('button', { name: workspaceLabels.layout, exact: true });
-  if ((await layout.getAttribute('aria-expanded')) !== 'true') await layout.click();
+  await openLayoutEditing(page);
   const source = page.locator('[data-workspace-panel="editor"] .st-workspace-panel-heading');
   const target = page.locator(`[data-workspace-panel="${panel}"]`);
   const box = await target.boundingBox();

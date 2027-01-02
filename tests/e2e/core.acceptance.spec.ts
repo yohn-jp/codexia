@@ -17,6 +17,7 @@ import {
   expectServerSaved,
   openAccountMenu,
   openRevisionHistory,
+  openWorkspacePanelMenu,
   readManuscriptMarkdown,
   replaceManuscript,
   useLayoutControl,
@@ -1296,7 +1297,7 @@ test('unmounting a contribution aborts its in-flight action request', async ({ p
     // The PostgreSQL workspace mounts optional modules through its panel menu,
     // not the retired Git workspace tab strip.
     const menu = page.locator('.st-workspace-panel-menu');
-    await menu.locator('summary').click();
+    await openWorkspacePanelMenu(page);
     await menu.getByRole('button', { name: 'EPUB 書き出しを表示', exact: true }).click();
     await expect(page.locator('[data-workspace-panel="module:publishing.export.epub"]')).toBeVisible();
     const request = await seen;
@@ -2200,7 +2201,7 @@ preparedAuthorTest(
     test.skip(process.env.CODEXIA_PROFILE !== 'full', 'The publishing contribution is selected by the full profile.');
     const { one, two } = await fixture(page, authorizeAuthor);
     const menu = page.locator('.st-workspace-panel-menu');
-    await menu.locator('summary').click();
+    await openWorkspacePanelMenu(page);
     await menu.getByRole('button', { name: 'プレーンテキスト書き出しを表示', exact: true }).click();
     const panel = page.locator('[data-workspace-panel="module:publishing.export.plaintext"]');
     const download = panel.getByRole('button', { name: 'テキストをダウンロード' });
@@ -2235,7 +2236,7 @@ test('a failed episode map read never enables a replacement proposal before retr
     return route.abort();
   });
   const menu = page.locator('.st-workspace-panel-menu');
-  await menu.locator('summary').click();
+  await openWorkspacePanelMenu(page);
   await menu.getByRole('button', { name: '公開回マッピングを表示', exact: true }).click();
   const panel = page.locator('[data-workspace-panel="module:publishing.episode-map"]');
   const save = panel.getByRole('button', { name: 'レビューに保存' });
@@ -2357,7 +2358,7 @@ test('Desktop publishing preserves proposal, scope, expiration, reader isolation
   await expect(editor(page)).toBeVisible();
 
   const menu = page.locator('.st-workspace-panel-menu');
-  await menu.locator('summary').click();
+  await openWorkspacePanelMenu(page);
   await menu.getByRole('button', { name: '読み取り専用共有リンクを表示', exact: true }).click();
   const panel = page.locator('[data-workspace-panel="module:publishing.share-links"]');
   const scope = panel.getByRole('combobox', { name: '範囲', exact: true });
@@ -2397,7 +2398,7 @@ test('Desktop publishing preserves proposal, scope, expiration, reader isolation
   expect(issuedUrl.pathname).toBe(`/r/publishing/${projectId}/${actionBody.data.token}`);
   // The URL is shown once, so it survives the panel being closed; a newer version marks a panel and keeps its input.
   const choosePanel = async (name: string) => {
-    if (!(await menu.evaluate(element => (element as HTMLDetailsElement).open))) await menu.locator('summary').click();
+    await openWorkspacePanelMenu(page);
     await menu.getByRole('button', { name, exact: true }).click();
   };
   await choosePanel('読み取り専用共有リンクを隠す');

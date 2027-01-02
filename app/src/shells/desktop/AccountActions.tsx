@@ -1,4 +1,4 @@
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { helpPath, parseApplicationLocation } from '../../application/navigation';
 import { requestConsoleNavigation } from '../../console/console-navigation';
 import { consoleLabels } from '../../console/labels';
@@ -22,17 +22,20 @@ export function AccountActions({
   helpHref,
   onHelp,
   security,
+  children,
 }: {
   onSignOut: () => void;
   helpHref: string;
   onHelp: (path: string) => void;
   security?: SecurityDialogEntry;
+  children?: ReactNode;
 }) {
   const role = useSessionPrincipal()?.role;
   return (
     <details className={styles.account}>
       <summary className={buttonStyle({ tone: 'chrome', size: 'dense' })}>アカウント</summary>
       <div className={styles.accountMenu}>
+        {children}
         {role === 'owner' && (
           <>
             <Button

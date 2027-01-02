@@ -23,6 +23,7 @@ import {
   openRevisionHistory,
   openWorkExport,
   openWorkImport,
+  openWorkspacePanelMenu,
   readPersistenceDrafts,
   replaceManuscript,
   seedWritingProject,
@@ -565,8 +566,7 @@ preparedAuthorTest(
     await expect.poll(() => persistedMarkdown(author, project.id, document.id)).toBe(draft);
 
     const toolbar = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
-    const panelMenu = toolbar.locator('details');
-    if (!(await panelMenu.evaluate(element => (element as HTMLDetailsElement).open))) await panelMenu.locator('summary').click();
+    await openWorkspacePanelMenu(page);
     await toolbar.getByRole('button', { name: '知識と根拠を表示', exact: true }).click();
     const knowledge = page.locator('[data-workspace-panel="inspector"] .pg-knowledge');
     await expect(knowledge.getByRole('alert')).toContainText('知識一覧を利用できません。');
@@ -620,8 +620,7 @@ preparedAuthorTest('Desktop Knowledge write failures preserve the proposed name 
   });
 
   const toolbar = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
-  const panels = toolbar.locator('details');
-  if (!(await panels.evaluate(element => (element as HTMLDetailsElement).open))) await panels.locator('summary').click();
+  await openWorkspacePanelMenu(page);
   await toolbar.getByRole('button', { name: '知識と根拠を表示', exact: true }).click();
   const knowledge = page.locator('[data-workspace-panel="inspector"] .pg-knowledge');
   await knowledge.locator('.pg-knowledge-tools > summary').click();
@@ -839,11 +838,11 @@ preparedAuthorTest(
           // The multi-panel Desktop workbench scrolls horizontally below 760px by design.
           // Read in one panel so the reader itself is checked for reflow.
           const panels = page.getByRole('toolbar', { name: workspaceLabels.toolbar }).locator('details');
-          await panels.locator('summary').click();
+          await openWorkspacePanelMenu(page);
           // A confirmed hide is auto-saved, so a later narrow viewport in this loop starts with the outline already hidden.
           const hideOutline = panels.getByRole('button', { name: '作品と構成を隠す', exact: true });
           if (await hideOutline.count()) await hideOutline.click();
-          await panels.locator('summary').click();
+          if (await panels.evaluate(element => (element as HTMLDetailsElement).open)) await panels.locator('summary').click();
         }
         await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
         const displayMenu = page.locator('.pg-editor-display-menu');
@@ -907,7 +906,7 @@ preparedAuthorTest(
     const contributions = Array.isArray(catalog) ? catalog : catalog.contributions;
     expect(Array.isArray(contributions)).toBe(true);
     const menu = page.locator('.st-workspace-panel-menu');
-    await menu.locator('summary').click();
+    await openWorkspacePanelMenu(page);
     for (const item of contributions.filter(
       (item: { kind: string; contexts: string[] }) => item.kind === 'panel' && item.contexts.includes('workspace'),
     )) {
@@ -1411,7 +1410,7 @@ preparedAuthorTest(
     await expect(input).toBeFocused();
     await expect(firstLine).toHaveText('東京の秘密');
     const panelMenu = page.locator('.st-workspace-panel-menu');
-    await panelMenu.locator('summary').click();
+    await openWorkspacePanelMenu(page);
     await panelMenu.getByRole('searchbox').fill('語彙庫');
     await panelMenu.getByRole('button', { name: '語彙庫を一時参照' }).click();
     const vocabulary = page.locator('[data-reference-panel="vocabulary"]');
@@ -1945,6 +1944,28 @@ preparedAuthorTest(
   async ({ page, authorizeAuthor }) => {
     await createOAuthWritingFixture(authorizeAuthor, page);
     const input = editor(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const bar = page.locator('.st-studio-topbar');
+    await expect(bar.getByRole('link', { name: 'マイライブラリ' })).toBeVisible();
+    await expect(bar.locator('[data-ux-control="WRT-01.A"]')).toBeVisible();
+    await expect(bar.locator('[data-ux-control="WRT-01.B"]')).toBeVisible();
+    await expect(bar.locator('.pg-save-state')).toBeVisible();
+    await expect(bar.getByRole('button', { name: '道具', exact: true })).toBeVisible();
+    await expect(bar.getByRole('button', { name: '操作を検索' })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'AIに依頼', exact: true })).not.toBeVisible();
+    for (const width of [1440, 1024, 720, 480]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(bar.locator('[data-ux-control="WRT-01.A"]')).toBeInViewport();
+      await expect(bar.locator('[data-ux-control="WRT-01.B"]')).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      const protection = bar.locator('.pg-save-state');
+      await protection.locator('summary').click();
+      await expect(protection.locator('.pg-save-state-detail')).toBeInViewport();
+      const bounds = await protection.locator('.pg-save-state-detail').boundingBox();
+      expect(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1).toBe(true);
+      await protection.locator('summary').click();
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await replaceManuscript(page, '道具を使う前の本文。');
     const layouts = () =>
       page.evaluate(() =>
@@ -2000,12 +2021,12 @@ preparedAuthorTest(
     await page.getByRole('button', { name: '道具', exact: true }).click();
     await drag(-100, 0, true);
     await expect(menu.getByRole('heading', { name: '配置' })).toBeVisible();
-    const focusWriting = page.locator('button[aria-pressed]', { hasText: workspaceLabels.focusWriting });
+    const workspace = page.locator('.st-workspace');
     await drag(0, -70, false);
-    await expect(focusWriting).toHaveAttribute('aria-pressed', 'false');
+    await expect(workspace).not.toHaveAttribute('data-maximized-panel', 'editor');
     await page.mouse.up();
     await expect(menu).toHaveCount(0);
-    await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
+    await expect(workspace).toHaveAttribute('data-maximized-panel', 'editor');
 
     // Saving from the menu goes through the same command as the toolbar button.
     await input.focus();

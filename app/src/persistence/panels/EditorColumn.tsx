@@ -4,7 +4,7 @@ import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
 import * as editorStyle from '../PersistenceEditor.css';
 import * as editorColumn from '../PersistenceEditorColumn.css';
 import * as noticeStyle from '../PersistenceNotice.css';
-import { SaveFailureAlert, SaveStateDisclosure } from '../SaveStateDisclosure';
+import { SaveFailureAlert } from '../SaveStateDisclosure';
 import type { ActiveStructure } from '../useAuthoringProjection';
 import type { DocumentEvidence } from '../useDocumentEvidence';
 
@@ -46,11 +46,6 @@ export function ManuscriptSection({
         <div className={editorStyle.titleGroup}>
           <h2 className={editorStyle.headingTitle}>{active.document.title}</h2>
         </div>
-        <SaveStateDisclosure
-          coordinator={coordinator}
-          revisionCreatedAt={active.revision.createdAt}
-          evidenceLoading={documentEvidence.loading}
-        />
       </div>
       <SaveFailureAlert
         coordinator={coordinator}

@@ -110,6 +110,7 @@ export const dropZone = style({
 const panelMenuAnchor = '--workspace-panel-menu-anchor';
 
 export const panelMenu = style({ flex: '0 0 auto', anchorScope: panelMenuAnchor });
+export const compactPanelMenu = style({ selectors: { '&:not([open])': { display: 'none' } } });
 
 export const controls = style({
   position: 'relative',
@@ -127,6 +128,8 @@ export const controls = style({
   '@container': { 'st-main (max-width: 760px)': { paddingInline: '0.75rem' } },
 });
 
+export const compactControls = style({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', minHeight: themeVars.headerHeight });
+
 export const toolbar = style({
   position: 'relative',
   zIndex: '4',
@@ -143,6 +146,8 @@ export const toolbar = style({
   background: themeVars.canvas,
   '@container': { 'st-main (max-width: 760px)': { gap: '0.25rem' } },
 });
+
+export const compactToolbar = style({ flex: '0 1 auto' });
 
 export const presets = style({
   display: 'flex',

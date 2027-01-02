@@ -66,6 +66,7 @@ import {
   firstOutlineNodeId,
   outlineAncestors,
 } from './outline-projection';
+import { actionButton } from './PersistenceEditor.css';
 import { PersistenceScratch, type ScratchGuard } from './PersistenceScratch';
 import { root as workspaceRoot } from './PersistenceWorkspace.css';
 import { ConflictPanel } from './panels/ConflictPanel';
@@ -87,6 +88,7 @@ import type { DiffView } from './proposals/DocumentDiff';
 import { ProposalMarker, ProposalReadStatus, type SubjectMarkerMount, SubjectProposalsProvider } from './proposals/SubjectProposals';
 import { useChangeSetWorkspaceRoute } from './proposals/useChangeSetWorkspaceRoute';
 import { usePendingProposals } from './proposals/usePendingProposals';
+import { ManualSaveButton, SaveStateDisclosure } from './SaveStateDisclosure';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage } from './saveMessages';
 import type { SubjectTab } from './subject/subject';
@@ -1321,13 +1323,10 @@ export function PersistenceWorkspace({
           retryDraftProtection={retryDraftProtection}
         >
           <EditorActions
-            coordinator={coordinator}
             documentKey={`${active.document.projectId}:${active.document.id}`}
             reading={reading}
-            readingCommand={() => manuscriptViewCommand('WRT-01.B')}
             historyCommand={() => manuscriptViewCommand('WRT-02.A')}
             editorRef={editorRef}
-            saveCommand={saveCommand}
             requestPrint={requestPrint}
             selectionActions={selectionActions}
             reviewTools={reviewTools}
@@ -1623,7 +1622,6 @@ export function PersistenceWorkspace({
       />
     ),
   });
-  const assistantPanel = modulePanels.find(panel => panel.id === 'module:assistant.context');
   panels.push(
     {
       id: 'review',
@@ -1993,29 +1991,39 @@ export function PersistenceWorkspace({
             header={
               <>
                 <h1 className={visuallyHidden}>作品ワークスペース</h1>
-                {moduleProfileLabel && <Badge title={PROFILE_DESCRIPTION[moduleProfileLabel]}>{moduleProfileLabel}</Badge>}
-                {assistantPanel && (
-                  <Button
-                    type="button"
-                    tone="chrome"
-                    size="dense"
-                    disabled={!projectId || !moduleSnapshot}
-                    title={assistantBlocked() ?? '開いている原稿についてAIへの依頼を組み立てる'}
-                    onClick={() => void assistantCommand().request()}
-                  >
-                    AIに依頼
-                  </Button>
+                {active && (
+                  <>
+                    <SaveStateDisclosure
+                      coordinator={coordinator}
+                      revisionCreatedAt={active.revision.createdAt}
+                      evidenceLoading={documentEvidence.loading}
+                    />
+                    <ManualSaveButton coordinator={coordinator} className={actionButton} command={saveCommand} />
+                    <Button
+                      type="button"
+                      tone="chrome"
+                      size="dense"
+                      data-ux-control="WRT-01.B"
+                      aria-pressed={reading}
+                      disabled={manuscriptViewCommand('WRT-01.B').admission().kind !== 'available'}
+                      onClick={() => void manuscriptViewCommand('WRT-01.B').request()}
+                    >
+                      {reading ? persistenceLabels.backToEditing : persistenceLabels.read}
+                    </Button>
+                  </>
                 )}
-                <JobInbox sessionBlocked={sessionBlocked} />
                 <ProposalReadStatus onOpenList={() => void reviewCommand().request()} />
-                <Button type="button" tone="chrome" size="dense" disabled={!projectId} onClick={() => void workspaceCommand().request()}>
-                  ChangeSet
-                </Button>
                 {workspaceSuspended && reviewReturn !== undefined && (
                   <Button type="button" tone="chrome" size="dense" onClick={() => void resumeCommand(reviewReturn).request()}>
                     ChangeSetレビューへ戻る
                   </Button>
                 )}
+              </>
+            }
+            accountExtras={
+              <>
+                {moduleProfileLabel && <Badge title={PROFILE_DESCRIPTION[moduleProfileLabel]}>{moduleProfileLabel}</Badge>}
+                <JobInbox sessionBlocked={sessionBlocked} />
                 <ThemeControl mode={theme} placement="header" error={themeError} onChange={changeTheme} />
               </>
             }

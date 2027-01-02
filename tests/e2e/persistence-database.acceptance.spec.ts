@@ -17,16 +17,19 @@ import {
   expectServerSaved,
   expectServerSaveFailure,
   manuscriptEditor,
+  openLayoutEditing,
   openLibrary,
   openManuscriptScene,
   openProtectionDetails,
   openRevisionHistory,
   openWorkImport,
+  openWorkspacePanelMenu,
   openWritingProject,
   placeEditor,
   readManuscriptMarkdown,
   readPersistenceDrafts,
   replaceManuscript,
+  requestWorkspaceCommand,
   seedOAuthWritingFixture,
   seedWritingProject,
   useLayoutControl,
@@ -354,7 +357,7 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   await expect.poll(async () => (await (await fixture.author.fetch(path)).json()).revision.markdown).toBe(saved);
   const { revision } = (await (await fixture.author.fetch(path)).json()) as { revision: { id: string } };
   const focusWriting = page.getByRole('button', { name: workspaceLabels.focusWriting, exact: true });
-  await focusWriting.click();
+  await requestWorkspaceCommand(page, workspaceLabels.focusWriting);
   await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
   await editor.press('Shift+Home');
   await page.keyboard.press('Control+Shift+P');
@@ -1871,13 +1874,13 @@ preparedAuthorTest('a Knowledge save error stays with the visible form across De
   const panelMenu = page.locator('details.st-workspace-panel-menu');
   const togglePanelMenu = panelMenu.locator('summary');
   await expect(panelMenu).toHaveJSProperty('open', false);
-  await togglePanelMenu.click();
+  await openWorkspacePanelMenu(page);
   await page.getByRole('button', { name: '原稿を隠す', exact: true }).click();
   await expect(page.locator('[data-workspace-panel="editor"]')).toHaveCount(0);
   if (await panelMenu.evaluate(menu => (menu as HTMLDetailsElement).open)) await togglePanelMenu.click();
   await expect(panelMenu).toHaveJSProperty('open', false);
   await submit();
-  await togglePanelMenu.click();
+  await openWorkspacePanelMenu(page);
   await page.getByRole('button', { name: '原稿を表示', exact: true }).click();
   await expect(page.locator('[data-workspace-panel="editor"]')).toBeVisible();
   await expect(panelMenu).toHaveJSProperty('open', false);
@@ -2260,8 +2263,7 @@ preparedAuthorTest(
 
 async function moveEditorIntoDesktopStack(page: Page): Promise<void> {
   await useLayoutControl(page, '調査');
-  const toggle = page.getByRole('button', { name: workspaceLabels.layout, exact: true });
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  await openLayoutEditing(page);
   // The research preset shows the inspector; the outline is its inactive tab and has no panel element.
   await placeEditor(page, 0.5, 'inspector');
   await expect(

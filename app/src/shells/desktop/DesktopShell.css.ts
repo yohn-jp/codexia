@@ -25,7 +25,7 @@ export const main = style({
   container: 'st-main / inline-size',
   position: 'relative',
   display: 'grid',
-  gridTemplateRows: `minmax(${themeVars.headerHeight}, auto) minmax(0, 1fr)`,
+  gridTemplateRows: 'minmax(0, 1fr)',
   height: '100dvh',
   minWidth: '0',
   minHeight: '0',
@@ -57,9 +57,9 @@ export const topbar = style({
 export const identity = style({
   display: 'flex',
   minWidth: '0',
-  flex: '1 1 14rem',
+  flex: '1 1 10rem',
   alignItems: 'center',
-  gap: 'clamp(14px, 2vw, 30px)',
+  gap: 'clamp(6px, 1vw, 16px)',
 });
 
 export const wordmark = style({
@@ -131,10 +131,7 @@ export const mastheadActions = style({
   '@container': {
     'st-main (inline-size < 62rem)': { gap: '5px' },
   },
-  '@media': {
-    '(max-width: 900px)': { flex: '1 1 100%', flexWrap: 'wrap' },
-    '(max-width: 680px)': { marginLeft: 'auto' },
-  },
+  '@media': { '(max-width: 900px)': { flex: '1 1 100%', flexWrap: 'wrap' }, '(max-width: 680px)': { marginLeft: 'auto' } },
 });
 
 export const consoleLink = style({
@@ -148,9 +145,7 @@ export const headerSlot = style({
   minWidth: '0',
   alignItems: 'center',
   gap: '6px',
-  '@media': {
-    '(max-width: 680px)': { flexWrap: 'wrap' },
-  },
+  flexWrap: 'wrap',
 });
 
 export const status = style({

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type Ref, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from './Button';
 import { CommandCluster, type DirectionalCommand } from './CommandCluster';
 import * as styles from './CommandMenu.css';
@@ -146,7 +146,15 @@ function MenuDialog({
 }
 
 /** Hierarchical directional entry to commands that their owners also offer through buttons and search. */
-export function CommandMenu({ source, slots }: { source: CommandSource; slots: readonly CommandMenuSlot[] }) {
+export function CommandMenu({
+  source,
+  slots,
+  triggerRef,
+}: {
+  source: CommandSource;
+  slots: readonly CommandMenuSlot[];
+  triggerRef?: Ref<HTMLButtonElement>;
+}) {
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState('');
   const show = useEffectEvent(() => {
@@ -160,6 +168,7 @@ export function CommandMenu({ source, slots }: { source: CommandSource; slots: r
         type="button"
         tone="toolbar"
         size="toolbar"
+        ref={triggerRef}
         aria-keyshortcuts="Control+Shift+E Meta+Shift+E"
         aria-haspopup="dialog"
         onClick={() => {
