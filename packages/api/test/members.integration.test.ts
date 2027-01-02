@@ -215,6 +215,21 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
       return { ok: true, snapshot: actionContext.reader.snapshot, data: { changeSet } };
     },
   );
+  let jobGate: Promise<void> | undefined;
+  let releaseJob = () => {};
+  let markJobStarted = () => {};
+  const delayedSettingsAction = {
+    ...settingsAction,
+    id: 'semantic.settings.delayed',
+    job: { type: 'zukan-proposal' },
+    async invoke(...args: Parameters<typeof settingsAction.invoke>) {
+      assert.ok(jobGate);
+      markJobStarted();
+      await jobGate;
+      return settingsAction.invoke(...args);
+    },
+  };
+  t.after(() => releaseJob());
   const moduleCache = await mkdtemp(joinPath(tmpdir(), 'codexia-members-mcp-'));
   const server = createServer({
     profile: 'core',
@@ -224,7 +239,12 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
       enabled: ['mcp', 'semantic'],
       loaders: {
         mcp: mcpSource.createModule as never,
-        semantic: (() => ({ manifest: settingsManifest, actions: [settingsAction], ui: [], dispose: async () => {} })) as never,
+        semantic: (() => ({
+          manifest: settingsManifest,
+          actions: [settingsAction, delayedSettingsAction],
+          ui: [],
+          dispose: async () => {},
+        })) as never,
       },
       cacheDirectory: moduleCache,
     },
@@ -567,6 +587,11 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
     feed.items.filter(item => item.id === hidden.id),
     [],
   );
+  const ownerFeed = (await expectStatus(await owner.send(`${projects}/${workB.id}/review-feed`), 200)) as unknown as {
+    items: { id: string }[];
+  };
+  assert.ok(ownerFeed.items.some(item => item.id === hidden.id));
+  await expectStatus(await a.send(`${projects}/${workB.id}/review-feed`), 404);
   const decided = await b.send(`${projects}/${workB.id}/changesets/${hidden.id}/approve`, { body: { expectedVersion: 1 } });
   assert.equal(decided.status, 404);
 
@@ -641,6 +666,15 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   assert.ok(!Object.hasOwn(memberDetail, 'receipt'));
   const privateKeys = /"(?:grantRevision|subject|approvedBy|authorId)"/u;
   assert.doesNotMatch(JSON.stringify(memberDetail), privateKeys);
+  const memberFeed = (await expectStatus(await b.send(`${projects}/${workB.id}/review-feed`), 200)) as unknown as {
+    items: { id: string; changeSet?: Record<string, unknown>; receipt?: unknown }[];
+  };
+  const memberRow = memberFeed.items.find(item => item.id === coauthoredId);
+  assert.ok(memberRow?.changeSet);
+  assert.equal(memberRow.receipt, null);
+  assert.ok(!Object.hasOwn(memberRow.changeSet, 'authorId'));
+  assert.ok(!Object.hasOwn(memberRow.changeSet, 'approvedBy'));
+  assert.ok(!memberFeed.items.some(item => item.id === hidden.id));
   const ownerDetail = await expectStatus(await owner.send(`${projects}/${workB.id}/changesets/${coauthoredId}`), 200);
   assert.match(JSON.stringify(ownerDetail), /"grantRevision"/u);
 
@@ -698,6 +732,49 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   const raced = await withdrawDuringRequest(['read', 'write', 'approve'], () => saveExpression(coauthoringAgain, 'raced expression'));
   assert.match(raced.text, /MEMBER_OPERATION_DENIED|not permitted|isError/u);
   assert.equal((await changeSets()).length, beforeRace, 'the request admitted before the withdrawal changed nothing');
+  await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'propose', 'approve']), 200);
+
+  // A domain job continues after the HTTP 202 response and must recheck the
+  // member's current assignment at proposal registration, not at acceptance.
+  for (const withdraw of [false, true]) {
+    jobGate = new Promise<void>(resolve => {
+      releaseJob = resolve;
+    });
+    const jobStarted = new Promise<void>(resolve => {
+      markJobStarted = resolve;
+    });
+    const before = await allChangeSets();
+    const accepted = await b.send(`/api/projects/${workB.id}/actions/semantic.settings.delayed`, {
+      headers: { Prefer: 'respond-async' },
+      body: { input: { rerankerEnabled: true } },
+    });
+    const { id: jobId } = (await expectStatus(accepted, 202)) as unknown as { id: string };
+    assert.ok(jobId);
+    assert.equal(accepted.headers.get('preference-applied'), 'respond-async');
+    await jobStarted;
+    assert.equal((await expectStatus(await b.send(`/api/jobs/${jobId}`), 200)).status, 'running');
+    await expectStatus(await a.send(`/api/jobs/${jobId}`), 404);
+    if (withdraw) await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'approve']), 200);
+    releaseJob();
+    let completed: { status: string; errorCode?: string } | undefined;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const job = (await expectStatus(await owner.send(`/api/jobs/${jobId}`), 200)) as unknown as { status: string; errorCode?: string };
+      if (job.status === 'done' || job.status === 'error') {
+        completed = job;
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.ok(completed);
+    if (withdraw) {
+      assert.equal(completed.status, 'error');
+      assert.equal(completed.errorCode, 'MEMBER_OPERATION_DENIED');
+      assert.deepEqual(await allChangeSets(), before);
+    } else {
+      assert.equal(completed.status, 'done');
+      assert.deepEqual(await allChangeSets(), [...before, 'proposed']);
+    }
+  }
   await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'propose', 'approve']), 200);
 
   // The audit identifies the member to the owner; an assigned reader cannot read private attribution.
