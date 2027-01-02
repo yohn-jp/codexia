@@ -196,9 +196,9 @@ private func renderReaderMarkdown(_ prepared: ReaderMarkdown, font: UIFont) -> N
 }
 
 /// The characters that `text-emphasis` on the Web reading surfaces marks: no spaces or punctuation,
-/// except the punctuation that CSS treats as symbols.
+/// except the punctuation that CSS treats as symbols (the list Chromium marks).
 private func carriesEmphasisMark(_ character: Character) -> Bool {
-    !character.isWhitespace && (!character.isPunctuation || "#%‰‱&§¶@＃％＆＠".contains(character))
+    !character.isWhitespace && (!character.isPunctuation || "#%&@§¶؉؊٪‰‱⁊⁋⁓〽﹟﹠﹪﹫＃％＆＠".contains(character))
 }
 
 /// Place emphasis on the side opposite the reading so nested ruby remains intact.

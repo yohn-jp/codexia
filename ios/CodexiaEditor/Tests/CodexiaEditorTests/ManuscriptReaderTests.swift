@@ -51,12 +51,13 @@ final class ManuscriptReaderTests: XCTestCase {
     }
 
     func testBoutenSkipsPunctuationAndTextIsReadAsJapanese() {
-        let rendered = manuscriptReaderAttributedText("《《だめ、だ。》》", font: .systemFont(ofSize: 18))
+        // "〽" and "＆" are punctuation that `text-emphasis` still marks.
+        let rendered = manuscriptReaderAttributedText("《《だめ、だ。〽＆》》", font: .systemFont(ofSize: 18))
         let rubyKey = NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)
         let marked = (0..<rendered.length).map { rendered.attribute(rubyKey, at: $0, effectiveRange: nil) != nil }
 
-        XCTAssertEqual(rendered.string, "だめ、だ。")
-        XCTAssertEqual(marked, [true, true, false, true, false])
+        XCTAssertEqual(rendered.string, "だめ、だ。〽＆")
+        XCTAssertEqual(marked, [true, true, false, true, false, true, true])
         let language = NSAttributedString.Key(kCTLanguageAttributeName as String)
         XCTAssertEqual(rendered.attribute(language, at: 0, effectiveRange: nil) as? String, "ja")
     }
