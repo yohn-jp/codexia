@@ -1363,6 +1363,10 @@ test('narrow Desktop keeps the manuscript internally scrollable while shell and 
 }) => {
   await page.setViewportSize({ width: 320, height: 760 });
   const fixture = await openFixtureScene(page, authorizeAuthor);
+  // The fixture inspects the save-state popover; dismiss it before the next command.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pg-save-state-detail')).toBeHidden();
+  await expect(page.locator('.pg-save-state button[popovertarget]')).toBeFocused();
 
   const toolbar = workspaceToolbar(page);
   const editor = manuscriptEditor(page);

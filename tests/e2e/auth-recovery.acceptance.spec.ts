@@ -8,6 +8,7 @@ import { expect, test } from './author-oauth-fixture';
 import { libraryHeading } from './author-oauth-server';
 import {
   createOAuthWritingFixture,
+  expectServerSaved,
   fillDraft,
   manuscriptEditor,
   openAccountMenu,
@@ -109,9 +110,15 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
 }) => {
   const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Console return draft', 'Original manuscript.');
   const draft = 'コンソールへ移動しても保護される原稿。';
-  await fillDraft(page, draft);
   const authoringUrl = page.url();
   const origin = new URL(authoringUrl).origin;
+  const scenePath = `/api/v1/persistence/projects/${fixture.project.id}/documents/${fixture.scene.id}`;
+  const sceneUrl = `${origin}${scenePath}`;
+  // Keep the draft outstanding across the console round trip, regardless of
+  // autosave timing. A successful server receipt correctly removes the journal.
+  const holdSceneSave = (route: Route) => (route.request().method() === 'PATCH' ? route.abort('failed') : route.continue());
+  await page.route(sceneUrl, holdSceneSave);
+  await fillDraft(page, draft);
   await page.evaluate(() => {
     const original = IDBObjectStore.prototype.put;
     const scope = window as Window & { __consoleDraftFailure?: boolean };
@@ -258,6 +265,9 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   const returnButton = page.getByRole('button', { name: '執筆画面へ戻る', exact: true });
   await expect(returnButton).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Codexiaへ戻る', exact: true })).toHaveAttribute('href', authoringUrl.slice(origin.length));
+  const serverBeforeReturn = await fixture.author.fetch(scenePath);
+  expect(serverBeforeReturn.ok()).toBe(true);
+  expect(((await serverBeforeReturn.json()) as { revision: { markdown: string } }).revision.markdown).toBe('Original manuscript.');
   await returnButton.click();
   await expect.poll(() => page.url()).toBe(authoringUrl);
   expect((await readPersistenceDrafts(page)).some(record => record.documentId === fixture.scene.id && record.markdown === draft)).toBe(
@@ -266,6 +276,16 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expect(manuscriptEditor(page)).toContainText(draft);
   await expect(page.getByRole('heading', { name: fixture.scene.title, exact: true })).toBeVisible();
+  await page.unroute(sceneUrl, holdSceneSave);
+  const save = page.getByRole('button', { name: /今すぐ保存|保存結果を確認して再試行|作品への保存を再試行/u });
+  await expect
+    .poll(async () => (await save.isEnabled()) || (await page.locator('.pg-save-state').getAttribute('data-state')) === 'saved')
+    .toBe(true);
+  if (await save.isEnabled()) await save.click();
+  await expectServerSaved(page);
+  const savedAfterReturn = await fixture.author.fetch(scenePath);
+  expect(savedAfterReturn.ok()).toBe(true);
+  expect(((await savedAfterReturn.json()) as { revision: { markdown: string } }).revision.markdown).toBe(draft);
 
   const signedOutStatus = await page.evaluate(
     async () =>
