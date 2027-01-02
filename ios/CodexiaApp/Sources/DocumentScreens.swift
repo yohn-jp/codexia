@@ -235,6 +235,9 @@ private struct RevisionComparisonScreen: View {
     let summary: Components.Schemas.PersistenceDocumentRevisionSummary
 
     @State private var load = RevisionComparisonLoad()
+    @State private var builder = RevisionComparisonBuilder()
+    /// A retry restarts the screen's task, which cancels the read it replaces.
+    @State private var attempt = 0
 
     var body: some View {
         // One stable container: a modifier on the branches would restart the read at every phase change.
@@ -254,7 +257,7 @@ private struct RevisionComparisonScreen: View {
         .accessibilityIdentifier("screen.comparison")
         .navigationTitle("版の比較")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await reload() }
+        .task(id: attempt) { await reload() }
     }
 
     private func comparisonList(_ comparison: RevisionComparison) -> some View {
@@ -273,7 +276,11 @@ private struct RevisionComparisonScreen: View {
                 } else if comparison.hasSameText {
                     Label("別の版ですが、本文は同じです", systemImage: "equal.circle")
                 }
-                ForEach(comparison.lines) { line in
+                if comparison.lines == nil {
+                    Label("変更が多いため、行ごとの差分は表示しません。各版の本文は履歴と読書画面で確認してください。",
+                          systemImage: "doc.badge.ellipsis")
+                }
+                ForEach(comparison.lines ?? []) { line in
                     VStack(alignment: .leading, spacing: 4) {
                         switch line.change {
                         case .unchanged: EmptyView()
@@ -326,7 +333,7 @@ private struct RevisionComparisonScreen: View {
                     Task {
                         // A refused read also dropped the account's permissions; only this reads them again.
                         if failure == .permissionDenied { await account.loadProjects() }
-                        await reload()
+                        attempt += 1
                     }
                 }
             }
@@ -347,11 +354,10 @@ private struct RevisionComparisonScreen: View {
                 try await client.persistence_document_get(.init(
                     path: path, query: .init(revision: summary.id))).ok.body.json
             }
-            // The line difference of a long, rewritten manuscript takes seconds: keep it off the main actor.
-            let comparison = try await Task.detached { [summary, projectID, documentID] in
-                try RevisionComparison(current: current, selected: selected, summary: summary,
-                                       projectID: projectID, documentID: documentID)
-            }.value
+            // The line difference of a long manuscript takes seconds: it runs off the main actor, and not
+            // at all once this read is cancelled.
+            let comparison = try await builder.build(current: current, selected: selected, summary: summary,
+                                                     projectID: projectID, documentID: documentID)
             guard !Task.isCancelled else { return }
             load.finish(ticket, .success(comparison))
         } catch {

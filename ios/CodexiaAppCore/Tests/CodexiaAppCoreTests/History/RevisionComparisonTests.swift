@@ -31,8 +31,8 @@ final class RevisionComparisonTests: XCTestCase {
 
     func testLinesKeepBothSidesOfAChange() throws {
         let comparison = try compare(response("new", "一\n三\n四"), response("old", "一\n二\n三"), summary("old"))
-        XCTAssertEqual(comparison.lines.map(\.change), [.unchanged, .onlyInSelected, .unchanged, .onlyInCurrent])
-        XCTAssertEqual(comparison.lines.map(\.text), ["一", "二", "三", "四"])
+        XCTAssertEqual(comparison.lines?.map(\.change), [.unchanged, .onlyInSelected, .unchanged, .onlyInCurrent])
+        XCTAssertEqual(comparison.lines?.map(\.text), ["一", "二", "三", "四"])
         XCTAssertFalse(comparison.isSameRevision)
         XCTAssertFalse(comparison.hasSameText)
         XCTAssertEqual(comparison.title, "灯台の朝")
@@ -50,7 +50,7 @@ final class RevisionComparisonTests: XCTestCase {
     func testDifferentlyEncodedTextIsADifference() throws {
         let comparison = try compare(response("new", "か\u{3099}"), response("old", "が"), summary("old"))
         XCTAssertFalse(comparison.hasSameText)
-        XCTAssertEqual(comparison.lines.map(\.change), [.onlyInSelected, .onlyInCurrent])
+        XCTAssertEqual(comparison.lines?.map(\.change), [.onlyInSelected, .onlyInCurrent])
     }
 
     func testResponsesForAnotherWorkDocumentRevisionOrAuthorAreRefused() {
@@ -86,6 +86,46 @@ final class RevisionComparisonTests: XCTestCase {
             (APIFailure(status: 500, code: nil), .failed(status: 500)),
         ]
         for (error, expected) in cases { XCTAssertEqual(RevisionComparisonFailure(error), expected, "\(error)") }
+    }
+
+    func testOnlyTheChangedSpanCountsAgainstTheLimit() throws {
+        let limit = RevisionComparison.changedLineLimit
+        let common = (0..<limit).map(String.init).joined(separator: "\n")
+        let small = try compare(response("new", common + "\n追記\n末尾"), response("old", common + "\n末尾"),
+                                summary("old"))
+        XCTAssertEqual(small.lines?.count, limit + 2)
+        XCTAssertEqual(small.lines?.filter { $0.change == .onlyInCurrent }.map(\.text), ["追記"])
+
+        let rewritten = (0...limit / 2).map { "改\($0)" }.joined(separator: "\n")
+        let original = (0...limit / 2).map { "旧\($0)" }.joined(separator: "\n")
+        let large = try compare(response("new", rewritten), response("old", original), summary("old"))
+        XCTAssertNil(large.lines)
+        XCTAssertFalse(large.hasSameText)
+    }
+
+    func testTheSameTwoRevisionsAreNotComparedAgain() throws {
+        let first = try compare(response("new", "現在"), response("old", "履歴"), summary("old"))
+        // Revisions never change; other text under the same ids shows that no difference was taken.
+        let again = try RevisionComparison(
+            current: response("new", "別"), selected: response("old", "別々"), summary: summary("old"),
+            projectID: "p", documentID: "d", reusing: first)
+        XCTAssertEqual(again.lines, first.lines)
+    }
+
+    func testACancelledRequestIsNotBuilt() async {
+        let builder = RevisionComparisonBuilder()
+        let current = response("new", "現在"), selected = response("old", "履歴"), entry = summary("old")
+        let request = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await builder.build(current: current, selected: selected, summary: entry,
+                                           projectID: "p", documentID: "d")
+        }
+        do {
+            _ = try await request.value
+            XCTFail("A cancelled request was built")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
     }
 
     func testOnlyTheNewestReadSettlesTheScreen() throws {
