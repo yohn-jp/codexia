@@ -2498,6 +2498,37 @@ test('a module ChangeSet creates hierarchy with its Story attributes in one indi
   await update({ ...stored.metadata, pov: 'other' });
 });
 
+test('Story attributes update documents the outline created without a path record', async () => {
+  const p = await project();
+  const create = (kind: string, parentId: DocumentId | null) =>
+    persistence.transaction(async tx => {
+      const input = { projectId: p.id, parentId, kind, title: kind, orderKey: '0001', markdown: '' };
+      return (await tx.createDocument({ ...input, authorId: 'author', idempotencyKey: randomUUID() })).document;
+    });
+  const volume = await create('volume', null);
+  const chapter = await create('chapter', volume.id);
+  const scene = await create('scene', chapter.id);
+  const update = async (documentId: DocumentId, attributes: Record<string, unknown>) => {
+    const reader = await core.reader(p.id);
+    const stored = present(reader.nativeStoryDocuments?.find(document => document.id === documentId));
+    const content = YAML.stringify({ ...stored.metadata, ...attributes });
+    return core.proposeModuleChange(
+      'story',
+      reader.snapshot,
+      { operations: [{ type: 'story.metadata.save', effect: 'metadata', path: stored.metadataPath, content }] },
+      { actorId: 'mcp:client:owner', coauthor: { clientId: 'client', subject: 'owner', grantRevision: 1, assertActive() {} } },
+    );
+  };
+  await assert.rejects(update(scene.id, { id: 'renamed' }), { code: 'invalid_hierarchy_metadata' });
+  for (const document of [volume, chapter, scene]) {
+    // The first update records the projected paths; the second one meets that record.
+    await update(document.id, { summary: 'first' });
+    await update(document.id, { summary: 'second' });
+    const record = await persistence.read(reader => reader.getModuleRecord(p.id, 'core.document-paths', document.id));
+    assert.partialDeepStrictEqual(record?.value.metadata, { id: document.id, summary: 'second' });
+  }
+});
+
 test('a module ChangeSet writes its own state, manuscript text and scene attributes as typed operations', async () => {
   const p = await hierarchy();
   const scene = present((await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'scene'));

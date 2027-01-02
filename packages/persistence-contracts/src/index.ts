@@ -546,6 +546,21 @@ export interface HierarchyPathMapping {
   manuscriptPath?: string;
 }
 
+/** Where a hierarchy document without a path record is projected. Documents of other kinds have no metadata file. */
+export function unrecordedHierarchyPaths(
+  document: Document,
+  parentId: DocumentId | undefined,
+  grandparentId: DocumentId | undefined,
+): HierarchyPathMapping | undefined {
+  if (document.kind === 'volume') return { metadataPath: `plot/volumes/${document.id}/volume.yaml` };
+  if (document.kind === 'chapter') return { metadataPath: `plot/volumes/${parentId ?? 'root'}/chapters/${document.id}/chapter.yaml` };
+  if (document.kind !== 'scene') return undefined;
+  return {
+    metadataPath: `plot/volumes/${grandparentId ?? 'root'}/chapters/${parentId ?? 'root'}/scenes/${document.id}.yaml`,
+    manuscriptPath: `documents/${document.id}.md`,
+  };
+}
+
 export interface SaveHierarchyPathMappingCommand extends HierarchyPathMapping {
   projectId: ProjectId;
   documentId: DocumentId;

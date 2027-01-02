@@ -97,6 +97,7 @@ import {
   type UpdateDocumentCommand,
   type UpdatedDocument,
   type UpdateProjectCommand,
+  unrecordedHierarchyPaths,
   VOCABULARY_CHANGESET_SOURCE,
 } from '@codexia/persistence-contracts';
 import type { PoolClient, QueryResult } from 'pg';
@@ -2379,14 +2380,23 @@ export class PostgresTransaction implements PersistenceTransaction {
     const { projectId, documentId, metadata, metadataPath, manuscriptPath } = command;
     const document = await this.getDocument(projectId, documentId);
     const mapping = await this.getModuleRecord(projectId, CORE_DOCUMENT_PATHS, documentId);
+    const current = mapping?.value ?? (document && (await this.projectedHierarchyPaths(document)));
     if (
       !document ||
-      !mapping ||
-      mapping.value.metadataPath !== metadataPath ||
-      mapping.value.manuscriptPath !== manuscriptPath ||
-      storyDocumentId(document, metadata) !== storyDocumentId(document, storyMetadata(mapping.value))
+      !current ||
+      current.metadataPath !== metadataPath ||
+      current.manuscriptPath !== manuscriptPath ||
+      storyDocumentId(document, metadata) !== storyDocumentId(document, storyMetadata(mapping?.value))
     )
       throw validationError('Story attributes must keep the identity and paths of their hierarchy document');
+  }
+
+  /** A document created without Story attributes keeps the identity and paths its snapshot already projects. */
+  private async projectedHierarchyPaths(document: Document) {
+    const parent = document.parentId ? await this.getDocument(document.projectId, document.parentId) : undefined;
+    const grandparent = parent?.parentId ? await this.getDocument(document.projectId, parent.parentId) : undefined;
+    const paths = unrecordedHierarchyPaths(document, parent?.id, grandparent?.id);
+    return paths && { ...paths };
   }
 
   private async assertHierarchyReorderScope(changeSet: ChangeSet): Promise<void> {
