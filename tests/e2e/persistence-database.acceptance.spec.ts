@@ -4615,6 +4615,12 @@ preparedAuthorTest(
     await page.unroute(sessionPath);
     await page.unroute(actionsPath);
     await recheckSession();
+    // The transient Knowledge reference is closed on revalidation, revealing the placed Story panel.
+    await expect(memberInspector.getByRole('button', { name: '設定項目を作る', exact: true })).toBeVisible();
+    await expect(memberInspector.getByRole('region', { name: '項目の編集' })).toBeVisible();
+    await page.getByRole('tab', { name: '知識と根拠', exact: true }).click();
+    await storyList.getByRole('button', { name: /^蒼井\s+人物.*Storyのみ$/u }).click();
+    await showSubjectTab(page, '概要');
     await expect(storyOnly.getByRole('button', { name: '作品の設定で編集' })).toBeVisible();
     await expect(inspector).toHaveCount(0);
     await expect(storyOnly).toBeVisible();
