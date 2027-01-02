@@ -170,7 +170,7 @@ STATEMENT: >>>
 | Workspace | 初期preset、chrome、操作配置 | schema、catalog、layout persistence、lifetime |
 | ManuscriptInput (Web) | Desktop編集・表示 | CodeMirror state、ルビ、読み方向、位置 |
 | SwiftUI app + UIKit TextKit editor (iOS target) | ネイティブ画面と本文編集 | Native IME/undo/selection、draft journal、API receipt、scope |
-| KnowledgeContextInspector / NativeChangeSetReview | 一覧・詳細・人が読める差分 | native ID、scope、version、preview、receipt、author authority |
+| KnowledgeContextInspector / NativeChangeSetReview（一覧パネルと独立作業画面） | 一覧・詳細・人が読める差分 | native ID、scope、version、preview、receipt、author authority |
 | module contributions | 登録済み道具の提示 | availability、effect、snapshot、Core/Full、内部LLM freeze |
 
 **同じクライアント内**で同じ状態を二重実装しない。Desktop ReactとiOS SwiftUIは独立クライアントとして状態管理を別実装するが、Core/API保存と認可の意味論は一致させる。

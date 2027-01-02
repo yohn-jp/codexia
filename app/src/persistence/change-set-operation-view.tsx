@@ -1,3 +1,4 @@
+import { presentableDiff } from '@codemirror/merge';
 import { VOCABULARY_MODULE } from '@codexia/contracts/vocabulary';
 import { type ChangeSet, type ChangeSetOperation, PersistenceError, replayDocumentTextChanges } from '@codexia/persistence-contracts';
 import type { ReactNode } from 'react';
@@ -7,6 +8,7 @@ import { ApiError, isVersionConflict } from '../api-error';
 import { assertionModalityLabel, knowledgeStatusLabel, knowledgeTypeLabel, perspectiveLabel } from './knowledge-status-label';
 import { persistenceLabels } from './labels';
 import * as styles from './NativeChangeSetReview.css';
+import { type DiffView, DocumentDiff } from './proposals/DocumentDiff';
 
 export function errorText(error: unknown): string {
   if (error instanceof ApiError && isVersionConflict(error))
@@ -336,11 +338,14 @@ export function DocumentBodyReview({
   projectId,
   operation,
   onVerified,
+  view,
 }: {
   projectId: string;
   operation: ChangeSetOperation;
   /** 本文を基準Revisionに照合できたとき。 */
   onVerified?: ((operation: ChangeSetOperation) => void) | undefined;
+  /** 指定すると本文全体へ変更を投影する。 */
+  view?: DiffView | undefined;
 }) {
   const [loaded, setResult] = useState<
     ({ operation: ChangeSetOperation } & ({ before: string; after: string } | { error: string })) | null
@@ -395,6 +400,15 @@ export function DocumentBodyReview({
   }, [verified, onVerified, operation]);
 
   if (operation.type === 'document.create') {
+    if (view)
+      return (
+        <DocumentDiff
+          view={view}
+          label="作成される原稿"
+          before=""
+          changes={[{ fromUtf16: 0, toUtf16: 0, insert: operation.command.markdown }]}
+        />
+      );
     return (
       <details className={styles.bodyCopy}>
         <summary className={styles.summary()}>作成される本文を確認</summary>
@@ -405,6 +419,7 @@ export function DocumentBodyReview({
   if (operation.type === 'document.save') {
     if (result && 'error' in result) return <p className={styles.notice({ tone: 'error' })}>変更前を確認できません。{result.error}</p>;
     if (!result) return <p className={styles.notice({ tone: 'pending' })}>基準Revisionを照合しています。</p>;
+    if (view) return <DocumentDiff view={view} label="検証済み原稿差分" before={result.before} changes={operation.command.changes} />;
     return (
       <section className={styles.diffList} aria-label="検証済み原稿差分">
         {operation.command.changes.map((change, index) => (
@@ -430,6 +445,14 @@ export function DocumentBodyReview({
     if (result && 'error' in result)
       return <p className={styles.notice({ tone: 'error' })}>復元する本文を確認できません。{result.error}</p>;
     if (!result) return <p className={styles.notice({ tone: 'pending' })}>基準と復元元のRevisionを照合しています。</p>;
+    if (view) {
+      const changes = presentableDiff(result.before, result.after, { scanLimit: 1000, timeout: 50 }).map(change => ({
+        fromUtf16: change.fromA,
+        toUtf16: change.toA,
+        insert: result.after.slice(change.fromB, change.toB),
+      }));
+      return <DocumentDiff view={view} label="検証済み復元差分" before={result.before} changes={changes} />;
+    }
     return (
       <div className={`${styles.diffRow} ${styles.revisionBodies}`}>
         <details className={styles.diffCell}>
@@ -472,11 +495,13 @@ export function OperationDiff({
   operation,
   operations,
   onVerified,
+  view,
 }: {
   projectId: string;
   operation: ChangeSetOperation;
   operations: readonly ChangeSetOperation[];
   onVerified?: (operation: ChangeSetOperation) => void;
+  view?: DiffView | undefined;
 }) {
   return (
     <>
@@ -509,7 +534,7 @@ export function OperationDiff({
           </dl>
         </div>
       </div>
-      <DocumentBodyReview projectId={projectId} operation={operation} onVerified={onVerified} />
+      <DocumentBodyReview projectId={projectId} operation={operation} onVerified={onVerified} view={view} />
     </>
   );
 }

@@ -119,6 +119,7 @@ export function SubjectProposalsProvider({
   canWrite,
   blockedReason,
   onOpenReview,
+  onOpenWorkspace,
   children,
 }: {
   projectId: string;
@@ -130,6 +131,7 @@ export function SubjectProposalsProvider({
   /** 未保存の原稿など、この画面の状態から適用できない理由。 */
   blockedReason(changeSet: ChangeSet): string | undefined;
   onOpenReview(changeSetId: string, invoker: HTMLElement): void;
+  onOpenWorkspace(changeSetId: string, operation: number | null): void;
   children: ReactNode;
 }) {
   const [target, setTarget] = useState<OpenTarget | null>(null);
@@ -171,7 +173,7 @@ export function SubjectProposalsProvider({
           capped={proposals.capped}
           canWrite={canWrite}
           blockedReason={blockedReason}
-          onOpenReview={onOpenReview}
+          onOpenWorkspace={onOpenWorkspace}
           onClose={() => setTarget(null)}
         />
       )}
@@ -202,7 +204,7 @@ function ProposalCard({
   capped,
   canWrite,
   blockedReason,
-  onOpenReview,
+  onOpenWorkspace,
   onClose,
 }: {
   projectId: string;
@@ -211,12 +213,13 @@ function ProposalCard({
   capped: boolean;
   canWrite: boolean;
   blockedReason(changeSet: ChangeSet): string | undefined;
-  onOpenReview(changeSetId: string, invoker: HTMLElement): void;
+  onOpenWorkspace(changeSetId: string, operation: number | null): void;
   onClose(): void;
 }) {
   const titleId = useId();
   const card = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
+  const [trial, setTrial] = useState(false);
   const [verified, setVerified] = useState<ReadonlySet<string>>(new Set());
   const snapshot = useSelector(review, state => state);
   const { detail, selectedId } = snapshot.context;
@@ -256,6 +259,7 @@ function ProposalCard({
     if (!nextId) return;
     setIndex(next);
     setVerified(new Set());
+    setTrial(false);
   };
   const markVerified = useMemo(
     () => (operation: Parameters<typeof operationIdentity>[0]) =>
@@ -327,13 +331,24 @@ function ProposalCard({
             {others > 0 ? ` · ほかの対象への変更 ${others}件` : ''}
           </p>
           {reason !== undefined && <p className={styles.facts}>提案理由: {reason}</p>}
+          {current.operations.some(operation => operation.type === 'document.save' || operation.type === 'document.restore') && (
+            <Button type="button" tone="outline" size="dense" aria-pressed={trial} onClick={() => setTrial(value => !value)}>
+              完成形を試し読み
+            </Button>
+          )}
           {current.operations.map(operation => (
             <section key={operationIdentity(operation)}>
               <h4 className={styles.title}>{operationLabel(operation)}</h4>
               {!operationSubjects(operation).some(item => subjectKey(item) === subjectKey(target.subject)) && (
                 <p className={styles.facts}>{operationTarget(operation)}</p>
               )}
-              <OperationDiff projectId={projectId} operation={operation} operations={current.operations} onVerified={markVerified} />
+              <OperationDiff
+                projectId={projectId}
+                operation={operation}
+                operations={current.operations}
+                onVerified={markVerified}
+                view={trial ? 'final' : undefined}
+              />
             </section>
           ))}
           {inline ? (
@@ -362,10 +377,13 @@ function ProposalCard({
         size="control"
         onClick={() => {
           card.current?.hidePopover();
-          onOpenReview(id, target.invoker);
+          const operation = current?.operations.findIndex(item =>
+            operationSubjects(item).some(candidate => subjectKey(candidate) === subjectKey(target.subject)),
+          );
+          onOpenWorkspace(id, operation !== undefined && operation >= 0 ? operation : null);
         }}
       >
-        提案一覧で全体を確認
+        ChangeSetを開く
       </Button>
     </div>
   );

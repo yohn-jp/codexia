@@ -518,3 +518,46 @@ export const rejectAction = style({
   background: 'transparent',
   selectors: { '&:hover:not(:disabled)': { background: themeVars.errorBg } },
 });
+
+/* 独立作業画面: 一覧・中央の差分・右の詳細と固定した決定欄。狭幅では決定欄を先に置いて一列にする。 */
+export const workspaceRoot = style({ maxWidth: 'none' });
+export const workspaceCard = style({
+  display: 'flex',
+  flexDirection: 'column',
+  '@container': {
+    'native-review (min-width: 70rem)': { flexDirection: 'row', alignItems: 'flex-start', gap: '1rem' },
+  },
+});
+export const workspaceMain = style({
+  order: 1,
+  minWidth: '0',
+  '@container': { 'native-review (min-width: 70rem)': { order: 0, flex: '1 1 0' } },
+});
+/* 一列の配置では固定した決定欄が上に重なるため、移動先の操作はその下で止める。 */
+export const workspaceOperation = style({
+  scrollMarginBlockStart: '14rem',
+  '@container': { 'native-review (min-width: 70rem)': { scrollMarginBlockStart: 0 } },
+});
+export const workspaceAside = style({
+  display: 'contents',
+  '@container': {
+    'native-review (min-width: 70rem)': {
+      display: 'block',
+      position: 'sticky',
+      top: '0',
+      flex: '0 0 22rem',
+      maxHeight: 'calc(100dvh - 4rem)',
+      overflow: 'auto',
+    },
+  },
+});
+export const operationIndex = style({ margin: '0.5rem 0', paddingInlineStart: '1.2rem', overflowWrap: 'anywhere' });
+export const viewSwitch = style({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '0.75rem',
+  margin: '0',
+  padding: '0',
+  border: '0',
+});
