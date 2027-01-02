@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { Octokit } from '../ci/evidence/github-rest-sdk.mjs';
+import { Octokit } from '@octokit/rest';
 import { deploymentRepository } from './repository.mjs';
 
 const API_ORIGIN = 'https://api.github.com';

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
+import { deploymentConfigIdentity } from '../../deployment/bootstrap/config-identity.mjs';
 import { actionsRepository } from '../../github/repository.mjs';
 import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 import {

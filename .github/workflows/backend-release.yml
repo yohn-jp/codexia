@@ -44,7 +44,9 @@ on:
       - scripts/github/repository.mjs
       - scripts/github/octokit.mjs
       - scripts/github/paginate-actions.mjs
-      - scripts/ci/evidence/github-rest-sdk.mjs
+      - scripts/github/archive.mjs
+      - scripts/github/transfer.mjs
+      - scripts/github/package.json
       - scripts/release/components/policy.mjs
       - scripts/ci/impact/contract.mjs
       - scripts/ci/evidence/artifact-selection.mjs
@@ -153,7 +155,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen CI evidence dependencies
-        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter '@codexia/ci-evidence...' --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Verify completed source and select changed backend paths
         id: gate
         env:
@@ -194,7 +196,7 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
       - uses: ./.github/actions/product-podman
       - name: Install frozen CI evidence dependencies
-        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter '@codexia/ci-evidence...' --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Resolve exact tested backend promotion or select main build
         id: resolve
         env:
@@ -304,7 +306,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen CI evidence dependencies
-        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter '@codexia/ci-evidence...' --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Require complete exact-source main verification
         id: freshness
         env:

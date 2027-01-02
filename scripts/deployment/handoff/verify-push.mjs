@@ -5,10 +5,10 @@ import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { downloadReleaseAsset } from '../../ci/evidence/download-artifacts.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
 import { actionsRepository, assertBackendImageDigest, matchesRunRepository } from '../../github/repository.mjs';
+import { downloadReleaseAsset } from '../../github/transfer.mjs';
 import { expectedBackendMigrationFingerprint, inspectBackendImageWithoutExecution } from '../../release/backend/image-inspection.mjs';
 import {
   publishedBackendCompatibility,

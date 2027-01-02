@@ -821,15 +821,9 @@ importers:
 
   scripts/ci/evidence:
     dependencies:
-      '@clack/prompts':
-        specifier: 1.9.1
-        version: 1.9.1
-      '@octokit/rest':
-        specifier: 22.0.1
-        version: 22.0.1
-      '@zip.js/zip.js':
-        specifier: catalog:production
-        version: 2.33.0
+      '@codexia/github':
+        specifier: workspace:*
+        version: link:../../github
       dependency-graph:
         specifier: 1.0.0
         version: 1.0.0
@@ -837,11 +831,27 @@ importers:
         specifier: catalog:production
         version: 2.9.1
 
-  scripts/deployment/package:
+  scripts/deployment:
+    dependencies:
+      '@clack/prompts':
+        specifier: 1.9.1
+        version: 1.9.1
+      '@codexia/github':
+        specifier: workspace:*
+        version: link:../github
     devDependencies:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+
+  scripts/github:
+    dependencies:
+      '@octokit/rest':
+        specifier: 22.0.1
+        version: 22.0.1
+      '@zip.js/zip.js':
+        specifier: catalog:production
+        version: 2.33.0
 
 packages:
 

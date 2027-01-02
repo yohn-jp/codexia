@@ -62,7 +62,7 @@ jobs:
         env:
           GHCR_TOKEN: ${{ github.token }}
       - name: Install frozen CI evidence dependencies
-        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter '@codexia/ci-evidence...' --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Select the certified component sources of this main and find their certified producers
         id: sources
         env:

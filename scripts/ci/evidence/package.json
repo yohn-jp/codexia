@@ -2,9 +2,7 @@
   "name": "@codexia/ci-evidence",
   "private": true,
   "dependencies": {
-    "@clack/prompts": "1.9.1",
-    "@octokit/rest": "22.0.1",
-    "@zip.js/zip.js": "catalog:production",
+    "@codexia/github": "workspace:*",
     "dependency-graph": "1.0.0",
     "yaml": "catalog:production"
   }

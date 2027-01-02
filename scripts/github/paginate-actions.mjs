@@ -19,7 +19,7 @@ export async function paginateGitHubArray(octokit, endpoint, parameters = {}, { 
 
 /**
  * Use Octokit's Link-header iterator and validate GitHub Actions' counted list response.
- * @param {import('../ci/evidence/github-rest-sdk.mjs').Octokit} octokit
+ * @param {import('@octokit/rest').Octokit} octokit
  * @param {Function} endpoint
  * @param {Record<string, unknown>} parameters
  * @param {string} itemsKey

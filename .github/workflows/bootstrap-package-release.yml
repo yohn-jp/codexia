@@ -39,7 +39,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-node-pnpm
-      - run: pnpm --filter @codexia/bootstrap --filter @codexia/ci-evidence --fail-if-no-match install --frozen-lockfile --ignore-scripts
+      - run: pnpm --filter '@codexia/bootstrap...' --filter '@codexia/ci-evidence...' --fail-if-no-match install --frozen-lockfile --ignore-scripts
       - name: Acquire the exact signed standard set from this run
         env:
           GH_TOKEN: ${{ github.token }}

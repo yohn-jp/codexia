@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
+import { readArtifactFiles } from '../../github/archive.mjs';
 import { hostLockFree } from '../engine/lock.mjs';
 import { StateUnknown } from '../engine/phases.mjs';
 import { readSensitiveOutputs, withPrivateDirectory } from '../engine/tofu.mjs';

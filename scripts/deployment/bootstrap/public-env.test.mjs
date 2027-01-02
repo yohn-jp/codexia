@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deploymentConfigIdentity, loadPublicEnvironment, readDeploymentConfiguration } from './public-env.mjs';
+import { deploymentConfigIdentity } from './config-identity.mjs';
+import { loadPublicEnvironment, readDeploymentConfiguration } from './public-env.mjs';
 
 const expected = '4f9c92d7fde91eae1b7d20a2386e96607bc4969460a9585f8fbae39ccd8db80c';
 const repository = { repositoryId: 202, ownerId: 101 };

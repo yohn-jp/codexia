@@ -4,7 +4,8 @@ packages:
   - app
   - profiles/*
   - scripts/ci/evidence
-  - scripts/deployment/package
+  - scripts/deployment
+  - scripts/github
 syncInjectedDepsAfterScripts:
   - build
 catalogs:

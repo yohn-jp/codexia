@@ -147,7 +147,8 @@ const runtimeAssets = [
   'edge/frontend/wrangler.jsonc',
 ];
 // 第三者の依存だけを、同梱する node_modules として単一ファイルにする（ソースは変換しない）。
-const vendored = ['@clack/prompts', '@zip.js/zip.js'];
+// 値は、その依存を宣言しているworkspace。
+const vendored = { '@clack/prompts': 'scripts/deployment', '@zip.js/zip.js': 'scripts/github' };
 
 const { values } = parseArgs({
   options: { version: { type: 'string' }, out: { type: 'string' }, 'default-release': { type: 'string' } },
@@ -293,10 +294,10 @@ renameSync(path.join(install, 'aqua/aqua'), path.join(install, 'bin/aqua'));
 chmodSync(path.join(install, 'bin/aqua'), 0o755);
 symlinkSync('../gh/bin/gh', path.join(install, 'bin/gh'));
 symlinkSync('../node/bin/node', path.join(install, 'bin/node'));
-for (const name of vendored) {
+for (const [name, owner] of Object.entries(vendored)) {
   const directory = path.join(install, 'node_modules', name);
   await build({
-    stdin: { contents: `export * from '${name}';`, resolveDir: path.join(root, 'scripts/ci/evidence') },
+    stdin: { contents: `export * from '${name}';`, resolveDir: path.join(root, owner) },
     outfile: path.join(directory, 'index.mjs'),
     bundle: true,
     platform: 'node',

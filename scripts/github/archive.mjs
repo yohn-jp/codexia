@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { lstat, mkdir, open, readdir, unlink } from 'node:fs/promises';
+import path from 'node:path';
 import { Uint8ArrayReader, ZipReader } from '@zip.js/zip.js';
 
-// Verified-archive ZIP reading (no GitHub access): path/size/flag checks and in-memory materialization.
+// Verified-archive ZIP reading (no GitHub access; depends on @zip.js/zip.js only): path/size/flag checks and in-memory materialization.
 export const MAX_ASSET_ARCHIVE = 128 * 1024 * 1024;
 export const MAX_ASSET_BYTES = 256 * 1024 * 1024;
 
@@ -173,4 +175,49 @@ export async function readArtifactFiles(bytes, { onlyPath } = {}) {
       return files;
     },
   );
+}
+
+/**
+ * Extracts a verified asset archive without trusting archive paths or link metadata.
+ * The caller must verify the complete archive digest before calling this function.
+ * @param {Buffer} bytes
+ * @param {string} destination
+ * @param {{maxArchive?:number,maxUncompressed?:number}} limits
+ */
+export async function extractArtifactFiles(bytes, destination, { maxArchive = MAX_ASSET_ARCHIVE, maxUncompressed = MAX_ASSET_BYTES } = {}) {
+  return withArtifactZip(bytes, { maxArchive, maxUncompressed, maxEntries: 9_999 }, async (entries, readEntry) => {
+    assert.ok(
+      entries.some(entry => !entry.isDirectory),
+      'ZIP archive contains no files',
+    );
+    const target = path.resolve(destination);
+    await mkdir(target, { recursive: true });
+    const targetInfo = await lstat(target);
+    assert.ok(targetInfo.isDirectory() && !targetInfo.isSymbolicLink(), 'ZIP extraction destination must be a real directory');
+    assert.equal((await readdir(target)).length, 0, 'ZIP extraction destination must be empty');
+
+    const written = [];
+    for (const { entry, pathname, isDirectory } of entries) {
+      const filename = path.join(target, ...pathname.split('/'));
+      if (isDirectory) {
+        await readEntry(entry, 0);
+        await mkdir(filename, { recursive: true });
+      } else {
+        await mkdir(path.dirname(filename), { recursive: true });
+        const file = await open(filename, 'wx', 0o644);
+        try {
+          try {
+            await readEntry(entry, maxUncompressed, chunk => file.writeFile(chunk));
+          } finally {
+            await file.close();
+          }
+        } catch (error) {
+          await unlink(filename);
+          throw error;
+        }
+        written.push(pathname);
+      }
+    }
+    return written;
+  });
 }

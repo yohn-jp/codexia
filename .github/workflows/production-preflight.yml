@@ -91,7 +91,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
-        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter '@codexia/ci-evidence...' --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Log in to GHCR with rootless Podman
         uses: ./.github/actions/product-podman
         with:
@@ -212,7 +212,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/deployment/bootstrap/public-env.mjs
       - name: Install frozen evidence-reader dependencies
-        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter '@codexia/ci-evidence...' --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v8.0.2
         if: needs.lifecycle-host.result == 'success'
         with:

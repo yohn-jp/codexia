@@ -5,8 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
+import { downloadArtifact } from '../../github/transfer.mjs';
 import { selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
-import { downloadArtifact, extractJsonEntry } from '../evidence/download-artifacts.mjs';
+import { extractJsonEntry } from '../evidence/download-artifacts.mjs';
 import { validateVerificationPlan } from '../impact/plan.mjs';
 
 const repository = 'yohn-jp/codexia';

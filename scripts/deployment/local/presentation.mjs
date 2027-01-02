@@ -1,6 +1,6 @@
 import readline from 'node:readline';
 import { styleText } from 'node:util';
-import * as p from '../../ci/evidence/terminal-prompts.mjs';
+import * as p from '@clack/prompts';
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: Strip terminal control characters from untrusted terminal text.
 const safe = value => String(value).replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, ' ');

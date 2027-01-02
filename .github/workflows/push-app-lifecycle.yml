@@ -144,7 +144,7 @@ jobs:
           fetch-depth: 0 # checkout-history: lifecycle source checks include main merge provenance
       - uses: ./.github/actions/setup-node-pnpm
       - name: Install frozen CI evidence dependencies
-        run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+        run: pnpm --filter '@codexia/ci-evidence...' --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Reuse the app proof while the baseline is the newest published release
         id: baseline
         if: matrix.scenario == 'app-baseline'

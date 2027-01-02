@@ -6,7 +6,7 @@ import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { downloadArtifact, extractArtifactFiles } from '../../ci/evidence/download-artifacts.mjs';
+import { extractArtifactFiles } from '../../github/archive.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
 import {
@@ -15,6 +15,7 @@ import {
   matchesRunRepository,
   releaseRepositoryBinding,
 } from '../../github/repository.mjs';
+import { downloadArtifact } from '../../github/transfer.mjs';
 import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
 import { assertBackendProducerAttempt, selectBackendArtifacts } from '../../verification/artifacts/backend.mjs';
 import { verifyFrontendMainPromotionProof } from '../../verification/artifacts/frontend.mjs';
