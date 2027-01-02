@@ -106,7 +106,7 @@ export async function currentOwnerSessionToken(): Promise<string | null> {
   if ((await checkOwnerSession()) !== 'owner') return null;
   const current = authData<{ session?: { token?: string | null } | null }>(
     await authClient.getSession(),
-    'Better Auth session is unavailable',
+    'Better Auth response is unavailable',
   );
   return current?.session?.token ?? null;
 }
